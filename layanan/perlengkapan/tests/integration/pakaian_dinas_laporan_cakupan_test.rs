@@ -769,7 +769,20 @@ async fn the_rekap_snapshot_is_also_unmoved_by_an_approval_between_its_reads() {
             snap.satker_names
         );
     }
-    assert!(!snap.rows.iter().any(|r| r.satker_nama == "SKR103"));
+    assert!(
+        !snap.rows.iter().any(|r| r.satker_nama == "SKR103"),
+        "the approval committed after the snapshot began, so its rows keep the provisional name"
+    );
+    // And the satker's rows are THERE under that name: a snapshot that dropped them altogether
+    // would satisfy both checks above.
+    assert!(
+        snap.rows.iter().any(|r| r.satker_nama == SKR103_BELUM),
+        "the rekap still carries the satker's rows under its provisional name: {:?}",
+        snap.rows
+            .iter()
+            .map(|r| r.satker_nama.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+    );
 
     teardown_test_db(&db_name).await;
 }
