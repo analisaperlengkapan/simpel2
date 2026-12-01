@@ -18,7 +18,7 @@
 Berdasarkan lokasi file yang sedang Anda kerjakan, baca `AGENTS.md` spesifik di direktori tersebut untuk mengetahui aturan teknis (Axum, Leptos, gRPC, dll):
 
 - ⚙️ **Backend Services**: Baca `layanan/AGENTS.md` (Pola Axum, gRPC, PostgreSQL, Observability).
-- 🌐 **Frontend (WASM)**: Baca `antarmuka/AGENTS.md` (Pola Leptos v0.8.x, Signals, CSS).
+- 🌐 **Frontend (WASM)**: Baca `antarmuka/AGENTS.md` (Pola Leptos v0.8.x, Signals, CSS). **Setiap perubahan frontend WAJIB memakai Skill `unslop`** (`.claude/skills/unslop/`).
 - 📦 **Shared Libraries**: Baca `lib/AGENTS.md` (Aturan library mandiri).
 - 🔐 **Authenc Service**: Baca `layanan/authenc/AGENTS.md` (Aturan OAuth2, OIDC, Identity).
 - 🔒 **Secreton Service**: Baca `layanan/secreton/AGENTS.md` (Aturan Secrets Vault).
@@ -102,7 +102,8 @@ flowchart TB
    - **Image registry resmi**: `ghcr.io/analisaperlengkapan/simpel2/<service>` dengan tag SemVer immutable (`v0.1.0`). DILARANG mutable tag (`latest`/`stag`/`prod`).
    - Detail: `infra/AGENTS.md` section "Secret Management Zero-Trust".
 4. **Library Boundaries**: `lib/common/` telah dipecah menjadi `lib/core/` (WASM-safe types), `lib/backend/` (infrastruktur backend), dan `lib/crypto/` (primitif kripto). DILARANG menambahkan dependensi async (`tokio`, `axum`) ke `lib-core`. Buat crate shared spesifik baru di `lib/` jika diperlukan.
-5. **Security**: Zero-trust antar layanan. Validasi JWT di setiap request REST via middleware yang memanggil Authenc gRPC. Password hash menggunakan Argon2.
+5. **Frontend (tampilan)**: SETIAP perubahan yang mengubah apa yang dilihat atau dioperasikan orang di browser (halaman baru, restyle, dan juga perbaikan bug kecil pada dropdown/menu/tanggal/tabel) WAJIB memakai Skill **`unslop`** (`.claude/skills/unslop/`) — audit "slop" terhadap layar yang disentuh, perbaiki di dalam sistem desain proyek, lalu verifikasi di browser sungguhan dengan screenshot **sebelum/sesudah** yang benar-benar dibaca. Berdampingan dengan `leptos-expert` (cara menulis Leptos), bukan penggantinya. Detail: `antarmuka/AGENTS.md`.
+6. **Security**: Zero-trust antar layanan. Validasi JWT di setiap request REST via middleware yang memanggil Authenc gRPC. Password hash menggunakan Argon2.
 
 ## ⚠️ Common Pitfalls (DO & DON'T)
 
@@ -127,4 +128,5 @@ flowchart TB
 2. **Auth-related?** → Gunakan Portal + `use_auth()` hook. Flow: MFE → REST → gRPC.
 3. **Needs secrets?** → Gunakan Secreton client di backend dengan **Kubernetes Auth Backend** (BUKAN `SECRETON_TOKEN` env). Pod project SA token → exchange ke Secreton token → fetch dari `kv/<service>/...`.env` ke emptyDir saat pod start.
 4. **Reusable UI?** → Masukkan ke `lib/ui/`, lalu impor.
+   **Mengubah tampilan?** → Skill `unslop` (audit sebelum menulis, screenshot sebelum/sesudah, centang daftar periksanya sebelum menyatakan selesai).
 5. **New dependency?** → Tambahkan ke root `Cargo.toml` `[workspace.dependencies]` terlebih dahulu.

@@ -31,6 +31,9 @@ memuat **AI Routing Guide** ke semua AGENTS.md per-domain. Pintasan:
 - **CI runner: ARC ephemeral** (`infra/helm/arc/`). Autofix push pakai
   `AUTOFIX_PAT` agar status check PR ter-refresh otomatis.
 - **Uji**: backend `cargo test`; frontend Playwright e2e (`antarmuka/*/tests/e2e`).
+- **Perubahan frontend WAJIB memakai Skill `unslop`** (`.claude/skills/unslop/`) — audit layar yang
+  disentuh sebelum menulis, screenshot sebelum/sesudah yang dibaca sebelum menyatakan selesai.
+  Detail: [`antarmuka/AGENTS.md`](antarmuka/AGENTS.md) (puncak berkas).
 
 ## Catatan
 

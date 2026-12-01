@@ -1,6 +1,8 @@
 # 🤖 AGENTS.md - Antarmuka (Frontend Microfrontends)
 
 > **Notice to Agents**: File ini adalah pedoman (Level 2 Archetype) untuk SELURUH Frontend Microfrontends (`antarmuka/`) di monorepo SIMPEL. Baca file ini sebelum memodifikasi kode frontend.
+>
+> **WAJIB — Skill `unslop` untuk SETIAP perubahan frontend** (`antarmuka/*`, `lib/ui`, `styles/`): halaman baru, restyle, dan juga perbaikan bug kecil yang mengubah apa yang digambar (dropdown, menu, kolom tanggal, kolom tabel). Skill ini (`.claude/skills/unslop/`, diadaptasi dari [heydamir/unslop](https://github.com/heydamir/unslop), CC BY 4.0) memuat arah desain SIMPEL, daftar tanda "slop", token, dan daftar cacat yang pernah lolos ke produksi. Pakai **sebelum** menulis (audit layar yang disentuh) dan **sebelum** menyatakan selesai (daftar periksa + screenshot sebelum/sesudah yang dibaca). Ia melengkapi `leptos-expert` (cara menulis Leptos yang benar), tidak menggantikannya.
 
 ## 📑 Daftar Isi (Table of Contents)
 
@@ -30,6 +32,9 @@ Frontend SIMPEL menggunakan arsitektur **Microfrontend** berbasis WebAssembly (W
 >
 > **Skill:** untuk pengembangan/refactor Leptos (model reaktif, Resource/Action,
 > ErrorBoundary, pitfalls reaktivitas) pakai Skill **`leptos-expert`** (`.claude/skills/`).
+> Untuk **apa yang dilihat orang** (spasi, warna, ikon, teks, kontrol bawaan browser, menu/popover,
+> navigasi aktif, keadaan kosong/muat/galat) pakai Skill **`unslop`** — wajib pada setiap perubahan
+> frontend (lihat catatan di puncak berkas ini).
 
 ### Struktur feature-first (F0-B)
 
