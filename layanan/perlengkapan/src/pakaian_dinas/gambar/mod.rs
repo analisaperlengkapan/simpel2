@@ -15,8 +15,10 @@
 //!
 //! Batasnya, semuanya diperiksa dari kepala berkas sebelum apa pun dialokasikan dan semuanya
 //! tertulis di pesan penolakan: 1 MB berkas, 4000 piksel per sisi, dan **4 juta piksel seluruhnya**
-//! (mis. 2000×2000); anggaran memori pendekode kecil (kepala 4 MiB, isi 32 MiB), dan paling
-//! banyak SATU dekode berjalan pada satu saat (lihat `service`).
+//! (mis. 2000×2000). Memori: membaca kepala 4 MiB, dan SATU anggaran 64 MiB per dekode untuk semua
+//! format (PNG lewat batas alokasi pendekodenya; JPEG diperkirakan dari kepalanya karena
+//! pendekodenya tak punya batas). Paling banyak SATU dekode berjalan pada satu saat (lihat
+//! `service`).
 
 pub mod handlers;
 pub mod service;
@@ -32,13 +34,14 @@ pub const MAKS_BYTE_GAMBAR: usize = 1024 * 1024;
 /// dapat memuat puluhan ribu piksel per sisi yang saat didekode memakan gigabyte memori.
 pub const MAKS_SISI_PIKSEL: u32 = 4000;
 /// Jumlah piksel paling banyak: 4 juta (mis. 2000×2000 atau 2560×1560), TERMASUK bila tiap sisinya
-/// masih dalam batas di atas. Pendekode JPEG progresif menyimpan koefisien seluruh gambar di luar
-/// anggaran alokasi di bawah (kira-kira 6 byte per piksel), dan podnya terbatas memorinya:
-/// 4 MP ≈ 24 MB koefisien + 12 MB keluaran, jauh di bawah batas pod untuk satu dekode.
+/// masih dalam batas di atas.
 pub const MAKS_PIKSEL: u64 = 4_000_000;
-/// Memori yang boleh dialokasikan pendekode untuk bufernya sendiri (RGBA 4 MP = 16 MB; ini juga
-/// menolak PNG 16-bit yang sebesar itu).
-const MAKS_ALOKASI_BYTE: u64 = 32 * 1024 * 1024;
+/// Anggaran memori SATU dekode, untuk semua format: 64 MiB. PNG: pendekode `image` diberi batas
+/// alokasi ini (RGBA 4 MP = 16 MB; PNG 16-bit 32 MB). JPEG: pendekodenya tak punya batas alokasi,
+/// jadi pemakaiannya DIPERKIRAKAN dari kepala berkas (`perkiraan_memori_jpeg`) dan berkas yang
+/// perkiraannya melebihi anggaran ditolak sebelum didekode. Dengan satu dekode sekaligus, puncak
+/// memori proses akibat unggahan gambar paling banyak ini.
+pub const ANGGARAN_DEKODE_BYTE: u64 = 64 * 1024 * 1024;
 /// Anggaran untuk MEMBACA KEPALA berkas saja. Tanpa batas ini pendekode memakai batas bawaannya
 /// (512 MiB) dan mengembangkan profil warna PNG (`iCCP`, dimampatkan) sebelum satu pun batas di atas
 /// berlaku: berkas 1 MiB cukup untuk menghabiskan memori pod.
@@ -92,16 +95,20 @@ pub fn periksa_gambar(
     };
     // Yang diperiksa dan disimpan: untuk JPEG, aliran pertamanya sampai EOI. Data sesudahnya (video
     // foto bergerak, trailer kamera) bukan bagian gambar yang ditampilkan.
+    let mut info_jpeg = None;
     let byte: &[u8] = if format == ImageFormat::Jpeg {
-        let akhir = jpeg_akhir_aliran(data).ok_or_else(galat_rusak)?;
-        if memuat_kotak_mp4(&data[..akhir]) {
+        let info = analisis_jpeg(data).ok_or_else(galat_rusak)?;
+        // Hanya data PINDAI yang diperiksa: ruas metadata (APP, COM, ...) boleh memuat byte apa pun.
+        if info.kotak_mp4_di_data_pindai {
             return Err(galat_rusak());
         }
+        let akhir = info.akhir;
+        info_jpeg = Some(info);
         &data[..akhir]
     } else {
         data
     };
-    let (lebar, tinggi) = dekode(byte, format)?;
+    let (lebar, tinggi) = dekode(byte, format, info_jpeg.as_ref(), ANGGARAN_DEKODE_BYTE)?;
     Ok(GambarSah {
         content_type: sah.content_type,
         checksum: checksum_gambar(byte),
@@ -136,10 +143,16 @@ fn galat_terlalu_besar() -> AppError {
 /// satu (penanda, panjang, isi dilompati; data pindai dibaca sampai penanda berikutnya) dan yang
 /// dicari adalah EOI yang SEBENARNYA. Pencarian byte `FF D9` mentah akan tertipu oleh gambar mini
 /// EXIF di dalam APP1 yang punya EOI sendiri.
-fn jpeg_akhir_aliran(data: &[u8]) -> Option<usize> {
+fn analisis_jpeg(data: &[u8]) -> Option<InfoJpeg> {
     if data.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
+    let mut info = InfoJpeg {
+        akhir: 0,
+        progresif: false,
+        komponen: 3,
+        kotak_mp4_di_data_pindai: false,
+    };
     let mut i = 2;
     loop {
         // Penanda: satu atau lebih FF, lalu kodenya.
@@ -152,7 +165,10 @@ fn jpeg_akhir_aliran(data: &[u8]) -> Option<usize> {
         let kode = *data.get(i)?;
         i += 1;
         match kode {
-            0xD9 => return Some(i),
+            0xD9 => {
+                info.akhir = i;
+                return Some(info);
+            }
             // Penanda tanpa isi: TEM, RSTn, SOI.
             0x01 | 0xD0..=0xD8 => continue,
             0x00 => return None,
@@ -162,6 +178,12 @@ fn jpeg_akhir_aliran(data: &[u8]) -> Option<usize> {
         if panjang < 2 {
             return None;
         }
+        let awal_ruas = i;
+        // SOF (kecuali DHT, JPG, DAC): jumlah komponen dan apakah progresif, untuk perkiraan memori.
+        if matches!(kode, 0xC0..=0xCF) && !matches!(kode, 0xC4 | 0xC8 | 0xCC) {
+            info.progresif = matches!(kode, 0xC2 | 0xC6 | 0xCA | 0xCE);
+            info.komponen = usize::from(*data.get(i + 7)?).max(1);
+        }
         i = i.checked_add(panjang)?;
         if i > data.len() {
             return None;
@@ -169,6 +191,10 @@ fn jpeg_akhir_aliran(data: &[u8]) -> Option<usize> {
         if kode == 0xDA {
             // Data pindai: sampai penanda yang bukan `FF 00` (byte FF yang disisipi nol), bukan
             // RSTn, dan bukan FF pengisi.
+            // Dari AWAL ruas SOS: kepalanya (panjang, komponen, parameter pindai) pun bukan metadata
+            // bebas isi, dan sebuah gambar yang terpotong di dalam kepala itu lalu disambung trailer
+            // tidak boleh lolos hanya karena kotaknya jatuh di sana.
+            let mulai = awal_ruas;
             loop {
                 let b = *data.get(i)?;
                 if b != 0xFF {
@@ -181,13 +207,38 @@ fn jpeg_akhir_aliran(data: &[u8]) -> Option<usize> {
                     _ => break,
                 }
             }
+            info.kotak_mp4_di_data_pindai |= memuat_kotak_mp4(&data[mulai..i]);
         }
     }
 }
 
+/// Hasil membaca ruas-ruas sebuah JPEG.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InfoJpeg {
+    /// Indeks sesudah EOI aliran pertama.
+    akhir: usize,
+    /// SOF2 (dan padanannya): koefisien SELURUH gambar disimpan di memori saat didekode.
+    progresif: bool,
+    /// Jumlah komponen warna menurut SOF (1 abu-abu, 3 YCbCr, 4 CMYK).
+    komponen: usize,
+    /// Kotak MP4 `ftyp` di dalam DATA PINDAI (bukan di ruas metadata): lihat `memuat_kotak_mp4`.
+    kotak_mp4_di_data_pindai: bool,
+}
+
+/// Perkiraan puncak memori pendekode JPEG untuk gambar `lebar`×`tinggi`: satu bidang 8-bit per
+/// komponen, ditambah koefisien 16-bit seluruh gambar bila progresif, ditambah keluaran RGB.
+/// Batas atas yang sengaja agak longgar. Contoh: 2000×2000 progresif tiga komponen = 12 + 24 + 12 MB
+/// = 48 MB, yang di luar anggaran alokasi PNG lama (32 MiB) tetapi di dalam ANGGARAN_DEKODE_BYTE.
+fn perkiraan_memori_jpeg(lebar: u32, tinggi: u32, komponen: usize, progresif: bool) -> u64 {
+    let piksel = u64::from(lebar) * u64::from(tinggi);
+    let komponen = komponen as u64;
+    let koefisien = if progresif { piksel * komponen * 2 } else { 0 };
+    piksel * komponen + koefisien + piksel * 3
+}
+
 /// Ukuran gambar dari kepalanya saja (tanpa mendekode), terhadap batas sisi dan luas, dengan
 /// anggaran memori kecil untuk membaca kepala itu sendiri.
-fn periksa_dimensi(data: &[u8], format: ImageFormat) -> Result<(), AppError> {
+fn periksa_dimensi(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppError> {
     let mut batas = Limits::default();
     batas.max_alloc = Some(ALOKASI_KEPALA_BYTE);
     let mut pembaca = image::ImageReader::with_format(std::io::Cursor::new(data), format);
@@ -208,20 +259,29 @@ fn periksa_dimensi(data: &[u8], format: ImageFormat) -> Result<(), AppError> {
             MAKS_PIKSEL / 1_000_000
         )));
     }
-    Ok(())
+    Ok((lebar, tinggi))
 }
 
 /// Dekode penuh dengan batas dimensi dan alokasi, lalu kembalikan ukurannya. Gagal berarti
 /// peramban pun tak akan dapat menampilkannya. Kepala diperiksa SEBELUM apa pun dialokasikan.
-fn dekode(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppError> {
-    periksa_dimensi(data, format)?;
-    if format == ImageFormat::Jpeg {
+fn dekode(
+    data: &[u8],
+    format: ImageFormat,
+    info_jpeg: Option<&InfoJpeg>,
+    anggaran: u64,
+) -> Result<(u32, u32), AppError> {
+    let (lebar, tinggi) = periksa_dimensi(data, format)?;
+    if let Some(info) = info_jpeg {
+        // Pendekode JPEG tak punya batas alokasi: anggarannya ditegakkan di sini, dari kepala.
+        if perkiraan_memori_jpeg(lebar, tinggi, info.komponen, info.progresif) > anggaran {
+            return Err(galat_terlalu_besar());
+        }
         return dekode_jpeg_ketat(data);
     }
     let mut batas = Limits::default();
     batas.max_image_width = Some(MAKS_SISI_PIKSEL);
     batas.max_image_height = Some(MAKS_SISI_PIKSEL);
-    batas.max_alloc = Some(MAKS_ALOKASI_BYTE);
+    batas.max_alloc = Some(anggaran);
     let mut pembaca = image::ImageReader::with_format(std::io::Cursor::new(data), format);
     pembaca.limits(batas);
     match pembaca.decode() {
@@ -231,14 +291,16 @@ fn dekode(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppError> {
     }
 }
 
-/// Apakah `data` memuat kotak `ftyp` MP4 (`00 00 00 nn 'f' 't' 'y' 'p'`)? Di dalam aliran JPEG
-/// sampai EOI-nya ini berarti sebuah gambar yang TERPOTONG lalu disambung langsung dengan video
+/// Apakah `data` — DATA PINDAI sebuah JPEG, tidak pernah ruas metadatanya — memuat kotak `ftyp` MP4
+/// (`00 00 00 nn 'f' 't' 'y' 'p'`)? Di dalam data pindai sampai EOI-nya ini berarti sebuah gambar yang TERPOTONG lalu disambung langsung dengan video
 /// (foto bergerak): trailer itu punya `FF D9`-nya sendiri, sehingga pembacaan ruas membaca data
 /// pindai yang rusak sampai ke dalamnya dan menganggap `FF D9` itu EOI gambar. Pendekode, bahkan
 /// dalam mode ketat, tak bisa membedakannya: bit-bit video terbaca sebagai data pindai yang sah dan
 /// baris yang hilang terisi sampah (diukur: 300 dari 459 titik potong pada fixture lolos mode
 /// ketat saja). Foto bergerak yang LENGKAP tak terkena: gambarnya sudah berakhir di EOI-nya
-/// sendiri, sebelum kotak ini, dan hanya bagian itu yang diperiksa.
+/// sendiri, sebelum kotak ini, dan hanya bagian itu yang diperiksa. Ruas metadata (APP, COM, ...)
+/// dilompati pembacaan ruas karena panjangnya diumumkan, dan boleh memuat byte apa pun, pola ini
+/// termasuk; memeriksanya akan menolak JPEG yang utuh.
 ///
 /// Ini aturan khusus untuk trailer MP4, satu-satunya tata letak yang kami kenal; pola empat byte
 /// beserta tiga nol di depannya nyaris mustahil muncul di data pindai yang dimampatkan.
@@ -449,6 +511,11 @@ mod tests {
         assert!(periksa_gambar("x.png", None, &rusak).is_err());
     }
 
+    /// Indeks akhir aliran pertama menurut pembacaan ruas.
+    fn akhir_aliran(data: &[u8]) -> Option<usize> {
+        analisis_jpeg(data).map(|i| i.akhir)
+    }
+
     /// Sisipkan satu ruas APP1 berisi `isi` tepat sesudah SOI.
     fn dengan_app1(jpeg: &[u8], isi: &[u8]) -> Vec<u8> {
         let mut keluar = jpeg[..2].to_vec();
@@ -525,6 +592,125 @@ mod tests {
     }
 
     #[test]
+    fn mp4_looking_bytes_in_metadata_segments_do_not_make_a_complete_jpeg_corrupt() {
+        // A COMPLETE 40x30 JPEG whose application metadata happens to hold the eight bytes. The
+        // segments are skipped by their declared length, so they are not scan data and must not be
+        // searched: the picture decodes fine and has to be accepted, byte for byte.
+        let utuh = jpeg();
+        let kotak = b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom";
+        for kode in [0xE1u8, 0xEF, 0xFE] {
+            // APP1, APP15, COM
+            let mut berkas = utuh[..2].to_vec();
+            berkas.extend_from_slice(&[0xFF, kode]);
+            berkas.extend_from_slice(&((kotak.len() + 2) as u16).to_be_bytes());
+            berkas.extend_from_slice(kotak);
+            berkas.extend_from_slice(&utuh[2..]);
+            let info = analisis_jpeg(&berkas).unwrap();
+            assert!(!info.kotak_mp4_di_data_pindai, "segment {kode:#x}");
+            let sah = periksa_gambar("x.jpg", None, &berkas)
+                .unwrap_or_else(|e| panic!("segment {kode:#x} rejected: {e}"));
+            assert_eq!((sah.lebar, sah.tinggi), (40, 30));
+            assert_eq!(sah.byte, berkas, "stored whole, metadata included");
+        }
+        // The rejection for a truncated scan + trailer stays (the every-cut test above), and the
+        // pattern in the SCAN is what the walk reports.
+        let mut potong = utuh[..utuh.len() * 9 / 10].to_vec();
+        potong.extend_from_slice(kotak);
+        potong.extend_from_slice(&[0xFF, 0xD9]);
+        assert!(analisis_jpeg(&potong).unwrap().kotak_mp4_di_data_pindai);
+    }
+
+    #[test]
+    fn strict_decoding_refuses_damage_inside_the_scan_that_the_lenient_decoder_tolerates() {
+        // Shown, not assumed, what the strict decode adds. It does NOT detect truncation once an end
+        // marker is present (measured: of the ~300 cut-and-EOI variants none is refused by it; the
+        // bits that follow simply read as scan data), which is what the segment walk and the MP4
+        // rule are for. It does refuse a marker or a missing run INSIDE the scan, which the lenient
+        // decoder shrugs off: those are the fixtures here. Each one passes the walk (no MP4 box,
+        // an end marker), decodes in the lenient decoder, and fails only the strict one.
+        let utuh = jpeg();
+        let sos = utuh.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
+        let mut variasi: Vec<Vec<u8>> = Vec::new();
+        for p in sos + 14..utuh.len() - 2 {
+            let mut a = utuh.clone();
+            a[p] = 0xFF;
+            a[p + 1] = 0xD1;
+            variasi.push(a);
+            let mut a = utuh.clone();
+            a.drain(p..p + 3);
+            variasi.push(a);
+        }
+        let hanya_ketat: Vec<&Vec<u8>> = variasi
+            .iter()
+            .filter(|b| {
+                analisis_jpeg(b).is_some_and(|i| !i.kotak_mp4_di_data_pindai)
+                    && image::load_from_memory_with_format(b, ImageFormat::Jpeg).is_ok()
+                    && dekode_jpeg_ketat(&b[..analisis_jpeg(b).unwrap().akhir]).is_err()
+            })
+            .collect();
+        assert!(
+            !hanya_ketat.is_empty(),
+            "the fixture must include damage only the strict decode refuses, or this proves nothing"
+        );
+        for berkas in hanya_ketat {
+            assert!(periksa_gambar("x.jpg", None, berkas).is_err());
+        }
+    }
+
+    #[test]
+    fn decoder_memory_is_estimated_from_the_header_and_held_to_one_budget() {
+        // The reviewer's example: a 2000x2000 progressive JPEG with three full-resolution channels.
+        let ukuran = perkiraan_memori_jpeg(2000, 2000, 3, true);
+        assert_eq!(
+            ukuran, 48_000_000,
+            "12 MB planes + 24 MB coefficients + 12 MB RGB"
+        );
+        assert!(
+            ukuran > 34 * 1024 * 1024,
+            "more than the old 32 MiB allowance would have held"
+        );
+        assert!(
+            ukuran <= ANGGARAN_DEKODE_BYTE,
+            "and inside the single budget"
+        );
+        // The largest accepted area, even as 4-component progressive, still fits; baseline is lighter.
+        assert!(perkiraan_memori_jpeg(2000, 2000, 4, true) <= ANGGARAN_DEKODE_BYTE);
+        assert!(perkiraan_memori_jpeg(2000, 2000, 3, false) < ukuran);
+        // Beyond the area limit the estimate is far over, which is why the area limit exists.
+        assert!(perkiraan_memori_jpeg(4000, 4000, 4, true) > ANGGARAN_DEKODE_BYTE);
+        // And the budget is ENFORCED before the decode: the same real JPEG under a tiny budget.
+        let utuh = jpeg();
+        let info = analisis_jpeg(&utuh).unwrap();
+        assert!(!info.progresif && info.komponen == 3, "{info:?}");
+        assert!(dekode(&utuh, ImageFormat::Jpeg, Some(&info), 1_000_000).is_ok());
+        let e = dekode(&utuh, ImageFormat::Jpeg, Some(&info), 1000)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("terlalu besar"), "{e}");
+        // The same budget bounds PNG through the decoder's own allocation limit.
+        let png = png();
+        assert!(dekode(&png, ImageFormat::Png, None, ANGGARAN_DEKODE_BYTE).is_ok());
+        assert!(dekode(&png, ImageFormat::Png, None, 100).is_err());
+    }
+
+    #[test]
+    fn the_segment_walk_reads_the_frame_header_for_progressive_and_component_count() {
+        // A hand-made frame header is enough for the walk: SOF2, 3 components.
+        let mut j = vec![
+            0xFF, 0xD8, 0xFF, 0xC2, 0x00, 0x11, 8, 0x07, 0xD0, 0x07, 0xD0, 3,
+        ];
+        j.extend_from_slice(&[1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+        j.extend_from_slice(&[0xFF, 0xD9]);
+        let info = analisis_jpeg(&j).unwrap();
+        assert!(info.progresif);
+        assert_eq!(info.komponen, 3);
+        assert_eq!(info.akhir, j.len());
+        // SOF0 is baseline.
+        j[3] = 0xC0;
+        assert!(!analisis_jpeg(&j).unwrap().progresif);
+    }
+
+    #[test]
     fn the_mp4_box_rule_needs_the_whole_pattern_not_just_the_letters() {
         assert!(memuat_kotak_mp4(b"xx\0\0\0\x18ftypmp42"));
         assert!(memuat_kotak_mp4(b"\0\0\0\x1cftypisom"));
@@ -579,18 +765,18 @@ mod tests {
     #[test]
     fn the_end_of_the_first_stream_is_found_by_walking_the_segments() {
         let utuh = jpeg();
-        assert_eq!(jpeg_akhir_aliran(&utuh), Some(utuh.len()));
+        assert_eq!(akhir_aliran(&utuh), Some(utuh.len()));
         let mut dua = utuh.clone();
         dua.extend_from_slice(&utuh);
         assert_eq!(
-            jpeg_akhir_aliran(&dua),
+            akhir_aliran(&dua),
             Some(utuh.len()),
             "the first stream only"
         );
-        assert_eq!(jpeg_akhir_aliran(&[]), None);
-        assert_eq!(jpeg_akhir_aliran(&[0xFF, 0xD8]), None);
-        assert_eq!(jpeg_akhir_aliran(&[0xFF, 0xD8, 0xFF, 0xD9]), Some(4));
-        assert_eq!(jpeg_akhir_aliran(b"GIF89a"), None);
+        assert_eq!(akhir_aliran(&[]), None);
+        assert_eq!(akhir_aliran(&[0xFF, 0xD8]), None);
+        assert_eq!(akhir_aliran(&[0xFF, 0xD8, 0xFF, 0xD9]), Some(4));
+        assert_eq!(akhir_aliran(b"GIF89a"), None);
     }
 
     #[test]
