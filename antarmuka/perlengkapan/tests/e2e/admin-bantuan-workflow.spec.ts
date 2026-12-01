@@ -319,8 +319,9 @@ test.describe('Kebutuhan BMN — buat & laporan', () => {
     await expect(page).toHaveURL(new RegExp(`${BASE}/kebutuhan-bmn/buat$`));
 
     await page.getByPlaceholder('Contoh: Pengajuan Kebutuhan BMN Tahun 2025').fill(nama);
-    await page.locator('input[type="date"]').nth(0).fill('2026-08-01');
-    await page.locator('input[type="date"]').nth(1).fill('2026-12-31');
+    // Date fields are DD/MM/YYYY text fields (`DateInput`), not native date inputs.
+    await page.getByTestId('kebutuhan-tgl-mulai').fill('01/08/2026');
+    await page.getByTestId('kebutuhan-tgl-selesai').fill('31/12/2026');
     await page.getByRole('button', { name: 'Simpan' }).click();
 
     // Post-create redirect exercises the navigate() base fix from the FE audit.

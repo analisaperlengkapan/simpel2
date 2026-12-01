@@ -10,12 +10,13 @@
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::{CARET_LEFT, CARET_RIGHT, MAGNIFYING_GLASS};
 use wasm_bindgen::JsCast;
-use web_sys::{HtmlInputElement, HtmlSelectElement, SubmitEvent};
+use web_sys::{HtmlSelectElement, SubmitEvent};
 
 use crate::api::admin::{
     AuditFacets, AuditFilter, AuditTrailEntry, fetch_audit_facets, fetch_audit_logs,
@@ -162,34 +163,20 @@ pub fn AdminAuditPage() -> impl IntoView {
                         />
                         <label class="flex flex-col gap-1 text-xs">
                             <span class="font-semibold text-slate-300">"Dari tanggal"</span>
-                            <input
-                                type="date"
-                                prop:value=move || date_from.get()
-                                on:input=move |e| {
-                                    let v = e
-                                        .target()
-                                        .and_then(|t| t.dyn_into::<HtmlInputElement>().ok());
-                                    if let Some(inp) = v {
-                                        set_date_from.set(inp.value());
-                                    }
-                                }
-                                class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white"
+                            <DateInput
+                                aria_label="Dari tanggal"
+                                data_testid="audit-dari"
+                                value=move || date_from.get()
+                                on_change=move |v: String| set_date_from.set(v)
                             />
                         </label>
                         <label class="flex flex-col gap-1 text-xs">
                             <span class="font-semibold text-slate-300">"Sampai tanggal"</span>
-                            <input
-                                type="date"
-                                prop:value=move || date_to.get()
-                                on:input=move |e| {
-                                    let v = e
-                                        .target()
-                                        .and_then(|t| t.dyn_into::<HtmlInputElement>().ok());
-                                    if let Some(inp) = v {
-                                        set_date_to.set(inp.value());
-                                    }
-                                }
-                                class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white"
+                            <DateInput
+                                aria_label="Sampai tanggal"
+                                data_testid="audit-sampai"
+                                value=move || date_to.get()
+                                on_change=move |v: String| set_date_to.set(v)
                             />
                         </label>
                         <label class="flex flex-col gap-1 text-xs">

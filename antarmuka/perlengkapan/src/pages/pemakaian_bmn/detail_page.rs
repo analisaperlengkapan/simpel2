@@ -4,11 +4,12 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
+use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
 use phosphor_leptos::{ARROW_LEFT, FILE_PDF, PROHIBIT, REPEAT, WARNING, X};
 use wasm_bindgen::JsCast;
-use web_sys::{Event, HtmlInputElement, HtmlTextAreaElement};
+use web_sys::{Event, HtmlTextAreaElement};
 
 use crate::api::error::AppError;
 use crate::api::pemakaian_bmn::{
@@ -881,22 +882,6 @@ fn RenewModal(
     on_close: impl Fn(web_sys::MouseEvent) + 'static + Copy + Send + Sync,
     on_submit: impl Fn(web_sys::MouseEvent) + 'static + Copy + Send + Sync,
 ) -> impl IntoView {
-    let on_start = move |ev: Event| {
-        if let Some(target) = ev
-            .target()
-            .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
-        {
-            set_start.set(target.value());
-        }
-    };
-    let on_end = move |ev: Event| {
-        if let Some(target) = ev
-            .target()
-            .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
-        {
-            set_end.set(target.value());
-        }
-    };
     let on_keperluan = move |ev: Event| {
         if let Some(target) = ev
             .target()
@@ -928,22 +913,20 @@ fn RenewModal(
                         <span class="text-[0.65rem] uppercase tracking-wide text-slate-400">
                             "Tanggal Mulai"
                         </span>
-                        <input
-                            type="date"
-                            class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100"
-                            on:input=on_start
-                            prop:value=move || start.get()
+                        <DateInput
+                            aria_label="Tanggal Mulai"
+                            value=move || start.get()
+                            on_change=move |v: String| set_start.set(v)
                         />
                     </label>
                     <label class="flex flex-col gap-1">
                         <span class="text-[0.65rem] uppercase tracking-wide text-slate-400">
                             "Tanggal Selesai"
                         </span>
-                        <input
-                            type="date"
-                            class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100"
-                            on:input=on_end
-                            prop:value=move || end.get()
+                        <DateInput
+                            aria_label="Tanggal Selesai"
+                            value=move || end.get()
+                            on_change=move |v: String| set_end.set(v)
                         />
                     </label>
                 </div>

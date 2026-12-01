@@ -165,6 +165,10 @@ pub struct LaporanDaftarPegawai {
     /// diisi pegawai ini tidak ada di sini.
     pub ukuran: Vec<LaporanUkuranPegawai>,
     pub with_hijab: bool,
+    /// Di tahap mana pengajuan satker pegawai ini berada ("Diajukan ke Validator Wilayah",
+    /// "Selesai", …). Laporan memuat satker yang sudah diajukan, bukan hanya yang sudah disetujui
+    /// pusat, jadi pembaca perlu tahu seberapa final isian ini.
+    pub status_satker: String,
 }
 impl LaporanDaftarPegawai {
     pub fn from_row(row: &Row) -> Self {
@@ -181,6 +185,12 @@ impl LaporanDaftarPegawai {
             // Diisi oleh repositori dengan satu kueri untuk seluruh halaman.
             ukuran: Vec::new(),
             with_hijab: row.try_get("with_hijab").unwrap_or(false),
+            status_satker: row
+                .try_get::<_, i32>("satker_aktivitas_id")
+                .ok()
+                .and_then(crate::pakaian_dinas::models::AktivitasStatus::from_i32)
+                .map(|s| s.label().to_string())
+                .unwrap_or_default(),
         }
     }
 }

@@ -50,6 +50,9 @@ async function browserDate(page: Page, plusDays = 0): Promise<string> {
   }, plusDays);
 }
 
+/** The date fields are DD/MM/YYYY text fields (`DateInput`); the helpers here speak ISO. */
+const dmy = (iso: string): string => iso.split('-').reverse().join('/');
+
 test.describe('Admin audit log shows the real trail', () => {
   test.use({ storageState: storageStatePath('admin') });
 
@@ -150,14 +153,14 @@ test.describe('Admin audit log shows the real trail', () => {
 
     // From tomorrow on: nothing has happened yet. (A bare date the server ignores
     // would leave the full list standing here.)
-    await page.getByLabel('Dari tanggal').fill(tomorrow);
+    await page.getByTestId('audit-dari').fill(dmy(tomorrow));
     await page.getByRole('button', { name: 'Terapkan' }).click();
     await expect(total(page)).toHaveText('0', { timeout: 20000 });
     await expect(page.getByText('Tidak ada aktivitas')).toBeVisible();
 
     // Today only: our event is inside the whole-day window.
-    await page.getByLabel('Dari tanggal').fill(today);
-    await page.getByLabel('Sampai tanggal').fill(today);
+    await page.getByTestId('audit-dari').fill(dmy(today));
+    await page.getByTestId('audit-sampai').fill(dmy(today));
     await page.getByPlaceholder(/ringkasan/i).fill(subject);
     await page.getByRole('button', { name: 'Terapkan' }).click();
     await expect(

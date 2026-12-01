@@ -5,22 +5,44 @@ use crate::shared::satker_scope::SatkerScope;
 use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
-/// Every laporan query counts ONLY satker whose submission reached `Selesai`.
-///
-/// This is deliberate — a recap is a procurement figure, and counting sizes a
-/// wilayah validator has not yet accepted would order uniforms against numbers
-/// still being revised. But it was written as a bare `1008` in six separate
-/// query strings with nothing naming it — four here and two more in
-/// `pengajuan.rs`, which is where the campaign list computes the very counts
-/// the page now shows — and its effect is invisible from the
-/// outside: mid-campaign the report simply comes back small, or empty, and a
-/// recap covering 3 of 238 satker renders exactly like a complete one.
-///
-/// So the number is named here, and the page states its coverage — the
-/// campaign list already carries `satker_selesai` and `total_satker`, computed
-/// with this same predicate, and the report page had them in hand all along
-/// without ever showing them.
+/// Satker whose submission has reached `Selesai`: approved by the Validator Pusat, the end of
+/// the chain. The campaign list reports how many satker are there (`satker_selesai`) next to how
+/// many have submitted (`satker_diajukan`), so the page can say how final the numbers are.
 pub(crate) const AKTIVITAS_SELESAI: i32 = AktivitasStatus::Selesai as i32;
+
+/// The participation statuses a laporan counts: a satker whose operator has SUBMITTED its sizes
+/// and whose submission still stands — waiting at a validator or already approved.
+///
+/// Every laporan query used to count only `Selesai`. That was a deliberate guard (a recap is a
+/// procurement figure; sizes still being revised should not be ordered against), but it hid
+/// everything until the very last approval: for most of a campaign's life the recap and the
+/// employee list came back small or empty, and the people whose job is to read them could not see
+/// the data they had asked the satker to enter. The rule is now: **submitted counts**. Two
+/// things keep the old guard's intent:
+///
+/// * what is NOT counted is what is still in flux — `Input` (not submitted yet), the three
+///   `Revisi*` states and `Ditolak` (a validator sent it back, so the operator is changing it);
+/// * the page says how final the figures are — the campaign carries `satker_diajukan` and
+///   `satker_selesai` out of `total_satker`, and every employee row carries its satker's status.
+pub(crate) const AKTIVITAS_DIAJUKAN: [i32; 5] = [
+    AktivitasStatus::SubmitToValidator as i32,
+    AktivitasStatus::SubmitToValidatorWilayah as i32,
+    AktivitasStatus::SubmitToPusat as i32,
+    AktivitasStatus::SubmitToPusatFromWilayah as i32,
+    AktivitasStatus::Selesai as i32,
+];
+
+/// [`AKTIVITAS_DIAJUKAN`] as the inside of an SQL `IN (…)` list. The values are integer constants
+/// from [`AktivitasStatus`], never request input, so interpolating them is not an injection
+/// surface; they are interpolated rather than bound because the same list is spelled in several
+/// query strings, each with its own parameter numbering.
+pub(crate) fn aktivitas_diajukan_sql() -> String {
+    AKTIVITAS_DIAJUKAN
+        .iter()
+        .map(i32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// MySIMKARI code of the Kejaksaan Agung, the heading of a national report.
 const PUSAT_SATKER_CODE: &str = "0100000";
@@ -153,6 +175,7 @@ impl PakaianDinasRepository {
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
 
+        let diajukan = aktivitas_diajukan_sql();
         let mut query = format!(
             r#"
             SELECT
@@ -167,7 +190,7 @@ impl PakaianDinasRepository {
             JOIN perlengkapan.pengajuan_pakaian_dinas_satker ps ON psp.pengajuan_satker_id = ps.id
             JOIN perlengkapan.pengajuan_pakaian_dinas_pakaian pp ON pu.pakaian_id = pp.id
             WHERE ps.pengajuan_id = $1
-              AND ps.aktivitas_id = {AKTIVITAS_SELESAI}
+              AND ps.aktivitas_id IN ({diajukan})
               AND pp.spesifikasi_ukuran_group IN ({GRUP_PILIHAN})
         "#
         );
@@ -210,8 +233,9 @@ impl PakaianDinasRepository {
         let offset = (page - 1) * per_page;
 
         // Build dynamic filter with parameter binding
+        let diajukan = aktivitas_diajukan_sql();
         let mut where_clause =
-            format!("WHERE ps.pengajuan_id = $1 AND ps.aktivitas_id = {AKTIVITAS_SELESAI}");
+            format!("WHERE ps.pengajuan_id = $1 AND ps.aktivitas_id IN ({diajukan})");
         let mut params: Vec<Box<dyn ToSql + Sync + Send>> = vec![Box::new(pengajuan_id)];
         let built = push_laporan_filters(
             &mut where_clause,
@@ -252,7 +276,8 @@ impl PakaianDinasRepository {
             SELECT
                 psp.id AS pegawai_row_id,
                 psp.nip, psp.nama, s.nama_satker as satker_nama, psp.jabatan, psp.pangkat,
-                psp.jenis_kelamin, psp.gol_kd, psp.jenis, psp.eselon, psp.with_hijab
+                psp.jenis_kelamin, psp.gol_kd, psp.jenis, psp.eselon, psp.with_hijab,
+                ps.aktivitas_id AS satker_aktivitas_id
             FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai psp
             JOIN perlengkapan.pengajuan_pakaian_dinas_satker ps ON psp.pengajuan_satker_id = ps.id
             LEFT JOIN integrasi.mysimkari_satker s ON ps.satker_id = s.kode_satker
@@ -580,8 +605,9 @@ impl PakaianDinasRepository {
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
 
+        let diajukan = aktivitas_diajukan_sql();
         let mut where_clause =
-            format!("WHERE ps.pengajuan_id = $1 AND ps.aktivitas_id = {AKTIVITAS_SELESAI}");
+            format!("WHERE ps.pengajuan_id = $1 AND ps.aktivitas_id IN ({diajukan})");
         let mut params: Vec<Box<dyn ToSql + Sync + Send>> = vec![Box::new(pengajuan_id)];
         let built = push_laporan_filters(
             &mut where_clause,
@@ -654,6 +680,7 @@ impl PakaianDinasRepository {
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
 
+        let diajukan = aktivitas_diajukan_sql();
         let mut query = format!(
             r#"
             SELECT
@@ -669,7 +696,7 @@ impl PakaianDinasRepository {
             LEFT JOIN integrasi.mysimkari_satker s ON ps.satker_id = s.kode_satker
             JOIN perlengkapan.pengajuan_pakaian_dinas_pakaian pp ON pu.pakaian_id = pp.id
             WHERE ps.pengajuan_id = $1
-              AND ps.aktivitas_id = {AKTIVITAS_SELESAI}
+              AND ps.aktivitas_id IN ({diajukan})
               AND pp.spesifikasi_ukuran_group IN ({GRUP_PILIHAN})
         "#
         );

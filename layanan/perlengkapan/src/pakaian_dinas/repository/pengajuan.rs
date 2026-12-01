@@ -1,5 +1,5 @@
 use super::PakaianDinasRepository;
-use super::laporan::AKTIVITAS_SELESAI;
+use super::laporan::{AKTIVITAS_SELESAI, aktivitas_diajukan_sql};
 use crate::pakaian_dinas::models::*;
 use crate::pakaian_dinas::scope::campaign_visibility_condition;
 use crate::shared::error::{AppError, AppResult, bad_request};
@@ -67,13 +67,16 @@ impl PakaianDinasRepository {
         let limit_idx = params.len();
         params.push(Box::new(offset as i64));
         let offset_idx = params.len();
+        let diajukan = aktivitas_diajukan_sql();
         let data_sql = format!(
             r#"
             SELECT p.*, j.nama as jenis_pakaian_nama,
                    COALESCE(a.deskripsi, a.nama) as aktivitas_label,
                    (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker pt WHERE pt.pengajuan_id = p.id) as total_satker,
                    (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
-                    WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id = {AKTIVITAS_SELESAI}) as satker_selesai
+                    WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id = {AKTIVITAS_SELESAI}) as satker_selesai,
+                   (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
+                    WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id IN ({diajukan})) as satker_diajukan
             FROM perlengkapan.pengajuan_pakaian_dinas p
             LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON p.jenis_pakaian_dinas_id = j.id
             LEFT JOIN perlengkapan.ms_aktivitas_bmn a ON p.aktivitas_id = a.kode
@@ -138,13 +141,16 @@ impl PakaianDinasRepository {
         // `format!`, not a bare `r#"..."#`: a raw literal handed straight to
         // `query_opt` keeps `{AKTIVITAS_SELESAI}` as literal characters, which
         // compiles clean and then fails in Postgres at request time.
+        let diajukan = aktivitas_diajukan_sql();
         let sql = format!(
             r#"
                 SELECT p.*, j.nama as jenis_pakaian_nama,
                        COALESCE(a.deskripsi, a.nama) as aktivitas_label,
                        (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker pt WHERE pt.pengajuan_id = p.id) as total_satker,
                        (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
-                        WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id = {AKTIVITAS_SELESAI}) as satker_selesai
+                        WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id = {AKTIVITAS_SELESAI}) as satker_selesai,
+                       (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
+                        WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id IN ({diajukan})) as satker_diajukan
                 FROM perlengkapan.pengajuan_pakaian_dinas p
                 LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON p.jenis_pakaian_dinas_id = j.id
                 LEFT JOIN perlengkapan.ms_aktivitas_bmn a ON p.aktivitas_id = a.kode

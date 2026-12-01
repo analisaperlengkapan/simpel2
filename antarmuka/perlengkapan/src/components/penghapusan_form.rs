@@ -10,6 +10,7 @@ use leptos::task::spawn_local;
 use leptos_meta::Title;
 use leptos_router::hooks::use_navigate;
 use lib_perlengkapan::utils::format_rupiah;
+use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::{use_form, use_toast::use_toast};
 use phosphor_leptos::{FLOPPY_DISK, SPINNER, X};
@@ -304,13 +305,11 @@ pub fn PenghapusanForm() -> impl IntoView {
                         <label class="block text-sm font-medium text-slate-200 mb-1" for="tanggal">
                             "Tanggal Penghapusan"
                         </label>
-                        <input
+                        <DateInput
                             id="tanggal"
-                            type="date"
-                            class="w-full px-4 py-2 rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
-                            prop:value=move || form.get().tanggal.clone()
-                            on:input=move |ev| form.update(|f| f.tanggal = event_target_value(&ev))
-                            required
+                            required=true
+                            value=move || form.get().tanggal.clone()
+                            on_change=move |v: String| form.update(|f| f.tanggal = v)
                         />
                     </div>
                     <div>

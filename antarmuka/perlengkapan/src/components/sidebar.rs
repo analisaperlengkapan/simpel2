@@ -15,6 +15,7 @@ use crate::components::session_authz::use_authz;
 use crate::{navigation, routes};
 use leptos::prelude::*;
 use leptos_router::components::A;
+use leptos_router::hooks::use_location;
 use lib_core::authz::Capability;
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use phosphor_leptos::CARET_RIGHT;
@@ -36,21 +37,55 @@ fn SectionHeader(label: &'static str) -> impl IntoView {
 // Helper: single nav link
 // ══════════════════════════════════════════════════════════════════════
 
+/// Does `path` belong to the menu entry at `href`? The entry's own page and everything below it:
+/// `/pakaian-dinas/pengajuan/<id>/satker` is part of "Pengajuan". A bare prefix test would also
+/// claim `/pakaian-dinas/pengajuan-lama`, so the next character must be a `/`.
+fn belongs_to(path: &str, href: &str) -> bool {
+    let path = path.trim_end_matches('/');
+    path == href
+        || path
+            .strip_prefix(href)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// The entry of `items` that `path` is on, if any. The LONGEST matching `href` wins, so
+/// `/kebutuhan-bmn/laporan` marks "Laporan" and not also "Daftar" (`/kebutuhan-bmn`).
+fn active_item(path: &str, items: &'static [navigation::NavItem]) -> Option<&'static str> {
+    items
+        .iter()
+        .filter(|item| belongs_to(path, item.href))
+        .max_by_key(|item| item.href.len())
+        .map(|item| item.href)
+}
+
 #[component]
 fn NavLink(
     href: &'static str,
     icon: &'static str,
     label: &'static str,
     #[prop(default = false)] gold: bool,
+    /// Whether this entry is the page being shown. Drives the highlight.
+    #[prop(into, default = Signal::stored(false))]
+    active: Signal<bool>,
 ) -> impl IntoView {
     let icon_color = if gold { "#d4a843" } else { "#64748b" };
     view! {
         <A
             href=href
-            attr:style=format!(
-                "display: flex; align-items: center; gap: 10px; padding: 8px 18px; text-decoration: none; font-size: 0.8rem; color: #94a3b8; transition: all 0.15s; border-left: 2px solid transparent;",
-            )
-            attr:class="hover:bg-white/[0.04] hover:text-white hover:border-l-gold-400"
+            attr:style=move || {
+                // Inline, not utility classes: the base style is inline too, and an inline
+                // declaration beats any class, so a `hover:`/`text-white` class could not
+                // restyle it.
+                let (color, border, background) = if active.get() {
+                    ("#ffffff", "#d4a843", "rgba(255,255,255,0.06)")
+                } else {
+                    ("#94a3b8", "transparent", "transparent")
+                };
+                format!(
+                    "display: flex; align-items: center; gap: 10px; padding: 8px 18px; text-decoration: none; font-size: 0.8rem; color: {color}; background: {background}; transition: all 0.15s; border-left: 2px solid {border};",
+                )
+            }
+            attr:class="hover:bg-white/[0.04] hover:text-white"
         >
             <span style=format!(
                 "color: {}; width: 18px; display: inline-flex; justify-content: center;",
@@ -69,7 +104,20 @@ fn NavLink(
 
 #[component]
 fn NavSection(group: navigation::NavGroup) -> impl IntoView {
-    let is_open = RwSignal::new(false);
+    let location = use_location();
+    // Which entry of this group the current page is, if any. A `Memo`, so what follows runs when
+    // the page moves to another entry, not on every navigation inside the same one.
+    let active = Memo::new(move |_| active_item(&location.pathname.get(), group.items));
+    // The group holding the page being shown starts open: a reload, or a link from another app,
+    // would otherwise land on a fully collapsed menu with no hint of where the page lives.
+    let is_open = RwSignal::new(active.get_untracked().is_some());
+    // Moving INTO this group (from a link in the page, the browser's back button, a notification)
+    // opens it too. Closing it by hand sticks until the page moves to another entry.
+    Effect::new(move |_| {
+        if active.get().is_some() {
+            is_open.set(true);
+        }
+    });
 
     view! {
         <div>
@@ -105,7 +153,14 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
                         .items
                         .iter()
                         .map(|item| {
-                            view! { <NavLink href=item.href icon=item.icon label=item.label /> }
+                            view! {
+                                <NavLink
+                                    href=item.href
+                                    icon=item.icon
+                                    label=item.label
+                                    active=Signal::derive(move || active.get() == Some(item.href))
+                                />
+                            }
                         })
                         .collect_view()}
                 </div>
@@ -120,6 +175,7 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
 
 #[component]
 pub fn Sidebar(sidebar_open: RwSignal<bool>) -> impl IntoView {
+    let location = use_location();
     view! {
         <div
             class=move || {
@@ -162,6 +218,9 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>) -> impl IntoView {
                         icon=navigation::DASHBOARD_ITEM.icon
                         label=navigation::DASHBOARD_ITEM.label
                         gold=true
+                        active=Signal::derive(move || {
+                            belongs_to(&location.pathname.get(), navigation::DASHBOARD_ITEM.href)
+                        })
                     />
                 </div>
 
@@ -211,5 +270,51 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>) -> impl IntoView {
                 "v" {crate::APP_VERSION}
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ITEMS: &[navigation::NavItem] = &[
+        navigation::NavItem {
+            href: "/perlengkapan/simpel/kebutuhan-bmn",
+            icon: "",
+            label: "Daftar",
+        },
+        navigation::NavItem {
+            href: "/perlengkapan/simpel/kebutuhan-bmn/laporan",
+            icon: "",
+            label: "Laporan",
+        },
+    ];
+
+    #[test]
+    fn a_page_belongs_to_its_entry_and_to_what_is_below_it() {
+        let h = "/perlengkapan/simpel/pakaian-dinas/pengajuan";
+        assert!(belongs_to(h, h));
+        assert!(belongs_to(&format!("{h}/"), h));
+        assert!(belongs_to(&format!("{h}/4f28/satker/0200010/isi"), h));
+    }
+
+    #[test]
+    fn a_name_that_only_starts_like_the_entry_is_not_below_it() {
+        let h = "/perlengkapan/simpel/pakaian-dinas/pengajuan";
+        assert!(!belongs_to(&format!("{h}-lama"), h));
+        assert!(!belongs_to("/perlengkapan/simpel/pakaian-dinas", h));
+    }
+
+    #[test]
+    fn the_longest_matching_entry_is_the_active_one() {
+        assert_eq!(
+            active_item("/perlengkapan/simpel/kebutuhan-bmn/laporan", ITEMS),
+            Some("/perlengkapan/simpel/kebutuhan-bmn/laporan")
+        );
+        assert_eq!(
+            active_item("/perlengkapan/simpel/kebutuhan-bmn/abc-123", ITEMS),
+            Some("/perlengkapan/simpel/kebutuhan-bmn")
+        );
+        assert_eq!(active_item("/perlengkapan/simpel/dashboard", ITEMS), None);
     }
 }

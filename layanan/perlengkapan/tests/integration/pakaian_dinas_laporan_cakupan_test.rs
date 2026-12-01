@@ -1,22 +1,23 @@
 //! The laporan's status filter, asserted as a filter — and as valid SQL.
 //!
-//! Every laporan query counts only satker whose participation reached
-//! `Selesai` (1008). That is deliberate: a recap is a procurement figure, and
-//! sizes a wilayah validator has not accepted yet should not be ordered
-//! against. But it was four bare `1008` literals in four query strings with
-//! nothing naming them, and its effect is invisible from outside — mid-campaign
-//! the report simply comes back small, and a recap covering 3 of 238 satker
-//! renders exactly like a complete one.
+//! Every laporan query counts the satker that have SUBMITTED their sizes and whose submission
+//! stands: `SubmitToValidator` (1001), `SubmitToValidatorWilayah` (1012), `SubmitToPusat` (1004),
+//! `SubmitToPusatFromWilayah` (1010) and `Selesai` (1008). It used to count `Selesai` alone, so
+//! until the very last approval the recap and the employee list were empty and the people who read
+//! them could not see what the satker had entered. What stays OUT is what is still in flux:
+//! `Input` (1000, not submitted), the `Revisi*` states (1003/1005/1007) and `Ditolak` (1006), which
+//! a validator sent back for the operator to change.
 //!
-//! Two things are asserted here, and neither is the SQL text:
+//! Three things are asserted here, and none is the SQL text:
 //!
-//! 1. **The filter's effect.** A satker at `SubmitToPusat` (1004) is absent
-//!    from the recap and a satker at `Selesai` (1008) is present. Asserting
-//!    only the second passes just as well with no filter at all.
-//! 2. **The query still parses.** Naming the constant meant interpolating it,
-//!    and the two raw blocks were `r#"…"#.to_string()` — where `{CONST}` is
-//!    literal text, not a value. Postgres rejects that at RUNTIME; `cargo
-//!    check` is perfectly happy. A 200 with rows is the only proof.
+//! 1. **The filter's effect, in both directions.** Every submitted status is present and every
+//!    in-flux status is absent. Asserting only one side passes just as well with no filter at all
+//!    or with a filter that matches everything.
+//! 2. **The query still parses.** The list is interpolated into the SQL, and several blocks are raw
+//!    `r#"…"#` strings where a `{name}` is literal text, not a value. Postgres rejects that at
+//!    RUNTIME; `cargo check` is perfectly happy. A 200 with rows is the only proof.
+//! 3. **The page can tell how final the numbers are.** The campaign carries `satker_diajukan` and
+//!    `satker_selesai` out of `total_satker`, and each employee row names its satker's stage.
 
 use crate::common::{setup_test_app, teardown_test_db};
 use axum_test::TestServer;
@@ -79,15 +80,63 @@ async fn post(
     req.await
 }
 
-/// One campaign, two participating satker at DIFFERENT workflow stages, each
-/// with one employee carrying one recorded size. The smallest shape in which
-/// "counts only Selesai" and "counts everything" give different answers.
+/// One campaign, two participating satker at DIFFERENT workflow stages — one approved (`Selesai`),
+/// one still being filled in (`Input`) — each with one employee carrying one recorded size. The
+/// smallest shape in which "counts what was submitted" and "counts everything" give different
+/// answers.
 pub(crate) struct Fixture {
     pub(crate) pengajuan_id: Uuid,
 }
 
 pub(crate) const SATKER_SELESAI: &str = "SKR001";
+/// Still at `Input`: not submitted, so not in any report.
 pub(crate) const SATKER_BELUM: &str = "SKR002";
+
+/// One participating satker at `aktivitas`, with one employee carrying one recorded size.
+pub(crate) async fn tambah_satker(
+    client: &deadpool_postgres::Object,
+    pengajuan_id: Uuid,
+    pakaian_id: Uuid,
+    satker: &str,
+    aktivitas: i32,
+    nip: &str,
+) {
+    let row_id = Uuid::new_v4();
+    client
+        .execute(
+            "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker \
+             (id, pengajuan_id, satker_id, aktivitas_id, created_by) \
+             VALUES ($1, $2, $3, $4, $5)",
+            &[
+                &row_id,
+                &pengajuan_id,
+                &satker,
+                &aktivitas,
+                &Uuid::parse_str(PUSAT).unwrap(),
+            ],
+        )
+        .await
+        .expect("seed participation row");
+    let pegawai_id: Uuid = client
+        .query_one(
+            "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai \
+             (pengajuan_satker_id, nip, nama, jenis_kelamin) \
+             VALUES ($1, $2, $3, 'L') RETURNING id",
+            &[&row_id, &nip, &format!("Pegawai {satker}")],
+        )
+        .await
+        .expect("seed participation employee")
+        .get("id");
+    client
+        .execute(
+            "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran \
+             (pengajuan_satker_id, pegawai_id, pakaian_id, ukuran) \
+             VALUES ($1, $2, $3, 'L')",
+            &[&row_id, &pegawai_id, &pakaian_id],
+        )
+        .await
+        .expect("seed recorded size");
+}
 
 pub(crate) async fn seed(
     server: &TestServer,
@@ -155,50 +204,16 @@ pub(crate) async fn seed(
     // Everything under test below is the production read path.
     for (satker, aktivitas, nip) in [
         (SATKER_SELESAI, 1008_i32, "198001010000000001"),
-        (SATKER_BELUM, 1004_i32, "198001010000000002"),
+        (SATKER_BELUM, 1000_i32, "198001010000000002"),
     ] {
-        let row_id = Uuid::new_v4();
-        client
-            .execute(
-                "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker \
-                 (id, pengajuan_id, satker_id, aktivitas_id, created_by) \
-                 VALUES ($1, $2, $3, $4, $5)",
-                &[
-                    &row_id,
-                    &pengajuan_id,
-                    &satker,
-                    &aktivitas,
-                    &Uuid::parse_str(PUSAT).unwrap(),
-                ],
-            )
-            .await
-            .expect("seed participation row");
-        let pegawai_id: Uuid = client
-            .query_one(
-                "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai \
-                 (pengajuan_satker_id, nip, nama, jenis_kelamin) \
-                 VALUES ($1, $2, $3, 'L') RETURNING id",
-                &[&row_id, &nip, &format!("Pegawai {satker}")],
-            )
-            .await
-            .expect("seed participation employee")
-            .get("id");
-        client
-            .execute(
-                "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran \
-                 (pengajuan_satker_id, pegawai_id, pakaian_id, ukuran) \
-                 VALUES ($1, $2, $3, 'L')",
-                &[&row_id, &pegawai_id, &pakaian_id],
-            )
-            .await
-            .expect("seed recorded size");
+        tambah_satker(&client, pengajuan_id, pakaian_id, satker, aktivitas, nip).await;
     }
 
     Fixture { pengajuan_id }
 }
 
 #[tokio::test]
-async fn the_recap_counts_finished_satker_and_not_the_unfinished_one() {
+async fn the_recap_counts_the_finished_satker_and_not_the_one_still_at_input() {
     let (app, db, db_name) = setup_test_app().await;
     let server = TestServer::new(app);
     let f = seed(&server, &db).await;
@@ -213,9 +228,9 @@ async fn the_recap_counts_finished_satker_and_not_the_unfinished_one() {
         PUSAT,
     )
     .await;
-    // A 200 here is itself the proof that the interpolated constant produced a
-    // NUMBER and not the literal text `{AKTIVITAS_SELESAI}`, which Postgres
-    // would reject as a syntax error long after `cargo check` was satisfied.
+    // A 200 here is itself the proof that the interpolated list produced NUMBERS and not the
+    // literal text `{diajukan}`, which Postgres would reject as a syntax error long after
+    // `cargo check` was satisfied.
     assert_eq!(res.status_code(), 200, "rekap: {:?}", res.text());
 
     let body = res.json::<serde_json::Value>();
@@ -225,19 +240,19 @@ async fn the_recap_counts_finished_satker_and_not_the_unfinished_one() {
         .map(|r| r["jumlah_total"].as_i64().unwrap_or(0))
         .sum();
 
-    // Two employees have a recorded size; only one of them belongs to a satker
-    // that reached Selesai. Counting both would mean the status filter is dead;
-    // counting neither would mean the query matches nothing at all.
+    // Two employees have a recorded size; only one of them belongs to a satker that submitted.
+    // Counting both would mean the status filter is dead; counting neither would mean the
+    // query matches nothing at all.
     assert_eq!(
         total, 1,
-        "recap must count only the Selesai satker's employee: {body:?}"
+        "recap must count only the submitted satker's employee: {body:?}"
     );
 
     teardown_test_db(&db_name).await;
 }
 
 #[tokio::test]
-async fn the_employee_list_answers_and_excludes_the_unfinished_satker() {
+async fn the_employee_list_answers_and_excludes_the_satker_still_at_input() {
     let (app, db, db_name) = setup_test_app().await;
     let server = TestServer::new(app);
     let f = seed(&server, &db).await;
@@ -259,17 +274,169 @@ async fn the_employee_list_answers_and_excludes_the_unfinished_satker() {
     assert_eq!(
         rows.len(),
         1,
-        "only the Selesai satker's employee: {body:?}"
+        "only the submitted satker's employee: {body:?}"
     );
     let text = body.to_string();
     assert!(
         text.contains(SATKER_SELESAI),
-        "the finished satker must be present: {body:?}"
+        "the submitted satker must be present: {body:?}"
     );
     assert!(
         !text.contains(SATKER_BELUM),
-        "the unfinished satker must not appear: {body:?}"
+        "the satker still at Input must not appear: {body:?}"
     );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// Every status in the chain from "handed in" to "approved", with the label the page shows.
+const DIAJUKAN: [(&str, i32, &str); 4] = [
+    ("SKR101", 1001, "Diajukan ke Validator"),
+    ("SKR102", 1012, "Diajukan ke Validator Wilayah"),
+    ("SKR103", 1004, "Diajukan ke Pusat"),
+    ("SKR104", 1010, "Diajukan ke Pusat dari Wilayah"),
+];
+
+/// Everything that is NOT in a report: sent back for revision, or rejected. (`Input` is the
+/// fixture's own `SATKER_BELUM`.)
+const BERUBAH: [(&str, i32); 4] = [
+    ("SKR201", 1003),
+    ("SKR202", 1005),
+    ("SKR203", 1006),
+    ("SKR204", 1007),
+];
+
+/// Adds the extra satker above to the shared fixture and returns its campaign.
+async fn seed_semua_tahap(
+    server: &TestServer,
+    db: &layanan_perlengkapan::shared::db::Database,
+) -> Fixture {
+    let f = seed(server, db).await;
+    let client = db.pool().get().await.unwrap();
+    let pakaian_id: Uuid = client
+        .query_one(
+            "SELECT id FROM perlengkapan.pengajuan_pakaian_dinas_pakaian WHERE pengajuan_id = $1",
+            &[&f.pengajuan_id],
+        )
+        .await
+        .expect("the campaign must carry its clothing item")
+        .get("id");
+    let mut n = 10_u32;
+    for (satker, aktivitas, _) in DIAJUKAN {
+        n += 1;
+        tambah_satker(
+            &client,
+            f.pengajuan_id,
+            pakaian_id,
+            satker,
+            aktivitas,
+            &format!("19800101000000{n:04}"),
+        )
+        .await;
+    }
+    for (satker, aktivitas) in BERUBAH {
+        n += 1;
+        tambah_satker(
+            &client,
+            f.pengajuan_id,
+            pakaian_id,
+            satker,
+            aktivitas,
+            &format!("19800101000000{n:04}"),
+        )
+        .await;
+    }
+    f
+}
+
+#[tokio::test]
+async fn a_report_counts_every_submitted_satker_and_nothing_still_in_flux() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let f = seed_semua_tahap(&server, &db).await;
+
+    // Recap: the approved satker plus the four submitted ones, one employee with one size each.
+    let res = get(
+        &server,
+        &format!(
+            "/pakaian-dinas/laporan/rekap-ukuran?pengajuan_id={}",
+            f.pengajuan_id
+        ),
+        "validator_pusat",
+        PUSAT,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "rekap: {:?}", res.text());
+    let body = res.json::<serde_json::Value>();
+    let total: i64 = body["data"]
+        .as_array()
+        .expect("data must be an array")
+        .iter()
+        .map(|r| r["jumlah_total"].as_i64().unwrap_or(0))
+        .sum();
+    assert_eq!(
+        total, 5,
+        "1 approved + 4 submitted; Input and the Revisi/Ditolak satker stay out: {body:?}"
+    );
+
+    // Employee list: the same five people, each carrying the stage of their satker.
+    let res = get(
+        &server,
+        &format!(
+            "/pakaian-dinas/laporan/daftar-pegawai?pengajuan_id={}&page=1&per_page=50",
+            f.pengajuan_id
+        ),
+        "validator_pusat",
+        PUSAT,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "daftar: {:?}", res.text());
+    let body = res.json::<serde_json::Value>();
+    let rows = body["data"].as_array().expect("data must be an array");
+    assert_eq!(rows.len(), 5, "{body:?}");
+    let stage_of = |satker: &str| -> String {
+        rows.iter()
+            .find(|r| r["nama"].as_str() == Some(&format!("Pegawai {satker}")))
+            .unwrap_or_else(|| panic!("{satker} must be listed: {body:?}"))["status_satker"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(stage_of(SATKER_SELESAI), "Selesai");
+    for (satker, _, label) in DIAJUKAN {
+        assert_eq!(stage_of(satker), label, "{satker}");
+    }
+    let text = body.to_string();
+    for absent in std::iter::once(SATKER_BELUM).chain(BERUBAH.iter().map(|(s, _)| *s)) {
+        assert!(
+            !text.contains(&format!("Pegawai {absent}")),
+            "{absent} is still in flux and must not be reported: {body:?}"
+        );
+    }
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn the_campaign_states_how_many_satker_submitted_and_how_many_are_approved() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let f = seed_semua_tahap(&server, &db).await;
+
+    let res = get(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{}", f.pengajuan_id),
+        "validator_pusat",
+        PUSAT,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "pengajuan: {:?}", res.text());
+    let body = res.json::<serde_json::Value>();
+    let d = &body["data"];
+    // 2 (fixture) + 4 submitted + 4 in flux participate; 1 + 4 have submitted; 1 is approved.
+    assert_eq!(d["total_satker"].as_i64(), Some(10), "{body:?}");
+    assert_eq!(d["satker_diajukan"].as_i64(), Some(5), "{body:?}");
+    assert_eq!(d["satker_selesai"].as_i64(), Some(1), "{body:?}");
 
     teardown_test_db(&db_name).await;
 }
