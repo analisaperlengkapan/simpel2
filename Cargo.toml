@@ -358,7 +358,10 @@ printpdf = { version = "0.12", features = ["jpeg", "png"] }
 # Decodes an uploaded reference picture to prove it can be shown: a truncated or corrupt file is
 # refused before it replaces a working one. Already in the lockfile through printpdf; only the two
 # formats the upload policy allows are enabled here.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = [
+  "png",
+  "jpeg",
+] }
 
 # Additional utilities
 captcha = "1.0.0"
