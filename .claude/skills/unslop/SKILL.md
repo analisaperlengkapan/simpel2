@@ -48,7 +48,7 @@ If a screen is already good, say so and stop; never change a good screen just to
 2. **Audit** with `references/signs.md` and `references/simpel.md`. One line per sign, with where it lives.
 3. **Fix** — in the order of the nine passes, finishing one pass across the screen before the next. Spacing first (everything reads differently once the rhythm is right); copy before type and layout (a headline's length decides its size); motion last.
 4. **Check** the checklist at the end, then take the **after** screenshots (same page, same viewport, same data) and **look at them**. A screenshot that was taken but not read proves nothing. Keyboard: Tab through the change, Esc closes what opened.
-5. **Report** to the user: before/after screenshots (project rule for every FE change), what the audit found, what changed per pass, what was left alone and why.
+5. **Report** to the user: the screenshots (project rule for every FE change) — before and after for a changed screen, the after plus its neighbouring baseline for a new one — what the audit found, what changed per pass, what was left alone and why.
 
 ## 1. Spacing
 

@@ -36,7 +36,7 @@ Each of these passed `cargo check`, clippy and a green e2e run, and was found by
 1. Build locally (`trunk build`, strip the wasm with `wasm-opt --strip-debug` if the dev build is too large to serve) or use the staging release candidate; log in with a seeded per-role user (`tests/fixtures/e2e/*.sql`).
 2. Playwright: set `auth_token`/`refresh_token` in localStorage, open the page, wait for network idle plus a second, take the screenshot at 1280×720 and 390×844; for a floating element also measure its bounding box.
 3. Open the images. Read them as a person would: contrast, alignment, clipped text, raw values, empty panels.
-4. Keep the pair (before, after) with the same page, viewport and data for the report.
+4. Keep the pair (before, after) with the same page, viewport and data for the report. A brand-new screen has no "before": keep the "after" and the neighbouring screen it is modelled on, at the same viewport.
 
 ---
 
