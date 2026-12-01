@@ -868,6 +868,9 @@ portal:
     imgSrc:
       - "'self'"
       - "data:"
+      # Gambar referensi pakaian dinas diambil dengan token pengguna (API tidak publik) lalu
+      # ditampilkan dari URL objek. Tanpa `blob:` peramban menolaknya tanpa pesan apa pun.
+      - "blob:"
       - "https://media-mysimkari.kejaksaan.go.id"
     connectSrc:
       - "'self'"

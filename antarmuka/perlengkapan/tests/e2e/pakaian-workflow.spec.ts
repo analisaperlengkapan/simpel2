@@ -1974,6 +1974,19 @@ async function gambarBerukuran(img: import("@playwright/test").Locator): Promise
   return img.evaluate((el: HTMLImageElement) => el.naturalWidth);
 }
 
+// `<img>` yang sudah ada di halaman belum tentu sudah dimuat (kotaknya terlihat sejak dipasang),
+// dan yang ditolak CSP juga "terlihat": hanya `naturalWidth` yang membedakan. Gambar referensi
+// disajikan dari URL blob:, jadi `img-src` harus memuat `blob:` — ini menunggu dekodenya, dan
+// bila tak kunjung terdekode pesannya menunjuk ke sana.
+async function tungguTerdekode(img: import("@playwright/test").Locator): Promise<void> {
+  await expect
+    .poll(() => gambarBerukuran(img), {
+      message: "the browser decoded the picture (a blob: image refused by the CSP stays at 0)",
+      timeout: 15000,
+    })
+    .toBeGreaterThan(0);
+}
+
 test.describe("Gambar referensi — validator pusat mengatur, semua peran melihat", () => {
   test.use({ storageState: storageStatePath("validator_pusat") });
 
@@ -2001,7 +2014,7 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
       await baris.getByTestId("gambar-berkas").setInputFiles({ name: "pdh.png", mimeType: "image/png", buffer: PNG_A });
       const img = baris.getByTestId("gambar-referensi");
       await expect(img).toBeVisible({ timeout: 20000 });
-      expect(await gambarBerukuran(img), "the browser decoded it").toBeGreaterThan(0);
+      await tungguTerdekode(img);
       const tersimpan = await request.get(jalan, { headers: auth });
       expect(tersimpan.status()).toBe(200);
       expect(tersimpan.headers()["content-type"]).toBe("image/png");
@@ -2051,7 +2064,7 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
           .first();
         const imgOperator = barisOperator.getByTestId("gambar-referensi");
         await expect(imgOperator).toBeVisible({ timeout: 20000 });
-        expect(await gambarBerukuran(imgOperator)).toBeGreaterThan(0);
+        await tungguTerdekode(imgOperator);
         await expect(barisOperator.getByTestId("gambar-pilih")).toHaveCount(0);
         await expect(barisOperator.getByTestId("gambar-hapus")).toHaveCount(0);
       } finally {
@@ -2118,7 +2131,7 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
         await halaman.getByRole("button", { name: /^(Isi|Ubah) ukuran /i }).first().click();
         const img = halaman.getByTestId("dialog-ukuran").getByTestId("gambar-referensi").first();
         await expect(img).toBeVisible({ timeout: 20000 });
-        expect(await gambarBerukuran(img)).toBeGreaterThan(0);
+        await tungguTerdekode(img);
       } finally {
         await ctx.close();
       }

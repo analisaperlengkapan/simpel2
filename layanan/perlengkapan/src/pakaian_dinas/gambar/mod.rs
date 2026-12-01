@@ -298,28 +298,61 @@ fn dekode(
     }
 }
 
-/// Dekode PNG langsung dengan crate `png` (bukan lewat `image`), dalam anggaran `anggaran`.
-///
-/// Lewat `image`, profil warna `iCCP` (dimampatkan: 64 KB bisa mengembang jadi 64 MiB) dikembangkan
-/// dengan anggaran tersendiri dan galat batasnya ditelan, sehingga profil itu bisa ada di memori
-/// bersamaan dengan buffer piksel dan satu unggahan melampaui anggaran. Di sini potongan `iCCP` dan
-/// teks DILEWATI (tak dipakai untuk menampilkan gambar), `png::Limits` dipasang, dan sesudah
-/// membaca kepala ukuran buffer pikselnya dihitung dan dibandingkan dengan anggaran SEBELUM
-/// dialokasikan.
-fn dekode_png(data: &[u8], anggaran: u64) -> Result<(u32, u32), AppError> {
-    let galat_png = |e: png::DecodingError| match e {
+/// Galat pendekode `png`: batas sumber daya berarti "terlalu besar", yang lain berarti rusak.
+fn galat_png(e: png::DecodingError) -> AppError {
+    match e {
         png::DecodingError::LimitsExceeded => galat_terlalu_besar(),
         _ => galat_rusak(),
-    };
+    }
+}
+
+/// Pendekode `png` yang disetel untuk unggahan: potongan `iCCP` dan teks DILEWATI (tak dipakai
+/// menampilkan gambar, dan keduanya dimampatkan: 64 KB bisa mengembang jadi 64 MiB), batas alokasi
+/// `anggaran`, dan palet/transparansi DIKEMBANGKAN.
+///
+/// Pengembangan itu bukan kosmetik. Tanpanya PNG berindeks (tipe warna 3) didekode apa adanya:
+/// indeks disalin sebagai "piksel" tanpa pernah menengok palet, jadi berkas yang kehilangan
+/// potongan `PLTE` tetap "berhasil" dan menimpa gambar yang berfungsi dengan yang tak dapat
+/// ditampilkan peramban. Dengan `EXPAND` pendekode wajib mencari warnanya dan menolak palet yang
+/// hilang (`PaletteRequired`). Ukuran buffer keluaran pun ikut terhitung dengan benar (indeks 1
+/// byte menjadi RGB/RGBA 3–4 byte), padahal anggaran dibandingkan dengan ukuran itu.
+fn pendekode_png(data: &[u8], anggaran: u64) -> png::Decoder<std::io::Cursor<&[u8]>> {
     let batas = png::Limits {
         bytes: usize::try_from(anggaran).unwrap_or(usize::MAX),
     };
     let mut pendekode = png::Decoder::new_with_limits(std::io::Cursor::new(data), batas);
     pendekode.set_ignore_iccp_chunk(true);
     pendekode.set_ignore_text_chunk(true);
-    let mut pembaca = pendekode.read_info().map_err(galat_png)?;
+    pendekode.set_transformations(png::Transformations::EXPAND);
+    pendekode
+}
+
+/// Ukuran PNG dari kepalanya saja, dibaca dengan anggaran kepala (`ALOKASI_KEPALA_BYTE`, 4 MiB)
+/// dan bukan anggaran dekode: IHDR yang menyatakan lebar jutaan piksel ditolak di sini, sebelum
+/// pendekode menyiapkan baris sebesar itu. Dikerjakan sebelum dekode penuh, seperti
+/// `periksa_dimensi` untuk JPEG.
+fn periksa_dimensi_png(data: &[u8]) -> Result<(u32, u32), AppError> {
+    let pembaca = pendekode_png(data, ALOKASI_KEPALA_BYTE)
+        .read_info()
+        .map_err(galat_png)?;
     let (lebar, tinggi) = pembaca.info().size();
     periksa_ukuran(lebar, tinggi)?;
+    Ok((lebar, tinggi))
+}
+
+/// Dekode PNG langsung dengan crate `png` (bukan lewat `image`), dalam anggaran `anggaran`.
+///
+/// Lewat `image`, profil warna `iCCP` (dimampatkan: 64 KB bisa mengembang jadi 64 MiB) dikembangkan
+/// dengan anggaran tersendiri dan galat batasnya ditelan, sehingga profil itu bisa ada di memori
+/// bersamaan dengan buffer piksel dan satu unggahan melampaui anggaran. Di sini kepala dibaca DUA
+/// kali: pertama dengan anggaran kepala yang kecil (`periksa_dimensi_png`), baru kemudian dengan
+/// anggaran penuh; sesudah itu ukuran buffer piksel dihitung dan dibandingkan dengan anggaran
+/// SEBELUM dialokasikan.
+fn dekode_png(data: &[u8], anggaran: u64) -> Result<(u32, u32), AppError> {
+    let (lebar, tinggi) = periksa_dimensi_png(data)?;
+    let mut pembaca = pendekode_png(data, anggaran)
+        .read_info()
+        .map_err(galat_png)?;
     let perlu = pembaca
         .output_buffer_size()
         .ok_or_else(galat_terlalu_besar)?;
@@ -1016,6 +1049,166 @@ mod tests {
         bersih.extend(potong(b"IDAT", &idat.finish().unwrap()));
         bersih.extend(potong(b"IEND", &[]));
         assert!(periksa_gambar("x.png", None, &bersih).is_ok());
+    }
+
+    /// PNG mentah: IHDR (`kedalaman`, `tipe_warna`), potongan tambahan SEBELUM IDAT, lalu IDAT yang
+    /// memampatkan `baris` apa adanya (setiap baris sudah berawalan byte filter).
+    fn rakit_png(
+        lebar: u32,
+        tinggi: u32,
+        kedalaman: u8,
+        tipe_warna: u8,
+        tambahan: &[(&[u8; 4], Vec<u8>)],
+        baris: &[u8],
+    ) -> Vec<u8> {
+        use flate2::{Compression, write::ZlibEncoder};
+        use std::io::Write;
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        let mut ihdr = lebar.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&tinggi.to_be_bytes());
+        ihdr.extend_from_slice(&[kedalaman, tipe_warna, 0, 0, 0]);
+        png.extend(potongan_png(b"IHDR", &ihdr));
+        for (tipe, isi) in tambahan {
+            png.extend(potongan_png(tipe, isi));
+        }
+        let mut idat = ZlibEncoder::new(Vec::new(), Compression::best());
+        idat.write_all(baris).unwrap();
+        png.extend(potongan_png(b"IDAT", &idat.finish().unwrap()));
+        png.extend(potongan_png(b"IEND", &[]));
+        png
+    }
+
+    /// PNG berindeks (tipe warna 3, 8-bit) `lebar`×`tinggi`: setiap piksel adalah indeks 0..4.
+    fn png_berindeks(lebar: u32, tinggi: u32, tambahan: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut baris = Vec::new();
+        for y in 0..tinggi {
+            baris.push(0u8);
+            baris.extend((0..lebar).map(|x| ((x + y) % 4) as u8));
+        }
+        rakit_png(lebar, tinggi, 8, 3, tambahan, &baris)
+    }
+
+    fn palet_empat_warna() -> (&'static [u8; 4], Vec<u8>) {
+        (b"PLTE", vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0])
+    }
+
+    #[test]
+    fn an_indexed_png_without_its_palette_is_refused_though_its_indices_are_intact() {
+        // Tipe warna 3 menyimpan indeks, bukan warna. Tanpa potongan PLTE tak ada yang bisa
+        // dipetakan: peramban tak dapat menampilkannya. Pendekode memperlakukan indeks sebagai
+        // piksel mentah kecuali diminta MENGEMBANGKAN palet, dan baru saat itu palet yang hilang
+        // terdeteksi.
+        let tanpa_palet = png_berindeks(20, 10, &[]);
+        let galat = periksa_gambar("sepatu.png", None, &tanpa_palet)
+            .expect_err("an indexed PNG with no palette cannot be shown")
+            .to_string();
+        assert!(galat.contains("rusak"), "{galat}");
+        // Kontrol: gambar yang sama dengan paletnya utuh diterima, juga dengan transparansi (tRNS).
+        let sah = periksa_gambar(
+            "sepatu.png",
+            None,
+            &png_berindeks(20, 10, &[palet_empat_warna()]),
+        )
+        .expect("the same picture with its palette is fine");
+        assert_eq!((sah.lebar, sah.tinggi), (20, 10));
+        let dengan_trns = png_berindeks(
+            20,
+            10,
+            &[palet_empat_warna(), (b"tRNS", vec![255, 128, 0, 255])],
+        );
+        assert!(periksa_gambar("sepatu.png", None, &dengan_trns).is_ok());
+    }
+
+    #[test]
+    fn the_png_header_is_read_under_the_header_budget_not_the_decode_budget() {
+        // IHDR yang menyatakan 3.000.000 piksel selebar satu baris, RGBA 16-bit: satu baris saja
+        // 24 MB. Jumlah itu MUAT di anggaran dekode (64 MiB), jadi bila kepala dibaca dengan
+        // anggaran itu pendekode menerimanya dan baru batas sisi yang menolak ("Dimensi gambar");
+        // dengan anggaran kepala (4 MiB) pendekode sendiri menolaknya lebih dulu ("terlalu besar").
+        // Pesannya membedakan keduanya.
+        let jahat = rakit_png(3_000_000, 1, 16, 6, &[], &[0u8; 64]);
+        assert!(jahat.len() < MAKS_BYTE_GAMBAR);
+        assert!(
+            pendekode_png(&jahat, ANGGARAN_DEKODE_BYTE)
+                .read_info()
+                .is_ok(),
+            "premise: the decode budget alone lets the header of a 24 MB row through"
+        );
+        let (hasil, puncak) = pengukur::ukur(|| periksa_gambar("x.png", None, &jahat));
+        let galat = hasil
+            .expect_err("3.000.000 px wide is over the side limit")
+            .to_string();
+        assert!(
+            galat.contains("terlalu besar untuk diperiksa"),
+            "the header budget refuses it before the dimension rule gets to: {galat}"
+        );
+        eprintln!("png-kepala-jahat 3000000x1 RGBA16: puncak={puncak}");
+        assert!(
+            puncak < ALOKASI_KEPALA_BYTE as usize,
+            "refusing the header allocated {puncak} bytes, over the {ALOKASI_KEPALA_BYTE} header budget"
+        );
+        // Kepala yang wajar tetap melewati tahap ini dan ditolak/diterima oleh aturan biasa.
+        let lebar = rakit_png(5000, 1, 8, 2, &[], &[0u8; 16]);
+        let galat = periksa_gambar("x.png", None, &lebar)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            galat.contains("Dimensi gambar") && galat.contains("5000×1"),
+            "{galat}"
+        );
+    }
+
+    #[test]
+    fn expanding_the_palette_does_not_cost_ordinary_pictures_their_acceptance() {
+        // 16-bit RGBA, abu-abu dengan transparansi, dan indeks 1-bit berpalet: semuanya sah dan
+        // tetap diterima setelah `EXPAND` (yang hanya mengubah cara indeks/ transparansi dibaca).
+        let rgba16 = {
+            let g = DynamicImage::ImageRgba16(image::ImageBuffer::from_fn(30, 20, |x, y| {
+                image::Rgba([(x * 2000) as u16, (y * 3000) as u16, 40_000, 50_000])
+            }));
+            let mut k = Cursor::new(Vec::new());
+            g.write_to(&mut k, ImageFormat::Png).unwrap();
+            k.into_inner()
+        };
+        let sah = periksa_gambar("a.png", None, &rgba16).expect("16-bit RGBA");
+        assert_eq!((sah.lebar, sah.tinggi), (30, 20));
+        let abu_trns = rakit_png(8, 4, 8, 0, &[(b"tRNS", vec![0, 7])], &{
+            let mut b = Vec::new();
+            for _ in 0..4 {
+                b.push(0u8);
+                b.extend((0..8u8).map(|x| x * 30));
+            }
+            b
+        });
+        assert!(
+            periksa_gambar("b.png", None, &abu_trns).is_ok(),
+            "grayscale + tRNS"
+        );
+        // Indeks 1-bit (delapan piksel per byte) dengan palet dua warna.
+        let satu_bit = rakit_png(
+            16,
+            2,
+            1,
+            3,
+            &[(b"PLTE", vec![0, 0, 0, 255, 255, 255])],
+            &[0, 0b1010_1010, 0b0101_0101, 0, 0b1111_0000, 0b0000_1111],
+        );
+        assert!(
+            periksa_gambar("c.png", None, &satu_bit).is_ok(),
+            "1-bit palette"
+        );
+        let satu_bit_tanpa_palet = rakit_png(
+            16,
+            2,
+            1,
+            3,
+            &[],
+            &[0, 0b1010_1010, 0b0101_0101, 0, 0b1111_0000, 0b0000_1111],
+        );
+        assert!(
+            periksa_gambar("d.png", None, &satu_bit_tanpa_palet).is_err(),
+            "1-bit indexed without its palette"
+        );
     }
 
     #[test]

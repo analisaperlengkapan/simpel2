@@ -18,6 +18,12 @@ Berkas SUMBER-nya pun kini dipindai, bukan didaftar. Versi pertama menyebut
 berkas mematikan penjaganya. Itu cacat yang sama, satu tingkat lebih dalam:
 cakupan yang benar dengan daftar tulis-tangan yang tak ikut bergerak.
 
+Kelas yang sama, tanpa host: `<img src="blob:...">`. Gambar yang diambil dengan token
+(API tidak publik) lalu ditampilkan dari URL objek ditolak oleh `img-src 'self' data: https:`,
+sama diamnya, dan lolos dari semua uji yang tidak memakai CSP asli (build lokal dengan peladen
+sendiri; e2e baru menemukannya). Penjaga ini juga mencari berkas sumber yang membuat URL objek
+DAN merender `<img`, lalu mewajibkan `blob:` di `img-src` frontend itu.
+
 Hanya pustaka standar: image runner ARC tidak punya PyYAML (exit 127, tiga kali
 di job yang sama).
 """
@@ -72,9 +78,63 @@ def hosts() -> set[str]:
     return found
 
 
+def frontend_blob_img() -> dict[str, list[str]]:
+    """Frontend (`antarmuka/<app>`) -> berkas sumber yang menampilkan `<img>` dari URL objek.
+
+    Sebuah berkas dihitung bila ia memanggil `create_object_url…` DAN memuat `<img` pada markup
+    `view!`. Unduhan (`<a download href=blob:>`) tak terkena `img-src` dan tak dihitung.
+    """
+    ditemukan: dict[str, list[str]] = {}
+    for path in ROOT.glob("antarmuka/*/src/**/*.rs"):
+        if "target" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if re.search(r"create_object_url", text) and re.search(r"<img\b", text):
+            app = path.relative_to(ROOT).parts[1]
+            ditemukan.setdefault(app, []).append(str(path.relative_to(ROOT)))
+    return ditemukan
+
+
+def img_src_has(path: Path, token: str) -> bool:
+    """Apakah daftar `img-src` di `path` memuat `token` (mis. `blob:`)?
+
+    nginx.conf: direktif `img-src …;` pada kebijakan. values.yaml: butir daftar `imgSrc:` (komentar
+    di sekitarnya menyebut `img-src` juga, jadi tak boleh dicocokkan sebagai teks bebas).
+    """
+    text = path.read_text(encoding="utf-8")
+    pola = rf"(?<![\w-]){re.escape(token)}(?![\w-])"
+    if path.suffix in (".yaml", ".yml"):
+        butir = re.search(r"^[ \t]*imgSrc:[ \t]*\n((?:[ \t]+(?:-[^\n]*|#[^\n]*)\n)+)", text, re.M)
+        return bool(butir) and any(
+            re.search(pola, baris)
+            for baris in butir.group(1).splitlines()
+            if baris.lstrip().startswith("-")
+        )
+    # Komentar dibuang dulu: yang menjelaskan `blob:` tak boleh dianggap kebijakannya. Direktif
+    # berhenti di `;` atau penutup string (kebijakan ditulis di dalam tanda kutip ganda).
+    tanpa_komentar = "\n".join(b for b in text.splitlines() if not b.lstrip().startswith("#"))
+    return any(
+        re.search(pola, direktif) for direktif in re.findall(r'img-src[^;"]*', tanpa_komentar)
+    )
+
+
+def blob_problems() -> list[str]:
+    problems = []
+    for app, berkas in sorted(frontend_blob_img().items()):
+        for csp in (ROOT / "infra/helm/simpel/values.yaml", ROOT / f"antarmuka/{app}/nginx.conf"):
+            if not csp.exists():
+                problems.append(f"{csp.relative_to(ROOT)}: tidak ada")
+            elif not img_src_has(csp, "blob:"):
+                problems.append(
+                    f"{csp.relative_to(ROOT)}: `{app}` menampilkan <img> dari URL objek "
+                    f"({', '.join(berkas)}) tetapi img-src tidak memuat blob:"
+                )
+    return problems
+
+
 def main() -> int:
     wanted = hosts()
-    problems = []
+    problems = blob_problems()
     for path in CSP_FILES:
         if not path.exists():
             problems.append(f"{path.relative_to(ROOT)}: tidak ada")
@@ -102,7 +162,8 @@ def main() -> int:
             print(f"  - {p}", file=sys.stderr)
         print(
             "\nBrowser menolak gambar dari host yang tidak diizinkan tanpa "
-            "pesan apa pun. Tambahkan hostnya, jangan buka `https:` lebar.",
+            "pesan apa pun. Tambahkan hostnya (atau `blob:` untuk gambar dari URL objek), "
+            "jangan buka `https:` lebar.",
             file=sys.stderr,
         )
         return 1

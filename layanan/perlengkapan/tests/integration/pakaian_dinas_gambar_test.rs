@@ -487,6 +487,109 @@ async fn gambar_terpotong_atau_rusak_tak_menimpa_gambar_yang_berfungsi() {
     teardown_test_db(&db_name).await;
 }
 
+/// PNG berindeks 24×16 (tipe warna 3, empat warna). Potongan `PLTE`-nya ada bila `dengan_palet`.
+fn png_berindeks(dengan_palet: bool) -> Vec<u8> {
+    let mut keluar = Vec::new();
+    {
+        let mut penyandi = png::Encoder::new(&mut keluar, 24, 16);
+        penyandi.set_color(png::ColorType::Indexed);
+        penyandi.set_depth(png::BitDepth::Eight);
+        penyandi.set_palette(vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]);
+        let mut penulis = penyandi.write_header().unwrap();
+        let indeks: Vec<u8> = (0..24 * 16).map(|i| (i % 4) as u8).collect();
+        penulis.write_image_data(&indeks).unwrap();
+    }
+    if dengan_palet {
+        keluar
+    } else {
+        buang_potongan(&keluar, b"PLTE")
+    }
+}
+
+/// `png` tanpa semua potongan bertipe `tipe` (potongan lain, termasuk CRC-nya, tak disentuh).
+fn buang_potongan(png: &[u8], tipe: &[u8; 4]) -> Vec<u8> {
+    let mut hasil = png[..8].to_vec();
+    let mut i = 8;
+    while i + 12 <= png.len() {
+        let isi = u32::from_be_bytes(png[i..i + 4].try_into().unwrap()) as usize;
+        let akhir = i + 12 + isi;
+        if &png[i + 4..i + 8] != tipe {
+            hasil.extend_from_slice(&png[i..akhir]);
+        }
+        i = akhir;
+    }
+    hasil
+}
+
+#[tokio::test]
+async fn png_berindeks_tanpa_palet_tak_menimpa_gambar_yang_berfungsi() {
+    // Isi pikselnya (indeks) utuh, tetapi tanpa potongan PLTE tak ada warna yang bisa dipetakan:
+    // peramban tak dapat menampilkannya. Pendekode yang menyalin indeks sebagai piksel mentah
+    // menganggapnya sah dan gambar yang sedang berfungsi tertimpa.
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let id = jenis_pertama(&server).await;
+    let jalan = format!("/pakaian-dinas/jenis/{id}/gambar");
+
+    let asli = png(1);
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "asli.png",
+        &asli,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    let versi = versi_jenis(&server, &id).await;
+
+    let tanpa_palet = png_berindeks(false);
+    assert!(
+        !tanpa_palet.windows(4).any(|w| w == b"PLTE")
+            && tanpa_palet.windows(4).any(|w| w == b"IDAT"),
+        "premise: the fixture has its pixel data and no palette"
+    );
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "tanpa-palet.png",
+        &tanpa_palet,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 400, "{}", r.text());
+    assert!(r.text().contains("rusak atau terpotong"), "{}", r.text());
+
+    // Yang lama tak tersentuh: versi dan isinya sama persis.
+    assert_eq!(versi_jenis(&server, &id).await, versi);
+    let r = get(&server, &jalan, "operator_satker", OPERATOR, SATKER_A).await;
+    assert_eq!(r.as_bytes().to_vec(), asli, "yang asli masih utuh");
+
+    // Kontrol: gambar berindeks yang SAMA dengan paletnya diterima, jadi penolakan tadi karena palet.
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "berpalet.png",
+        &png_berindeks(true),
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    assert_ne!(
+        versi_jenis(&server, &id).await,
+        versi,
+        "the valid indexed PNG did replace it"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
 #[tokio::test]
 async fn gambar_bom_dimensi_ditolak_walau_kecil_dalam_byte() {
     let (app, _db, db_name) = setup_test_app().await;
