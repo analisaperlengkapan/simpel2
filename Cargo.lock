@@ -4827,6 +4827,7 @@ dependencies = [
  "uuid",
  "validator",
  "zip",
+ "zune-jpeg",
 ]
 
 [[package]]

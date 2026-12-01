@@ -42,8 +42,7 @@ const MAKS_BYTE: f64 = 1024.0 * 1024.0;
 /// Batas gambar referensi dalam satu kalimat, untuk layar para pengelolanya. Ukuran berkas dan
 /// jenisnya bisa diperiksa di layar; piksel hanya bisa dihitung server, yang menyebut angkanya saat
 /// menolak. Harus sejalan dengan `layanan/perlengkapan/src/pakaian_dinas/gambar/mod.rs`.
-pub const PETUNJUK_BATAS_GAMBAR: &str =
-    "Gambar PNG atau JPEG, paling besar 1 MB dan 4 juta piksel (mis. 2000×2000).";
+pub const PETUNJUK_BATAS_GAMBAR: &str = "Gambar PNG atau JPEG, paling besar 1 MB, 4000 piksel per sisi, dan 4 juta piksel seluruhnya (mis. 2000×2000).";
 
 /// Alasan sebuah berkas pilihan ditolak sebelum diunggah, atau `None` bila boleh dilanjutkan.
 /// Server memeriksa ISI berkas; ini hanya pemeriksaan ramah di depan, dari nama dan ukuran.

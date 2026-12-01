@@ -100,6 +100,7 @@ rust_xlsxwriter = { workspace = true }
 handlebars = { workspace = true }
 printpdf = { workspace = true }
 image = { workspace = true }
+zune-jpeg = { workspace = true }
 docx-rs = { workspace = true }
 aes-gcm = { workspace = true }
 rand = { workspace = true }

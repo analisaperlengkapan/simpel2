@@ -362,6 +362,10 @@ image = { version = "0.25", default-features = false, features = [
   "png",
   "jpeg",
 ] }
+# The decoder behind `image`'s JPEG support (same version the lockfile already holds, so no second
+# copy). Used directly for its STRICT mode: `image`'s own decode accepts a JPEG cut off inside its
+# scan data and returns the rest as grey, which is what a truncated upload looks like.
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 
 # Additional utilities
 captcha = "1.0.0"

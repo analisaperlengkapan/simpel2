@@ -94,6 +94,9 @@ pub fn periksa_gambar(
     // foto bergerak, trailer kamera) bukan bagian gambar yang ditampilkan.
     let byte: &[u8] = if format == ImageFormat::Jpeg {
         let akhir = jpeg_akhir_aliran(data).ok_or_else(galat_rusak)?;
+        if memuat_kotak_mp4(&data[..akhir]) {
+            return Err(galat_rusak());
+        }
         &data[..akhir]
     } else {
         data
@@ -212,6 +215,9 @@ fn periksa_dimensi(data: &[u8], format: ImageFormat) -> Result<(), AppError> {
 /// peramban pun tak akan dapat menampilkannya. Kepala diperiksa SEBELUM apa pun dialokasikan.
 fn dekode(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppError> {
     periksa_dimensi(data, format)?;
+    if format == ImageFormat::Jpeg {
+        return dekode_jpeg_ketat(data);
+    }
     let mut batas = Limits::default();
     batas.max_image_width = Some(MAKS_SISI_PIKSEL);
     batas.max_image_height = Some(MAKS_SISI_PIKSEL);
@@ -223,6 +229,45 @@ fn dekode(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppError> {
         Err(ImageError::Limits(_)) => Err(galat_terlalu_besar()),
         Err(_) => Err(galat_rusak()),
     }
+}
+
+/// Apakah `data` memuat kotak `ftyp` MP4 (`00 00 00 nn 'f' 't' 'y' 'p'`)? Di dalam aliran JPEG
+/// sampai EOI-nya ini berarti sebuah gambar yang TERPOTONG lalu disambung langsung dengan video
+/// (foto bergerak): trailer itu punya `FF D9`-nya sendiri, sehingga pembacaan ruas membaca data
+/// pindai yang rusak sampai ke dalamnya dan menganggap `FF D9` itu EOI gambar. Pendekode, bahkan
+/// dalam mode ketat, tak bisa membedakannya: bit-bit video terbaca sebagai data pindai yang sah dan
+/// baris yang hilang terisi sampah (diukur: 300 dari 459 titik potong pada fixture lolos mode
+/// ketat saja). Foto bergerak yang LENGKAP tak terkena: gambarnya sudah berakhir di EOI-nya
+/// sendiri, sebelum kotak ini, dan hanya bagian itu yang diperiksa.
+///
+/// Ini aturan khusus untuk trailer MP4, satu-satunya tata letak yang kami kenal; pola empat byte
+/// beserta tiga nol di depannya nyaris mustahil muncul di data pindai yang dimampatkan.
+fn memuat_kotak_mp4(data: &[u8]) -> bool {
+    data.windows(8)
+        .any(|w| w[..3] == [0, 0, 0] && &w[4..] == b"ftyp")
+}
+
+/// Dekode JPEG dalam mode KETAT. Pendekode `image` bersikap longgar: JPEG yang terpotong di tengah
+/// data pindai diterima dan sisanya diisi abu-abu, dan bila yang menyusul sesudah potongan itu
+/// adalah trailer kamera (yang punya `FF D9`-nya sendiri), pembacaan ruas pun berhenti di penanda itu
+/// dan menganggapnya EOI gambar. Mode ketat menolak data pindai yang berakhir sebelum waktunya.
+/// Dimensi sudah diperiksa dari kepala (`periksa_dimensi`) dan dibatasi lagi di sini.
+fn dekode_jpeg_ketat(data: &[u8]) -> Result<(u32, u32), AppError> {
+    use zune_jpeg::JpegDecoder;
+    use zune_jpeg::zune_core::bytestream::ZCursor;
+    use zune_jpeg::zune_core::options::DecoderOptions;
+
+    let opsi = DecoderOptions::default()
+        .set_strict_mode(true)
+        .set_max_width(MAKS_SISI_PIKSEL as usize)
+        .set_max_height(MAKS_SISI_PIKSEL as usize);
+    let mut pendekode = JpegDecoder::new_with_options(ZCursor::new(data), opsi);
+    pendekode.decode().map_err(|_| galat_rusak())?;
+    let (lebar, tinggi) = pendekode.dimensions().ok_or_else(galat_rusak)?;
+    Ok((
+        u32::try_from(lebar).map_err(|_| galat_rusak())?,
+        u32::try_from(tinggi).map_err(|_| galat_rusak())?,
+    ))
 }
 
 /// SHA-256 heksadesimal isi gambar: ETag dan versinya.
@@ -448,6 +493,51 @@ mod tests {
                 .to_string();
             assert!(e.contains("rusak atau terpotong"), "cut at {potong}: {e}");
         }
+    }
+
+    #[test]
+    fn a_jpeg_cut_off_inside_its_image_and_followed_by_a_camera_trailer_is_refused_at_every_cut() {
+        // The trailer has its own FF D9, so the segment walk reads the damaged scan straight into it
+        // and calls that the end of the image; only a strict decode notices the scan ended early.
+        const TRAILER: &[u8] = b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom\xFF\xD9";
+        let utuh = jpeg();
+        let mut diterima = Vec::new();
+        for potong in utuh.len() / 2..=utuh.len() - 2 {
+            let mut berkas = utuh[..potong].to_vec();
+            berkas.extend_from_slice(TRAILER);
+            if periksa_gambar("foto.jpg", None, &berkas).is_ok() {
+                diterima.push(potong);
+            }
+        }
+        assert!(
+            diterima.is_empty(),
+            "cut points ({} of {}) that were accepted: {diterima:?}",
+            diterima.len(),
+            utuh.len() / 2 - 1
+        );
+        // And the same trailer after the COMPLETE still is the accepted camera layout.
+        let mut lengkap = utuh.clone();
+        lengkap.extend_from_slice(TRAILER);
+        assert_eq!(
+            periksa_gambar("foto.jpg", None, &lengkap).unwrap().byte,
+            utuh
+        );
+    }
+
+    #[test]
+    fn the_mp4_box_rule_needs_the_whole_pattern_not_just_the_letters() {
+        assert!(memuat_kotak_mp4(b"xx\0\0\0\x18ftypmp42"));
+        assert!(memuat_kotak_mp4(b"\0\0\0\x1cftypisom"));
+        assert!(!memuat_kotak_mp4(b"ftyp"), "the letters alone");
+        assert!(
+            !memuat_kotak_mp4(b"abcdftypmp42"),
+            "no size field before them"
+        );
+        assert!(!memuat_kotak_mp4(&jpeg()), "an ordinary JPEG");
+        assert!(!memuat_kotak_mp4(&dengan_app1(
+            &jpeg(),
+            b"Exif\0\0metadata"
+        )));
     }
 
     #[test]
