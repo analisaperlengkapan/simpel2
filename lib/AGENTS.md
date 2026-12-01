@@ -83,6 +83,9 @@ Masing-masing pustaka memiliki file `AGENTS.md` yang lebih detail di dalam direk
 5. **Test**: kalau ada logic non-trivial (sort, filter, dll), tulis
    pure-Rust unit test di file komponen — `#[cfg(test)]` tidak
    memerlukan browser.
+6. **Tampilan**: komponen baru/ubahan di `lib-ui` = perubahan frontend ⇒
+   wajib Skill **`unslop`** (`.claude/skills/unslop/`): lihat hasil render di
+   kedua aplikasi (Portal terang, Perlengkapan gelap) sebelum menyatakan selesai.
 
 ### 2. Verify a `lib/` crate stays WASM-safe
 
