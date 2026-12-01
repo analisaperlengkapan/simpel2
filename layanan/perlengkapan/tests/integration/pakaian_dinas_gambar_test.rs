@@ -579,3 +579,57 @@ async fn unggahan_bersamaan_mengantre_dan_semuanya_selesai() {
 
     teardown_test_db(&db_name).await;
 }
+
+/// Foto bergerak Android dan sebagian kamera menaruh video atau trailer SESUDAH JPEG yang lengkap.
+/// Gambar diamnya sah dan harus diterima; hanya gambar itu yang disimpan dan disajikan, tanpa
+/// video, dan JPEG yang terpotong di dalam gambarnya tetap ditolak.
+#[tokio::test]
+async fn jpeg_lengkap_dengan_trailer_kamera_diterima_dan_hanya_gambarnya_disimpan() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let id = jenis_pertama(&server).await;
+    let jalan = format!("/pakaian-dinas/jenis/{id}/gambar");
+
+    let still = jpeg();
+    let mut foto_bergerak = still.clone();
+    foto_bergerak.extend_from_slice(b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom");
+    foto_bergerak.extend_from_slice(&[0xFF, 0xD9, 0xFF, 0xD8, 0x12, 0x34, 0xFF, 0xD9]);
+    foto_bergerak.extend(std::iter::repeat_n(0xA5u8, 8192));
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "foto.jpg",
+        &foto_bergerak,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    let r = get(&server, &jalan, "operator_satker", OPERATOR, SATKER_A).await;
+    assert_eq!(r.header("content-type"), "image/jpeg");
+    assert_eq!(
+        r.as_bytes().to_vec(),
+        still,
+        "hanya gambar diamnya disimpan; video/trailer dibuang"
+    );
+
+    // Terpotong DI DALAM gambarnya: ditolak, dan gambar yang ada tak berubah.
+    let versi = versi_jenis(&server, &id).await;
+    let mut terpotong = still[..still.len() / 2].to_vec();
+    terpotong.extend_from_slice(&foto_bergerak[still.len()..]);
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "terpotong.jpg",
+        &terpotong,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 400, "{}", r.text());
+    assert_eq!(versi_jenis(&server, &id).await, versi);
+
+    teardown_test_db(&db_name).await;
+}

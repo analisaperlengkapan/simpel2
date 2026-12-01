@@ -123,6 +123,7 @@ refinery = { workspace = true }
 tonic-prost-build = { workspace = true }
 
 [dev-dependencies]
+flate2 = { workspace = true }
 zip = { workspace = true }
 mockall = { workspace = true }
 mime = { workspace = true }

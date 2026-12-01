@@ -39,6 +39,12 @@ impl PemilikGambar {
 /// diunggah, bukan sebagai galat jaringan.
 const MAKS_BYTE: f64 = 1024.0 * 1024.0;
 
+/// Batas gambar referensi dalam satu kalimat, untuk layar para pengelolanya. Ukuran berkas dan
+/// jenisnya bisa diperiksa di layar; piksel hanya bisa dihitung server, yang menyebut angkanya saat
+/// menolak. Harus sejalan dengan `layanan/perlengkapan/src/pakaian_dinas/gambar/mod.rs`.
+pub const PETUNJUK_BATAS_GAMBAR: &str =
+    "Gambar PNG atau JPEG, paling besar 1 MB dan 4 juta piksel (mis. 2000×2000).";
+
 /// Alasan sebuah berkas pilihan ditolak sebelum diunggah, atau `None` bila boleh dilanjutkan.
 /// Server memeriksa ISI berkas; ini hanya pemeriksaan ramah di depan, dari nama dan ukuran.
 pub fn tolak_gambar(nama: &str, ukuran_byte: f64) -> Option<String> {
@@ -220,6 +226,17 @@ pub fn GambarReferensi(
     .into_any()
 }
 
+/// Satu baris petunjuk batas gambar, dipasang SEKALI di atas tabel yang kolom gambarnya bisa diubah
+/// (bukan di tiap baris), hanya bagi yang boleh mengunggah.
+#[component]
+pub fn PetunjukGambar() -> impl IntoView {
+    view! {
+        <p data-testid="gambar-petunjuk" class="mb-3 text-xs text-slate-400">
+            {PETUNJUK_BATAS_GAMBAR}
+        </p>
+    }
+}
+
 /// Kendali admin dan validator pusat untuk satu gambar: unggah, ganti, hapus. Server menegakkan
 /// perannya; komponen ini hanya dipasang untuk peran itu.
 ///
@@ -294,6 +311,7 @@ pub fn PengelolaGambar(
                 <button
                     type="button"
                     data-testid="gambar-pilih"
+                    title=PETUNJUK_BATAS_GAMBAR
                     class="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-50"
                     prop:disabled=move || sibuk.get()
                     on:click=move |_| {

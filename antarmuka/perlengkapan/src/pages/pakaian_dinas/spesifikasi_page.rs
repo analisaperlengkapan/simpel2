@@ -29,7 +29,7 @@ use crate::components::layout::{
 use crate::features::auth::AuthService;
 use crate::features::pakaian_dinas::api::{UkuranGrup, fetch_ukuran_grup};
 use crate::features::pakaian_dinas::gambar_referensi::{
-    GambarReferensi, PemilikGambar, PengelolaGambar,
+    GambarReferensi, PemilikGambar, PengelolaGambar, PetunjukGambar,
 };
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::{CARET_DOWN, CARET_RIGHT, LIST, PLUS, TRASH, WARNING_CIRCLE};
@@ -292,6 +292,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                         } else {
                             view! {
                                 <SectionCard title="Daftar Spesifikasi">
+                                    {boleh_gambar.then(|| view! { <PetunjukGambar /> })}
                                     <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
                                         <div class="overflow-x-auto">
                                             <table

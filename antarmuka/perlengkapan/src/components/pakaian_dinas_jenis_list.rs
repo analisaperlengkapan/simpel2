@@ -10,7 +10,7 @@ use crate::components::layout::{
     ActionError, EmptyState, ErrorState, FormField, LoadingState, PageLayout, SectionCard,
 };
 use crate::features::pakaian_dinas::gambar_referensi::{
-    GambarReferensi, PemilikGambar, PengelolaGambar,
+    GambarReferensi, PemilikGambar, PengelolaGambar, PetunjukGambar,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -219,6 +219,7 @@ fn render_jenis_table(
     } = response;
     view! {
         <SectionCard title="Daftar Jenis">
+            {boleh_gambar.then(|| view! { <PetunjukGambar /> })}
             <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
                 <div class="overflow-x-auto">
                     <table class="min-w-full divide-y divide-white/[0.04]">
