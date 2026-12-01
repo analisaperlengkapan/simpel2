@@ -95,27 +95,35 @@ def frontend_blob_img() -> dict[str, list[str]]:
     return ditemukan
 
 
+def tanpa_komentar(baris: str) -> str:
+    """Bagian nilai sebuah baris: dipotong di `#` pertama (komentar sebaris maupun sebaris penuh).
+
+    Konservatif: `#` di dalam tanda kutip ikut memotong, dan itu hanya bisa membuat penjaga
+    menuduh berlebihan, tidak pernah meloloskan. Komentar yang menyebut `blob:` (mis.
+    `- "https:" # blob:`) tak boleh dianggap kebijakan: kebijakan yang dirender tetap memblokir.
+    """
+    return baris.split("#", 1)[0]
+
+
 def img_src_has(path: Path, token: str) -> bool:
     """Apakah daftar `img-src` di `path` memuat `token` (mis. `blob:`)?
 
     nginx.conf: direktif `img-src …;` pada kebijakan. values.yaml: butir daftar `imgSrc:` (komentar
-    di sekitarnya menyebut `img-src` juga, jadi tak boleh dicocokkan sebagai teks bebas).
+    di sekitarnya menyebut `img-src` juga, jadi tak boleh dicocokkan sebagai teks bebas). Yang
+    dicocokkan hanya nilainya, tanpa komentar.
     """
     text = path.read_text(encoding="utf-8")
     pola = rf"(?<![\w-]){re.escape(token)}(?![\w-])"
     if path.suffix in (".yaml", ".yml"):
         butir = re.search(r"^[ \t]*imgSrc:[ \t]*\n((?:[ \t]+(?:-[^\n]*|#[^\n]*)\n)+)", text, re.M)
         return bool(butir) and any(
-            re.search(pola, baris)
+            re.search(pola, tanpa_komentar(baris))
             for baris in butir.group(1).splitlines()
             if baris.lstrip().startswith("-")
         )
-    # Komentar dibuang dulu: yang menjelaskan `blob:` tak boleh dianggap kebijakannya. Direktif
-    # berhenti di `;` atau penutup string (kebijakan ditulis di dalam tanda kutip ganda).
-    tanpa_komentar = "\n".join(b for b in text.splitlines() if not b.lstrip().startswith("#"))
-    return any(
-        re.search(pola, direktif) for direktif in re.findall(r'img-src[^;"]*', tanpa_komentar)
-    )
+    # Direktif berhenti di `;` atau penutup string (kebijakan ditulis di dalam tanda kutip ganda).
+    nilai = "\n".join(tanpa_komentar(b) for b in text.splitlines())
+    return any(re.search(pola, direktif) for direktif in re.findall(r'img-src[^;"]*', nilai))
 
 
 def blob_problems() -> list[str]:

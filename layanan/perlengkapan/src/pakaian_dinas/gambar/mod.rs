@@ -327,6 +327,75 @@ fn pendekode_png(data: &[u8], anggaran: u64) -> png::Decoder<std::io::Cursor<&[u
     pendekode
 }
 
+/// Panjang `PLTE` paling banyak menurut spesifikasi: 256 entri RGB.
+const PLTE_MAKS_BYTE: usize = 768;
+
+/// Telusuri potongan mentah PNG SEBELUM pendekode menyentuhnya, dan tolak yang membuat crate `png`
+/// panik alih-alih mengembalikan galat.
+///
+/// Crate itu hanya memeriksa panjang `PLTE` di 3..=768; panjang yang bukan kelipatan 3 lolos, lalu
+/// saat palet dikembangkan sisa yang kurang dari satu entri diiris sebagai entri utuh
+/// (`png-0.18.1/src/decoder/transform/palette.rs:74`, "range end index 3 out of range") dan
+/// pendekode PANIK. Profil rilis memakai `panic = "abort"`, jadi satu unggahan oleh admin atau
+/// validator pusat mematikan seluruh layanan; `catch_unwind` tak menolong di sana. Karena itu
+/// bentuk potongannya dipastikan lebih dulu, tanpa mendekode apa pun.
+///
+/// Dari tanda tangan, potongan dibaca satu per satu (panjang, tipe, isi, CRC) sampai `IDAT` atau
+/// `IEND`: sesudah itu yang dibaca adalah data piksel, urusan pendekode. Semua penjumlahan
+/// memakai `checked_*`. Ditolak (`galat_rusak`): potongan yang panjangnya melampaui berkas,
+/// berkas yang habis sebelum `IDAT`/`IEND`, `PLTE` yang kosong, bukan kelipatan 3, lebih dari 768
+/// byte, atau muncul dua kali, dan (pada gambar berindeks) `tRNS` yang lebih panjang daripada
+/// jumlah entri palet, yang oleh spesifikasi dilarang. CRC tidak diperiksa di sini.
+fn periksa_potongan_png(data: &[u8]) -> Result<(), AppError> {
+    const TANDA_TANGAN: usize = 8;
+    const KEPALA: usize = 8;
+    const CRC: usize = 4;
+    const TIPE_WARNA_BERINDEKS: u8 = 3;
+    let mut pos = TANDA_TANGAN;
+    let mut tipe_warna: Option<u8> = None;
+    let mut entri_palet: Option<usize> = None;
+    loop {
+        let isi_awal = pos.checked_add(KEPALA).ok_or_else(galat_rusak)?;
+        let kepala = data.get(pos..isi_awal).ok_or_else(galat_rusak)?;
+        let (panjang, tipe) = kepala.split_at(4);
+        if tipe == b"IDAT" || tipe == b"IEND" {
+            return Ok(());
+        }
+        let panjang = <[u8; 4]>::try_from(panjang)
+            .ok()
+            .map(u32::from_be_bytes)
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(galat_rusak)?;
+        let isi_akhir = isi_awal.checked_add(panjang).ok_or_else(galat_rusak)?;
+        let potongan_akhir = isi_akhir.checked_add(CRC).ok_or_else(galat_rusak)?;
+        if potongan_akhir > data.len() {
+            return Err(galat_rusak());
+        }
+        let isi = &data[isi_awal..isi_akhir];
+        match tipe {
+            b"IHDR" => tipe_warna = isi.get(9).copied(),
+            b"PLTE" => {
+                if entri_palet.is_some()
+                    || isi.is_empty()
+                    || !isi.len().is_multiple_of(3)
+                    || isi.len() > PLTE_MAKS_BYTE
+                {
+                    return Err(galat_rusak());
+                }
+                entri_palet = Some(isi.len() / 3);
+            }
+            b"tRNS"
+                if tipe_warna == Some(TIPE_WARNA_BERINDEKS)
+                    && isi.len() > entri_palet.unwrap_or(0) =>
+            {
+                return Err(galat_rusak());
+            }
+            _ => {}
+        }
+        pos = potongan_akhir;
+    }
+}
+
 /// Ukuran PNG dari kepalanya saja, dibaca dengan anggaran kepala (`ALOKASI_KEPALA_BYTE`, 4 MiB)
 /// dan bukan anggaran dekode: IHDR yang menyatakan lebar jutaan piksel ditolak di sini, sebelum
 /// pendekode menyiapkan baris sebesar itu. Dikerjakan sebelum dekode penuh, seperti
@@ -349,6 +418,7 @@ fn periksa_dimensi_png(data: &[u8]) -> Result<(u32, u32), AppError> {
 /// anggaran penuh; sesudah itu ukuran buffer piksel dihitung dan dibandingkan dengan anggaran
 /// SEBELUM dialokasikan.
 fn dekode_png(data: &[u8], anggaran: u64) -> Result<(u32, u32), AppError> {
+    periksa_potongan_png(data)?;
     let (lebar, tinggi) = periksa_dimensi_png(data)?;
     let mut pembaca = pendekode_png(data, anggaran)
         .read_info()
@@ -1117,6 +1187,343 @@ mod tests {
             &[palet_empat_warna(), (b"tRNS", vec![255, 128, 0, 255])],
         );
         assert!(periksa_gambar("sepatu.png", None, &dengan_trns).is_ok());
+    }
+
+    /// Jalankan `periksa_gambar` dan KEMBALIKAN panik sebagai nilai, bukan menjatuhkan tes: di profil
+    /// rilis (`panic = "abort"`) satu panik mematikan seluruh layanan, jadi panik adalah kegagalan
+    /// terburuk, bukan sekadar "galat".
+    fn periksa_tanpa_panik(nama: &str, data: &[u8]) -> Result<Result<GambarSah, AppError>, String> {
+        std::panic::catch_unwind(|| periksa_gambar(nama, None, data)).map_err(|p| {
+            p.downcast_ref::<String>()
+                .cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| (*s).to_string()))
+                .unwrap_or_else(|| "panik tanpa pesan".into())
+        })
+    }
+
+    #[test]
+    fn a_palette_that_is_not_whole_rgb_triples_is_refused_and_never_panics() {
+        // Crate `png` hanya memeriksa panjang PLTE di 3..=768, bukan kelipatan 3, lalu mengiris
+        // sisa palet sebagai satu entri utuh saat mengembangkannya. Di profil rilis (`panic =
+        // "abort"`) satu unggahan semacam itu mematikan seluruh layanan; `catch_unwind` tak
+        // menolong di sana. Panjang 1-2 di bawah minimum crate; 4, 5, 7, 10, 766 bukan kelipatan 3.
+        let mut panik = Vec::new();
+        let mut diterima = Vec::new();
+        for panjang in [1usize, 2, 4, 5, 7, 10, 766] {
+            let png = png_berindeks(20, 10, &[(b"PLTE", vec![200u8; panjang])]);
+            match periksa_tanpa_panik("sepatu.png", &png) {
+                Err(pesan) => panik.push(format!("PLTE {panjang} byte: {pesan}")),
+                Ok(Ok(_)) => diterima.push(panjang),
+                Ok(Err(e)) => assert!(
+                    e.to_string().contains("rusak"),
+                    "PLTE {panjang} byte ditolak dengan pesan lain: {e}"
+                ),
+            }
+        }
+        assert!(panik.is_empty(), "the decoder panicked: {panik:#?}");
+        assert!(diterima.is_empty(), "accepted PLTE lengths: {diterima:?}");
+    }
+
+    /// Pecah PNG menjadi potongan (tipe, isi); CRC dibuang dan dihitung ulang saat dirakit.
+    fn potongan_dari(png: &[u8]) -> Vec<([u8; 4], Vec<u8>)> {
+        let mut hasil = Vec::new();
+        let mut i = 8;
+        while i + 12 <= png.len() {
+            let isi = u32::from_be_bytes(png[i..i + 4].try_into().unwrap()) as usize;
+            let tipe: [u8; 4] = png[i + 4..i + 8].try_into().unwrap();
+            hasil.push((tipe, png[i + 8..i + 8 + isi].to_vec()));
+            i += 12 + isi;
+        }
+        hasil
+    }
+
+    fn rakit_dari(potongan: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        for (tipe, isi) in potongan {
+            png.extend(potongan_png(tipe, isi));
+        }
+        png
+    }
+
+    /// Generator acak deterministik (xorshift64*): tes yang sama menjalankan masukan yang sama.
+    struct Acak(u64);
+    impl Acak {
+        fn berikut(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+        fn sampai(&mut self, n: usize) -> usize {
+            (self.berikut() % n.max(1) as u64) as usize
+        }
+    }
+
+    #[test]
+    fn no_mutation_of_a_valid_png_makes_the_decoder_panic() {
+        // Bibit: berbagai tipe warna dan kedalaman, berpalet dan ber-tRNS, yang valid. Setiap
+        // iterasi merusak SATU hal pada daftar potongannya (isi, panjang, urutan, duplikat,
+        // hilang) lalu merakit ulang dengan CRC yang benar, supaya masukan sampai ke pendekode
+        // alih-alih berhenti di pemeriksaan CRC. Di profil rilis satu panik mematikan layanan,
+        // jadi yang dihitung hanya panik; diterima atau ditolak sama-sama baik.
+        let palet: Vec<u8> = (0..30u8).collect();
+        let bibit: Vec<Vec<u8>> = vec![
+            png_berindeks(20, 10, &[palet_empat_warna()]),
+            png_berindeks(
+                20,
+                10,
+                &[palet_empat_warna(), (b"tRNS", vec![255, 128, 0, 255])],
+            ),
+            rakit_png(
+                16,
+                4,
+                1,
+                3,
+                &[(b"PLTE", vec![0, 0, 0, 255, 255, 255])],
+                &[0, 0xAA, 0x55].repeat(4),
+            ),
+            rakit_png(
+                8,
+                4,
+                2,
+                3,
+                &[(b"PLTE", palet[..12].to_vec())],
+                &[0, 0x1B, 0xE4].repeat(4),
+            ),
+            rakit_png(
+                8,
+                4,
+                4,
+                3,
+                &[(b"PLTE", palet.clone()), (b"tRNS", vec![9, 8, 7])],
+                &[0, 1, 2, 3, 4].repeat(4),
+            ),
+            rakit_png(
+                8,
+                4,
+                8,
+                0,
+                &[(b"tRNS", vec![0, 7])],
+                &[0, 1, 2, 3, 4, 5, 6, 7, 8].repeat(4),
+            ),
+            rakit_png(4, 2, 16, 0, &[(b"tRNS", vec![0, 7])], &[0u8; 9].repeat(2)),
+            rakit_png(
+                4,
+                2,
+                8,
+                2,
+                &[(b"tRNS", vec![0, 1, 0, 2, 0, 3])],
+                &[0u8; 13].repeat(2),
+            ),
+            rakit_png(4, 2, 16, 6, &[], &[0u8; 33].repeat(2)),
+            png(),
+        ];
+        let mut acak = Acak(0x9E37_79B9_7F4A_7C15);
+        let mut panik: Vec<String> = Vec::new();
+        let (mut diterima, mut ditolak) = (0usize, 0usize);
+        for putaran in 0..6000 {
+            let mut p = potongan_dari(&bibit[acak.sampai(bibit.len())]);
+            for _ in 0..=acak.sampai(3) {
+                let i = acak.sampai(p.len());
+                match acak.sampai(7) {
+                    0 | 1 => {
+                        let n = p[i].1.len();
+                        if n > 0 {
+                            let k = acak.sampai(n);
+                            p[i].1[k] = acak.berikut() as u8;
+                        }
+                    }
+                    2 => {
+                        let n = p[i].1.len();
+                        p[i].1.truncate(acak.sampai(n + 1));
+                    }
+                    3 => {
+                        let tambah = acak.sampai(40);
+                        p[i].1.extend((0..tambah).map(|_| acak.berikut() as u8));
+                    }
+                    4 => {
+                        let salin = p[i].clone();
+                        p.insert(i, salin);
+                    }
+                    5 => {
+                        p.remove(i);
+                    }
+                    _ => {
+                        let j = acak.sampai(p.len());
+                        p.swap(i, j);
+                    }
+                }
+                if p.is_empty() {
+                    break;
+                }
+            }
+            let png = rakit_dari(&p);
+            match periksa_tanpa_panik("fuzz.png", &png) {
+                Ok(Ok(_)) => diterima += 1,
+                Ok(Err(_)) => ditolak += 1,
+                Err(pesan) => {
+                    eprintln!(
+                        "putaran {putaran}: panik; potongan = {:?}",
+                        p.iter()
+                            .map(|(t, d)| (String::from_utf8_lossy(t).to_string(), d.len()))
+                            .collect::<Vec<_>>()
+                    );
+                    if !panik.contains(&pesan) {
+                        panik.push(pesan);
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "fuzz PNG: 6000 putaran, diterima={diterima} ditolak={ditolak} panik={}",
+            panik.len()
+        );
+        assert!(
+            diterima > 100,
+            "the fuzz must still reach accepted pictures ({diterima})"
+        );
+        assert!(panik.is_empty(), "panics found: {panik:#?}");
+    }
+
+    /// Tanda tangan PNG + potongan IHDR 13 byte (20×10, 8-bit, `tipe_warna`) + `sisa` apa adanya.
+    fn png_mentah(tipe_warna: u8, sisa: &[u8]) -> Vec<u8> {
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        let mut ihdr = 20u32.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&10u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, tipe_warna, 0, 0, 0]);
+        png.extend(potongan_png(b"IHDR", &ihdr));
+        png.extend_from_slice(sisa);
+        png
+    }
+
+    fn ditolak_rusak(png: &[u8]) -> bool {
+        match periksa_potongan_png(png) {
+            Err(e) => e.to_string().contains("rusak"),
+            Ok(()) => false,
+        }
+    }
+
+    #[test]
+    fn the_chunk_walk_refuses_malformed_chunks_and_only_those() {
+        let idat = potongan_png(b"IDAT", &[1, 2, 3]);
+        let iend = potongan_png(b"IEND", &[]);
+        let dengan =
+            |tengah: Vec<u8>| png_mentah(3, &[tengah, idat.clone(), iend.clone()].concat());
+        let plte = |n: usize| potongan_png(b"PLTE", &vec![9u8; n]);
+        let trns = |n: usize| potongan_png(b"tRNS", &vec![200u8; n]);
+
+        // Diterima: palet utuh sampai 256 entri, tRNS sebanyak atau kurang dari entri palet.
+        for (nama, tengah) in [
+            ("1 entri", plte(3)),
+            ("4 entri", plte(12)),
+            ("256 entri", plte(768)),
+            ("4 entri + tRNS 4", [plte(12), trns(4)].concat()),
+            ("4 entri + tRNS 3", [plte(12), trns(3)].concat()),
+            ("tidak ada palet", Vec::new()),
+        ] {
+            assert!(
+                periksa_potongan_png(&dengan(tengah)).is_ok(),
+                "{nama} must pass the walk"
+            );
+        }
+
+        // PLTE: kosong, bukan kelipatan 3, lebih dari 768 byte (kelipatan 3 pun), dua kali.
+        assert!(ditolak_rusak(&dengan(plte(0))), "empty PLTE");
+        for n in [1, 2, 4, 5, 7, 766, 767] {
+            assert!(ditolak_rusak(&dengan(plte(n))), "PLTE of {n} bytes");
+        }
+        assert!(
+            ditolak_rusak(&dengan(plte(771))),
+            "PLTE of 771 bytes (257 entries)"
+        );
+        assert!(
+            ditolak_rusak(&dengan([plte(12), plte(12)].concat())),
+            "two PLTE chunks"
+        );
+
+        // tRNS lebih panjang daripada entri palet, atau tanpa palet sama sekali (indeks).
+        assert!(
+            ditolak_rusak(&dengan([plte(12), trns(5)].concat())),
+            "tRNS 5 > 4 entries"
+        );
+        assert!(
+            ditolak_rusak(&dengan(trns(1))),
+            "indexed tRNS with no palette"
+        );
+        // Pada tipe warna lain tRNS bukan tentang palet dan tak dibandingkan dengannya.
+        let abu = png_mentah(
+            0,
+            &[potongan_png(b"tRNS", &[0, 7]), idat.clone(), iend.clone()].concat(),
+        );
+        let rgb = png_mentah(
+            2,
+            &[
+                potongan_png(b"tRNS", &[0, 1, 0, 2, 0, 3]),
+                idat.clone(),
+                iend.clone(),
+            ]
+            .concat(),
+        );
+        assert!(periksa_potongan_png(&abu).is_ok() && periksa_potongan_png(&rgb).is_ok());
+    }
+
+    #[test]
+    fn the_chunk_walk_refuses_a_file_that_ends_inside_a_chunk_and_stops_at_the_image_data() {
+        let idat = potongan_png(b"IDAT", &[1, 2, 3]);
+        let iend = potongan_png(b"IEND", &[]);
+        // Panjang yang dinyatakan melampaui berkas, juga yang terbesar yang bisa dinyatakan.
+        for panjang in [13u32, 1000, u32::MAX] {
+            let mut kepala = panjang.to_be_bytes().to_vec();
+            kepala.extend_from_slice(b"PLTE");
+            kepala.extend_from_slice(&[7u8; 12]);
+            assert!(
+                ditolak_rusak(&png_mentah(3, &kepala)),
+                "length {panjang} past the file"
+            );
+        }
+        // CRC terpotong: isinya muat, empat byte CRC-nya tidak.
+        let mut utuh = potongan_png(b"PLTE", &[9u8; 12]);
+        utuh.truncate(utuh.len() - 2);
+        assert!(
+            ditolak_rusak(&png_mentah(3, &utuh)),
+            "PLTE with half its CRC"
+        );
+        // Berkas habis sebelum IDAT/IEND: kepala potongan terpotong, atau tak ada potongan lagi.
+        assert!(
+            ditolak_rusak(&png_mentah(3, &[0, 0, 0, 12, b'P'])),
+            "cut inside a chunk header"
+        );
+        assert!(ditolak_rusak(&png_mentah(3, &[])), "ends right after IHDR");
+        assert!(
+            ditolak_rusak(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+            "signature only"
+        );
+        assert!(ditolak_rusak(&[0x89, b'P']), "shorter than the signature");
+        assert!(ditolak_rusak(&[]), "empty");
+        // Berhenti di IDAT: yang sesudahnya (di sini PLTE 4 byte dan panjang yang melampaui
+        // berkas) adalah urusan pendekode, bukan penelusuran ini. Juga berhenti di IEND.
+        let sampah = [
+            idat.clone(),
+            potongan_png(b"PLTE", &[1, 2, 3, 4]),
+            vec![0xFF; 6],
+        ]
+        .concat();
+        assert!(periksa_potongan_png(&png_mentah(3, &sampah)).is_ok());
+        assert!(periksa_potongan_png(&png_mentah(3, &[iend, sampah].concat())).is_ok());
+    }
+
+    #[test]
+    fn a_trns_longer_than_the_palette_is_refused_as_corrupt() {
+        // Dilarang spesifikasi ("shall not contain more alpha values than there are palette
+        // entries"). Crate `png` 0.18.1 tidak panik di sini (ia mengabaikan tRNS-nya); ia ditolak
+        // karena berkas itu rusak menurut spesifikasi, bukan karena pendekode jatuh.
+        let kelebihan = png_berindeks(20, 10, &[palet_empat_warna(), (b"tRNS", vec![9u8; 5])]);
+        let e = periksa_gambar("sepatu.png", None, &kelebihan)
+            .expect_err("5 alpha values for 4 palette entries")
+            .to_string();
+        assert!(e.contains("rusak"), "{e}");
+        let pas = png_berindeks(20, 10, &[palet_empat_warna(), (b"tRNS", vec![9u8; 4])]);
+        assert!(periksa_gambar("sepatu.png", None, &pas).is_ok());
     }
 
     #[test]

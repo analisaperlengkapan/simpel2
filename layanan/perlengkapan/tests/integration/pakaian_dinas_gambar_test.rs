@@ -590,6 +590,161 @@ async fn png_berindeks_tanpa_palet_tak_menimpa_gambar_yang_berfungsi() {
     teardown_test_db(&db_name).await;
 }
 
+fn crc32(data: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for b in data {
+        c ^= u32::from(*b);
+        for _ in 0..8 {
+            c = if c & 1 == 1 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+        }
+    }
+    !c
+}
+
+/// Pecah PNG jadi potongan (tipe, isi) dan rakit ulang dengan CRC yang BENAR: pendekode crate `png`
+/// menolak CRC yang salah sebelum sampai ke palet, jadi berkas yang diuji harus utuh di tingkat itu.
+fn potongan_dari(png: &[u8]) -> Vec<([u8; 4], Vec<u8>)> {
+    let mut hasil = Vec::new();
+    let mut i = 8;
+    while i + 12 <= png.len() {
+        let isi = u32::from_be_bytes(png[i..i + 4].try_into().unwrap()) as usize;
+        hasil.push((
+            png[i + 4..i + 8].try_into().unwrap(),
+            png[i + 8..i + 8 + isi].to_vec(),
+        ));
+        i += 12 + isi;
+    }
+    hasil
+}
+
+fn rakit_dari(potongan: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let mut png = png_berindeks(true)[..8].to_vec();
+    for (tipe, isi) in potongan {
+        let badan = [&tipe[..], isi].concat();
+        png.extend_from_slice(&(isi.len() as u32).to_be_bytes());
+        png.extend_from_slice(&badan);
+        png.extend_from_slice(&crc32(&badan).to_be_bytes());
+    }
+    png
+}
+
+/// PNG berindeks 24×16 dengan PLTE berisi `palet` apa adanya, dan tRNS bila `trns` ada.
+fn png_berindeks_dengan(palet: &[u8], trns: Option<&[u8]>) -> Vec<u8> {
+    let mut potongan = potongan_dari(&png_berindeks(true));
+    let i = potongan.iter().position(|(t, _)| t == b"PLTE").unwrap();
+    potongan[i].1 = palet.to_vec();
+    if let Some(trns) = trns {
+        potongan.insert(i + 1, (*b"tRNS", trns.to_vec()));
+    }
+    rakit_dari(&potongan)
+}
+
+#[tokio::test]
+async fn png_berindeks_dengan_palet_tak_utuh_dijawab_400_dan_gambar_lama_tak_berubah() {
+    // PLTE yang panjangnya bukan kelipatan 3 membuat crate `png` PANIK saat palet dikembangkan, dan
+    // profil rilis memakai `panic = "abort"`: satu unggahan admin atau validator pusat mematikan
+    // seluruh layanan perlengkapan. Berkasnya harus ditolak SEBELUM pendekode menyentuhnya.
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let id = jenis_pertama(&server).await;
+    let jalan = format!("/pakaian-dinas/jenis/{id}/gambar");
+
+    let asli = png(1);
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "asli.png",
+        &asli,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    let versi = versi_jenis(&server, &id).await;
+    let etag = get(&server, &jalan, "operator_satker", OPERATOR, SATKER_A)
+        .await
+        .header("etag")
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    let empat_entri = [255u8, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0];
+    for (nama, berkas) in [
+        (
+            "palet-4-byte.png",
+            png_berindeks_dengan(&[255, 0, 0, 0], None),
+        ),
+        (
+            "palet-5-byte.png",
+            png_berindeks_dengan(&[255, 0, 0, 0, 255], None),
+        ),
+        (
+            "palet-766-byte.png",
+            png_berindeks_dengan(&[7u8; 766], None),
+        ),
+        ("palet-kosong.png", png_berindeks_dengan(&[], None)),
+        (
+            "palet-771-byte.png",
+            png_berindeks_dengan(&[7u8; 771], None),
+        ),
+        (
+            "trns-lebih-panjang-dari-palet.png",
+            png_berindeks_dengan(&empat_entri, Some(&[9u8; 5])),
+        ),
+    ] {
+        let r = unggah(
+            &server,
+            &jalan,
+            "validator_pusat",
+            PUSAT,
+            nama,
+            &berkas,
+            "file",
+        )
+        .await;
+        assert_eq!(r.status_code(), 400, "{nama}: {}", r.text());
+        assert!(
+            r.text().contains("rusak atau terpotong"),
+            "{nama}: {}",
+            r.text()
+        );
+
+        // Setiap kali: gambar lama, versinya, dan ETag-nya tak tersentuh.
+        assert_eq!(versi_jenis(&server, &id).await, versi, "{nama}");
+        let r = get(&server, &jalan, "operator_satker", OPERATOR, SATKER_A).await;
+        assert_eq!(r.status_code(), 200, "{nama}");
+        assert_eq!(r.header("etag").to_str().unwrap(), etag, "{nama}");
+        assert_eq!(r.as_bytes().to_vec(), asli, "{nama}: yang asli masih utuh");
+    }
+
+    // Kontrol: palet utuh (4 entri) dengan tRNS 4 nilai diterima, jadi penolakan tadi karena palet
+    // dan tRNS-nya, bukan karena fixture-nya.
+    let sah = png_berindeks_dengan(&empat_entri, Some(&[255, 128, 0, 255]));
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "sah.png",
+        &sah,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    assert_ne!(
+        versi_jenis(&server, &id).await,
+        versi,
+        "the valid one did replace it"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
 #[tokio::test]
 async fn gambar_bom_dimensi_ditolak_walau_kecil_dalam_byte() {
     let (app, _db, db_name) = setup_test_app().await;
