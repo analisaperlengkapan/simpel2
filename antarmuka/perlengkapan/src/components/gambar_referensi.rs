@@ -151,7 +151,7 @@ pub fn GambarReferensi(
                                 data-testid="gambar-referensi"
                                 src=sumber
                                 alt=alt
-                                class="h-full w-full object-cover"
+                                class="h-full w-full object-contain"
                             />
                         </a>
                     }
