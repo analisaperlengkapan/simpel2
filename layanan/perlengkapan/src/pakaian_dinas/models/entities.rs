@@ -228,6 +228,10 @@ pub struct PengajuanPakaianDinas {
     pub aktivitas_label: Option<String>,
     pub total_satker: Option<i64>,
     pub satker_selesai: Option<i64>,
+    /// Satker that have submitted their sizes and whose submission stands (waiting at a validator,
+    /// or already approved): the satker the laporan counts. `satker_selesai` is the approved
+    /// subset of these.
+    pub satker_diajukan: Option<i64>,
     /// Progress of the campaign inside the caller's scope (stages and employees filled).
     /// Filled in by the list service for the rows of one page, not by the row query;
     /// `None` when the campaign has no satker the caller may see.
@@ -271,6 +275,7 @@ impl PengajuanPakaianDinas {
             aktivitas_label: row.try_get("aktivitas_label").ok(),
             total_satker: row.try_get("total_satker").ok(),
             satker_selesai: row.try_get("satker_selesai").ok(),
+            satker_diajukan: row.try_get("satker_diajukan").ok(),
             progres: None,
             roster_snapshot_at: row.try_get("roster_snapshot_at").ok().flatten(),
             is_open: Self::period_is_open(is_reguler, tgl_mulai, tgl_selesai),

@@ -450,6 +450,7 @@ web-sys = { version = "0.3.99", features = [
   "UrlSearchParams",
   "MouseEvent",
   "KeyboardEvent",
+  "InputEvent",
   "Event",
   "EventTarget",
   "Performance",

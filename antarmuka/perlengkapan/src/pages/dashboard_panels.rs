@@ -23,6 +23,7 @@ use crate::api::bank_aset::BankAsetDashboard;
 use crate::api::dashboard::PerlengkapanDashboardMetrics;
 use chrono::Datelike;
 use leptos::prelude::*;
+use lib_ui::components::DateInput;
 use lib_ui::components::charts::{
     DonutChart, HBarChart, Slice, TrendLine, format_id, format_rupiah_short,
 };
@@ -722,30 +723,22 @@ pub fn FilterBar(
                     <label class=lab for="f-from">
                         "Perolehan Dari"
                     </label>
-                    <input
+                    <DateInput
                         id="f-from"
-                        type="date"
-                        class=sel
-                        prop:value=move || tgl_from.get().unwrap_or_default()
-                        on:change=move |ev| {
-                            let v = event_target_value(&ev);
-                            tgl_from.set(if v.is_empty() { None } else { Some(v) });
-                        }
+                        aria_label="Perolehan dari"
+                        value=move || tgl_from.get().unwrap_or_default()
+                        on_change=move |v: String| tgl_from.set(if v.is_empty() { None } else { Some(v) })
                     />
                 </div>
                 <div class="w-full min-w-0 sm:w-auto sm:max-w-full">
                     <label class=lab for="f-to">
                         "Sampai"
                     </label>
-                    <input
+                    <DateInput
                         id="f-to"
-                        type="date"
-                        class=sel
-                        prop:value=move || tgl_to.get().unwrap_or_default()
-                        on:change=move |ev| {
-                            let v = event_target_value(&ev);
-                            tgl_to.set(if v.is_empty() { None } else { Some(v) });
-                        }
+                        aria_label="Perolehan sampai"
+                        value=move || tgl_to.get().unwrap_or_default()
+                        on_change=move |v: String| tgl_to.set(if v.is_empty() { None } else { Some(v) })
                     />
                 </div>
 

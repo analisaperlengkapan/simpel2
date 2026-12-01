@@ -1,6 +1,8 @@
 # 🤖 AGENTS.md - Antarmuka (Frontend Microfrontends)
 
 > **Notice to Agents**: File ini adalah pedoman (Level 2 Archetype) untuk SELURUH Frontend Microfrontends (`antarmuka/`) di monorepo SIMPEL. Baca file ini sebelum memodifikasi kode frontend.
+>
+> **WAJIB — Skill `unslop` untuk SETIAP perubahan frontend** (`antarmuka/*`, `lib/ui`, `styles/`): halaman baru, restyle, dan juga perbaikan bug kecil yang mengubah apa yang digambar (dropdown, menu, kolom tanggal, kolom tabel). Skill ini (`.claude/skills/unslop/`, diadaptasi dari [heydamir/unslop](https://github.com/heydamir/unslop), CC BY 4.0) memuat arah desain SIMPEL, daftar tanda "slop", token, dan daftar cacat yang pernah lolos ke produksi. Pakai **sebelum** menulis (audit layar yang disentuh) dan **sebelum** menyatakan selesai (daftar periksa + screenshot sebelum/sesudah yang dibaca). Ia melengkapi `leptos-expert` (cara menulis Leptos yang benar), tidak menggantikannya.
 
 ## 📑 Daftar Isi (Table of Contents)
 
@@ -30,6 +32,9 @@ Frontend SIMPEL menggunakan arsitektur **Microfrontend** berbasis WebAssembly (W
 >
 > **Skill:** untuk pengembangan/refactor Leptos (model reaktif, Resource/Action,
 > ErrorBoundary, pitfalls reaktivitas) pakai Skill **`leptos-expert`** (`.claude/skills/`).
+> Untuk **apa yang dilihat orang** (spasi, warna, ikon, teks, kontrol bawaan browser, menu/popover,
+> navigasi aktif, keadaan kosong/muat/galat) pakai Skill **`unslop`** — wajib pada setiap perubahan
+> frontend (lihat catatan di puncak berkas ini).
 
 ### Struktur feature-first (F0-B)
 
@@ -338,7 +343,8 @@ Effect::new(move |_| {
 - **Opsi dropdown filter diturunkan dari data** (`GET /audit/facets`), bukan daftar tulis-tangan: daftar lama
   menawarkan `bank_aset`/`login` yang tak pernah tercatat dan melewatkan `tiket`/`pengajuan_satker` yang ada.
   Spec-nya memilih tiap opsi dan menegaskan **setidaknya satu baris**, semuanya membawa nilai itu.
-- **Filter tanggal `<input type="date">` dikirim sebagai instan RFC 3339** (awal/akhir hari di zona pemirsa);
+- **Kolom tanggal memakai `lib_ui::components::DateInput`** (teks berformat HH/BB/TTTT dengan tombol kalender; nilainya tetap ISO `YYYY-MM-DD`). `<input type="date">` bawaan mengikuti locale browser — browser berbahasa Inggris menampilkan `MM/DD/YYYY`, yang di formulir berisi tenggat adalah bahaya, bukan kosmetik. Spec Playwright mengisinya dengan `HH/BB/TTTT` (`getByTestId(...).fill("31/12/2026")`).
+- **Filter tanggal dikirim sebagai instan RFC 3339** (awal/akhir hari di zona pemirsa);
   `YYYY-MM-DD` polos diabaikan server tanpa error dan terbaca "filter diterapkan" padahal semua baris tampil.
 
 ---

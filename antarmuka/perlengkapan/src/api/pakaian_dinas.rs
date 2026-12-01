@@ -127,6 +127,10 @@ pub struct PengajuanPakaianDinas {
     pub total_satker: Option<i64>,
     #[serde(default)]
     pub satker_selesai: Option<i64>,
+    /// Satker yang sudah mengajukan ukurannya dan pengajuannya masih berlaku — yang dihitung
+    /// laporan. `satker_selesai` adalah bagian dari mereka yang sudah disetujui pusat.
+    #[serde(default)]
+    pub satker_diajukan: Option<i64>,
     /// How far the campaign has got inside what the caller may see (stages, employees filled).
     #[serde(default)]
     pub progres: Option<crate::features::pakaian_dinas::api::ProgresRingkasan>,
@@ -315,6 +319,10 @@ pub struct LaporanDaftarPegawai {
     #[serde(default)]
     pub ukuran: Vec<LaporanUkuranPegawai>,
     pub with_hijab: Option<bool>,
+    /// Tahap pengajuan satker pegawai ini ("Diajukan ke Validator Wilayah", "Selesai", …): laporan
+    /// memuat satker yang sudah diajukan, belum tentu yang sudah disetujui pusat.
+    #[serde(default)]
+    pub status_satker: String,
 }
 
 impl LaporanDaftarPegawai {

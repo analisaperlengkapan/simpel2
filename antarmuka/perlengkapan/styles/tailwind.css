@@ -34,6 +34,22 @@
     --state-info:    #3b82f6;
   }
 
+  /* The app is dark-only. Without `color-scheme: dark` the browser draws its OWN controls with the
+   * light palette: the list a <select> opens is a white panel, and the options inherit the page's
+   * near-white text, so every choice was white on white. The declaration also darkens the date
+   * picker, the scrollbars and the checkboxes. */
+  html {
+    color-scheme: dark;
+  }
+
+  /* Belt and braces for engines that paint the option list from the option's own colours rather
+   * than from `color-scheme` (older Chromium on Windows/Linux, some Firefox builds). */
+  select option,
+  select optgroup {
+    background-color: var(--surface-raised);
+    color: var(--text-primary);
+  }
+
   html, body {
     background: linear-gradient(180deg,
       var(--surface-base)   0%,

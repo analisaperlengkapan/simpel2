@@ -299,14 +299,16 @@ fn heading(c: &mut Canvas, header: &ReportHeader) -> f32 {
     );
     let mut baseline = HEAD_PERIODE_BASELINE;
     for (label, value) in &header.filters {
-        baseline += PARA_GAP;
-        c.text(
-            &format!("{label} : {value}"),
-            MARGIN,
-            baseline,
-            BODY_PT,
-            false,
-        );
+        // Wrapped to the page: most filter lines are a few words, but the coverage statement is a
+        // sentence, and a line drawn past the right edge is simply cut off in the file.
+        for (i, line) in c
+            .wrap(&format!("{label} : {value}"), PAGE_W - 2.0 * MARGIN, false)
+            .iter()
+            .enumerate()
+        {
+            baseline += if i == 0 { PARA_GAP } else { LINE_H };
+            c.text(line, MARGIN, baseline, BODY_PT, false);
+        }
     }
     baseline + 2.0 + 7.0 + 1.9
 }
@@ -892,6 +894,66 @@ fn daftar_cells(r: &super::models::DaftarRow) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// Every string drawn on the canvas, in order, with its width at the body size.
+    fn teks_digambar(c: &Canvas) -> Vec<String> {
+        c.pages
+            .iter()
+            .flatten()
+            .filter_map(|op| match op {
+                Op::ShowText { items } => Some(items),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|item| match item {
+                TextItem::Text(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_coverage_statement_is_wrapped_inside_the_page_not_drawn_past_its_edge() {
+        let pernyataan = "5 dari 10 satker sudah mengajukan, 1 di antaranya sudah disetujui Validator Pusat. \
+                          ANGKA BELUM FINAL: satker yang belum mengajukan atau sedang direvisi tidak terhitung, \
+                          dan yang belum disetujui masih bisa berubah";
+        // The body size is small, so the real sentence happens to fit one line; a longer one (two
+        // of them) must be broken, not drawn past the edge.
+        let panjang = format!("{pernyataan}. {pernyataan}");
+        let mut h = header();
+        h.filters = vec![
+            ("Satker".to_string(), "KEJARI X".to_string()),
+            ("Cakupan".to_string(), panjang),
+        ];
+        let mut c = Canvas::new(&h.judul).unwrap();
+        heading(&mut c, &h);
+        let baris = teks_digambar(&c);
+        let batas = PAGE_W - 2.0 * MARGIN;
+        for b in &baris {
+            assert!(
+                c.width(b, BODY_PT, false) <= batas + 0.5,
+                "a header line is wider than the printable page ({} pt): {b:?}",
+                batas
+            );
+        }
+        let dari_cakupan: Vec<&String> = baris
+            .iter()
+            .skip_while(|b| !b.starts_with("Cakupan"))
+            .collect();
+        assert!(
+            dari_cakupan.len() > 1,
+            "the statement is a sentence and takes more than one line: {baris:?}"
+        );
+        let gabung = dari_cakupan
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            gabung.contains("ANGKA BELUM FINAL") && gabung.contains("masih bisa berubah"),
+            "no word of the warning is lost in the wrapping: {gabung}"
+        );
+    }
+
     use super::super::models::{DaftarRow, DaftarSatkerGroup, RekapBlock, RekapSatkerRow};
     use super::*;
 

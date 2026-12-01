@@ -18,6 +18,7 @@ use crate::components::layout::PageLayout;
 use leptos::callback::Callback;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::{
     ARROW_CLOCKWISE, BUILDING, CALENDAR, INFO, PACKAGE, PENCIL_SIMPLE, PLUS, TRAY, WARNING_CIRCLE,
@@ -546,24 +547,22 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                             <label class="mb-1 block text-sm font-medium text-slate-300">
                                 "Tanggal Mulai " <span class="text-red-400">"*"</span>
                             </label>
-                            <input
-                                type="date"
-                                required
-                                class="w-full rounded-lg border border-white/10 bg-slate-800/50 px-4 py-2 text-white focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
-                                on:input=move |ev| set_tgl_mulai.set(event_target_value(&ev))
-                                prop:value=move || tgl_mulai.get()
+                            <DateInput
+                                required=true
+                                aria_label="Tanggal Mulai"
+                                value=move || tgl_mulai.get()
+                                on_change=move |v: String| set_tgl_mulai.set(v)
                             />
                         </div>
                         <div>
                             <label class="mb-1 block text-sm font-medium text-slate-300">
                                 "Tanggal Selesai " <span class="text-red-400">"*"</span>
                             </label>
-                            <input
-                                type="date"
-                                required
-                                class="w-full rounded-lg border border-white/10 bg-slate-800/50 px-4 py-2 text-white focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
-                                on:input=move |ev| set_tgl_selesai.set(event_target_value(&ev))
-                                prop:value=move || tgl_selesai.get()
+                            <DateInput
+                                required=true
+                                aria_label="Tanggal Selesai"
+                                value=move || tgl_selesai.get()
+                                on_change=move |v: String| set_tgl_selesai.set(v)
                             />
                         </div>
                     </div>

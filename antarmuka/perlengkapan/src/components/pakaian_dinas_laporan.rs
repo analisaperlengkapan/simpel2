@@ -660,16 +660,16 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                 <Show when=move || selected_pengajuan.get().is_some() fallback=pilih_pengajuan_prompt>
                     // What the numbers below actually cover.
                     //
-                    // Every laporan query counts only satker that reached
-                    // `Selesai` — deliberately, since a recap is a procurement
-                    // figure and half-revised sizes should not be ordered
-                    // against. But the filter was invisible: mid-campaign the
-                    // report just came back small, and a recap over 3 of 238
-                    // satker rendered identically to a complete one.
+                    // Every laporan query counts the satker that have SUBMITTED
+                    // their sizes and whose submission stands (waiting at a
+                    // validator, or approved). Satker still being filled in, or
+                    // sent back for revision, are not in the numbers. Without a
+                    // line saying so, a recap over 3 of 238 satker rendered
+                    // identically to a complete one — and until the final
+                    // approval the whole report came back empty.
                     //
-                    // Both counts were already on the campaign this page has
-                    // fetched for its own dropdown, computed with the same
-                    // predicate. They were simply never shown.
+                    // The counts are on the campaign this page has fetched for
+                    // its own dropdown, computed with the same predicate.
                     {move || {
                         let terpilih = selected_pengajuan.get()?;
                         let daftar = match pengajuan_options.get() {
@@ -678,6 +678,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         };
                         let p = daftar.into_iter().find(|p| p.id == terpilih)?;
                         let selesai = p.satker_selesai.unwrap_or(0);
+                        let diajukan = p.satker_diajukan.unwrap_or(0);
                         let total = p.total_satker.unwrap_or(0);
                         let lengkap = total > 0 && selesai == total;
                         // Three states, because two of them collapse into a
@@ -699,6 +700,14 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                     "Seluruh {total} satker sudah Selesai — angka di bawah mencakup pengajuan ini sepenuhnya.",
                                 ),
                             )
+                        } else if diajukan == 0 {
+                            (
+                                "border-warning-500/20 bg-warning-500/10 text-warning-300",
+                                format!(
+                                    "Belum ada satker yang mengajukan ukuran dari {total} satker, \
+                                     jadi belum ada yang bisa dilaporkan.",
+                                ),
+                            )
                         } else {
                             (
                                 "border-warning-500/20 bg-warning-500/10 text-warning-300",
@@ -707,9 +716,10 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                     // lines the other way leaves the indentation INSIDE the
                                     // string, and HTML collapsing it is what hides that from
                                     // the screen while every other reader keeps the gap.
-                                    "Mencakup {selesai} dari {total} satker yang sudah Selesai. \
-                                     Satker yang masih diisi atau menunggu validasi belum \
-                                     terhitung, jadi angka di bawah belum final.",
+                                    "Mencakup {diajukan} dari {total} satker yang sudah mengajukan, \
+                                     {selesai} di antaranya sudah disetujui Validator Pusat. \
+                                     Satker yang masih mengisi atau sedang direvisi belum terhitung, \
+                                     dan angka dari satker yang belum disetujui masih bisa berubah.",
                                 ),
                             )
                         };
@@ -1066,7 +1076,7 @@ fn render_pegawai_table(
 ) -> AnyView {
     // Tetap + satu kolom per pakaian pengajuan (nama dari referensi, bukan tiga yang ditulis mati).
     let headers: Vec<String> = [
-        "No", "NIP", "Nama", "Jabatan", "Gol", "Status", "Gender", "Hijab",
+        "No", "NIP", "Nama", "Jabatan", "Gol", "Status", "Gender", "Hijab", "Tahap",
     ]
     .iter()
     .map(|h| (*h).to_string())
@@ -1105,6 +1115,14 @@ fn render_pegawai_table(
                                     Some(true) => "Y",
                                     Some(false) => "T",
                                     None => "-",
+                                };
+                                // "Selesai" = disetujui pusat; tahap lain = diajukan tetapi belum final.
+                                let (tahap, tahap_kelas) = if item.status_satker.is_empty() {
+                                    ("-".to_string(), "text-slate-500")
+                                } else if item.status_satker == "Selesai" {
+                                    (item.status_satker.clone(), "text-success-300")
+                                } else {
+                                    (item.status_satker.clone(), "text-warning-300")
                                 };
                                 let num = ((page.get() - 1) * 20 + idx as i32 + 1).to_string();
                                 // Dihitung sebelum `view!` memindahkan bagian-bagian `item`.
@@ -1145,6 +1163,15 @@ fn render_pegawai_table(
                                         </td>
                                         <td class="px-3 py-2.5 text-center text-xs text-slate-300">
                                             {hijab_label}
+                                        </td>
+                                        <td
+                                            data-testid="laporan-tahap"
+                                            class=format!(
+                                                "whitespace-nowrap px-3 py-2.5 text-xs {}",
+                                                tahap_kelas,
+                                            )
+                                        >
+                                            {tahap}
                                         </td>
                                         {sel_ukuran
                                             .into_iter()
