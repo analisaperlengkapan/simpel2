@@ -17,8 +17,11 @@
 //! tertulis di pesan penolakan: 1 MB berkas, 4000 piksel per sisi, dan **4 juta piksel seluruhnya**
 //! (mis. 2000×2000). Memori: membaca kepala 4 MiB, dan SATU anggaran 64 MiB per dekode untuk semua
 //! format (PNG lewat batas alokasi pendekodenya; JPEG diperkirakan dari kepalanya karena
-//! pendekodenya tak punya batas). Paling banyak SATU dekode berjalan pada satu saat (lihat
-//! `service`).
+//! pendekodenya tak punya batas). PNG didekode langsung dengan crate `png`: profil warna `iCCP` dan
+//! teks dilewati, buffer pikselnya dihitung dari kepala dan dibandingkan dengan anggaran sebelum
+//! dialokasikan (lewat `image`, profil 64 MiB dikembangkan dengan anggaran tersendiri dan puncak
+//! satu unggahan menjadi 69,4 MB; kini 6,3 MB untuk gambar yang sama). Paling banyak SATU dekode
+//! berjalan pada satu saat (lihat `service`).
 
 pub mod handlers;
 pub mod service;
@@ -229,6 +232,10 @@ struct InfoJpeg {
 /// komponen, ditambah koefisien 16-bit seluruh gambar bila progresif, ditambah keluaran RGB.
 /// Batas atas yang sengaja agak longgar. Contoh: 2000×2000 progresif tiga komponen = 12 + 24 + 12 MB
 /// = 48 MB, yang di luar anggaran alokasi PNG lama (32 MiB) tetapi di dalam ANGGARAN_DEKODE_BYTE.
+/// TERUKUR pada fixture 2000×2000 progresif 4:4:4 (`tests/fixtures/gambar`): puncak 36.097.488 byte
+/// (34,4 MiB) untuk seluruh `periksa_gambar`, jadi perkiraan ini tetap batas atas; tesnya
+/// (`a_progressive_four_megapixel_jpeg_peaks_inside_the_budget_and_the_estimate`) gagal bila
+/// terukur melampauinya.
 fn perkiraan_memori_jpeg(lebar: u32, tinggi: u32, komponen: usize, progresif: bool) -> u64 {
     let piksel = u64::from(lebar) * u64::from(tinggi);
     let komponen = komponen as u64;
@@ -248,6 +255,12 @@ fn periksa_dimensi(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppEr
         Err(ImageError::Limits(_)) => return Err(galat_terlalu_besar()),
         Err(_) => return Err(galat_rusak()),
     };
+    periksa_ukuran(lebar, tinggi)?;
+    Ok((lebar, tinggi))
+}
+
+/// Ukuran gambar terhadap batas sisi dan luas.
+fn periksa_ukuran(lebar: u32, tinggi: u32) -> Result<(), AppError> {
     if lebar > MAKS_SISI_PIKSEL
         || tinggi > MAKS_SISI_PIKSEL
         || u64::from(lebar) * u64::from(tinggi) > MAKS_PIKSEL
@@ -259,7 +272,7 @@ fn periksa_dimensi(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppEr
             MAKS_PIKSEL / 1_000_000
         )));
     }
-    Ok((lebar, tinggi))
+    Ok(())
 }
 
 /// Dekode penuh dengan batas dimensi dan alokasi, lalu kembalikan ukurannya. Gagal berarti
@@ -270,25 +283,52 @@ fn dekode(
     info_jpeg: Option<&InfoJpeg>,
     anggaran: u64,
 ) -> Result<(u32, u32), AppError> {
-    let (lebar, tinggi) = periksa_dimensi(data, format)?;
-    if let Some(info) = info_jpeg {
-        // Pendekode JPEG tak punya batas alokasi: anggarannya ditegakkan di sini, dari kepala.
-        if perkiraan_memori_jpeg(lebar, tinggi, info.komponen, info.progresif) > anggaran {
-            return Err(galat_terlalu_besar());
+    match format {
+        ImageFormat::Png => dekode_png(data, anggaran),
+        ImageFormat::Jpeg => {
+            let info = info_jpeg.ok_or_else(galat_rusak)?;
+            let (lebar, tinggi) = periksa_dimensi(data, format)?;
+            // Pendekode JPEG tak punya batas alokasi: anggarannya ditegakkan di sini, dari kepala.
+            if perkiraan_memori_jpeg(lebar, tinggi, info.komponen, info.progresif) > anggaran {
+                return Err(galat_terlalu_besar());
+            }
+            dekode_jpeg_ketat(data)
         }
-        return dekode_jpeg_ketat(data);
+        _ => Err(galat_rusak()),
     }
-    let mut batas = Limits::default();
-    batas.max_image_width = Some(MAKS_SISI_PIKSEL);
-    batas.max_image_height = Some(MAKS_SISI_PIKSEL);
-    batas.max_alloc = Some(anggaran);
-    let mut pembaca = image::ImageReader::with_format(std::io::Cursor::new(data), format);
-    pembaca.limits(batas);
-    match pembaca.decode() {
-        Ok(gambar) => Ok((gambar.width(), gambar.height())),
-        Err(ImageError::Limits(_)) => Err(galat_terlalu_besar()),
-        Err(_) => Err(galat_rusak()),
+}
+
+/// Dekode PNG langsung dengan crate `png` (bukan lewat `image`), dalam anggaran `anggaran`.
+///
+/// Lewat `image`, profil warna `iCCP` (dimampatkan: 64 KB bisa mengembang jadi 64 MiB) dikembangkan
+/// dengan anggaran tersendiri dan galat batasnya ditelan, sehingga profil itu bisa ada di memori
+/// bersamaan dengan buffer piksel dan satu unggahan melampaui anggaran. Di sini potongan `iCCP` dan
+/// teks DILEWATI (tak dipakai untuk menampilkan gambar), `png::Limits` dipasang, dan sesudah
+/// membaca kepala ukuran buffer pikselnya dihitung dan dibandingkan dengan anggaran SEBELUM
+/// dialokasikan.
+fn dekode_png(data: &[u8], anggaran: u64) -> Result<(u32, u32), AppError> {
+    let galat_png = |e: png::DecodingError| match e {
+        png::DecodingError::LimitsExceeded => galat_terlalu_besar(),
+        _ => galat_rusak(),
+    };
+    let batas = png::Limits {
+        bytes: usize::try_from(anggaran).unwrap_or(usize::MAX),
+    };
+    let mut pendekode = png::Decoder::new_with_limits(std::io::Cursor::new(data), batas);
+    pendekode.set_ignore_iccp_chunk(true);
+    pendekode.set_ignore_text_chunk(true);
+    let mut pembaca = pendekode.read_info().map_err(galat_png)?;
+    let (lebar, tinggi) = pembaca.info().size();
+    periksa_ukuran(lebar, tinggi)?;
+    let perlu = pembaca
+        .output_buffer_size()
+        .ok_or_else(galat_terlalu_besar)?;
+    if perlu as u64 > anggaran {
+        return Err(galat_terlalu_besar());
     }
+    let mut buffer = vec![0u8; perlu];
+    pembaca.next_frame(&mut buffer).map_err(galat_png)?;
+    Ok((lebar, tinggi))
 }
 
 /// Apakah `data` — DATA PINDAI sebuah JPEG, tidak pernah ruas metadatanya — memuat kotak `ftyp` MP4
@@ -691,6 +731,15 @@ mod tests {
         let png = png();
         assert!(dekode(&png, ImageFormat::Png, None, ANGGARAN_DEKODE_BYTE).is_ok());
         assert!(dekode(&png, ImageFormat::Png, None, 100).is_err());
+        // The pixel buffer is sized from the header and compared with the budget BEFORE it is
+        // allocated: a 2000x1000 RGB picture needs 6 MB, which a 1 MB budget refuses and a 10 MB
+        // one allows (the decoder's own limit alone would let the 6 MB buffer through).
+        let lebar = png_dengan_profil_besar(2000, 1000, 0);
+        let e = dekode(&lebar, ImageFormat::Png, None, 1_000_000)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("terlalu besar"), "{e}");
+        assert!(dekode(&lebar, ImageFormat::Png, None, 10_000_000).is_ok());
     }
 
     #[test]
@@ -777,6 +826,124 @@ mod tests {
         assert_eq!(akhir_aliran(&[0xFF, 0xD8]), None);
         assert_eq!(akhir_aliran(&[0xFF, 0xD8, 0xFF, 0xD9]), Some(4));
         assert_eq!(akhir_aliran(b"GIF89a"), None);
+    }
+
+    /// Satu potongan PNG: panjang, tipe, isi, CRC.
+    fn potongan_png(tipe: &[u8; 4], isi: &[u8]) -> Vec<u8> {
+        let mut c = (isi.len() as u32).to_be_bytes().to_vec();
+        let mut badan = tipe.to_vec();
+        badan.extend_from_slice(isi);
+        let mut crc = !0u32;
+        for b in &badan {
+            crc ^= u32::from(*b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    0xEDB8_8320 ^ (crc >> 1)
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        c.extend_from_slice(&badan);
+        c.extend_from_slice(&(!crc).to_be_bytes());
+        c
+    }
+
+    /// PNG RGB 8-bit `lebar`×`tinggi` satu warna yang SAH, dengan profil warna `iCCP` yang
+    /// mengembang menjadi `profil_mib` MiB nol (puluhan KB di kabel).
+    fn png_dengan_profil_besar(lebar: u32, tinggi: u32, profil_mib: usize) -> Vec<u8> {
+        use flate2::{Compression, write::ZlibEncoder};
+        use std::io::Write;
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        let mut ihdr = lebar.to_be_bytes().to_vec();
+        ihdr.extend_from_slice(&tinggi.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        png.extend(potongan_png(b"IHDR", &ihdr));
+        if profil_mib > 0 {
+            let mut profil = b"x\0\0".to_vec();
+            let mut z = ZlibEncoder::new(Vec::new(), Compression::best());
+            let nol = vec![0u8; 1024 * 1024];
+            for _ in 0..profil_mib {
+                z.write_all(&nol).unwrap();
+            }
+            profil.extend_from_slice(&z.finish().unwrap());
+            png.extend(potongan_png(b"iCCP", &profil));
+        }
+        // Setiap baris: byte filter 0 lalu piksel (satu warna).
+        let baris = {
+            let mut b = vec![0u8];
+            b.extend(std::iter::repeat_n([40u8, 90, 140], lebar as usize).flatten());
+            b
+        };
+        let mut idat = ZlibEncoder::new(Vec::new(), Compression::best());
+        for _ in 0..tinggi {
+            idat.write_all(&baris).unwrap();
+        }
+        png.extend(potongan_png(b"IDAT", &idat.finish().unwrap()));
+        png.extend(potongan_png(b"IEND", &[]));
+        png
+    }
+
+    #[test]
+    fn a_whole_upload_with_a_huge_colour_profile_stays_inside_the_decode_budget() {
+        // A VALID 2000x1000 picture carrying a 64 MiB colour profile (a few dozen KB on the wire).
+        // Through `image` the profile is expanded with a budget of its own and sits in memory next to
+        // the 6 MB pixel buffer; decoded directly with the chunk skipped, only the buffer is held.
+        let png = png_dengan_profil_besar(2000, 1000, 64);
+        assert!(png.len() < MAKS_BYTE_GAMBAR, "{} bytes", png.len());
+        let (hasil, puncak) = pengukur::ukur(|| periksa_gambar("x.png", None, &png));
+        let sah = hasil.expect("the picture itself is valid; only its profile is ignored");
+        assert_eq!((sah.lebar, sah.tinggi), (2000, 1000));
+        // The way this was decoded before: `image`, with the same budget as its allocation limit.
+        let (_, puncak_lama) = pengukur::ukur(|| {
+            let mut batas = Limits::default();
+            batas.max_alloc = Some(ANGGARAN_DEKODE_BYTE);
+            let mut pembaca = image::ImageReader::with_format(Cursor::new(&png), ImageFormat::Png);
+            pembaca.limits(batas);
+            pembaca.decode().ok().map(|g| g.width())
+        });
+        eprintln!(
+            "png-profil-64MiB 2000x1000: puncak sesudah={puncak} sebelum(image)={puncak_lama}"
+        );
+        assert!(
+            puncak <= ANGGARAN_DEKODE_BYTE as usize,
+            "the whole upload peaked at {puncak} bytes, over the {ANGGARAN_DEKODE_BYTE} budget"
+        );
+        assert!(
+            puncak < puncak_lama,
+            "decoding directly holds less than going through `image` ({puncak} vs {puncak_lama})"
+        );
+        // A profile that is NOT there peaks no lower: the pixel buffer is what is held.
+        let polos = png_dengan_profil_besar(2000, 1000, 0);
+        let (_, puncak_polos) = pengukur::ukur(|| periksa_gambar("x.png", None, &polos));
+        assert!(
+            puncak <= puncak_polos + 1024 * 1024,
+            "the ignored profile costs nothing ({puncak} vs {puncak_polos} without it)"
+        );
+    }
+
+    #[test]
+    fn a_progressive_four_megapixel_jpeg_peaks_inside_the_budget_and_the_estimate() {
+        // 2000x2000, three full-resolution channels (4:4:4), progressive: the worst case the area
+        // limit allows. Made with jpeg-encoder (the `image` encoder cannot write progressive).
+        const PROGRESIF: &[u8] =
+            include_bytes!("../../../tests/fixtures/gambar/progresif_2000x2000_444.jpg");
+        assert!(PROGRESIF.len() < MAKS_BYTE_GAMBAR);
+        let info = analisis_jpeg(PROGRESIF).expect("the fixture is a well-formed JPEG");
+        assert!(info.progresif && info.komponen == 3, "{info:?}");
+        let (hasil, puncak) = pengukur::ukur(|| periksa_gambar("x.jpg", None, PROGRESIF));
+        let sah = hasil.expect("a complete progressive JPEG within the limits is accepted");
+        assert_eq!((sah.lebar, sah.tinggi), (2000, 2000));
+        let perkiraan = perkiraan_memori_jpeg(2000, 2000, 3, true);
+        eprintln!("jpeg-progresif 2000x2000 4:4:4: puncak terukur={puncak} perkiraan={perkiraan}");
+        assert!(
+            puncak <= ANGGARAN_DEKODE_BYTE as usize,
+            "measured peak {puncak} over the {ANGGARAN_DEKODE_BYTE} budget"
+        );
+        assert!(
+            puncak as u64 <= perkiraan,
+            "the estimate ({perkiraan}) must stay an upper bound on the measured peak ({puncak})"
+        );
     }
 
     #[test]

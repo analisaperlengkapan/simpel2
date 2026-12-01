@@ -4799,6 +4799,7 @@ dependencies = [
  "lib-perlengkapan",
  "mime",
  "mockall",
+ "png",
  "printpdf",
  "prometheus",
  "proptest",

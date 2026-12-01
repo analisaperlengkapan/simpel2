@@ -350,7 +350,8 @@ sendiri bila dipasang tanpa middleware (tes).
   yang berfungsi; JPEG dibaca ruas demi ruas sampai EOI-nya, data kamera sesudahnya dibuang),
   ≤ 1 MB, ≤ 4000 piksel per sisi, **≤ 4 juta piksel seluruhnya**, anggaran memori pendekode kecil
   (kepala 4 MiB; satu anggaran 64 MiB per dekode untuk semua format — PNG lewat batas alokasi
-  pendekode, JPEG diperkirakan dari kepalanya karena pendekodenya tak punya batas), dan paling
+  pendekode, JPEG diperkirakan dari kepalanya karena pendekodenya tak punya batas; PNG didekode
+  langsung dengan crate `png`, `iCCP`/teks dilewati), dan paling
   banyak SATU dekode berjalan sekaligus (izin dipegang
   sampai utas pemblokirnya selesai, bukan sampai pemanggilnya pergi).
 - **CORS deny-by-default** di luar dev (`CORS_ALLOWED_ORIGINS` tak diset ⇒ same-origin saja);

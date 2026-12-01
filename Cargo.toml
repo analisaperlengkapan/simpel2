@@ -366,6 +366,11 @@ image = { version = "0.25", default-features = false, features = [
 # copy). Used directly for its STRICT mode: `image`'s own decode accepts a JPEG cut off inside its
 # scan data and returns the rest as grey, which is what a truncated upload looks like.
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
+# The PNG decoder behind `image` (the version the lockfile already holds). Used directly: through
+# `image` its colour profile (iCCP) is expanded with a budget of its own and the error for
+# exceeding it is swallowed, so a profile could sit in memory next to the pixel buffer and carry one
+# upload past the decode budget. Directly, the chunk is skipped and the buffer is sized first.
+png = "0.18.1"
 
 # Additional utilities
 captcha = "1.0.0"
