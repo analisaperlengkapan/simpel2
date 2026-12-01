@@ -468,7 +468,10 @@ impl PakaianDinasService {
         if !self.repository.campaign_in_scope(id, scope).await? {
             return Err(AppError::NotFound("Pengajuan tidak ditemukan".to_string()));
         }
-        self.repository.get_pengajuan_by_id(id).await
+        // The satker counts on the answer are the caller's own view, not the whole campaign's.
+        self.repository
+            .get_pengajuan_by_id_in_scope(id, scope)
+            .await
     }
 
     pub async fn create_pengajuan(
@@ -1165,6 +1168,14 @@ impl PakaianDinasService {
                 format!("per {}", tanggal_indo(Some(tanggal))),
             ));
         }
+        // What the numbers cover, for the same scope and filter as the rows beneath. Printed on
+        // every export (Excel and PDF share this header), because a file has no coverage banner
+        // like the page does.
+        let cakupan = self
+            .repository
+            .get_laporan_cakupan(pengajuan_id, filter, scope)
+            .await?;
+        filters.push(("Cakupan".to_string(), cakupan.pernyataan()));
         let inst_nama = self.repository.get_laporan_inst_nama(filter, scope).await?;
         Ok(ReportHeader {
             judul: pengajuan.nama,

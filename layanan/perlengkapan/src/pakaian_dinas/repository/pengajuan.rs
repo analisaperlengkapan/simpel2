@@ -10,6 +10,34 @@ use uuid::Uuid;
 
 type BoxedParam = Box<dyn ToSql + Sync + Send>;
 
+/// The three satker counts a campaign row carries (`total_satker`, `satker_selesai`,
+/// `satker_diajukan`), as select-list SQL over a campaign aliased `p`.
+///
+/// They count the satker the CALLER may see, not the whole campaign. Campaign visibility decides
+/// which campaigns a satker operator can read; it never decided which submissions the numbers on
+/// them include, so an operator reading a shared campaign was told how far every other satker
+/// had got. The report beneath those numbers is already scoped, so the counts now describe the
+/// same set of satker the report does ("5 of the 5 you can see"), for every role: a Kejati
+/// validator reads its own region, the Validator Pusat the whole country.
+///
+/// Pushes the scope's bind parameter (when it has one) onto `params`; the caller must do this
+/// BEFORE pushing anything that is numbered after it.
+fn hitungan_satker_sql(scope: &SatkerScope, params: &mut Vec<BoxedParam>) -> String {
+    let diajukan = aktivitas_diajukan_sql();
+    let batas = scope
+        .push_condition("ps.satker_id", params)
+        .map(|c| format!(" AND {c}"))
+        .unwrap_or_default();
+    format!(
+        "(SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps \
+          WHERE ps.pengajuan_id = p.id{batas}) AS total_satker, \
+         (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps \
+          WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id = {AKTIVITAS_SELESAI}{batas}) AS satker_selesai, \
+         (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps \
+          WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id IN ({diajukan}){batas}) AS satker_diajukan"
+    )
+}
+
 impl PakaianDinasRepository {
     /// List pakaian-dinas campaigns, tiered-RBAC scoped to what the caller may
     /// see (#72). The same visibility predicate is applied to BOTH the COUNT and
@@ -62,21 +90,17 @@ impl PakaianDinasRepository {
                 .get("total")
         };
 
-        // Data query: same predicate + LIMIT/OFFSET appended.
+        // Data query: same predicate + the scoped counts + LIMIT/OFFSET appended.
+        let hitungan = hitungan_satker_sql(scope, &mut params);
         params.push(Box::new(per_page as i64));
         let limit_idx = params.len();
         params.push(Box::new(offset as i64));
         let offset_idx = params.len();
-        let diajukan = aktivitas_diajukan_sql();
         let data_sql = format!(
             r#"
             SELECT p.*, j.nama as jenis_pakaian_nama,
                    COALESCE(a.deskripsi, a.nama) as aktivitas_label,
-                   (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker pt WHERE pt.pengajuan_id = p.id) as total_satker,
-                   (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
-                    WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id = {AKTIVITAS_SELESAI}) as satker_selesai,
-                   (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
-                    WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id IN ({diajukan})) as satker_diajukan
+                   {hitungan}
             FROM perlengkapan.pengajuan_pakaian_dinas p
             LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON p.jenis_pakaian_dinas_id = j.id
             LEFT JOIN perlengkapan.ms_aktivitas_bmn a ON p.aktivitas_id = a.kode
@@ -131,7 +155,21 @@ impl PakaianDinasRepository {
         Ok(row.get::<_, bool>("visible"))
     }
 
+    /// The campaign as the SYSTEM reads it (workflow moves, report headers): the satker counts
+    /// cover every satker. A response to a person goes through
+    /// [`get_pengajuan_by_id_in_scope`](Self::get_pengajuan_by_id_in_scope) instead.
     pub async fn get_pengajuan_by_id(&self, id: Uuid) -> AppResult<PengajuanPakaianDinas> {
+        self.get_pengajuan_by_id_in_scope(id, &SatkerScope::All)
+            .await
+    }
+
+    /// The campaign with its satker counts restricted to what `scope` may see (see
+    /// [`hitungan_satker_sql`]).
+    pub async fn get_pengajuan_by_id_in_scope(
+        &self,
+        id: Uuid,
+        scope: &SatkerScope,
+    ) -> AppResult<PengajuanPakaianDinas> {
         let client = self
             .pool
             .get()
@@ -141,24 +179,25 @@ impl PakaianDinasRepository {
         // `format!`, not a bare `r#"..."#`: a raw literal handed straight to
         // `query_opt` keeps `{AKTIVITAS_SELESAI}` as literal characters, which
         // compiles clean and then fails in Postgres at request time.
-        let diajukan = aktivitas_diajukan_sql();
+        let mut params: Vec<BoxedParam> = vec![Box::new(id)];
+        let hitungan = hitungan_satker_sql(scope, &mut params);
         let sql = format!(
             r#"
                 SELECT p.*, j.nama as jenis_pakaian_nama,
                        COALESCE(a.deskripsi, a.nama) as aktivitas_label,
-                       (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker pt WHERE pt.pengajuan_id = p.id) as total_satker,
-                       (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
-                        WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id = {AKTIVITAS_SELESAI}) as satker_selesai,
-                       (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
-                        WHERE ps.pengajuan_id = p.id AND ps.aktivitas_id IN ({diajukan})) as satker_diajukan
+                       {hitungan}
                 FROM perlengkapan.pengajuan_pakaian_dinas p
                 LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON p.jenis_pakaian_dinas_id = j.id
                 LEFT JOIN perlengkapan.ms_aktivitas_bmn a ON p.aktivitas_id = a.kode
                 WHERE p.id = $1
                 "#
         );
+        let refs: Vec<&(dyn ToSql + Sync)> = params
+            .iter()
+            .map(|b| b.as_ref() as &(dyn ToSql + Sync))
+            .collect();
         let row = client
-            .query_opt(&sql, &[&id])
+            .query_opt(&sql, &refs)
             .await
             .map_err(|e| bad_request(&e.to_string()))?
             .ok_or_else(|| AppError::NotFound("Pengajuan tidak ditemukan".to_string()))?;

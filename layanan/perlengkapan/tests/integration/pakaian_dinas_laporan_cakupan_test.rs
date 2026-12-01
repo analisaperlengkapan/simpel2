@@ -101,22 +101,39 @@ pub(crate) async fn tambah_satker(
     aktivitas: i32,
     nip: &str,
 ) {
-    let row_id = Uuid::new_v4();
-    client
-        .execute(
-            "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker \
-             (id, pengajuan_id, satker_id, aktivitas_id, created_by) \
-             VALUES ($1, $2, $3, $4, $5)",
-            &[
-                &row_id,
-                &pengajuan_id,
-                &satker,
-                &aktivitas,
-                &Uuid::parse_str(PUSAT).unwrap(),
-            ],
+    // Campaign creation already makes a participation row for each satker it names; moving THAT
+    // row to the wanted stage keeps one row per satker (inserting a second made the counts of a
+    // campaign twice what the test meant). A satker the campaign did not name gets a new row.
+    let ada = client
+        .query_opt(
+            "UPDATE perlengkapan.pengajuan_pakaian_dinas_satker SET aktivitas_id = $3 \
+             WHERE pengajuan_id = $1 AND satker_id = $2 RETURNING id",
+            &[&pengajuan_id, &satker, &aktivitas],
         )
         .await
-        .expect("seed participation row");
+        .expect("move the existing participation row");
+    let row_id: Uuid = match ada {
+        Some(r) => r.get("id"),
+        None => {
+            let id = Uuid::new_v4();
+            client
+                .execute(
+                    "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker \
+                     (id, pengajuan_id, satker_id, aktivitas_id, created_by) \
+                     VALUES ($1, $2, $3, $4, $5)",
+                    &[
+                        &id,
+                        &pengajuan_id,
+                        &satker,
+                        &aktivitas,
+                        &Uuid::parse_str(PUSAT).unwrap(),
+                    ],
+                )
+                .await
+                .expect("seed participation row");
+            id
+        }
+    };
     let pegawai_id: Uuid = client
         .query_one(
             "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai \
@@ -434,9 +451,122 @@ async fn the_campaign_states_how_many_satker_submitted_and_how_many_are_approved
     let body = res.json::<serde_json::Value>();
     let d = &body["data"];
     // 2 (fixture) + 4 submitted + 4 in flux participate; 1 + 4 have submitted; 1 is approved.
+    let client = db.pool().get().await.unwrap();
+    let baris: i64 = client
+        .query_one(
+            "SELECT COUNT(*) AS n FROM perlengkapan.pengajuan_pakaian_dinas_satker \
+             WHERE pengajuan_id = $1",
+            &[&f.pengajuan_id],
+        )
+        .await
+        .unwrap()
+        .get("n");
+    assert_eq!(baris, 10, "one row per satker, no twins");
     assert_eq!(d["total_satker"].as_i64(), Some(10), "{body:?}");
     assert_eq!(d["satker_diajukan"].as_i64(), Some(5), "{body:?}");
     assert_eq!(d["satker_selesai"].as_i64(), Some(1), "{body:?}");
+
+    // The numbers describe the satker the CALLER may see. An operator of SKR001 (approved) reads
+    // the same shared campaign and is told about their own satker only, not how far the other
+    // nine have got.
+    let res = super::pakaian_dinas_pengisian_test::get(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{}", f.pengajuan_id),
+        "operator_satker",
+        "00000000-0000-0000-0000-000000000001",
+        SATKER_SELESAI,
+    )
+    .await;
+    assert_eq!(
+        res.status_code(),
+        200,
+        "operator reads it: {:?}",
+        res.text()
+    );
+    let body = res.json::<serde_json::Value>();
+    let d = &body["data"];
+    assert_eq!(
+        d["total_satker"].as_i64(),
+        Some(1),
+        "own satker only: {body:?}"
+    );
+    assert_eq!(d["satker_diajukan"].as_i64(), Some(1), "{body:?}");
+    assert_eq!(d["satker_selesai"].as_i64(), Some(1), "{body:?}");
+
+    // A satker still at Input sees itself as not submitted.
+    let res = super::pakaian_dinas_pengisian_test::get(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{}", f.pengajuan_id),
+        "operator_satker",
+        "00000000-0000-0000-0000-000000000001",
+        SATKER_BELUM,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    let d = &res.json::<serde_json::Value>()["data"];
+    assert_eq!(d["total_satker"].as_i64(), Some(1), "{d:?}");
+    assert_eq!(d["satker_diajukan"].as_i64(), Some(0), "{d:?}");
+
+    teardown_test_db(&db_name).await;
+}
+
+/// A file that leaves the application carries what it covers and which block is final.
+#[tokio::test]
+async fn an_export_states_its_coverage_and_marks_the_blocks_that_are_not_final() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let f = seed_semua_tahap(&server, &db).await;
+
+    // Excel: the header carries the coverage statement, and a block that is submitted but not
+    // approved says so in its heading; an approved block keeps the plain name.
+    let res = get(
+        &server,
+        &format!(
+            "/pakaian-dinas/laporan/cetak?jenis_laporan=daftar&jenis_file=excel&pengajuan_id={}",
+            f.pengajuan_id
+        ),
+        "validator_pusat",
+        PUSAT,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "xlsx: {:?}", res.text());
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(res.as_bytes().to_vec())).unwrap();
+    let mut teks = String::new();
+    for nama in ["xl/sharedStrings.xml", "xl/worksheets/sheet1.xml"] {
+        if let Ok(mut e) = z.by_name(nama) {
+            std::io::Read::read_to_string(&mut e, &mut teks).unwrap();
+        }
+    }
+    assert!(
+        teks.contains("Cakupan"),
+        "coverage line is in the header: {teks}"
+    );
+    assert!(
+        teks.contains("5 dari 10 satker sudah mengajukan") && teks.contains("ANGKA BELUM FINAL"),
+        "the statement says it is provisional: {teks}"
+    );
+    assert!(
+        teks.contains("Diajukan ke Validator Wilayah (belum disetujui)"),
+        "a submitted-but-unapproved block is marked: {teks}"
+    );
+    assert!(
+        teks.contains("Revisi Pelaksana (belum mengajukan, tidak dihitung)"),
+        "a block that is not counted says so: {teks}"
+    );
+
+    // PDF: same header, must still be a PDF.
+    let res = get(
+        &server,
+        &format!(
+            "/pakaian-dinas/laporan/cetak?jenis_laporan=rekap&jenis_file=pdf&pengajuan_id={}",
+            f.pengajuan_id
+        ),
+        "validator_pusat",
+        PUSAT,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "pdf: {:?}", res.text());
+    assert!(res.as_bytes().starts_with(b"%PDF"));
 
     teardown_test_db(&db_name).await;
 }

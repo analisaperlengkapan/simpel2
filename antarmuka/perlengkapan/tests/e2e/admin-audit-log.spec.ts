@@ -171,4 +171,48 @@ test.describe('Admin audit log shows the real trail', () => {
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
   });
+
+  // Editing the MIDDLE of a date used to regroup every digit and send the caret to the end, so
+  // replacing the day of `15/08/2026` produced `20/82/0260`. Real keystrokes, not `fill`, because
+  // `fill` writes the whole value and never exercises the caret.
+  test('replacing a selected day or month with real keystrokes edits just that part', async ({
+    page,
+  }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    const dari = page.getByTestId('audit-dari');
+    await dari.fill('15/08/2026');
+
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 2));
+    await page.keyboard.type('20');
+    await expect(dari, 'the day was replaced, the month and year untouched').toHaveValue('20/08/2026');
+
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 5));
+    await page.keyboard.type('11');
+    await expect(dari).toHaveValue('20/11/2026');
+    expect(await dari.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(true);
+
+    // Typing a date from nothing still works as before.
+    await dari.fill('');
+    await page.keyboard.type('01122026');
+    await expect(dari).toHaveValue('01/12/2026');
+  });
+
+  // An unfinished date reports "no date" to the page; Reset must clear the draft too, or the
+  // field stays invalid and the browser blocks the next "Terapkan".
+  test('Reset clears a half-typed date and the filter can be applied again', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    const dari = page.getByTestId('audit-dari');
+    await dari.click();
+    await page.keyboard.type('120');
+    await expect(dari).toHaveValue('12/0');
+    expect(await dari.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(false);
+
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await expect(dari, 'the draft is gone').toHaveValue('');
+    expect(await dari.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(true);
+    await page.getByRole('button', { name: 'Terapkan' }).click();
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+  });
 });

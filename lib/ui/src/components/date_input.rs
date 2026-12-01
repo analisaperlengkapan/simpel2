@@ -31,6 +31,74 @@ pub fn mask_dmy(raw: &str) -> String {
     out
 }
 
+/// Largest number of digits of each part: day, month, year.
+const LEBAR_BAGIAN: [usize; 3] = [2, 2, 4];
+
+/// Index (in characters) just after the `n`-th digit of `masked`; `0` for `n == 0`.
+fn posisi_setelah_digit(masked: &str, n: usize) -> usize {
+    if n == 0 {
+        return 0;
+    }
+    let mut dilihat = 0;
+    for (i, c) in masked.chars().enumerate() {
+        if c.is_ascii_digit() {
+            dilihat += 1;
+            if dilihat == n {
+                return i + 1;
+            }
+        }
+    }
+    masked.chars().count()
+}
+
+/// The text after an edit, and where the caret goes, given the field's raw text and the caret
+/// position (in characters) the browser reports after the edit.
+///
+/// [`mask_dmy`] alone regroups ALL digits into 2/2/4, which is right for typing forwards or
+/// pasting `01122026` but wrong for editing the middle of a date: select `15` in `15/08/2026`,
+/// type `2`, and the digits regroup to `20/82/026` while the caret jumps to the end. So:
+///
+/// * text that still has its slashes in place, each part within its width, keeps its parts as
+///   they are (`2/08/2026` stays `2/08/2026`, so the next digit completes the DAY);
+/// * anything else (a deleted slash, a pasted run of digits, one part overflowing) is regrouped
+///   from the digits, as before;
+/// * the caret stays after the same digit it was after, and steps over a slash when the part
+///   before it is complete, so typing on carries into the next part.
+pub fn mask_dmy_dengan_kursor(raw: &str, caret: usize) -> (String, usize) {
+    let sebelum = raw.chars().take(caret).filter(char::is_ascii_digit).count();
+
+    let bagian: Vec<String> = raw
+        .split('/')
+        .map(|b| b.chars().filter(char::is_ascii_digit).collect())
+        .collect();
+    let utuh = raw.contains('/')
+        && bagian.len() <= 3
+        && bagian
+            .iter()
+            .zip(LEBAR_BAGIAN)
+            .all(|(b, l)| b.chars().count() <= l);
+    let masked = if utuh {
+        bagian.join("/")
+    } else {
+        mask_dmy(raw)
+    };
+
+    let mut pos = posisi_setelah_digit(&masked, sebelum);
+    // Just before a slash, with the part before it complete: carry on in the next part.
+    let karakter: Vec<char> = masked.chars().collect();
+    if karakter.get(pos) == Some(&'/') {
+        let mulai = karakter[..pos]
+            .iter()
+            .rposition(|c| *c == '/')
+            .map_or(0, |i| i + 1);
+        let indeks_bagian = karakter[..pos].iter().filter(|c| **c == '/').count();
+        if pos - mulai >= LEBAR_BAGIAN[indeks_bagian.min(2)] {
+            pos += 1;
+        }
+    }
+    (masked, pos)
+}
+
 /// `31/12/2026` → `Some("2026-12-31")`. `None` unless the text is complete AND names a real day:
 /// `31/02/2026` and `00/01/2026` are refused, `29/02/2028` (leap year) is accepted. Years before
 /// 1900 are refused as typos (`12/05/0026`) — no date in this system predates them.
@@ -96,19 +164,30 @@ pub fn DateInput(
 ) -> impl IntoView {
     let text = RwSignal::new(iso_to_dmy(&value.get_untracked()));
     let touched = RwSignal::new(false);
+    // How many reports this field made to `on_change` that the effect below has not yet seen come
+    // back through `value`. An empty `value` means two different things — "the text is not a date
+    // yet" (this field's own report of a half-typed draft) and "clear this" (the page's Reset) —
+    // and only this count tells them apart.
+    let laporan = StoredValue::new(0usize);
     let field = NodeRef::<leptos::html::Input>::new();
     let picker = NodeRef::<leptos::html::Input>::new();
 
-    // The value changed from outside (an edit form filling in, a reset): show it. A value of ""
-    // while the person is half-way through typing is not an outside change — it is this very
-    // component reporting that the text is not a date yet — so the text is left alone then.
+    // The value changed from outside (an edit form filling in, a Reset): show it. Our own report
+    // coming back is not an outside change and leaves the text alone — typing `12/0` reports ""
+    // and must not wipe the draft. An empty value from OUTSIDE is a clear, and clears a half-typed
+    // draft too (and with it the invalid state that would otherwise block the form's submit).
     Effect::new(move |_| {
         let iso = value.get();
+        if laporan.get_value() > 0 {
+            laporan.set_value(0);
+            return;
+        }
         let shown = text.get_untracked();
         if iso.is_empty() {
-            if parse_dmy(&shown).is_some() {
+            if !shown.is_empty() {
                 text.set(String::new());
             }
+            touched.set(false);
         } else if parse_dmy(&shown).as_deref() != Some(iso.as_str()) {
             text.set(iso_to_dmy(&iso));
         }
@@ -133,19 +212,31 @@ pub fn DateInput(
     });
 
     let on_input = move |ev: leptos::ev::Event| {
-        let masked = mask_dmy(&event_target_value(&ev));
-        // Write the masked text back to the field itself: when the mask leaves the text as it was
-        // (a letter typed into a full field), the signal does not change and would not.
+        let raw = event_target_value(&ev);
+        let kursor = field
+            .get()
+            .and_then(|el| el.selection_start().ok().flatten())
+            .map_or(raw.chars().count(), |p| p as usize);
+        let (masked, pos) = mask_dmy_dengan_kursor(&raw, kursor);
+        // Write the masked text back to the field itself — when the mask leaves the text as it
+        // was (a letter typed into a full field) the signal does not change and would not — and
+        // put the caret back: assigning `value` moves it to the end, which is what made an edit in
+        // the middle of a date land its next digit on the year.
         if let Some(el) = field.get() {
-            el.set_value(&masked);
+            if el.value() != masked {
+                el.set_value(&masked);
+            }
+            let _ = el.set_selection_range(pos as u32, pos as u32);
         }
         text.set(masked.clone());
+        laporan.update_value(|n| *n += 1);
         on_change.run(parse_dmy(&masked).unwrap_or_default());
     };
 
     let on_pick = move |ev: leptos::ev::Event| {
         let iso = event_target_value(&ev);
         text.set(iso_to_dmy(&iso));
+        laporan.update_value(|n| *n += 1);
         on_change.run(if iso_to_dmy(&iso).is_empty() {
             String::new()
         } else {
@@ -185,10 +276,12 @@ pub fn DateInput(
                 on:input=on_input
                 on:blur=move |_| touched.set(true)
             />
+            // Reachable by keyboard: a person who tabs through the form can open the calendar.
             <button
                 type="button"
-                tabindex="-1"
-                aria-label=aria_label.map(|l| format!("Pilih {l} dari kalender"))
+                aria-label=aria_label
+                    .map(|l| format!("Pilih {l} dari kalender"))
+                    .unwrap_or_else(|| "Pilih tanggal dari kalender".to_string())
                 disabled=disabled
                 class="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-lg text-slate-400 hover:text-gold-400 disabled:opacity-50"
                 on:click=move |_| {
@@ -231,6 +324,60 @@ mod tests {
         assert_eq!(mask_dmy("311"), "31/1");
         assert_eq!(mask_dmy("31"), "31");
         assert_eq!(mask_dmy(""), "");
+    }
+
+    #[test]
+    fn replacing_a_selected_day_keeps_the_month_and_year_where_they_are() {
+        // Select `15` in `15/08/2026` and type `2`: the browser reports `2/08/2026`, caret 1.
+        let (t, k) = mask_dmy_dengan_kursor("2/08/2026", 1);
+        assert_eq!(
+            t, "2/08/2026",
+            "the parts stay as typed, not regrouped to 20/82/026"
+        );
+        assert_eq!(k, 1, "the caret stays inside the day");
+        // The next digit completes the DAY, and the caret then carries over the slash.
+        let (t, k) = mask_dmy_dengan_kursor("20/08/2026", 2);
+        assert_eq!(t, "20/08/2026");
+        assert_eq!(k, 3, "after the slash, ready for the month");
+    }
+
+    #[test]
+    fn replacing_a_selected_month_or_year_works_the_same_way() {
+        let (t, k) = mask_dmy_dengan_kursor("15/1/2026", 4);
+        assert_eq!((t.as_str(), k), ("15/1/2026", 4));
+        let (t, k) = mask_dmy_dengan_kursor("15/10/2026", 5);
+        assert_eq!((t.as_str(), k), ("15/10/2026", 6));
+        let (t, k) = mask_dmy_dengan_kursor("15/08/2", 7);
+        assert_eq!((t.as_str(), k), ("15/08/2", 7));
+    }
+
+    #[test]
+    fn typing_forwards_and_pasting_still_regroup_from_the_digits() {
+        assert_eq!(mask_dmy_dengan_kursor("011", 3), ("01/1".to_string(), 4));
+        assert_eq!(
+            mask_dmy_dengan_kursor("01122026", 8),
+            ("01/12/2026".to_string(), 10),
+            "a pasted run of digits"
+        );
+        assert_eq!(mask_dmy_dengan_kursor("", 0), (String::new(), 0));
+        assert_eq!(mask_dmy_dengan_kursor("3", 1), ("3".to_string(), 1));
+    }
+
+    #[test]
+    fn deleting_a_slash_regroups_instead_of_losing_digits() {
+        // `01/12/2026` with the first slash deleted arrives as `0112/2026`.
+        let (t, _) = mask_dmy_dengan_kursor("0112/2026", 2);
+        assert_eq!(t, "01/12/2026");
+    }
+
+    #[test]
+    fn a_letter_typed_into_the_middle_is_dropped_and_the_caret_stays_put() {
+        let (t, k) = mask_dmy_dengan_kursor("15/a08/2026", 4);
+        assert_eq!(t, "15/08/2026");
+        assert_eq!(
+            k, 3,
+            "after the digits before the caret (2), over the slash"
+        );
     }
 
     #[test]

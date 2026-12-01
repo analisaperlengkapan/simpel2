@@ -299,14 +299,16 @@ fn heading(c: &mut Canvas, header: &ReportHeader) -> f32 {
     );
     let mut baseline = HEAD_PERIODE_BASELINE;
     for (label, value) in &header.filters {
-        baseline += PARA_GAP;
-        c.text(
-            &format!("{label} : {value}"),
-            MARGIN,
-            baseline,
-            BODY_PT,
-            false,
-        );
+        // Wrapped to the page: most filter lines are a few words, but the coverage statement is a
+        // sentence, and a line drawn past the right edge is simply cut off in the file.
+        for (i, line) in c
+            .wrap(&format!("{label} : {value}"), PAGE_W - 2.0 * MARGIN, false)
+            .iter()
+            .enumerate()
+        {
+            baseline += if i == 0 { PARA_GAP } else { LINE_H };
+            c.text(line, MARGIN, baseline, BODY_PT, false);
+        }
     }
     baseline + 2.0 + 7.0 + 1.9
 }

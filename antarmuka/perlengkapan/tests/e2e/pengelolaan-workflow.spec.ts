@@ -484,8 +484,8 @@ test.describe("Pengelolaan — create-form pages", () => {
     await expect(status).toContainText("2026-12-31");
 
     // Move the period onto I1's: same asset, different answer, no re-pick.
-    await page.locator("#periode-mulai").fill("2026-06-01");
-    await page.locator("#periode-selesai").fill("2026-06-10");
+    await page.locator("#periode-mulai").fill("01/06/2026");
+    await page.locator("#periode-selesai").fill("10/06/2026");
     await expect(status, "an overlapping period is still refused").toContainText(
       "sedang digunakan",
       { timeout: 20000 },
@@ -729,8 +729,8 @@ test.describe("Pengelolaan — create-form pages", () => {
     await page.locator("#pegawai-nip").fill("200000000000000001");
     await expect(page.getByTestId("pegawai-terpilih")).toBeVisible({ timeout: 20000 });
     // A window of its own, so it never overlaps what the other specs book.
-    await page.locator("#periode-mulai").fill("2032-03-01");
-    await page.locator("#periode-selesai").fill("2032-03-10");
+    await page.locator("#periode-mulai").fill("01/03/2032");
+    await page.locator("#periode-selesai").fill("10/03/2032");
     await page.locator("#keperluan").fill(keperluan);
     await pickAset(page, "E2E-A-1", "aset-0");
     await expect(page.getByTestId("bmn-ketersediaan-0")).toContainText("tersedia", {

@@ -49,13 +49,55 @@ fn belongs_to(path: &str, href: &str) -> bool {
 }
 
 /// The entry of `items` that `path` is on, if any. The LONGEST matching `href` wins, so
-/// `/kebutuhan-bmn/laporan` marks "Laporan" and not also "Daftar" (`/kebutuhan-bmn`).
+/// `/pakaian-dinas/jenis/<id>/spesifikasi` marks "Jenis" and `/kebutuhan-bmn/laporan` marks
+/// "Laporan", never two entries at once.
+///
+/// A page can belong to an entry without sitting under its URL: the Kebutuhan BMN detail, edit
+/// and satker pages are reached from "Daftar" but live at `/kebutuhan-bmn/detail/<id>`,
+/// `/kebutuhan-bmn/<id>/edit` and `/kebutuhan-bmn/satker/<id>`, none of which starts with
+/// `/kebutuhan-bmn/daftar`. Those are mapped here, from the real route constants, so a deep link
+/// to one of them still lands on a menu that shows where it is.
 fn active_item(path: &str, items: &'static [navigation::NavItem]) -> Option<&'static str> {
     items
         .iter()
         .filter(|item| belongs_to(path, item.href))
         .max_by_key(|item| item.href.len())
         .map(|item| item.href)
+        .or_else(|| turunan_daftar(path).filter(|d| items.iter().any(|i| i.href == *d)))
+}
+
+/// The "Daftar" entry of Kebutuhan BMN, for the pages that are reached from it and do not sit
+/// under its URL. `None` for everything else.
+fn turunan_daftar(path: &str) -> Option<&'static str> {
+    let daftar = routes::path::KEBUTUHAN_DAFTAR;
+    let (modul, _) = daftar.rsplit_once('/')?;
+    let rest = path
+        .trim_end_matches('/')
+        .strip_prefix(modul)?
+        .strip_prefix('/')?;
+    let bagian: Vec<&str> = rest.split('/').collect();
+    matches!(
+        bagian.as_slice(),
+        ["detail", _] | ["satker", _] | [_, "edit"]
+    )
+    .then_some(daftar)
+}
+
+/// Is `path` anywhere inside the module this group's entries live in (the parent of their URLs)?
+/// A page of the module that is no entry of the menu (`/kebutuhan-bmn/periode`) still opens its
+/// group, with no entry highlighted.
+fn dalam_modul(path: &str, items: &'static [navigation::NavItem]) -> bool {
+    let Some(modul) = items
+        .first()
+        .and_then(|i| i.href.rsplit_once('/'))
+        .map(|(m, _)| m)
+    else {
+        return false;
+    };
+    items
+        .iter()
+        .all(|i| i.href.rsplit_once('/').map(|(m, _)| m) == Some(modul))
+        && belongs_to(path, modul)
 }
 
 #[component]
@@ -108,13 +150,18 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
     // Which entry of this group the current page is, if any. A `Memo`, so what follows runs when
     // the page moves to another entry, not on every navigation inside the same one.
     let active = Memo::new(move |_| active_item(&location.pathname.get(), group.items));
+    // Is the page anywhere in this group's module? True for an entry's own pages and also for a
+    // module page that is no menu entry.
+    let inside = Memo::new(move |_| {
+        active.get().is_some() || dalam_modul(&location.pathname.get(), group.items)
+    });
     // The group holding the page being shown starts open: a reload, or a link from another app,
     // would otherwise land on a fully collapsed menu with no hint of where the page lives.
-    let is_open = RwSignal::new(active.get_untracked().is_some());
+    let is_open = RwSignal::new(inside.get_untracked());
     // Moving INTO this group (from a link in the page, the browser's back button, a notification)
     // opens it too. Closing it by hand sticks until the page moves to another entry.
     Effect::new(move |_| {
-        if active.get().is_some() {
+        if inside.get() {
             is_open.set(true);
         }
     });
@@ -303,6 +350,78 @@ mod tests {
         let h = "/perlengkapan/simpel/pakaian-dinas/pengajuan";
         assert!(!belongs_to(&format!("{h}-lama"), h));
         assert!(!belongs_to("/perlengkapan/simpel/pakaian-dinas", h));
+    }
+
+    fn grup(label: &str) -> navigation::NavGroup {
+        *navigation::SIDEBAR_SECTIONS
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .find(|g| g.label == label)
+            .unwrap_or_else(|| panic!("no sidebar group {label}"))
+    }
+
+    #[test]
+    fn kebutuhan_detail_edit_and_satker_pages_belong_to_daftar() {
+        // The URLs are the ones the app generates and the router serves, not a hand-written
+        // prefix: a hand-written one is how this went wrong (none of them starts with `/daftar`).
+        let g = grup("Kebutuhan BMN");
+        for url in [
+            routes::url::kebutuhan_detail("4f28e352"),
+            routes::url::kebutuhan_edit("4f28e352"),
+            routes::url::kebutuhan_satker_detail("SKR001"),
+        ] {
+            assert_eq!(
+                active_item(&url, g.items),
+                Some(routes::path::KEBUTUHAN_DAFTAR),
+                "{url}"
+            );
+            assert!(dalam_modul(&url, g.items), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_other_entries_of_kebutuhan_are_not_swallowed_by_the_daftar_rule() {
+        let g = grup("Kebutuhan BMN");
+        assert_eq!(
+            active_item(routes::path::KEBUTUHAN_LAPORAN, g.items),
+            Some(routes::path::KEBUTUHAN_LAPORAN)
+        );
+        assert_eq!(
+            active_item(routes::path::KEBUTUHAN_BUAT, g.items),
+            Some(routes::path::KEBUTUHAN_BUAT)
+        );
+        // Another module's pages never match.
+        assert_eq!(active_item(routes::path::PAKAIAN_JENIS, g.items), None);
+        assert!(!dalam_modul(routes::path::PAKAIAN_JENIS, g.items));
+    }
+
+    #[test]
+    fn a_module_page_with_no_menu_entry_still_opens_its_group() {
+        let g = grup("Kebutuhan BMN");
+        let periode = "/perlengkapan/simpel/kebutuhan-bmn/periode";
+        assert_eq!(active_item(periode, g.items), None, "no entry to highlight");
+        assert!(
+            dalam_modul(periode, g.items),
+            "but the group is where it lives"
+        );
+    }
+
+    #[test]
+    fn the_detail_pages_of_every_other_module_are_found_by_prefix() {
+        for (label, url) in [
+            ("Bank Aset", routes::url::bank_aset_detail("abc")),
+            ("Pengelolaan BMN", routes::url::pemakaian_detail("abc")),
+            ("Pengelolaan BMN", routes::url::penghapusan_detail("abc")),
+            ("Pakaian Dinas", routes::url::pakaian_satker_list("abc")),
+            (
+                "Pakaian Dinas",
+                routes::url::pakaian_pengisian("abc", "SKR001"),
+            ),
+            ("Pakaian Dinas", routes::url::pakaian_spesifikasi("abc")),
+        ] {
+            let g = grup(label);
+            assert!(active_item(&url, g.items).is_some(), "{label}: {url}");
+        }
     }
 
     #[test]

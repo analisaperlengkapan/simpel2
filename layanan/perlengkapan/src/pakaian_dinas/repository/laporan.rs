@@ -44,6 +44,59 @@ pub(crate) fn aktivitas_diajukan_sql() -> String {
         .join(", ")
 }
 
+/// A satker's name for a REPORT block, with the stage its submission is at whenever the numbers in
+/// the block are not final. An export is a file that leaves the application: "KEJARI X" printed
+/// over figures still waiting for a validator reads exactly like one printed over approved
+/// figures, so the heading itself says which it is.
+///
+/// * approved (`Selesai`): the plain name, as before;
+/// * submitted but not approved yet: `NAME — <stage> (belum disetujui)`;
+/// * not counted at all (not submitted, or sent back): `NAME — <stage> (belum mengajukan, tidak
+///   dihitung)`.
+pub(crate) fn nama_dengan_tahap(nama: &str, aktivitas_id: i32) -> String {
+    if aktivitas_id == AKTIVITAS_SELESAI {
+        return nama.to_string();
+    }
+    let tahap = AktivitasStatus::from_i32(aktivitas_id)
+        .map(|s| s.label().to_string())
+        .unwrap_or_else(|| aktivitas_id.to_string());
+    if AKTIVITAS_DIAJUKAN.contains(&aktivitas_id) {
+        format!("{nama} — {tahap} (belum disetujui)")
+    } else {
+        format!("{nama} — {tahap} (belum mengajukan, tidak dihitung)")
+    }
+}
+
+/// How much of a campaign a report covers (see `get_laporan_cakupan`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CakupanLaporan {
+    pub total: i64,
+    pub diajukan: i64,
+    pub selesai: i64,
+}
+
+impl CakupanLaporan {
+    /// The sentence printed in an export's header. Always printed, final or not, so a reader never
+    /// has to infer from its absence that the numbers are complete.
+    pub fn pernyataan(&self) -> String {
+        if self.total == 0 {
+            return "belum ada satker yang ditetapkan untuk pengajuan ini".to_string();
+        }
+        if self.selesai == self.total {
+            return format!(
+                "seluruh {} satker sudah Selesai (disetujui Validator Pusat); angka ini final",
+                self.total
+            );
+        }
+        format!(
+            "{} dari {} satker sudah mengajukan, {} di antaranya sudah disetujui Validator Pusat. \
+             ANGKA BELUM FINAL: satker yang belum mengajukan atau sedang direvisi tidak terhitung, \
+             dan yang belum disetujui masih bisa berubah",
+            self.diajukan, self.total, self.selesai
+        )
+    }
+}
+
 /// MySIMKARI code of the Kejaksaan Agung, the heading of a national report.
 const PUSAT_SATKER_CODE: &str = "0100000";
 
@@ -275,14 +328,15 @@ impl PakaianDinasRepository {
             r#"
             SELECT
                 psp.id AS pegawai_row_id,
-                psp.nip, psp.nama, s.nama_satker as satker_nama, psp.jabatan, psp.pangkat,
+                psp.nip, psp.nama, COALESCE(s.nama_satker, ps.satker_id) AS satker_nama,
+                psp.jabatan, psp.pangkat,
                 psp.jenis_kelamin, psp.gol_kd, psp.jenis, psp.eselon, psp.with_hijab,
                 ps.aktivitas_id AS satker_aktivitas_id
             FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai psp
             JOIN perlengkapan.pengajuan_pakaian_dinas_satker ps ON psp.pengajuan_satker_id = ps.id
             LEFT JOIN integrasi.mysimkari_satker s ON ps.satker_id = s.kode_satker
             {}
-            ORDER BY s.nama_satker, psp.nama, psp.id
+            ORDER BY COALESCE(s.nama_satker, ps.satker_id), psp.nama, psp.id
             LIMIT ${} OFFSET ${}
             "#,
             where_clause, limit_idx, offset_idx
@@ -504,7 +558,8 @@ impl PakaianDinasRepository {
         // DISTINCT ON the code: the satker master can carry the same code twice,
         // and each copy would otherwise print its own row.
         let mut sql =
-            "SELECT DISTINCT ON (ps.satker_id) COALESCE(s.nama_satker, ps.satker_id) AS nama \
+            "SELECT DISTINCT ON (ps.satker_id) COALESCE(s.nama_satker, ps.satker_id) AS nama, \
+                    ps.aktivitas_id \
                        FROM perlengkapan.pengajuan_pakaian_dinas_satker ps \
                        LEFT JOIN integrasi.mysimkari_satker s ON ps.satker_id = s.kode_satker \
                        WHERE ps.pengajuan_id = $1"
@@ -523,7 +578,53 @@ impl PakaianDinasRepository {
             .query(&sql, &refs[..])
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
-        Ok(rows.iter().map(|r| r.get::<_, String>("nama")).collect())
+        Ok(rows
+            .iter()
+            .map(|r| nama_dengan_tahap(&r.get::<_, String>("nama"), r.get("aktivitas_id")))
+            .collect())
+    }
+
+    /// How much of the campaign an export covers, for the statement printed in its header: of the
+    /// satker inside the caller's scope (and the satker filter), how many are there, how many have
+    /// submitted, and how many are approved. Same scope and filter as the rows beneath it.
+    pub async fn get_laporan_cakupan(
+        &self,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+    ) -> AppResult<CakupanLaporan> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let diajukan = aktivitas_diajukan_sql();
+        let mut params: Vec<Box<dyn ToSql + Sync + Send>> = vec![Box::new(pengajuan_id)];
+        let mut sql = format!(
+            "SELECT COUNT(*) AS total, \
+                    COUNT(*) FILTER (WHERE ps.aktivitas_id IN ({diajukan})) AS diajukan, \
+                    COUNT(*) FILTER (WHERE ps.aktivitas_id = {AKTIVITAS_SELESAI}) AS selesai \
+             FROM perlengkapan.pengajuan_pakaian_dinas_satker ps \
+             WHERE ps.pengajuan_id = $1"
+        );
+        if let Some(cond) = scope.push_condition("ps.satker_id", &mut params) {
+            sql.push_str(&format!(" AND {cond}"));
+        }
+        if let Some(ref satker_id) = filter.satker_id {
+            params.push(Box::new(satker_id.clone()));
+            sql.push_str(&format!(" AND ps.satker_id = ${}", params.len()));
+        }
+        let refs: Vec<&(dyn ToSql + Sync)> =
+            params.iter().map(|b| &**b as &(dyn ToSql + Sync)).collect();
+        let row = client
+            .query_one(&sql, &refs[..])
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        Ok(CakupanLaporan {
+            total: row.get("total"),
+            diajukan: row.get("diajukan"),
+            selesai: row.get("selesai"),
+        })
     }
 
     /// The second heading line of a laporan (legacy `$header->inst_nama`): the
@@ -631,7 +732,8 @@ impl PakaianDinasRepository {
                 COALESCE(s.nama_satker, ps.satker_id) AS satker_nama,
                 psp.nip, psp.nama, psp.jabatan, psp.gol_kd, psp.jenis,
                 psp.jenis_kelamin, psp.with_hijab,
-                pp.spesifikasi_nama AS item_nama, pu.ukuran
+                pp.spesifikasi_nama AS item_nama, pu.ukuran,
+                ps.aktivitas_id AS satker_aktivitas_id
             FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai psp
             JOIN perlengkapan.pengajuan_pakaian_dinas_satker ps ON psp.pengajuan_satker_id = ps.id
             LEFT JOIN integrasi.mysimkari_satker s ON ps.satker_id = s.kode_satker
@@ -653,7 +755,12 @@ impl PakaianDinasRepository {
         Ok(rows
             .iter()
             .map(|r| DaftarLongRow {
-                satker_nama: r.get("satker_nama"),
+                // The stage is part of the block's name: it is what the exported heading prints,
+                // and it must equal the name `get_laporan_satker_names` produced for the block.
+                satker_nama: nama_dengan_tahap(
+                    &r.get::<_, String>("satker_nama"),
+                    r.get("satker_aktivitas_id"),
+                ),
                 nip: r.get("nip"),
                 nama: r.get("nama"),
                 jabatan: r.try_get("jabatan").ok(),
@@ -688,6 +795,7 @@ impl PakaianDinasRepository {
                 pp.spesifikasi_ukuran_group AS ukuran_group,
                 psp.jenis_kelamin AS gender,
                 COALESCE(s.nama_satker, ps.satker_id) AS satker_nama,
+                ps.aktivitas_id AS satker_aktivitas_id,
                 pu.ukuran,
                 COUNT(*) AS jumlah
             FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran pu
@@ -713,7 +821,7 @@ impl PakaianDinasRepository {
 
         query.push_str(
             " GROUP BY pp.spesifikasi_nama, pp.spesifikasi_ukuran_group, \
-              psp.jenis_kelamin, s.nama_satker, ps.satker_id, pu.ukuran \
+              psp.jenis_kelamin, s.nama_satker, ps.satker_id, ps.aktivitas_id, pu.ukuran \
               ORDER BY pp.spesifikasi_nama, psp.jenis_kelamin, ps.satker_id, pu.ukuran",
         );
 
@@ -730,7 +838,10 @@ impl PakaianDinasRepository {
                 pakaian_nama: r.get("pakaian_nama"),
                 ukuran_group: r.get("ukuran_group"),
                 gender: r.get("gender"),
-                satker_nama: r.get("satker_nama"),
+                satker_nama: nama_dengan_tahap(
+                    &r.get::<_, String>("satker_nama"),
+                    r.get("satker_aktivitas_id"),
+                ),
                 ukuran: r.get("ukuran"),
                 jumlah: r.get("jumlah"),
             })
@@ -738,4 +849,79 @@ impl PakaianDinasRepository {
     }
 
     // ============ Workflow Methods ============
+}
+
+#[cfg(test)]
+mod tahap_tests {
+    use super::*;
+
+    #[test]
+    fn an_approved_satker_keeps_its_plain_name() {
+        assert_eq!(nama_dengan_tahap("KEJARI X", 1008), "KEJARI X");
+    }
+
+    #[test]
+    fn a_submitted_but_unapproved_satker_says_which_stage_it_is_at() {
+        for (kode, tahap) in [
+            (1001, "Diajukan ke Validator"),
+            (1012, "Diajukan ke Validator Wilayah"),
+            (1004, "Diajukan ke Pusat"),
+            (1010, "Diajukan ke Pusat dari Wilayah"),
+        ] {
+            assert_eq!(
+                nama_dengan_tahap("KEJARI X", kode),
+                format!("KEJARI X — {tahap} (belum disetujui)")
+            );
+        }
+    }
+
+    #[test]
+    fn a_satker_that_is_not_counted_says_so_instead_of_looking_empty() {
+        for (kode, tahap) in [
+            (1000, "Input"),
+            (1003, "Revisi Pelaksana"),
+            (1005, "Revisi Satker"),
+            (1006, "Ditolak"),
+            (1007, "Revisi Wilayah"),
+        ] {
+            assert_eq!(
+                nama_dengan_tahap("KEJARI X", kode),
+                format!("KEJARI X — {tahap} (belum mengajukan, tidak dihitung)")
+            );
+        }
+    }
+
+    #[test]
+    fn every_counted_status_is_marked_unapproved_and_none_is_marked_uncounted() {
+        // The marker and the SQL list must agree: a status in `AKTIVITAS_DIAJUKAN` is counted by
+        // every report query, so its heading may not claim it is not.
+        for kode in AKTIVITAS_DIAJUKAN {
+            let nama = nama_dengan_tahap("N", kode);
+            assert!(!nama.contains("tidak dihitung"), "{kode}: {nama}");
+        }
+    }
+
+    #[test]
+    fn the_coverage_sentence_is_explicit_about_being_final_or_not() {
+        let c = |total, diajukan, selesai| {
+            CakupanLaporan {
+                total,
+                diajukan,
+                selesai,
+            }
+            .pernyataan()
+        };
+        assert!(c(3, 3, 3).contains("final") && !c(3, 3, 3).contains("BELUM FINAL"));
+        let s = c(10, 5, 1);
+        assert!(s.contains("5 dari 10 satker sudah mengajukan"), "{s}");
+        assert!(s.contains("1 di antaranya sudah disetujui"), "{s}");
+        assert!(s.contains("ANGKA BELUM FINAL"), "{s}");
+        assert!(c(4, 0, 0).contains("0 dari 4 satker sudah mengajukan"));
+        assert!(c(0, 0, 0).contains("belum ada satker"));
+    }
+
+    #[test]
+    fn the_status_list_in_sql_is_the_list_the_enum_names() {
+        assert_eq!(aktivitas_diajukan_sql(), "1001, 1012, 1004, 1010, 1008");
+    }
 }
