@@ -239,6 +239,8 @@ pub struct CreateUkuranGrupRequest {
     /// `PILIHAN` (bawaan) atau `TEKS`.
     pub tipe: Option<String>,
     pub urutan: Option<i32>,
+    #[validate(length(max = 500, message = "Deskripsi maksimal 500 karakter"))]
+    pub deskripsi: Option<String>,
 }
 
 /// Request DTO untuk mengubah grup ukuran. `tipe` TIDAK bisa diubah: mengubah grup
@@ -255,6 +257,9 @@ pub struct UpdateUkuranGrupRequest {
     pub urutan: Option<i32>,
     #[serde(default = "default_true")]
     pub is_active: bool,
+    /// Kosong/dihilangkan = hapus keterangan.
+    #[validate(length(max = 500, message = "Deskripsi maksimal 500 karakter"))]
+    pub deskripsi: Option<String>,
 }
 
 /// Request DTO untuk menambah satu ukuran ke daftar sebuah grup `PILIHAN`.
@@ -270,6 +275,15 @@ pub struct CreateUkuranRequest {
     pub group: String,
     /// Kosong = ditaruh di akhir daftar.
     pub urutan: Option<i32>,
+    #[validate(length(max = 300, message = "Deskripsi maksimal 300 karakter"))]
+    pub deskripsi: Option<String>,
+}
+
+/// Request DTO untuk mengganti keterangan sebuah ukuran. Kosong menghapusnya.
+#[derive(Debug, Deserialize, Validate)]
+pub struct UpdateUkuranDeskripsiRequest {
+    #[validate(length(max = 300, message = "Deskripsi maksimal 300 karakter"))]
+    pub deskripsi: Option<String>,
 }
 
 /// Request DTO untuk mengubah urutan sebuah ukuran. Nilainya sendiri tidak diganti:

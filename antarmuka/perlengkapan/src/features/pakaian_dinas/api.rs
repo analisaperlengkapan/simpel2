@@ -28,6 +28,9 @@ pub struct UkuranGrup {
     pub tipe: String,
     pub urutan: i32,
     pub is_active: bool,
+    /// Penjelasan grup, ditulis admin atau validator pusat.
+    #[serde(default)]
+    pub deskripsi: Option<String>,
 }
 
 impl UkuranGrup {
@@ -63,6 +66,7 @@ pub struct CreateUkuranGrupRequest {
     pub nama: String,
     pub tipe: Option<String>,
     pub urutan: Option<i32>,
+    pub deskripsi: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -70,6 +74,8 @@ pub struct UpdateUkuranGrupRequest {
     pub nama: String,
     pub urutan: Option<i32>,
     pub is_active: bool,
+    /// Kosong = hapus keterangan.
+    pub deskripsi: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -77,6 +83,13 @@ pub struct CreateUkuranRequest {
     pub ukuran: String,
     pub group: String,
     pub urutan: Option<i32>,
+    pub deskripsi: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UbahUkuranDeskripsiRequest {
+    /// Kosong = hapus keterangan.
+    pub deskripsi: Option<String>,
 }
 
 /// Seluruh daftar ukuran sebuah grup dalam urutan baru: satu permintaan, satu transaksi di server.
@@ -138,6 +151,20 @@ pub async fn urutkan_ukuran_grup(grup: &str, ukuran: Vec<String>) -> AppResult<(
     let _: Abaikan = api_put(
         &format!("/pakaian-dinas/ukuran-grup/{grup}/urutan-ukuran"),
         &UrutkanUkuranRequest { ukuran },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Ganti atau hapus keterangan sebuah ukuran. `ukuran` harus sudah di-encode sebagai segmen URL.
+pub async fn ubah_ukuran_deskripsi(
+    group: &str,
+    ukuran: &str,
+    deskripsi: Option<String>,
+) -> AppResult<()> {
+    let _: Abaikan = api_put(
+        &format!("/pakaian-dinas/ukuran/{group}/{ukuran}/deskripsi"),
+        &UbahUkuranDeskripsiRequest { deskripsi },
     )
     .await?;
     Ok(())

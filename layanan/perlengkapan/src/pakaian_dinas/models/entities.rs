@@ -116,6 +116,10 @@ pub struct Ukuran {
     pub ukuran: String,
     pub group: String,
     pub urutan: i32,
+    /// Arti ukuran ini ("lingkar dada 98-102 cm"), ditulis admin atau validator pusat. Tampil
+    /// sebagai petunjuk saat operator memilih.
+    #[serde(default)]
+    pub deskripsi: Option<String>,
 }
 impl Ukuran {
     pub fn from_row(row: &Row) -> Self {
@@ -123,6 +127,7 @@ impl Ukuran {
             ukuran: row.get("ukuran"),
             group: row.get("group"),
             urutan: row.try_get("urutan").unwrap_or(0),
+            deskripsi: row.try_get("deskripsi").ok().flatten(),
         }
     }
 }
@@ -139,6 +144,9 @@ pub struct UkuranGrup {
     pub tipe: String,
     pub urutan: i32,
     pub is_active: bool,
+    /// Penjelasan grup ("ukur lingkar dada, dalam cm"), ditulis admin atau validator pusat.
+    #[serde(default)]
+    pub deskripsi: Option<String>,
 }
 impl UkuranGrup {
     pub const TIPE_PILIHAN: &'static str = "PILIHAN";
@@ -151,6 +159,7 @@ impl UkuranGrup {
             tipe: row.get("tipe"),
             urutan: row.try_get("urutan").unwrap_or(0),
             is_active: row.try_get("is_active").unwrap_or(true),
+            deskripsi: row.try_get("deskripsi").ok().flatten(),
         }
     }
 

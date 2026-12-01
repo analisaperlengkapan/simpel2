@@ -67,6 +67,7 @@ mod tests {
             tipe: tipe.into(),
             urutan: 1,
             is_active: true,
+            deskripsi: None,
         }
     }
 

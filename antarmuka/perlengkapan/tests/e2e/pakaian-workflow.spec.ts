@@ -1760,15 +1760,62 @@ test.describe("Referensi Ukuran — everyone else may look, not change", () => {
     await expect(page.getByTestId("tambah-grup")).toHaveCount(0);
     await expect(page.getByTestId("hapus-grup")).toHaveCount(0);
     await expect(page.getByTestId("tambah-ukuran")).toHaveCount(0);
-    await expect(page.getByText("Hanya administrator yang dapat mengubah referensi ini.")).toBeVisible();
+    await expect(page.getByText("Hanya administrator dan validator pusat yang dapat mengubah referensi ini.")).toBeVisible();
 
     // Hidden is not enough: the server refuses the write.
     const token = await tokenFor(request, "operator_a");
     const auth = { Authorization: `Bearer ${token}` };
     const grup = await request.post(GRUP_API, { headers: auth, data: { kode: "E2E_TERLARANG", nama: "x" } });
-    expect(grup.status(), "creating a group is admin-only").toBe(403);
+    expect(grup.status(), "creating a group is for admin and validator pusat only").toBe(403);
     const ukuran = await request.post(`${PD_API}/ukuran`, { headers: auth, data: { group: "TOPI", ukuran: "99" } });
-    expect(ukuran.status(), "adding a size is admin-only").toBe(403);
+    expect(ukuran.status(), "adding a size is for admin and validator pusat only").toBe(403);
+  });
+});
+
+test.describe("Referensi Ukuran — validator pusat may change it too, and describe it", () => {
+  test.use({ storageState: storageStatePath("validator_pusat") });
+
+  test("pusat creates a group with a description, adds a described size, edits it, and removes both", async ({
+    page,
+    request,
+  }) => {
+    const stamp = Date.now();
+    const kode = `E2E_PUSAT_${stamp}`;
+    const namaGrup = `E2E Pusat ${stamp}`;
+    try {
+      await page.goto(`${BASE}/pakaian-dinas/referensi-ukuran`, { waitUntil: "domcontentloaded" });
+      // The controls are there for this role (they were admin-only).
+      await expect(page.getByTestId("tambah-grup")).toBeVisible({ timeout: 20000 });
+      await page.getByTestId("tambah-grup").click();
+      await page.locator("#grup-kode").fill(kode);
+      await page.locator("#grup-nama").fill(namaGrup);
+      await page.getByTestId("grup-deskripsi").fill("Ukur lingkar kepala, dalam cm");
+      await page.getByTestId("simpan-grup").click();
+      await expect(page.getByTestId("referensi-sukses")).toContainText(namaGrup, { timeout: 15000 });
+      await expect(page.getByTestId("grup-deskripsi-ubah")).toHaveValue("Ukur lingkar kepala, dalam cm");
+
+      await page.getByTestId("ukuran-baru").fill("56");
+      await page.getByTestId("ukuran-baru-deskripsi").fill("lingkar 55-56 cm");
+      await page.getByTestId("tambah-ukuran").click();
+      const baris = page.locator('[data-testid="ukuran-baris"][data-ukuran="56"]');
+      await expect(baris).toHaveCount(1, { timeout: 15000 });
+      await expect(baris.getByTestId("ukuran-keterangan")).toHaveText("lingkar 55-56 cm");
+
+      // Edit the size's description in place.
+      await page.getByTestId("ubah-keterangan-56").click();
+      await page.getByTestId("keterangan-56").fill("lingkar 56-57 cm");
+      await page.getByTestId("simpan-keterangan-56").click();
+      await expect(baris.getByTestId("ukuran-keterangan")).toHaveText("lingkar 56-57 cm", { timeout: 15000 });
+
+      // What the screen shows is what the server holds, and any role reads it as a hint.
+      const operator = await tokenFor(request, "operator_a");
+      const dibaca = await request.get(`${PD_API}/ukuran?group=${kode}`, {
+        headers: { Authorization: `Bearer ${operator}` },
+      });
+      expect((await dibaca.json()).data[0].deskripsi).toBe("lingkar 56-57 cm");
+    } finally {
+      await bersihkanGrup(request, kode);
+    }
   });
 });
 

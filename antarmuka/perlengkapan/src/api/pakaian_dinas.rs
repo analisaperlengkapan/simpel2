@@ -74,6 +74,9 @@ pub struct Ukuran {
     /// BAJU | CELANA | SEPATU.
     pub group: String,
     pub urutan: i32,
+    /// Arti ukuran ini ("lingkar dada 98-102 cm"), ditulis admin atau validator pusat.
+    #[serde(default)]
+    pub deskripsi: Option<String>,
 }
 
 /// Pengajuan Pakaian Dinas (Uniform request/application) — mirrors backend

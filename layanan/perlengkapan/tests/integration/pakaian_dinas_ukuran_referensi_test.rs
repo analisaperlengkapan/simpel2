@@ -1088,3 +1088,177 @@ async fn urutan_ukuran_disusun_ulang_sekaligus_dan_basi_ditolak_tanpa_mengubah_a
 
     teardown_test_db(&db_name).await;
 }
+
+/// Referensi ukuran diubah admin DAN validator pusat; peran lain membaca saja. Keterangan (deskripsi)
+/// dapat ditulis pada grup dan pada tiap ukuran, diganti, dan dihapus.
+#[tokio::test]
+async fn validator_pusat_mengubah_referensi_ukuran_dan_menulis_keterangan() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+
+    // Peran yang hanya membaca ditolak di SETIAP pintu tulis, bukan hanya pembuatan grup.
+    for role in ["operator_satker", "validator_wilayah", "validator_satker"] {
+        for (metode, path, body) in [
+            (
+                "post",
+                "/pakaian-dinas/ukuran-grup",
+                json!({"kode": "TOPI2", "nama": "Topi"}),
+            ),
+            (
+                "put",
+                "/pakaian-dinas/ukuran-grup/BAJU",
+                json!({"nama": "Baju", "deskripsi": "diubah"}),
+            ),
+            (
+                "post",
+                "/pakaian-dinas/ukuran",
+                json!({"group": "BAJU", "ukuran": "9XL"}),
+            ),
+            (
+                "put",
+                "/pakaian-dinas/ukuran/BAJU/M/deskripsi",
+                json!({"deskripsi": "diubah"}),
+            ),
+            (
+                "put",
+                "/pakaian-dinas/ukuran-grup/BAJU/urutan-ukuran",
+                json!({"ukuran": ["S", "M"]}),
+            ),
+        ] {
+            let res = if metode == "post" {
+                post(&server, path, role, OPERATOR, SATKER_A, body).await
+            } else {
+                put(&server, path, role, OPERATOR, SATKER_A, body).await
+            };
+            assert_eq!(
+                res.status_code(),
+                403,
+                "{role} {metode} {path} harus ditolak: {}",
+                res.text()
+            );
+        }
+        let res = hapus(&server, "/pakaian-dinas/ukuran/BAJU/XS", role, OPERATOR).await;
+        assert_eq!(res.status_code(), 403, "{role} delete: {}", res.text());
+    }
+
+    // Validator pusat membuat grup berketerangan...
+    let res = post(
+        &server,
+        "/pakaian-dinas/ukuran-grup",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({"kode": "rompi", "nama": "Rompi", "deskripsi": "  Ukur lingkar dada, dalam cm  "}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{}", res.text());
+    let data = &res.json::<Value>()["data"];
+    assert_eq!(data["kode"], "ROMPI");
+    assert_eq!(
+        data["deskripsi"], "Ukur lingkar dada, dalam cm",
+        "keterangan dipangkas"
+    );
+
+    // ... menambah ukuran berketerangan ...
+    let res = post(
+        &server,
+        "/pakaian-dinas/ukuran",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({"group": "ROMPI", "ukuran": "M", "deskripsi": "lingkar dada 98-102 cm"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{}", res.text());
+    assert_eq!(
+        res.json::<Value>()["data"]["deskripsi"],
+        "lingkar dada 98-102 cm"
+    );
+
+    // ... mengganti keterangan ukuran, dan menghapusnya dengan nilai kosong.
+    let res = put(
+        &server,
+        "/pakaian-dinas/ukuran/ROMPI/M/deskripsi",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({"deskripsi": "lingkar dada 100-104 cm"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{}", res.text());
+    assert_eq!(
+        res.json::<Value>()["data"]["deskripsi"],
+        "lingkar dada 100-104 cm"
+    );
+    // Tampil di daftar yang dibaca semua peran.
+    let res = get(
+        &server,
+        "/pakaian-dinas/ukuran?group=ROMPI",
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{}", res.text());
+    assert_eq!(
+        res.json::<Value>()["data"][0]["deskripsi"],
+        "lingkar dada 100-104 cm",
+        "operator membaca keterangan sebagai petunjuk"
+    );
+    let res = put(
+        &server,
+        "/pakaian-dinas/ukuran/ROMPI/M/deskripsi",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"deskripsi": "   "}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "admin juga boleh: {}", res.text());
+    assert!(
+        res.json::<Value>()["data"]["deskripsi"].is_null(),
+        "nilai kosong menghapus keterangan"
+    );
+
+    // Keterangan grup diganti lewat pembaruan grup; tanpa `deskripsi` berarti dihapus.
+    let res = put(
+        &server,
+        "/pakaian-dinas/ukuran-grup/ROMPI",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({"nama": "Rompi Dinas", "deskripsi": "Lingkar dada terlebar"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{}", res.text());
+    assert_eq!(
+        res.json::<Value>()["data"]["deskripsi"],
+        "Lingkar dada terlebar"
+    );
+
+    // Terlalu panjang ditolak, bukan dipotong diam-diam.
+    let res = put(
+        &server,
+        "/pakaian-dinas/ukuran/ROMPI/M/deskripsi",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({"deskripsi": "x".repeat(301)}),
+    )
+    .await;
+    assert_ne!(res.status_code(), 200, "301 karakter melebihi batas");
+
+    // Ukuran yang tak ada: 404, bukan sukses palsu.
+    let res = put(
+        &server,
+        "/pakaian-dinas/ukuran/ROMPI/ZZ/deskripsi",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({"deskripsi": "apa saja"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 404, "{}", res.text());
+
+    teardown_test_db(&db_name).await;
+}

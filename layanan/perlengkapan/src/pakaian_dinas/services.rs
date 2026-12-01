@@ -1437,7 +1437,13 @@ impl PakaianDinasService {
             return Err(bad_request("Nama harus diisi"));
         }
         self.repository
-            .create_ukuran_grup(&kode, nama, &tipe, request.urutan)
+            .create_ukuran_grup(
+                &kode,
+                nama,
+                &tipe,
+                request.urutan,
+                keterangan(request.deskripsi.as_deref()),
+            )
             .await
     }
 
@@ -1457,7 +1463,13 @@ impl PakaianDinasService {
             return Err(bad_request("Nama harus diisi"));
         }
         self.repository
-            .update_ukuran_grup(&kode, nama, request.urutan, request.is_active)
+            .update_ukuran_grup(
+                &kode,
+                nama,
+                request.urutan,
+                request.is_active,
+                keterangan(request.deskripsi.as_deref()),
+            )
             .await
     }
 
@@ -1491,7 +1503,12 @@ impl PakaianDinasService {
             return Err(bad_request("Ukuran harus diisi"));
         }
         self.repository
-            .create_ukuran(&kode, ukuran, request.urutan)
+            .create_ukuran(
+                &kode,
+                ukuran,
+                request.urutan,
+                keterangan(request.deskripsi.as_deref()),
+            )
             .await
     }
 
@@ -1520,9 +1537,30 @@ impl PakaianDinasService {
             .await
     }
 
+    pub async fn update_ukuran_deskripsi(
+        &self,
+        group: &str,
+        ukuran: &str,
+        request: UpdateUkuranDeskripsiRequest,
+    ) -> AppResult<Ukuran> {
+        use validator::Validate;
+        request
+            .validate()
+            .map_err(|e| bad_request(&e.to_string()))?;
+        self.repository
+            .update_ukuran_deskripsi(group, ukuran, keterangan(request.deskripsi.as_deref()))
+            .await
+    }
+
     pub async fn delete_ukuran(&self, group: &str, ukuran: &str) -> AppResult<()> {
         self.repository.delete_ukuran(group, ukuran).await
     }
+}
+
+/// Keterangan yang disimpan: dipangkas, dan kosong menjadi `None` (dihapus), bukan string kosong
+/// yang tampil sebagai kotak hampa di layar.
+fn keterangan(teks: Option<&str>) -> Option<&str> {
+    teks.map(str::trim).filter(|t| !t.is_empty())
 }
 
 // ============ Impor profil ukuran awal ============
