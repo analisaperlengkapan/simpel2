@@ -12,6 +12,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
+use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::{LatestOnly, use_form, use_toast::use_toast};
 use phosphor_leptos::ARROW_LEFT;
@@ -294,25 +295,21 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                                 </select>
                             </FormField>
                             <FormField label="Tanggal Mulai" required=true>
-                                <input
-                                    type="date"
-                                    required
-                                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
-                                    on:input=move |ev| {
-                                        form.update(|f| f.tgl_mulai = event_target_value(&ev))
-                                    }
-                                    prop:value=move || form.get().tgl_mulai.clone()
+                                <DateInput
+                                    required=true
+                                    aria_label="Tanggal Mulai"
+                                    data_testid="kebutuhan-tgl-mulai"
+                                    value=move || form.get().tgl_mulai.clone()
+                                    on_change=move |v: String| form.update(|f| f.tgl_mulai = v)
                                 />
                             </FormField>
                             <FormField label="Tanggal Selesai" required=true>
-                                <input
-                                    type="date"
-                                    required
-                                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
-                                    on:input=move |ev| {
-                                        form.update(|f| f.tgl_selesai = event_target_value(&ev))
-                                    }
-                                    prop:value=move || form.get().tgl_selesai.clone()
+                                <DateInput
+                                    required=true
+                                    aria_label="Tanggal Selesai"
+                                    data_testid="kebutuhan-tgl-selesai"
+                                    value=move || form.get().tgl_selesai.clone()
+                                    on_change=move |v: String| form.update(|f| f.tgl_selesai = v)
                                 />
                             </FormField>
                         </div>

@@ -15,6 +15,7 @@ use crate::components::session_authz::use_authz;
 use crate::{navigation, routes};
 use leptos::prelude::*;
 use leptos_router::components::A;
+use leptos_router::hooks::use_location;
 use lib_core::authz::Capability;
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use phosphor_leptos::CARET_RIGHT;
@@ -36,21 +37,114 @@ fn SectionHeader(label: &'static str) -> impl IntoView {
 // Helper: single nav link
 // ══════════════════════════════════════════════════════════════════════
 
+/// Does `path` belong to the menu entry at `href`? The entry's own page and everything below it:
+/// `/pakaian-dinas/pengajuan/<id>/satker` is part of "Pengajuan". A bare prefix test would also
+/// claim `/pakaian-dinas/pengajuan-lama`, so the next character must be a `/`.
+fn belongs_to(path: &str, href: &str) -> bool {
+    let path = path.trim_end_matches('/');
+    path == href
+        || path
+            .strip_prefix(href)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// The entry of `items` that `path` is on, if any. The LONGEST matching `href` wins, so
+/// `/pakaian-dinas/jenis/<id>/spesifikasi` marks "Jenis" and `/kebutuhan-bmn/laporan` marks
+/// "Laporan", never two entries at once.
+///
+/// A page can belong to an entry without sitting under its URL: the Kebutuhan BMN detail, edit
+/// and satker pages are reached from "Daftar" but live at `/kebutuhan-bmn/detail/<id>`,
+/// `/kebutuhan-bmn/<id>/edit` and `/kebutuhan-bmn/satker/<id>`, none of which starts with
+/// `/kebutuhan-bmn/daftar`. Those are mapped here, from the real route constants, so a deep link
+/// to one of them still lands on a menu that shows where it is.
+fn active_item(path: &str, items: &'static [navigation::NavItem]) -> Option<&'static str> {
+    items
+        .iter()
+        .filter(|item| belongs_to(path, item.href))
+        .max_by_key(|item| item.href.len())
+        .map(|item| item.href)
+        .or_else(|| turunan_daftar(path).filter(|d| items.iter().any(|i| i.href == *d)))
+}
+
+/// The "Daftar" entry of Kebutuhan BMN, for the pages that are reached from it and do not sit
+/// under its URL. `None` for everything else.
+fn turunan_daftar(path: &str) -> Option<&'static str> {
+    let daftar = routes::path::KEBUTUHAN_DAFTAR;
+    let (modul, _) = daftar.rsplit_once('/')?;
+    let rest = path
+        .trim_end_matches('/')
+        .strip_prefix(modul)?
+        .strip_prefix('/')?;
+    let bagian: Vec<&str> = rest.split('/').collect();
+    matches!(
+        bagian.as_slice(),
+        ["detail", _] | ["satker", _] | [_, "edit"]
+    )
+    .then_some(daftar)
+}
+
+/// Is `path` anywhere inside the module this group's entries live in (the parent of their URLs)?
+/// A page of the module that is no entry of the menu (`/kebutuhan-bmn/periode`) still opens its
+/// group, with no entry highlighted.
+fn dalam_modul(path: &str, items: &'static [navigation::NavItem]) -> bool {
+    let Some(modul) = items
+        .first()
+        .and_then(|i| i.href.rsplit_once('/'))
+        .map(|(m, _)| m)
+    else {
+        return false;
+    };
+    items
+        .iter()
+        .all(|i| i.href.rsplit_once('/').map(|(m, _)| m) == Some(modul))
+        && belongs_to(path, modul)
+}
+
+/// Style of the collapsible body of a group. A collapsed group is clipped to zero height AND taken
+/// out of the layout tree (`visibility: hidden`, once the slide has finished): a clipped link is
+/// still focusable and still has a box, so Tab walked into links nobody could see and assistive
+/// technology read them out.
+fn gaya_isi_grup(terbuka: bool) -> &'static str {
+    if terbuka {
+        "overflow: hidden; max-height: 500px; visibility: visible; \
+         transition: max-height 0.25s ease, visibility 0s;"
+    } else {
+        "overflow: hidden; max-height: 0; visibility: hidden; \
+         transition: max-height 0.25s ease, visibility 0s linear 0.25s;"
+    }
+}
+
 #[component]
 fn NavLink(
     href: &'static str,
     icon: &'static str,
     label: &'static str,
     #[prop(default = false)] gold: bool,
+    /// Whether this entry is the page being shown, or the entry a page below it belongs to. Drives
+    /// the highlight and is exposed as `data-active` (the router's own `aria-current` only follows
+    /// an exact URL match, so a detail page that belongs to "Daftar" has none).
+    #[prop(into, default = Signal::stored(false))]
+    active: Signal<bool>,
 ) -> impl IntoView {
     let icon_color = if gold { "#d4a843" } else { "#64748b" };
     view! {
         <A
             href=href
-            attr:style=format!(
-                "display: flex; align-items: center; gap: 10px; padding: 8px 18px; text-decoration: none; font-size: 0.8rem; color: #94a3b8; transition: all 0.15s; border-left: 2px solid transparent;",
-            )
-            attr:class="hover:bg-white/[0.04] hover:text-white hover:border-l-gold-400"
+            attr:style=move || {
+                // Inline, not utility classes: the base style is inline too, and an inline
+                // declaration beats any class, so a `hover:`/`text-white` class could not
+                // restyle it.
+                let (color, border, background) = if active.get() {
+                    ("#ffffff", "#d4a843", "rgba(255,255,255,0.06)")
+                } else {
+                    ("#94a3b8", "transparent", "transparent")
+                };
+                format!(
+                    "display: flex; align-items: center; gap: 10px; padding: 8px 18px; text-decoration: none; font-size: 0.8rem; color: {color}; background: {background}; transition: all 0.15s; border-left: 2px solid {border};",
+                )
+            }
+            attr:class="hover:bg-white/[0.04] hover:text-white"
+            attr:data-active=move || active.get().to_string()
         >
             <span style=format!(
                 "color: {}; width: 18px; display: inline-flex; justify-content: center;",
@@ -69,7 +163,32 @@ fn NavLink(
 
 #[component]
 fn NavSection(group: navigation::NavGroup) -> impl IntoView {
-    let is_open = RwSignal::new(false);
+    let location = use_location();
+    // Which entry of this group the current page is, if any. A `Memo`, so what follows runs when
+    // the page moves to another entry, not on every navigation inside the same one.
+    let active = Memo::new(move |_| active_item(&location.pathname.get(), group.items));
+    // Is the page anywhere in this group's module? True for an entry's own pages and also for a
+    // module page that is no menu entry.
+    let inside = Memo::new(move |_| {
+        active.get().is_some() || dalam_modul(&location.pathname.get(), group.items)
+    });
+    // The group holding the page being shown starts open: a reload, or a link from another app,
+    // would otherwise land on a fully collapsed menu with no hint of where the page lives.
+    let is_open = RwSignal::new(inside.get_untracked());
+    // Moving INTO this group (from a link in the page, the browser's back button, a notification)
+    // opens it too. Closing it by hand sticks until the page moves to another entry.
+    Effect::new(move |_| {
+        // `active` is read as well as `inside`: `inside` stays true across every page of the
+        // module, so on its own it never notices a move to ANOTHER entry of the group — collapse
+        // the group, press Back to a sibling entry, and the new current link stayed hidden.
+        // `active` is a memo of the current entry: it changes on that move and not on a move
+        // within one entry (a detail page of the same list), so a manual collapse still holds
+        // until the page really goes somewhere else.
+        let entri = active.get();
+        if entri.is_some() || inside.get() {
+            is_open.set(true);
+        }
+    });
 
     view! {
         <div>
@@ -94,18 +213,20 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
                     <AppIcon icon=CARET_RIGHT size=10 />
                 </span>
             </button>
-            <div style=move || {
-                format!(
-                    "overflow: hidden; transition: max-height 0.25s ease; max-height: {};",
-                    if is_open.get() { "500px" } else { "0" },
-                )
-            }>
+            <div style=move || gaya_isi_grup(is_open.get())>
                 <div style="padding-left: 14px; border-left: 1px solid rgba(255,255,255,0.05); margin-left: 27px;">
                     {group
                         .items
                         .iter()
                         .map(|item| {
-                            view! { <NavLink href=item.href icon=item.icon label=item.label /> }
+                            view! {
+                                <NavLink
+                                    href=item.href
+                                    icon=item.icon
+                                    label=item.label
+                                    active=Signal::derive(move || active.get() == Some(item.href))
+                                />
+                            }
                         })
                         .collect_view()}
                 </div>
@@ -120,6 +241,7 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
 
 #[component]
 pub fn Sidebar(sidebar_open: RwSignal<bool>) -> impl IntoView {
+    let location = use_location();
     view! {
         <div
             class=move || {
@@ -162,6 +284,9 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>) -> impl IntoView {
                         icon=navigation::DASHBOARD_ITEM.icon
                         label=navigation::DASHBOARD_ITEM.label
                         gold=true
+                        active=Signal::derive(move || {
+                            belongs_to(&location.pathname.get(), navigation::DASHBOARD_ITEM.href)
+                        })
                     />
                 </div>
 
@@ -211,5 +336,131 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>) -> impl IntoView {
                 "v" {crate::APP_VERSION}
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ITEMS: &[navigation::NavItem] = &[
+        navigation::NavItem {
+            href: "/perlengkapan/simpel/kebutuhan-bmn",
+            icon: "",
+            label: "Daftar",
+        },
+        navigation::NavItem {
+            href: "/perlengkapan/simpel/kebutuhan-bmn/laporan",
+            icon: "",
+            label: "Laporan",
+        },
+    ];
+
+    #[test]
+    fn a_page_belongs_to_its_entry_and_to_what_is_below_it() {
+        let h = "/perlengkapan/simpel/pakaian-dinas/pengajuan";
+        assert!(belongs_to(h, h));
+        assert!(belongs_to(&format!("{h}/"), h));
+        assert!(belongs_to(&format!("{h}/4f28/satker/0200010/isi"), h));
+    }
+
+    #[test]
+    fn a_name_that_only_starts_like_the_entry_is_not_below_it() {
+        let h = "/perlengkapan/simpel/pakaian-dinas/pengajuan";
+        assert!(!belongs_to(&format!("{h}-lama"), h));
+        assert!(!belongs_to("/perlengkapan/simpel/pakaian-dinas", h));
+    }
+
+    fn grup(label: &str) -> navigation::NavGroup {
+        *navigation::SIDEBAR_SECTIONS
+            .iter()
+            .flat_map(|s| s.groups.iter())
+            .find(|g| g.label == label)
+            .unwrap_or_else(|| panic!("no sidebar group {label}"))
+    }
+
+    #[test]
+    fn kebutuhan_detail_edit_and_satker_pages_belong_to_daftar() {
+        // The URLs are the ones the app generates and the router serves, not a hand-written
+        // prefix: a hand-written one is how this went wrong (none of them starts with `/daftar`).
+        let g = grup("Kebutuhan BMN");
+        for url in [
+            routes::url::kebutuhan_detail("4f28e352"),
+            routes::url::kebutuhan_edit("4f28e352"),
+            routes::url::kebutuhan_satker_detail("SKR001"),
+        ] {
+            assert_eq!(
+                active_item(&url, g.items),
+                Some(routes::path::KEBUTUHAN_DAFTAR),
+                "{url}"
+            );
+            assert!(dalam_modul(&url, g.items), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_other_entries_of_kebutuhan_are_not_swallowed_by_the_daftar_rule() {
+        let g = grup("Kebutuhan BMN");
+        assert_eq!(
+            active_item(routes::path::KEBUTUHAN_LAPORAN, g.items),
+            Some(routes::path::KEBUTUHAN_LAPORAN)
+        );
+        assert_eq!(
+            active_item(routes::path::KEBUTUHAN_BUAT, g.items),
+            Some(routes::path::KEBUTUHAN_BUAT)
+        );
+        // Another module's pages never match.
+        assert_eq!(active_item(routes::path::PAKAIAN_JENIS, g.items), None);
+        assert!(!dalam_modul(routes::path::PAKAIAN_JENIS, g.items));
+    }
+
+    #[test]
+    fn a_module_page_with_no_menu_entry_still_opens_its_group() {
+        let g = grup("Kebutuhan BMN");
+        let periode = "/perlengkapan/simpel/kebutuhan-bmn/periode";
+        assert_eq!(active_item(periode, g.items), None, "no entry to highlight");
+        assert!(
+            dalam_modul(periode, g.items),
+            "but the group is where it lives"
+        );
+    }
+
+    #[test]
+    fn the_detail_pages_of_every_other_module_are_found_by_prefix() {
+        for (label, url) in [
+            ("Bank Aset", routes::url::bank_aset_detail("abc")),
+            ("Pengelolaan BMN", routes::url::pemakaian_detail("abc")),
+            ("Pengelolaan BMN", routes::url::penghapusan_detail("abc")),
+            ("Pakaian Dinas", routes::url::pakaian_satker_list("abc")),
+            (
+                "Pakaian Dinas",
+                routes::url::pakaian_pengisian("abc", "SKR001"),
+            ),
+            ("Pakaian Dinas", routes::url::pakaian_spesifikasi("abc")),
+        ] {
+            let g = grup(label);
+            assert!(active_item(&url, g.items).is_some(), "{label}: {url}");
+        }
+    }
+
+    #[test]
+    fn the_longest_matching_entry_is_the_active_one() {
+        assert_eq!(
+            active_item("/perlengkapan/simpel/kebutuhan-bmn/laporan", ITEMS),
+            Some("/perlengkapan/simpel/kebutuhan-bmn/laporan")
+        );
+        assert_eq!(
+            active_item("/perlengkapan/simpel/kebutuhan-bmn/abc-123", ITEMS),
+            Some("/perlengkapan/simpel/kebutuhan-bmn")
+        );
+        assert_eq!(active_item("/perlengkapan/simpel/dashboard", ITEMS), None);
+    }
+
+    #[test]
+    fn a_collapsed_group_is_hidden_from_focus_and_an_open_one_is_not() {
+        assert!(gaya_isi_grup(false).contains("visibility: hidden"));
+        assert!(gaya_isi_grup(false).contains("max-height: 0"));
+        assert!(gaya_isi_grup(true).contains("visibility: visible"));
+        assert!(!gaya_isi_grup(true).contains("visibility: hidden"));
     }
 }

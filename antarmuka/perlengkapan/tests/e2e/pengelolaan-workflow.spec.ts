@@ -468,8 +468,8 @@ test.describe("Pengelolaan — create-form pages", () => {
     await expect(page.getByTestId("pegawai-terpilih")).toBeVisible({ timeout: 20000 });
 
     // Period first, then the asset: the answer is about THIS period.
-    await page.locator("#periode-mulai").fill("2031-03-01");
-    await page.locator("#periode-selesai").fill("2031-03-10");
+    await page.locator("#periode-mulai").fill("01/03/2031");
+    await page.locator("#periode-selesai").fill("10/03/2031");
     await pickAset(page, "E2E-A-2", "aset-0");
 
     const status = page.getByTestId("bmn-ketersediaan-0");
@@ -484,8 +484,8 @@ test.describe("Pengelolaan — create-form pages", () => {
     await expect(status).toContainText("2026-12-31");
 
     // Move the period onto I1's: same asset, different answer, no re-pick.
-    await page.locator("#periode-mulai").fill("2026-06-01");
-    await page.locator("#periode-selesai").fill("2026-06-10");
+    await page.locator("#periode-mulai").fill("01/06/2026");
+    await page.locator("#periode-selesai").fill("10/06/2026");
     await expect(status, "an overlapping period is still refused").toContainText(
       "sedang digunakan",
       { timeout: 20000 },
@@ -493,8 +493,8 @@ test.describe("Pengelolaan — create-form pages", () => {
     await expect(status).not.toHaveAttribute("data-status", "PEMAKAIAN_BERURUTAN");
 
     // And back: the permit that follows is FILED, not merely flagged.
-    await page.locator("#periode-mulai").fill("2031-03-01");
-    await page.locator("#periode-selesai").fill("2031-03-10");
+    await page.locator("#periode-mulai").fill("01/03/2031");
+    await page.locator("#periode-selesai").fill("10/03/2031");
     await expect(status).toHaveAttribute("data-status", "PEMAKAIAN_BERURUTAN", {
       timeout: 20000,
     });
@@ -617,7 +617,7 @@ test.describe("Pengelolaan — create-form pages", () => {
 
   test("penghapusan form refuses to send until an asset is picked", async ({ page }) => {
     await page.goto(`${BASE}/pengelolaan/penghapusan/buat`, { waitUntil: "domcontentloaded" });
-    await page.locator("#tanggal").fill("2031-03-01");
+    await page.locator("#tanggal").fill("01/03/2031");
     await page.locator("#metode").selectOption("Musnah");
     await page.locator("#alasan").fill("Rusak berat dan tidak ekonomis untuk diperbaiki");
     await page.locator("#lampiran").fill("https://storage.example.com/lampiran-uji.pdf");
@@ -659,8 +659,8 @@ test.describe("Pengelolaan — create-form pages", () => {
     await expect(kartu).toContainText("E2E Operator Jakpus");
 
     // A far-future window: nothing else in the seed is booked then.
-    await page.locator("#periode-mulai").fill("2031-03-01");
-    await page.locator("#periode-selesai").fill("2031-03-10");
+    await page.locator("#periode-mulai").fill("01/03/2031");
+    await page.locator("#periode-selesai").fill("10/03/2031");
     await page.locator("#keperluan").fill(keperluan);
 
     await pickAset(page, "E2E-A-1", "aset-0");
@@ -729,8 +729,8 @@ test.describe("Pengelolaan — create-form pages", () => {
     await page.locator("#pegawai-nip").fill("200000000000000001");
     await expect(page.getByTestId("pegawai-terpilih")).toBeVisible({ timeout: 20000 });
     // A window of its own, so it never overlaps what the other specs book.
-    await page.locator("#periode-mulai").fill("2032-03-01");
-    await page.locator("#periode-selesai").fill("2032-03-10");
+    await page.locator("#periode-mulai").fill("01/03/2032");
+    await page.locator("#periode-selesai").fill("10/03/2032");
     await page.locator("#keperluan").fill(keperluan);
     await pickAset(page, "E2E-A-1", "aset-0");
     await expect(page.getByTestId("bmn-ketersediaan-0")).toContainText("tersedia", {
@@ -799,7 +799,7 @@ test.describe("Pengelolaan — create-form pages", () => {
     await pickAset(page, "E2E-A-1");
     await page.getByRole("button", { name: "+ Tambah Item" }).click();
     await pickAset(page, "E2E-A-2", "aset-tambahan-0");
-    await page.locator("#tanggal").fill("2031-03-01");
+    await page.locator("#tanggal").fill("01/03/2031");
     await page.locator("#metode").selectOption("Musnah");
     await page.locator("#alasan").fill(alasan);
     await page.locator("#lampiran").fill("https://storage.example.com/lampiran-uji.pdf");

@@ -23,6 +23,7 @@ use crate::api::pemakaian_bmn::CekPegawaiResponse;
 use crate::components::reference_picker::{AsetPicker, PegawaiPicker, merk_tipe};
 use leptos_router::hooks::use_navigate;
 use lib_perlengkapan::jenis_bmn::{jenis_bmn_dari_jenis_aset, label_jenis_bmn};
+use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
 use phosphor_leptos::{CHECK_CIRCLE, PAPER_PLANE_TILT, PLUS, SPINNER, WARNING_CIRCLE, X};
@@ -112,14 +113,22 @@ fn isian(
     nilai: impl Fn() -> String + Send + Sync + 'static,
     tulis: impl Fn(String) + Send + Sync + 'static,
 ) -> impl IntoView {
-    view! {
-        <div>
-            <label for=id.clone() class="block text-sm font-medium text-slate-200 mb-1">
-                {label}
-                {wajib.then(|| view! { <span class="text-danger-400">" *"</span> })}
-            </label>
+    // Tanggal = kolom HH/BB/TTTT (`DateInput`), bukan `<input type="date">` bawaan yang mengikuti
+    // locale browser (browser berbahasa Inggris menampilkan BB/HH/TTTT). Nilainya tetap ISO.
+    let kolom = if tipe == "date" {
+        view! {
+            <DateInput
+                id=id.clone()
+                required=wajib
+                value=nilai
+                on_change=move |v: String| tulis(v)
+            />
+        }
+        .into_any()
+    } else {
+        view! {
             <input
-                id=id
+                id=id.clone()
                 type=tipe
                 step=(tipe == "number").then_some("0.01")
                 class=KELAS_ISIAN
@@ -127,6 +136,16 @@ fn isian(
                 on:input=move |ev| tulis(event_target_value(&ev))
                 required=wajib
             />
+        }
+        .into_any()
+    };
+    view! {
+        <div>
+            <label for=id class="block text-sm font-medium text-slate-200 mb-1">
+                {label}
+                {wajib.then(|| view! { <span class="text-danger-400">" *"</span> })}
+            </label>
+            {kolom}
         </div>
     }
 }

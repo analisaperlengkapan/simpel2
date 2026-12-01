@@ -71,6 +71,7 @@ mod pengajuan_tests {
             aktivitas_label: None,
             total_satker: None,
             satker_selesai: None,
+            satker_diajukan: None,
             progres: None,
             roster_snapshot_at: None,
             // Fixtures set this straight; `is_open()` recomputes from
@@ -230,6 +231,7 @@ mod report_tests {
                 },
             ],
             with_hijab: false,
+            status_satker: "Diajukan ke Validator".to_string(),
         };
 
         assert_eq!(pegawai.nip, "199001012020011001");

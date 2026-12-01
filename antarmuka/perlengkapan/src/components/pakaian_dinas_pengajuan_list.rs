@@ -19,6 +19,8 @@ use crate::components::pakaian_dinas_progres::progres_ringkas;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_fetch::QueryClient;
+use lib_ui::components::DateInput;
+use lib_ui::components::date_input::iso_to_dmy;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::format_iso_wib;
 use phosphor_leptos::{
@@ -53,6 +55,15 @@ async fn query_spesifikasi(jenis_id: String) -> Vec<SpesifikasiPakaianDinas> {
         .await
         .map(|r| r.data)
         .unwrap_or_default()
+}
+
+/// A campaign date as DD/MM/YYYY, or `-` when the campaign has none (or the server sent something
+/// that is not a date: showing it raw would be wrong, hiding it would be a silent gap).
+fn tampil_tanggal(iso: Option<&str>) -> String {
+    match iso.map(iso_to_dmy) {
+        Some(dmy) if !dmy.is_empty() => dmy,
+        _ => "-".to_string(),
+    }
 }
 
 #[component]
@@ -234,24 +245,20 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                 </select>
                             </FormField>
                             <FormField label="Tanggal Mulai">
-                                <input
-                                    type="date"
-                                    class=input_class
-                                    prop:value=move || form_tgl_mulai.get()
-                                    on:input=move |ev| {
-                                        set_form_tgl_mulai.set(event_target_value(&ev))
-                                    }
+                                <DateInput
+                                    value=move || form_tgl_mulai.get()
+                                    on_change=move |v: String| set_form_tgl_mulai.set(v)
+                                    aria_label="Tanggal Mulai"
+                                    data_testid="pengajuan-tgl-mulai"
                                     required=true
                                 />
                             </FormField>
                             <FormField label="Tanggal Selesai">
-                                <input
-                                    type="date"
-                                    class=input_class
-                                    prop:value=move || form_tgl_selesai.get()
-                                    on:input=move |ev| {
-                                        set_form_tgl_selesai.set(event_target_value(&ev))
-                                    }
+                                <DateInput
+                                    value=move || form_tgl_selesai.get()
+                                    on_change=move |v: String| set_form_tgl_selesai.set(v)
+                                    aria_label="Tanggal Selesai"
+                                    data_testid="pengajuan-tgl-selesai"
                                     required=true
                                 />
                             </FormField>
@@ -611,14 +618,14 @@ fn render_pengajuan_cards(
                                         <AppIcon icon=CALENDAR_CHECK />
                                     </span>
                                     "Buka: "
-                                    {item.tgl_mulai.unwrap_or_else(|| "-".to_string())}
+                                    {tampil_tanggal(item.tgl_mulai.as_deref())}
                                 </p>
                                 <p>
                                     <span class="mr-1.5 text-danger-400 w-3.5">
                                         <AppIcon icon=CALENDAR_X />
                                     </span>
                                     "Tutup: "
-                                    {item.tgl_selesai.unwrap_or_else(|| "-".to_string())}
+                                    {tampil_tanggal(item.tgl_selesai.as_deref())}
                                 </p>
                             </div>
 
@@ -649,21 +656,17 @@ fn render_pengajuan_cards(
                                         on:input=move |ev| e_nama.set(event_target_value(&ev))
                                     />
                                     <div class="grid grid-cols-2 gap-2">
-                                        <input
-                                            type="date"
-                                            data-testid="ubah-mulai"
-                                            aria-label="Tanggal mulai"
-                                            class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-slate-100"
-                                            prop:value=move || e_mulai.get()
-                                            on:input=move |ev| e_mulai.set(event_target_value(&ev))
+                                        <DateInput
+                                            data_testid="ubah-mulai"
+                                            aria_label="Tanggal mulai"
+                                            value=move || e_mulai.get()
+                                            on_change=move |v: String| e_mulai.set(v)
                                         />
-                                        <input
-                                            type="date"
-                                            data-testid="ubah-selesai"
-                                            aria-label="Tanggal selesai"
-                                            class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-slate-100"
-                                            prop:value=move || e_selesai.get()
-                                            on:input=move |ev| e_selesai.set(event_target_value(&ev))
+                                        <DateInput
+                                            data_testid="ubah-selesai"
+                                            aria_label="Tanggal selesai"
+                                            value=move || e_selesai.get()
+                                            on_change=move |v: String| e_selesai.set(v)
                                         />
                                     </div>
                                     <input

@@ -58,6 +58,15 @@ ignore = [
   # to. Remove when the curves move to RustCrypto 0.14 — the stale-ignore
   # guard fails this entry the day the advisory stops firing.
   "RUSTSEC-2026-0387",
+  # curve25519-dalek 4.1.3 (RUSTSEC-2026-0620, backend AVX-512): ditarik ed25519-dalek 2.2 oleh
+  # authenc-crypto; tak ada rilis 4.x yang ditambal (perbaikannya >= 5.1.0, dan 5.0.0 sudah
+  # dinaikkan ke 5.1.0 di Cargo.lock). Pada 4.0.0–4.1.3 backend AVX-512 HANYA terbangun bila
+  # dikompilasi dengan rustc NIGHTLY; workspace ini dibangun dengan toolchain stabil
+  # (rust-toolchain / CI / image Docker), jadi backend itu tak pernah ada di biner kami. Syarat
+  # pencabutan: authenc-crypto pindah ke ed25519-dalek 3 (yang memakai curve25519-dalek 5.x) atau
+  # build memakai nightly — begitu salah satunya, ignore ini wajib dicabut. Penjaga basi:
+  # `-D advisory-not-detected` (deny) dan check-audit-ignores-live.py (audit).
+  "RUSTSEC-2026-0620",
   # chrono + chrono-tz unmaintained (RUSTSEC-2026-0543 / -0555, 2026-09-14):
   # maintenance-status only — no vulnerability, and RustSec ships
   # `patched = []` (recommending jiff/time). chrono is this workspace's

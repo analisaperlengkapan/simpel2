@@ -343,7 +343,8 @@ Effect::new(move |_| {
 - **Opsi dropdown filter diturunkan dari data** (`GET /audit/facets`), bukan daftar tulis-tangan: daftar lama
   menawarkan `bank_aset`/`login` yang tak pernah tercatat dan melewatkan `tiket`/`pengajuan_satker` yang ada.
   Spec-nya memilih tiap opsi dan menegaskan **setidaknya satu baris**, semuanya membawa nilai itu.
-- **Filter tanggal `<input type="date">` dikirim sebagai instan RFC 3339** (awal/akhir hari di zona pemirsa);
+- **Kolom tanggal memakai `lib_ui::components::DateInput`** (teks berformat HH/BB/TTTT dengan tombol kalender; nilainya tetap ISO `YYYY-MM-DD`). `<input type="date">` bawaan mengikuti locale browser — browser berbahasa Inggris menampilkan `MM/DD/YYYY`, yang di formulir berisi tenggat adalah bahaya, bukan kosmetik. Spec Playwright mengisinya dengan `HH/BB/TTTT` (`getByTestId(...).fill("31/12/2026")`).
+- **Filter tanggal dikirim sebagai instan RFC 3339** (awal/akhir hari di zona pemirsa);
   `YYYY-MM-DD` polos diabaikan server tanpa error dan terbaca "filter diterapkan" padahal semua baris tampil.
 
 ---

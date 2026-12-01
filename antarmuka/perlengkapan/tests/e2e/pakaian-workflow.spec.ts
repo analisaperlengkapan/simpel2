@@ -672,6 +672,8 @@ async function aksiPakaian(
  */
 const hari = (selisih: number) =>
   new Date(Date.now() + 7 * 3_600_000 + selisih * 86_400_000).toISOString().slice(0, 10);
+/** The screen shows and takes dates as DD/MM/YYYY; the API speaks ISO (`hari`). */
+const dmy = (iso: string): string => iso.split("-").reverse().join("/");
 
 async function kampanyeBaru(
   request: APIRequestContext,
@@ -1417,11 +1419,11 @@ test.describe("Pakaian Dinas — pusat extends a closed campaign", () => {
     await expect(card, "a campaign past its end date says so").toContainText("Ditutup");
 
     await card.getByTestId("ubah-kegiatan").click();
-    await card.getByTestId("ubah-selesai").fill(hari(30));
+    await card.getByTestId("ubah-selesai").fill(dmy(hari(30)));
     await card.getByTestId("simpan-ubah").click();
 
     await expect(card).toContainText("Dibuka", { timeout: 15000 });
-    await expect(card).toContainText(`Tutup: ${hari(30)}`);
+    await expect(card).toContainText(`Tutup: ${dmy(hari(30))}`);
     const body = (await (await request.get(`${PD_API}/pengajuan/${pengajuanId}`, { headers: auth })).json())
       .data;
     expect(body.tgl_selesai).toBe(hari(30));

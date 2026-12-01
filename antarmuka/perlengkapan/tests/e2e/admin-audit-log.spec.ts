@@ -50,6 +50,9 @@ async function browserDate(page: Page, plusDays = 0): Promise<string> {
   }, plusDays);
 }
 
+/** The date fields are DD/MM/YYYY text fields (`DateInput`); the helpers here speak ISO. */
+const dmy = (iso: string): string => iso.split('-').reverse().join('/');
+
 test.describe('Admin audit log shows the real trail', () => {
   test.use({ storageState: storageStatePath('admin') });
 
@@ -150,14 +153,14 @@ test.describe('Admin audit log shows the real trail', () => {
 
     // From tomorrow on: nothing has happened yet. (A bare date the server ignores
     // would leave the full list standing here.)
-    await page.getByLabel('Dari tanggal').fill(tomorrow);
+    await page.getByTestId('audit-dari').fill(dmy(tomorrow));
     await page.getByRole('button', { name: 'Terapkan' }).click();
     await expect(total(page)).toHaveText('0', { timeout: 20000 });
     await expect(page.getByText('Tidak ada aktivitas')).toBeVisible();
 
     // Today only: our event is inside the whole-day window.
-    await page.getByLabel('Dari tanggal').fill(today);
-    await page.getByLabel('Sampai tanggal').fill(today);
+    await page.getByTestId('audit-dari').fill(dmy(today));
+    await page.getByTestId('audit-sampai').fill(dmy(today));
     await page.getByPlaceholder(/ringkasan/i).fill(subject);
     await page.getByRole('button', { name: 'Terapkan' }).click();
     await expect(
@@ -166,6 +169,106 @@ test.describe('Admin audit log shows the real trail', () => {
 
     // Reset puts everything back.
     await page.getByRole('button', { name: 'Reset' }).click();
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+  });
+
+  // Editing the MIDDLE of a date used to regroup every digit and send the caret to the end, so
+  // replacing the day of `15/08/2026` produced `20/82/0260`. Real keystrokes, not `fill`, because
+  // `fill` writes the whole value and never exercises the caret.
+  test('replacing a selected day or month with real keystrokes edits just that part', async ({
+    page,
+  }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    const dari = page.getByTestId('audit-dari');
+    await dari.fill('15/08/2026');
+
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 2));
+    await page.keyboard.type('20');
+    await expect(dari, 'the day was replaced, the month and year untouched').toHaveValue('20/08/2026');
+
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 5));
+    await page.keyboard.type('11');
+    await expect(dari).toHaveValue('20/11/2026');
+    expect(await dari.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(true);
+
+    // Typing a date from nothing still works as before.
+    await dari.fill('');
+    await page.keyboard.type('01122026');
+    await expect(dari).toHaveValue('01/12/2026');
+  });
+
+  // Backspace right after a slash used to put the slash straight back and leave the caret after
+  // it, so repeated presses never reached the digit before. Real key presses, both separators.
+  test('Backspace crosses the separators instead of stalling on them', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    const dari = page.getByTestId('audit-dari');
+
+    await dari.fill('15/08/2026');
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 3));
+    await page.keyboard.press('Backspace');
+    await expect(dari, 'the 5 before the first slash is deleted, the slash stays').toHaveValue('1/08/2026');
+    expect(await dari.evaluate((el: HTMLInputElement) => el.selectionStart)).toBe(1);
+    await page.keyboard.press('Backspace');
+    await expect(dari, 'a second press keeps going').toHaveValue('/08/2026');
+
+    await dari.fill('15/08/2026');
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(6, 6));
+    await page.keyboard.press('Backspace');
+    await expect(dari, 'the 8 before the second slash').toHaveValue('15/0/2026');
+  });
+
+  // The same text and caret result from Backspace after a slash, Delete before it, and deleting a
+  // selected slash; only the key says which digit (if any) the person meant. Delete used to be
+  // taken for Backspace and erased the digit on its LEFT, which was never touched.
+  test('Delete before a slash never takes the digit on its left', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    const dari = page.getByTestId('audit-dari');
+    const kursor = () => dari.evaluate((el: HTMLInputElement) => el.selectionStart);
+
+    await dari.fill('15/08/2026');
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(2, 2));
+    await page.keyboard.press('Delete');
+    await expect(dari, 'the 5 stays; the digit AFTER the slash goes').toHaveValue('15/8/2026');
+    expect(await kursor(), 'the caret has not moved').toBe(2);
+    await page.keyboard.press('Delete');
+    await expect(dari, 'pressed again it keeps going to the right').toHaveValue('15//2026');
+    await page.keyboard.press('Delete');
+    await expect(dari, 'nothing after the slash: it is stepped over, no digit is lost').toHaveValue('15//2026');
+    expect(await kursor()).toBe(3);
+
+    // Over the second slash.
+    await dari.fill('15/08/2026');
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(5, 5));
+    await page.keyboard.press('Delete');
+    await expect(dari, 'the 8 stays').toHaveValue('15/08/026');
+
+    // A selected slash, deleted by either key, changes nothing.
+    for (const tecan of ['Backspace', 'Delete']) {
+      await dari.fill('15/08/2026');
+      await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(2, 3));
+      await page.keyboard.press(tecan);
+      await expect(dari, `selected slash + ${tecan}`).toHaveValue('15/08/2026');
+    }
+  });
+
+  // An unfinished date reports "no date" to the page; Reset must clear the draft too, or the
+  // field stays invalid and the browser blocks the next "Terapkan".
+  test('Reset clears a half-typed date and the filter can be applied again', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    const dari = page.getByTestId('audit-dari');
+    await dari.click();
+    await page.keyboard.type('120');
+    await expect(dari).toHaveValue('12/0');
+    expect(await dari.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(false);
+
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await expect(dari, 'the draft is gone').toHaveValue('');
+    expect(await dari.evaluate((el: HTMLInputElement) => el.validity.valid)).toBe(true);
+    await page.getByRole('button', { name: 'Terapkan' }).click();
     await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
   });
 });
