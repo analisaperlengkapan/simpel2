@@ -82,6 +82,8 @@ READ_ALLOWLIST: dict[tuple[str, str], str] = {
     ("GET", "/pakaian-dinas/spesifikasi/{id}"): "master referensi pakaian dinas",
     ("GET", "/pakaian-dinas/subspesifikasi"): "master referensi pakaian dinas",
     ("GET", "/pakaian-dinas/subspesifikasi/{id}"): "master referensi pakaian dinas",
+    ("GET", "/pakaian-dinas/jenis/{id}/gambar"): "gambar master referensi pakaian dinas: dibaca semua peran, sama dengan master yang digambarkannya",
+    ("GET", "/pakaian-dinas/spesifikasi/{id}/gambar"): "gambar master referensi pakaian dinas: dibaca semua peran, sama dengan master yang digambarkannya",
     ("GET", "/pakaian-dinas/ukuran"): "master referensi ukuran",
     ("GET", "/pakaian-dinas/ukuran-grup"): "master referensi grup ukuran (V019)",
     ("GET", "/pakaian-dinas/jenis/{jenis_id}/spesifikasi"): "master referensi pakaian dinas",

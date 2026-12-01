@@ -443,8 +443,6 @@ async fn pasang_gambar(
     claims: &Claims,
     mut multipart: axum::extract::Multipart,
 ) -> Result<Json<ApiResponse<GambarDipasang>>, AppError> {
-    // Admin dan validator pusat; peran lain hanya melihat (sama dengan referensi ukuran).
-    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let mut isi: Option<Vec<u8>> = None;
     while let Some(bidang) = multipart
         .next_field()
@@ -478,9 +476,7 @@ async fn pasang_gambar(
 async fn hapus_gambar_pemilik(
     service: &PakaianDinasService,
     pemilik: super::repository::gambar::PemilikGambar,
-    claims: &Claims,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
-    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     if !service.repository.hapus_gambar(pemilik).await? {
         return Err(AppError::NotFound("Gambar belum dipasang".to_string()));
     }
@@ -512,6 +508,8 @@ pub async fn pasang_gambar_jenis(
     claims: Claims,
     multipart: axum::extract::Multipart,
 ) -> Result<Json<ApiResponse<GambarDipasang>>, AppError> {
+    // Admin dan validator pusat; peran lain hanya melihat (sama dengan referensi ukuran).
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     pasang_gambar(
         &service,
         super::repository::gambar::PemilikGambar::Jenis(id),
@@ -527,10 +525,10 @@ pub async fn hapus_gambar_jenis(
     Path(id): Path<Uuid>,
     claims: Claims,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     hapus_gambar_pemilik(
         &service,
         super::repository::gambar::PemilikGambar::Jenis(id),
-        &claims,
     )
     .await
 }
@@ -557,6 +555,8 @@ pub async fn pasang_gambar_spesifikasi(
     claims: Claims,
     multipart: axum::extract::Multipart,
 ) -> Result<Json<ApiResponse<GambarDipasang>>, AppError> {
+    // Admin dan validator pusat; peran lain hanya melihat (sama dengan referensi ukuran).
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     pasang_gambar(
         &service,
         super::repository::gambar::PemilikGambar::Spesifikasi(id),
@@ -572,10 +572,10 @@ pub async fn hapus_gambar_spesifikasi(
     Path(id): Path<Uuid>,
     claims: Claims,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     hapus_gambar_pemilik(
         &service,
         super::repository::gambar::PemilikGambar::Spesifikasi(id),
-        &claims,
     )
     .await
 }
