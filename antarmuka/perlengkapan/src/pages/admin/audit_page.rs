@@ -96,7 +96,10 @@ pub fn AdminAuditPage() -> impl IntoView {
         set_reload_tick.update(|t| *t += 1);
     };
 
+    // Bumped by Reset so the two date fields drop a half-typed draft too (see `DateInput`).
+    let (reset_tanggal, set_reset_tanggal) = signal(0u32);
     let clear_filters = move |_| {
+        set_reset_tanggal.update(|t| *t += 1);
         set_actor.set(String::new());
         set_module.set(String::new());
         set_entity.set(String::new());
@@ -166,6 +169,7 @@ pub fn AdminAuditPage() -> impl IntoView {
                             <DateInput
                                 aria_label="Dari tanggal"
                                 data_testid="audit-dari"
+                                reset=reset_tanggal
                                 value=move || date_from.get()
                                 on_change=move |v: String| set_date_from.set(v)
                             />
@@ -175,6 +179,7 @@ pub fn AdminAuditPage() -> impl IntoView {
                             <DateInput
                                 aria_label="Sampai tanggal"
                                 data_testid="audit-sampai"
+                                reset=reset_tanggal
                                 value=move || date_to.get()
                                 on_change=move |v: String| set_date_to.set(v)
                             />

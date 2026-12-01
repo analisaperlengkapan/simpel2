@@ -161,7 +161,14 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
     // Moving INTO this group (from a link in the page, the browser's back button, a notification)
     // opens it too. Closing it by hand sticks until the page moves to another entry.
     Effect::new(move |_| {
-        if inside.get() {
+        // `active` is read as well as `inside`: `inside` stays true across every page of the
+        // module, so on its own it never notices a move to ANOTHER entry of the group — collapse
+        // the group, press Back to a sibling entry, and the new current link stayed hidden.
+        // `active` is a memo of the current entry: it changes on that move and not on a move
+        // within one entry (a detail page of the same list), so a manual collapse still holds
+        // until the page really goes somewhere else.
+        let entri = active.get();
+        if entri.is_some() || inside.get() {
             is_open.set(true);
         }
     });

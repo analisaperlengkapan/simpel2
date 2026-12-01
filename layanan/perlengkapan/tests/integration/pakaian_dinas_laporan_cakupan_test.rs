@@ -541,8 +541,12 @@ async fn an_export_states_its_coverage_and_marks_the_blocks_that_are_not_final()
         teks.contains("Cakupan"),
         "coverage line is in the header: {teks}"
     );
+    // The sentence is wrapped to the table's width over several rows, so it is looked for in
+    // pieces that cannot be split by a wrap.
     assert!(
-        teks.contains("5 dari 10 satker sudah mengajukan") && teks.contains("ANGKA BELUM FINAL"),
+        teks.contains("5 dari 10 satker sudah mengajukan")
+            && teks.contains("ANGKA BELUM")
+            && teks.contains("FINAL:"),
         "the statement says it is provisional: {teks}"
     );
     assert!(
@@ -567,6 +571,124 @@ async fn an_export_states_its_coverage_and_marks_the_blocks_that_are_not_final()
     .await;
     assert_eq!(res.status_code(), 200, "pdf: {:?}", res.text());
     assert!(res.as_bytes().starts_with(b"%PDF"));
+    // The statement is IN the file, not only the signature: read the drawn text back.
+    let mut warnings = Vec::new();
+    let doc = printpdf::PdfDocument::parse(
+        res.as_bytes(),
+        &printpdf::PdfParseOptions::default(),
+        &mut warnings,
+    )
+    .expect("the export parses as a PDF");
+    let digambar: Vec<String> = doc.extract_text().into_iter().flatten().collect();
+    let gabung = digambar.join(" ");
+    assert!(
+        gabung.contains("Cakupan") && gabung.contains("5 dari 10 satker sudah mengajukan"),
+        "the coverage statement is drawn in the PDF: {gabung}"
+    );
+    assert!(
+        gabung.contains("ANGKA BELUM FINAL"),
+        "and it says the figures are provisional: {gabung}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// The list of satker blocks and the rows beneath them are read separately, and a block's NAME
+/// carries its satker's stage; the pivots group rows into blocks by that name. If an approval
+/// commits between the two reads, the same satker has two names: an empty provisional block, then a
+/// plain block holding the employees. The first half shows that hazard exists with separate reads;
+/// the second proves the export now reads both from one snapshot, so it cannot happen.
+#[tokio::test]
+async fn the_blocks_and_the_rows_of_an_export_come_from_one_snapshot() {
+    use layanan_perlengkapan::pakaian_dinas::models::{LaporanFilter, build_daftar_report};
+    use layanan_perlengkapan::pakaian_dinas::repository::PakaianDinasRepository;
+    use layanan_perlengkapan::shared::satker_scope::SatkerScope;
+
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let f = seed_semua_tahap(&server, &db).await;
+    let repo = PakaianDinasRepository::new(db.pool().clone());
+    let filter = LaporanFilter {
+        pengajuan_id: Some(f.pengajuan_id),
+        ..Default::default()
+    };
+
+    // The hazard, with separate reads: names first, an approval, then the rows.
+    let nama_sebelum = repo
+        .get_laporan_satker_names(f.pengajuan_id, &filter, &SatkerScope::All)
+        .await
+        .unwrap();
+    assert!(
+        nama_sebelum
+            .iter()
+            .any(|n| n == "SKR103 — Diajukan ke Pusat (belum disetujui)"),
+        "{nama_sebelum:?}"
+    );
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "UPDATE perlengkapan.pengajuan_pakaian_dinas_satker SET aktivitas_id = 1008 \
+             WHERE pengajuan_id = $1 AND satker_id = 'SKR103'",
+            &[&f.pengajuan_id],
+        )
+        .await
+        .unwrap();
+    let baris_sesudah = repo
+        .get_laporan_daftar_long(f.pengajuan_id, &filter, &SatkerScope::All)
+        .await
+        .unwrap();
+    assert!(
+        baris_sesudah.iter().any(|r| r.satker_nama == "SKR103")
+            && !nama_sebelum.iter().any(|n| n == "SKR103"),
+        "separate reads disagree on the satker's name — the reason for the snapshot"
+    );
+
+    // The fix: one snapshot. Every name a row carries is a name in the list of blocks.
+    let snap = repo
+        .snapshot_laporan_daftar(f.pengajuan_id, &filter, &SatkerScope::All)
+        .await
+        .unwrap();
+    assert!(!snap.rows.is_empty());
+    for r in &snap.rows {
+        assert!(
+            snap.satker_names.contains(&r.satker_nama),
+            "row of {:?} has no block in {:?}",
+            r.satker_nama,
+            snap.satker_names
+        );
+    }
+    // And the pivot built from it shows each satker once.
+    let laporan = build_daftar_report(
+        Default::default(),
+        vec!["Baju PDH".to_string()],
+        snap.satker_names.clone(),
+        snap.rows,
+    );
+    let blok_skr103: Vec<_> = laporan
+        .satkers
+        .iter()
+        .filter(|g| g.satker_nama.starts_with("SKR103"))
+        .collect();
+    assert_eq!(
+        blok_skr103.len(),
+        1,
+        "one block per satker: {:?}",
+        laporan
+            .satkers
+            .iter()
+            .map(|g| &g.satker_nama)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        blok_skr103[0].satker_nama, "SKR103",
+        "approved in the snapshot: the plain name"
+    );
+    assert!(
+        !blok_skr103[0].rows.is_empty(),
+        "and it holds its employees"
+    );
 
     teardown_test_db(&db_name).await;
 }

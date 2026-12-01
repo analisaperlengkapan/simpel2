@@ -171,9 +171,46 @@ fn width_for(longest_chars: usize, min: f64, max: f64) -> f64 {
     ((longest_chars as f64) + 2.0).clamp(min, max)
 }
 
-/// Title, instance and period lines, then one row per filter. Returns the first
-/// free row.
-fn write_header_block(ws: &mut Worksheet, header: &ReportHeader) -> Result<u32, XlsxError> {
+/// `text` broken on spaces into lines of at most `max_chars` characters (a longer word keeps its own
+/// line). For the header lines that are sentences: they sit above the table, outside the columns
+/// the print scale is fitted to, so one unbroken line is cut off at the page edge.
+fn wrap_words(text: &str, max_chars: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let joined = if current.is_empty() {
+            word.chars().count()
+        } else {
+            current.chars().count() + 1 + word.chars().count()
+        };
+        if !current.is_empty() && joined > max_chars {
+            lines.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// The number of characters that fit across the table below the header, from its column widths
+/// (Excel column width is in characters). Never below 40, so a very narrow table does not turn the
+/// header into a column of single words.
+fn header_wrap_chars(widths: &[f64]) -> usize {
+    (widths.iter().sum::<f64>().floor() as usize).max(40)
+}
+
+/// Title, instance and period lines, then the filters, each wrapped to `wrap_chars` characters
+/// (the table's width). Returns the first free row.
+fn write_header_block(
+    ws: &mut Worksheet,
+    header: &ReportHeader,
+    wrap_chars: usize,
+) -> Result<u32, XlsxError> {
     let h2 = Format::new().set_bold().set_font_size(18.0);
     let h3 = Format::new().set_bold().set_font_size(13.5);
     ws.write_string_with_format(0, 0, &header.judul, &h2)?;
@@ -181,8 +218,10 @@ fn write_header_block(ws: &mut Worksheet, header: &ReportHeader) -> Result<u32, 
     ws.write_string(2, 0, header.periode_line())?;
     let mut row = 3;
     for (label, value) in &header.filters {
-        ws.write_string(row, 0, format!("{label}:{value}"))?;
-        row += 1;
+        for line in wrap_words(&format!("{label}:{value}"), wrap_chars) {
+            ws.write_string(row, 0, line)?;
+            row += 1;
+        }
     }
     Ok(row)
 }
@@ -257,8 +296,8 @@ fn build_daftar(ws: &mut Worksheet, report: &DaftarReport) -> Result<(), XlsxErr
     let n_cols = DAFTAR_FIXED_HEADERS.len() + report.columns.len();
     let last_col = (n_cols - 1) as u16;
 
-    let mut row = write_header_block(ws, &report.header)?;
     let widths = daftar_widths(report);
+    let mut row = write_header_block(ws, &report.header, header_wrap_chars(&widths))?;
     for (i, w) in widths.iter().enumerate() {
         ws.set_column_width(i as u16, *w)?;
     }
@@ -377,8 +416,8 @@ fn set_max(widths: &mut Vec<f64>, at: usize, w: f64) {
 fn build_rekap(ws: &mut Worksheet, report: &RekapReport) -> Result<(), XlsxError> {
     let plain = Format::new();
     let wrap = Format::new().set_text_wrap();
-    let mut row = write_header_block(ws, &report.header)?;
     let widths = rekap_widths(report);
+    let mut row = write_header_block(ws, &report.header, header_wrap_chars(&widths))?;
     for (i, w) in widths.iter().enumerate() {
         ws.set_column_width(i as u16, *w)?;
     }
@@ -427,6 +466,38 @@ fn build_rekap(ws: &mut Worksheet, report: &RekapReport) -> Result<(), XlsxError
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_header_line_is_wrapped_to_the_table_width_without_losing_a_word() {
+        let kalimat = "Cakupan: 5 dari 10 satker sudah mengajukan, 1 di antaranya sudah disetujui Validator Pusat. ANGKA BELUM FINAL: satker yang belum mengajukan tidak terhitung";
+        let baris = wrap_words(kalimat, 60);
+        assert!(
+            baris.len() > 1,
+            "a sentence wider than the table is broken: {baris:?}"
+        );
+        assert!(
+            baris.iter().all(|b| b.chars().count() <= 60),
+            "no line is wider than the table: {baris:?}"
+        );
+        assert_eq!(
+            baris.join(" "),
+            kalimat,
+            "wrapping loses and reorders nothing"
+        );
+    }
+
+    #[test]
+    fn a_word_longer_than_the_line_keeps_its_own_line_and_short_text_is_untouched() {
+        assert_eq!(wrap_words("aaaaaaaaaaaa b", 5), ["aaaaaaaaaaaa", "b"]);
+        assert_eq!(wrap_words("Satker: X", 60), ["Satker: X"]);
+        assert!(wrap_words("   ", 60).is_empty());
+    }
+
+    #[test]
+    fn the_wrap_width_follows_the_columns_but_never_collapses() {
+        assert_eq!(header_wrap_chars(&[10.0, 20.0, 30.0]), 60);
+        assert_eq!(header_wrap_chars(&[5.0, 5.0]), 40);
+    }
+
     use super::super::models::{
         DaftarRow, DaftarSatkerGroup, RekapBlock, RekapSatkerRow, ReportHeader,
     };

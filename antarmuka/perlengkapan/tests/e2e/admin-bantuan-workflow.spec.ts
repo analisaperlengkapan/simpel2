@@ -308,6 +308,23 @@ test.describe('Admin surfaces denied for operator', () => {
 test.describe('Kebutuhan BMN — buat & laporan', () => {
   test.use({ storageState: storageStatePath('validator_pusat') });
 
+  // The form keeps all its fields in one signal, so editing ANY field re-runs every date field's
+  // sync. A half-typed date must not be mistaken for a reset by an unrelated edit.
+  test('an unfinished date is still there after an unrelated edit of the same form', async ({
+    page,
+  }) => {
+    await page.goto(`${BASE}/kebutuhan-bmn/buat`);
+    await expect(shell(page)).toBeVisible({ timeout: 20000 });
+    const mulai = page.getByTestId('kebutuhan-tgl-mulai');
+    await mulai.click();
+    await page.keyboard.type('120');
+    await expect(mulai).toHaveValue('12/0');
+
+    await page.getByLabel('Sebagian Satker').check();
+    await page.getByPlaceholder('Contoh: Pengajuan Kebutuhan BMN Tahun 2025').fill('apa saja');
+    await expect(mulai, 'the draft survives edits elsewhere in the form').toHaveValue('12/0');
+  });
+
   test('validator_pusat creates a campaign through the form; operator is 403', async ({
     page,
     request,

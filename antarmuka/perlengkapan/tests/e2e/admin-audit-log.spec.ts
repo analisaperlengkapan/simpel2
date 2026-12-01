@@ -198,6 +198,27 @@ test.describe('Admin audit log shows the real trail', () => {
     await expect(dari).toHaveValue('01/12/2026');
   });
 
+  // Backspace right after a slash used to put the slash straight back and leave the caret after
+  // it, so repeated presses never reached the digit before. Real key presses, both separators.
+  test('Backspace crosses the separators instead of stalling on them', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    const dari = page.getByTestId('audit-dari');
+
+    await dari.fill('15/08/2026');
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 3));
+    await page.keyboard.press('Backspace');
+    await expect(dari, 'the 5 before the first slash is deleted, the slash stays').toHaveValue('1/08/2026');
+    expect(await dari.evaluate((el: HTMLInputElement) => el.selectionStart)).toBe(1);
+    await page.keyboard.press('Backspace');
+    await expect(dari, 'a second press keeps going').toHaveValue('/08/2026');
+
+    await dari.fill('15/08/2026');
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(6, 6));
+    await page.keyboard.press('Backspace');
+    await expect(dari, 'the 8 before the second slash').toHaveValue('15/0/2026');
+  });
+
   // An unfinished date reports "no date" to the page; Reset must clear the draft too, or the
   // field stays invalid and the browser blocks the next "Terapkan".
   test('Reset clears a half-typed date and the filter can be applied again', async ({ page }) => {

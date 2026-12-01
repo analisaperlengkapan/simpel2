@@ -1126,6 +1126,8 @@ impl PakaianDinasService {
         pengajuan_id: Uuid,
         filter: &LaporanFilter,
         scope: &SatkerScope,
+        // From the same snapshot as the rows beneath the header (see `snapshot_laporan_*`).
+        cakupan: super::repository::laporan::CakupanLaporan,
     ) -> AppResult<ReportHeader> {
         let pengajuan = self.get_pengajuan_by_id(pengajuan_id).await?;
         let labels = self
@@ -1171,10 +1173,6 @@ impl PakaianDinasService {
         // What the numbers cover, for the same scope and filter as the rows beneath. Printed on
         // every export (Excel and PDF share this header), because a file has no coverage banner
         // like the page does.
-        let cakupan = self
-            .repository
-            .get_laporan_cakupan(pengajuan_id, filter, scope)
-            .await?;
         filters.push(("Cakupan".to_string(), cakupan.pernyataan()));
         let inst_nama = self.repository.get_laporan_inst_nama(filter, scope).await?;
         Ok(ReportHeader {
@@ -1193,12 +1191,12 @@ impl PakaianDinasService {
         filter: &LaporanFilter,
         scope: &SatkerScope,
     ) -> AppResult<DaftarReport> {
-        let header = self
-            .build_report_header(pengajuan_id, filter, scope)
-            .await?;
-        let satker_names = self
+        let snapshot = self
             .repository
-            .get_laporan_satker_names(pengajuan_id, filter, scope)
+            .snapshot_laporan_daftar(pengajuan_id, filter, scope)
+            .await?;
+        let header = self
+            .build_report_header(pengajuan_id, filter, scope, snapshot.cakupan)
             .await?;
         // Not scoped, deliberately: the column set comes from the CAMPAIGN's
         // clothing catalogue (`..._pakaian` keyed by pengajuan_id), which is the
@@ -1209,11 +1207,12 @@ impl PakaianDinasService {
             .repository
             .get_laporan_daftar_columns(pengajuan_id, filter)
             .await?;
-        let rows = self
-            .repository
-            .get_laporan_daftar_long(pengajuan_id, filter, scope)
-            .await?;
-        Ok(build_daftar_report(header, columns, satker_names, rows))
+        Ok(build_daftar_report(
+            header,
+            columns,
+            snapshot.satker_names,
+            snapshot.rows,
+        ))
     }
 
     /// Assemble the per-(pakaian × gender) rekap report with satker rows.
@@ -1223,8 +1222,12 @@ impl PakaianDinasService {
         filter: &LaporanFilter,
         scope: &SatkerScope,
     ) -> AppResult<RekapReport> {
+        let snapshot = self
+            .repository
+            .snapshot_laporan_rekap(pengajuan_id, filter, scope)
+            .await?;
         let header = self
-            .build_report_header(pengajuan_id, filter, scope)
+            .build_report_header(pengajuan_id, filter, scope, snapshot.cakupan)
             .await?;
         // Master ukuran ordering per group (by `urutan`).
         let mut ukuran_order: std::collections::HashMap<String, Vec<String>> =
@@ -1232,24 +1235,16 @@ impl PakaianDinasService {
         for u in self.repository.get_all_ukuran(None).await? {
             ukuran_order.entry(u.group).or_default().push(u.ukuran);
         }
-        let rows = self
-            .repository
-            .get_laporan_rekap_long(pengajuan_id, filter, scope)
-            .await?;
         let pakaians = self
             .repository
             .get_laporan_rekap_pakaians(pengajuan_id, filter)
-            .await?;
-        let satker_names = self
-            .repository
-            .get_laporan_satker_names(pengajuan_id, filter, scope)
             .await?;
         Ok(build_rekap_report(
             header,
             &ukuran_order,
             pakaians,
-            satker_names,
-            rows,
+            snapshot.satker_names,
+            snapshot.rows,
         ))
     }
 

@@ -51,6 +51,31 @@ fn posisi_setelah_digit(masked: &str, n: usize) -> usize {
     masked.chars().count()
 }
 
+/// A slash deleted on its own (Backspace right after it): `15/08/2026` → `1508/2026`. Regrouping
+/// that would restore the slash and the caret rule would step across it again, so repeated
+/// Backspace never got past the separator. A person pressing Backspace there means the digit
+/// BEFORE it, so that digit goes and the slash stays: `1/08/2026`, caret after the `1`. `None`
+/// when the edit was anything else.
+fn hapus_pemisah(raw: &str, caret: usize, sebelumnya: &str) -> Option<(String, usize)> {
+    let r: Vec<char> = raw.chars().collect();
+    let p: Vec<char> = sebelumnya.chars().collect();
+    if p.len() != r.len() + 1 {
+        return None;
+    }
+    let k = r.iter().zip(&p).take_while(|(a, b)| a == b).count();
+    // Exactly one slash is gone, at k, and nothing else changed.
+    if p.get(k) != Some(&'/') || p[k + 1..] != r[k..] || caret != k {
+        return None;
+    }
+    if k == 0 || !p[k - 1].is_ascii_digit() {
+        // Nothing sensible to delete before it: put the slash back and stay.
+        return Some((sebelumnya.to_string(), k + 1));
+    }
+    let mut baru = p;
+    baru.remove(k - 1);
+    Some((baru.into_iter().collect(), k - 1))
+}
+
 /// The text after an edit, and where the caret goes, given the field's raw text and the caret
 /// position (in characters) the browser reports after the edit.
 ///
@@ -64,7 +89,10 @@ fn posisi_setelah_digit(masked: &str, n: usize) -> usize {
 ///   from the digits, as before;
 /// * the caret stays after the same digit it was after, and steps over a slash when the part
 ///   before it is complete, so typing on carries into the next part.
-pub fn mask_dmy_dengan_kursor(raw: &str, caret: usize) -> (String, usize) {
+pub fn mask_dmy_dengan_kursor(raw: &str, caret: usize, sebelumnya: &str) -> (String, usize) {
+    if let Some(hasil) = hapus_pemisah(raw, caret, sebelumnya) {
+        return hasil;
+    }
     let sebelum = raw.chars().take(caret).filter(char::is_ascii_digit).count();
 
     let bagian: Vec<String> = raw
@@ -161,37 +189,63 @@ pub fn DateInput(
     #[prop(optional, into)] data_testid: Option<String>,
     #[prop(default = false)] required: bool,
     #[prop(default = false)] disabled: bool,
+    /// A counter the page bumps to clear this field: the text, a half-typed draft included, and its
+    /// invalid state. Needed because "no date" reaches the page as `""` both when the person has
+    /// typed `12/0` and when the page wants the field empty, and a field whose value was already
+    /// `""` has nothing else to tell it apart. Pages with a Reset button pass one; the rest need
+    /// not.
+    #[prop(optional, into)]
+    reset: Option<Signal<u32>>,
 ) -> impl IntoView {
     let text = RwSignal::new(iso_to_dmy(&value.get_untracked()));
     let touched = RwSignal::new(false);
-    // How many reports this field made to `on_change` that the effect below has not yet seen come
-    // back through `value`. An empty `value` means two different things — "the text is not a date
-    // yet" (this field's own report of a half-typed draft) and "clear this" (the page's Reset) —
-    // and only this count tells them apart.
-    let laporan = StoredValue::new(0usize);
+    // The last bound value the effect below looked at, and the last value THIS field reported to
+    // `on_change`. A form that keeps every field in one signal re-runs the effect on each field's
+    // edit with this field's value untouched; only an actual change of the value means anything,
+    // and a change to what this field itself just reported is its own report coming back.
+    let terakhir_dilihat = StoredValue::new(value.get_untracked());
+    let terakhir_dilaporkan = StoredValue::new(value.get_untracked());
     let field = NodeRef::<leptos::html::Input>::new();
     let picker = NodeRef::<leptos::html::Input>::new();
 
-    // The value changed from outside (an edit form filling in, a Reset): show it. Our own report
-    // coming back is not an outside change and leaves the text alone — typing `12/0` reports ""
-    // and must not wipe the draft. An empty value from OUTSIDE is a clear, and clears a half-typed
-    // draft too (and with it the invalid state that would otherwise block the form's submit).
+    // The value changed from outside (an edit form filling in, a clear): show it.
+    //
+    // * No change of the value → nothing (an unrelated field of the same form was edited);
+    // * a change to what this field just reported → its own report coming back: typing `12/0`
+    //   reports "" and must not wipe the draft;
+    // * anything else → the page set it: show it (empty clears the text).
     Effect::new(move |_| {
         let iso = value.get();
-        if laporan.get_value() > 0 {
-            laporan.set_value(0);
+        if iso == terakhir_dilihat.get_value() {
             return;
         }
-        let shown = text.get_untracked();
+        terakhir_dilihat.set_value(iso.clone());
+        if iso == terakhir_dilaporkan.get_value() {
+            return;
+        }
+        terakhir_dilaporkan.set_value(iso.clone());
         if iso.is_empty() {
-            if !shown.is_empty() {
-                text.set(String::new());
-            }
             touched.set(false);
-        } else if parse_dmy(&shown).as_deref() != Some(iso.as_str()) {
-            text.set(iso_to_dmy(&iso));
+        }
+        let tampil = iso_to_dmy(&iso);
+        if parse_dmy(&text.get_untracked()).as_deref() != Some(iso.as_str()) || iso.is_empty() {
+            text.set(tampil);
         }
     });
+
+    // An explicit clear from the page (a Reset button), for the case the value alone cannot say:
+    // it was already empty while a draft sat in the field.
+    if let Some(reset) = reset {
+        Effect::new(move |anterior: Option<u32>| {
+            let sekarang = reset.get();
+            if anterior.is_some_and(|a| a != sekarang) {
+                text.set(String::new());
+                touched.set(false);
+                terakhir_dilaporkan.set_value(String::new());
+            }
+            sekarang
+        });
+    }
 
     let invalid = move || {
         let t = text.get();
@@ -217,7 +271,7 @@ pub fn DateInput(
             .get()
             .and_then(|el| el.selection_start().ok().flatten())
             .map_or(raw.chars().count(), |p| p as usize);
-        let (masked, pos) = mask_dmy_dengan_kursor(&raw, kursor);
+        let (masked, pos) = mask_dmy_dengan_kursor(&raw, kursor, &text.get_untracked());
         // Write the masked text back to the field itself — when the mask leaves the text as it
         // was (a letter typed into a full field) the signal does not change and would not — and
         // put the caret back: assigning `value` moves it to the end, which is what made an edit in
@@ -229,19 +283,21 @@ pub fn DateInput(
             let _ = el.set_selection_range(pos as u32, pos as u32);
         }
         text.set(masked.clone());
-        laporan.update_value(|n| *n += 1);
-        on_change.run(parse_dmy(&masked).unwrap_or_default());
+        let iso = parse_dmy(&masked).unwrap_or_default();
+        terakhir_dilaporkan.set_value(iso.clone());
+        on_change.run(iso);
     };
 
     let on_pick = move |ev: leptos::ev::Event| {
         let iso = event_target_value(&ev);
         text.set(iso_to_dmy(&iso));
-        laporan.update_value(|n| *n += 1);
-        on_change.run(if iso_to_dmy(&iso).is_empty() {
+        let sah = if iso_to_dmy(&iso).is_empty() {
             String::new()
         } else {
             iso
-        });
+        };
+        terakhir_dilaporkan.set_value(sah.clone());
+        on_change.run(sah);
     };
 
     let field_class = format!(
@@ -329,50 +385,96 @@ mod tests {
     #[test]
     fn replacing_a_selected_day_keeps_the_month_and_year_where_they_are() {
         // Select `15` in `15/08/2026` and type `2`: the browser reports `2/08/2026`, caret 1.
-        let (t, k) = mask_dmy_dengan_kursor("2/08/2026", 1);
+        let (t, k) = mask_dmy_dengan_kursor("2/08/2026", 1, "");
         assert_eq!(
             t, "2/08/2026",
             "the parts stay as typed, not regrouped to 20/82/026"
         );
         assert_eq!(k, 1, "the caret stays inside the day");
         // The next digit completes the DAY, and the caret then carries over the slash.
-        let (t, k) = mask_dmy_dengan_kursor("20/08/2026", 2);
+        let (t, k) = mask_dmy_dengan_kursor("20/08/2026", 2, "");
         assert_eq!(t, "20/08/2026");
         assert_eq!(k, 3, "after the slash, ready for the month");
     }
 
     #[test]
     fn replacing_a_selected_month_or_year_works_the_same_way() {
-        let (t, k) = mask_dmy_dengan_kursor("15/1/2026", 4);
+        let (t, k) = mask_dmy_dengan_kursor("15/1/2026", 4, "");
         assert_eq!((t.as_str(), k), ("15/1/2026", 4));
-        let (t, k) = mask_dmy_dengan_kursor("15/10/2026", 5);
+        let (t, k) = mask_dmy_dengan_kursor("15/10/2026", 5, "");
         assert_eq!((t.as_str(), k), ("15/10/2026", 6));
-        let (t, k) = mask_dmy_dengan_kursor("15/08/2", 7);
+        let (t, k) = mask_dmy_dengan_kursor("15/08/2", 7, "");
         assert_eq!((t.as_str(), k), ("15/08/2", 7));
     }
 
     #[test]
     fn typing_forwards_and_pasting_still_regroup_from_the_digits() {
-        assert_eq!(mask_dmy_dengan_kursor("011", 3), ("01/1".to_string(), 4));
         assert_eq!(
-            mask_dmy_dengan_kursor("01122026", 8),
+            mask_dmy_dengan_kursor("011", 3, ""),
+            ("01/1".to_string(), 4)
+        );
+        assert_eq!(
+            mask_dmy_dengan_kursor("01122026", 8, ""),
             ("01/12/2026".to_string(), 10),
             "a pasted run of digits"
         );
-        assert_eq!(mask_dmy_dengan_kursor("", 0), (String::new(), 0));
-        assert_eq!(mask_dmy_dengan_kursor("3", 1), ("3".to_string(), 1));
+        assert_eq!(mask_dmy_dengan_kursor("", 0, ""), (String::new(), 0));
+        assert_eq!(mask_dmy_dengan_kursor("3", 1, ""), ("3".to_string(), 1));
     }
 
     #[test]
     fn deleting_a_slash_regroups_instead_of_losing_digits() {
         // `01/12/2026` with the first slash deleted arrives as `0112/2026`.
-        let (t, _) = mask_dmy_dengan_kursor("0112/2026", 2);
+        let (t, _) = mask_dmy_dengan_kursor("0112/2026", 2, "");
         assert_eq!(t, "01/12/2026");
     }
 
     #[test]
+    fn backspace_after_a_slash_deletes_the_digit_before_it_and_keeps_the_separator() {
+        // `15/08/2026`, caret after the first slash, Backspace: the browser reports `1508/2026`.
+        assert_eq!(
+            mask_dmy_dengan_kursor("1508/2026", 2, "15/08/2026"),
+            ("1/08/2026".to_string(), 1),
+            "the 5 goes, the slash stays, the caret is after the 1"
+        );
+        // Over the second slash: `15/082026`, caret 5.
+        assert_eq!(
+            mask_dmy_dengan_kursor("15/082026", 5, "15/08/2026"),
+            ("15/0/2026".to_string(), 4)
+        );
+        // Pressed again it keeps going (the next press is an ordinary digit deletion).
+        assert_eq!(
+            mask_dmy_dengan_kursor("/08/2026", 0, "1/08/2026"),
+            ("/08/2026".to_string(), 0)
+        );
+    }
+
+    #[test]
+    fn a_slash_with_nothing_before_it_to_delete_is_simply_kept() {
+        assert_eq!(
+            mask_dmy_dengan_kursor("08/2026", 0, "/08/2026"),
+            ("/08/2026".to_string(), 1)
+        );
+    }
+
+    #[test]
+    fn an_ordinary_deletion_or_insertion_is_not_mistaken_for_a_separator_edit() {
+        // A digit deleted (the slash is still there).
+        assert_eq!(
+            mask_dmy_dengan_kursor("1/08/2026", 1, "15/08/2026").0,
+            "1/08/2026"
+        );
+        // A digit and a slash both gone is not "exactly one slash".
+        assert_eq!(
+            mask_dmy_dengan_kursor("108/2026", 1, "15/08/2026").0,
+            "10/82/026",
+            "regrouped from the digits, as for any paste"
+        );
+    }
+
+    #[test]
     fn a_letter_typed_into_the_middle_is_dropped_and_the_caret_stays_put() {
-        let (t, k) = mask_dmy_dengan_kursor("15/a08/2026", 4);
+        let (t, k) = mask_dmy_dengan_kursor("15/a08/2026", 4, "");
         assert_eq!(t, "15/08/2026");
         assert_eq!(
             k, 3,

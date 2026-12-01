@@ -80,3 +80,35 @@ test.describe('Route coverage — operator reaches the core modules', () => {
     });
   }
 });
+
+test.describe('Sidebar — the group of the current page is open, the current entry is marked', () => {
+  test.use({ storageState: storageStatePath('operator_a') });
+
+  const aktif = (page: import('@playwright/test').Page) => page.locator('nav a[aria-current="page"]');
+
+  test('a deep link to a Kebutuhan BMN detail page opens that group with Daftar marked', async ({ page }) => {
+    // The page may say "not found" for this id; the sidebar is drawn around it either way, and that
+    // is what is asserted. (Detail, edit and satker pages are not under the Daftar URL.)
+    await page.goto(`${BASE}/kebutuhan-bmn/detail/00000000-0000-0000-0000-000000000000`);
+    await expect(shell(page)).toBeVisible({ timeout: 20000 });
+    await expect(aktif(page)).toHaveCount(1);
+    await expect(aktif(page)).toHaveText(/Daftar/);
+    await expect(aktif(page), 'its group is open, so the link is visible').toBeVisible();
+  });
+
+  test('collapse the group, press Back to a sibling entry: the group reopens on it', async ({ page }) => {
+    await page.goto(`${BASE}/pakaian-dinas/pengajuan`);
+    await expect(shell(page)).toBeVisible({ timeout: 20000 });
+    await page.locator('nav a[href$="/pakaian-dinas/laporan"]').click();
+    await expect(page).toHaveURL(/pakaian-dinas\/laporan$/);
+
+    // Collapse by hand, then go back to the other entry of the same group.
+    await page.locator('nav button', { hasText: 'Pakaian Dinas' }).click();
+    await expect(page.locator('nav a[href$="/pakaian-dinas/pengajuan"]')).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/pakaian-dinas\/pengajuan$/);
+    const pengajuan = page.locator('nav a[href$="/pakaian-dinas/pengajuan"]');
+    await expect(pengajuan, 'the new current entry is visible again').toBeVisible();
+    await expect(pengajuan).toHaveAttribute('aria-current', 'page');
+  });
+});

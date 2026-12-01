@@ -67,6 +67,23 @@ pub(crate) fn nama_dengan_tahap(nama: &str, aktivitas_id: i32) -> String {
     }
 }
 
+/// What a Daftar export reads that depends on the workflow stage: the coverage, the satker blocks
+/// (with their stage in the name) and the employee rows — all from ONE view of the database.
+#[derive(Debug)]
+pub struct SnapshotDaftar {
+    pub cakupan: CakupanLaporan,
+    pub satker_names: Vec<String>,
+    pub rows: Vec<DaftarLongRow>,
+}
+
+/// The same for a Rekap export.
+#[derive(Debug)]
+pub struct SnapshotRekap {
+    pub cakupan: CakupanLaporan,
+    pub satker_names: Vec<String>,
+    pub rows: Vec<RekapLongRow>,
+}
+
 /// How much of a campaign a report covers (see `get_laporan_cakupan`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CakupanLaporan {
@@ -554,6 +571,17 @@ impl PakaianDinasRepository {
             .get()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
+        Self::get_laporan_satker_names_with(&client, pengajuan_id, filter, scope).await
+    }
+
+    /// [`get_laporan_satker_names`](Self::get_laporan_satker_names) over any client, so a report can read it inside the
+    /// transaction that gives all its reads one view of the database.
+    pub(crate) async fn get_laporan_satker_names_with<C: deadpool_postgres::GenericClient>(
+        client: &C,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+    ) -> AppResult<Vec<String>> {
         let mut params: Vec<Box<dyn ToSql + Sync + Send>> = vec![Box::new(pengajuan_id)];
         // DISTINCT ON the code: the satker master can carry the same code twice,
         // and each copy would otherwise print its own row.
@@ -584,6 +612,75 @@ impl PakaianDinasRepository {
             .collect())
     }
 
+    /// The stage-dependent reads of a Daftar export, inside one read-only REPEATABLE READ
+    /// transaction.
+    ///
+    /// The satker blocks are named with their stage (`nama_dengan_tahap`) and the pivot builds its
+    /// blocks BY that name, reading the list of blocks and the rows separately. Read one after the
+    /// other on their own connections, an approval committing in between gave the same satker two
+    /// names: an empty provisional block, then a plain block holding the employees. One snapshot
+    /// means the list, the rows and the coverage sentence all describe the same moment.
+    pub async fn snapshot_laporan_daftar(
+        &self,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+    ) -> AppResult<SnapshotDaftar> {
+        let mut client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let tx = client
+            .build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let cakupan = Self::get_laporan_cakupan_with(&tx, pengajuan_id, filter, scope).await?;
+        let satker_names =
+            Self::get_laporan_satker_names_with(&tx, pengajuan_id, filter, scope).await?;
+        let rows = Self::get_laporan_daftar_long_with(&tx, pengajuan_id, filter, scope).await?;
+        tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
+        Ok(SnapshotDaftar {
+            cakupan,
+            satker_names,
+            rows,
+        })
+    }
+
+    /// The same for a Rekap export (see [`snapshot_laporan_daftar`](Self::snapshot_laporan_daftar)).
+    pub async fn snapshot_laporan_rekap(
+        &self,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+    ) -> AppResult<SnapshotRekap> {
+        let mut client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let tx = client
+            .build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let cakupan = Self::get_laporan_cakupan_with(&tx, pengajuan_id, filter, scope).await?;
+        let satker_names =
+            Self::get_laporan_satker_names_with(&tx, pengajuan_id, filter, scope).await?;
+        let rows = Self::get_laporan_rekap_long_with(&tx, pengajuan_id, filter, scope).await?;
+        tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
+        Ok(SnapshotRekap {
+            cakupan,
+            satker_names,
+            rows,
+        })
+    }
+
     /// How much of the campaign an export covers, for the statement printed in its header: of the
     /// satker inside the caller's scope (and the satker filter), how many are there, how many have
     /// submitted, and how many are approved. Same scope and filter as the rows beneath it.
@@ -598,6 +695,17 @@ impl PakaianDinasRepository {
             .get()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
+        Self::get_laporan_cakupan_with(&client, pengajuan_id, filter, scope).await
+    }
+
+    /// [`get_laporan_cakupan`](Self::get_laporan_cakupan) over any client, so a report can read it inside the
+    /// transaction that gives all its reads one view of the database.
+    pub(crate) async fn get_laporan_cakupan_with<C: deadpool_postgres::GenericClient>(
+        client: &C,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+    ) -> AppResult<CakupanLaporan> {
         let diajukan = aktivitas_diajukan_sql();
         let mut params: Vec<Box<dyn ToSql + Sync + Send>> = vec![Box::new(pengajuan_id)];
         let mut sql = format!(
@@ -705,7 +813,17 @@ impl PakaianDinasRepository {
             .get()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
+        Self::get_laporan_daftar_long_with(&client, pengajuan_id, filter, scope).await
+    }
 
+    /// [`get_laporan_daftar_long`](Self::get_laporan_daftar_long) over any client, so a report can read it inside the
+    /// transaction that gives all its reads one view of the database.
+    pub(crate) async fn get_laporan_daftar_long_with<C: deadpool_postgres::GenericClient>(
+        client: &C,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+    ) -> AppResult<Vec<DaftarLongRow>> {
         let diajukan = aktivitas_diajukan_sql();
         let mut where_clause =
             format!("WHERE ps.pengajuan_id = $1 AND ps.aktivitas_id IN ({diajukan})");
@@ -786,7 +904,17 @@ impl PakaianDinasRepository {
             .get()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
+        Self::get_laporan_rekap_long_with(&client, pengajuan_id, filter, scope).await
+    }
 
+    /// [`get_laporan_rekap_long`](Self::get_laporan_rekap_long) over any client, so a report can read it inside the
+    /// transaction that gives all its reads one view of the database.
+    pub(crate) async fn get_laporan_rekap_long_with<C: deadpool_postgres::GenericClient>(
+        client: &C,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+    ) -> AppResult<Vec<RekapLongRow>> {
         let diajukan = aktivitas_diajukan_sql();
         let mut query = format!(
             r#"
