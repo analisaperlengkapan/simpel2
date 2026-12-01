@@ -28,9 +28,10 @@ impl PakaianDinasRepository {
         let rows = client
             .query(
                 r#"
-                SELECT id, nama, deskripsi, is_active, created_at, updated_at
-                FROM perlengkapan.ms_jenis_pakaian_dinas
-                ORDER BY nama ASC
+                SELECT j.id, j.nama, j.deskripsi, j.is_active, j.created_at, j.updated_at,
+                       (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.jenis_id = j.id) AS gambar_versi
+                FROM perlengkapan.ms_jenis_pakaian_dinas j
+                ORDER BY j.nama ASC
                 LIMIT $1 OFFSET $2
                 "#,
                 &[&(per_page as i64), &(offset as i64)],
@@ -51,7 +52,7 @@ impl PakaianDinasRepository {
 
         let row = client
             .query_opt(
-                "SELECT id, nama, deskripsi, is_active, created_at, updated_at FROM perlengkapan.ms_jenis_pakaian_dinas WHERE id = $1",
+                "SELECT j.id, j.nama, j.deskripsi, j.is_active, j.created_at, j.updated_at, (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.jenis_id = j.id) AS gambar_versi FROM perlengkapan.ms_jenis_pakaian_dinas j WHERE j.id = $1",
                 &[&id],
             )
             .await
@@ -190,7 +191,8 @@ impl PakaianDinasRepository {
                     r#"
                     SELECT s.id, s.jenis_pakaian_dinas_id, s.nama, s.gender, s.ukuran_group,
                            s.deskripsi, s.is_active, s.created_at, s.updated_at,
-                           j.nama as jenis_pakaian_nama
+                           j.nama as jenis_pakaian_nama,
+                           (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.spesifikasi_id = s.id) AS gambar_versi
                     FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                     LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                     WHERE s.jenis_pakaian_dinas_id = $1
@@ -205,7 +207,8 @@ impl PakaianDinasRepository {
                 r#"
                     SELECT s.id, s.jenis_pakaian_dinas_id, s.nama, s.gender, s.ukuran_group,
                            s.deskripsi, s.is_active, s.created_at, s.updated_at,
-                           j.nama as jenis_pakaian_nama
+                           j.nama as jenis_pakaian_nama,
+                           (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.spesifikasi_id = s.id) AS gambar_versi
                     FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                     LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                     ORDER BY j.nama ASC, s.nama ASC
@@ -246,7 +249,8 @@ impl PakaianDinasRepository {
                 r#"
                 SELECT s.id, s.jenis_pakaian_dinas_id, s.nama, s.gender, s.ukuran_group,
                        s.deskripsi, s.is_active, s.created_at, s.updated_at,
-                       j.nama as jenis_pakaian_nama
+                       j.nama as jenis_pakaian_nama,
+                       (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.spesifikasi_id = s.id) AS gambar_versi
                 FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                 LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                 WHERE s.id = $1

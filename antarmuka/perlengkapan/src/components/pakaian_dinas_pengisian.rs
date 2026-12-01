@@ -31,6 +31,7 @@ use crate::api::pakaian_dinas::{
     fetch_pakaian_satker_aktivitas, fetch_roster_pengisian, keluarkan_pegawai_dari_pengajuan,
     process_validator_action, simpan_ukuran_pegawai,
 };
+use crate::components::gambar_referensi::{GambarReferensi, PemilikGambar};
 use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::components::workflow_ui::{ActionTone, ConfirmDialog};
 use crate::features::pakaian_dinas::api::{
@@ -903,7 +904,9 @@ fn DialogUkuran(
                 <div class="flex items-start justify-between gap-4">
                     <div>
                         <h3 class="text-lg font-semibold text-slate-100">{nama}</h3>
-                        <p class="text-xs text-slate-500">{nip_tampil}</p>
+                        <p data-testid="dialog-nip" class="text-xs text-slate-500">
+                            {nip_tampil}
+                        </p>
                         <p class="mt-1 text-sm text-slate-400">{jabatan} " · " {pangkat}</p>
                     </div>
                     <button
@@ -934,8 +937,16 @@ fn DialogUkuran(
                             let teks = grup.is_teks(&item.spesifikasi_ukuran_group);
                             let opsi = grup.opsi(&item.spesifikasi_ukuran_group);
                             let judul = item.judul();
-                            // Cara mengukur (grup) dan arti tiap pilihan (ukuran), dari referensi.
-                            // Hanya petunjuk: nilai yang dikirim tetap labelnya.
+                            // Catatan untuk blok `view!` di bawah (komentar `//` tak boleh berada di
+                            // dalam atau tepat sesudah blok kode di dalam `view!`, lihat
+                            // `antarmuka/AGENTS.md`):
+                            // - grup bertipe TEKS (mis. nama dada) berisi isian bebas, tanpa daftar;
+                            // - daftar ukuran dan petunjuknya datang dari master `ms_ukuran` dan
+                            //   referensi, jadi tidak ada panduan yang ditulis mati untuk ikut basi;
+                            // - cara mengukur (grup) dan arti tiap pilihan (ukuran) hanya petunjuk:
+                            //   nilai yang dikirim tetap labelnya, dan arti ukuran terpilih dipasang
+                            //   di bawah kotaknya karena menu pilihan bawaan browser tak
+                            //   menampilkan petunjuk.
                             let petunjuk_grup = grup
                                 .petunjuk_grup(&item.spesifikasi_ukuran_group)
                                 .map(str::to_string);
@@ -943,14 +954,26 @@ fn DialogUkuran(
                                 .petunjuk_pilihan(&item.spesifikasi_ukuran_group);
                             let petunjuk_pilihan_dipilih = petunjuk_pilihan.clone();
                             let pakaian_id_petunjuk = item.id.clone();
+                            let id_gambar = item.spesifikasi_id.clone();
+                            let versi_gambar = item.gambar_versi.clone();
+                            let alt_gambar = format!("Gambar {judul}");
                             view! {
                                 <div class="flex flex-col gap-1.5">
-                                    <label
-                                        class="text-xs font-semibold uppercase tracking-wide text-slate-300"
-                                        for=id_select.clone()
-                                    >
-                                        {judul}
-                                    </label>
+                                    <div class="flex items-center gap-3">
+                                        <GambarReferensi
+                                            pemilik=PemilikGambar::Spesifikasi
+                                            id=id_gambar
+                                            versi=versi_gambar
+                                            alt=alt_gambar
+                                            ukuran="h-16 w-16"
+                                        />
+                                        <label
+                                            class="text-xs font-semibold uppercase tracking-wide text-slate-300"
+                                            for=id_select.clone()
+                                        >
+                                            {judul}
+                                        </label>
+                                    </div>
                                     {petunjuk_grup
                                         .map(|d| {
                                             view! {
@@ -963,7 +986,6 @@ fn DialogUkuran(
                                             }
                                         })}
                                     {if teks {
-                                        // Grup bertipe TEKS (mis. nama dada): isian bebas, tanpa daftar.
                                         view! {
                                             <input
                                                 id=id_select
@@ -1032,8 +1054,6 @@ fn DialogUkuran(
                                         }
                                             .into_any()
                                     }}
-                                    // Arti ukuran yang sedang dipilih, di bawah kotaknya: menu
-                                    // pilihan bawaan browser tidak menampilkan petunjuk.
                                     {move || {
                                         let dipilih = pilihan
                                             .get()
@@ -1054,9 +1074,6 @@ fn DialogUkuran(
                                                 }
                                             })
                                     }}
-                                // Daftar ukurannya datang dari master
-                                // `ms_ukuran`, jadi tidak ada panduan yang
-                                // ditulis mati untuk ikut basi.
                                 </div>
                             }
                         })

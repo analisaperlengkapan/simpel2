@@ -20,6 +20,7 @@ mod integration {
     mod migration_runner_test;
     mod notifikasi_giliran_test;
     mod pakaian_dinas_campaign_scope_test;
+    mod pakaian_dinas_gambar_test;
     mod pakaian_dinas_hapus_jenis_test;
     mod pakaian_dinas_hapus_kampanye_test;
     mod pakaian_dinas_impor_profil_test;

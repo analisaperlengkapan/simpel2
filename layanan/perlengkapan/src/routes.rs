@@ -171,6 +171,19 @@ pub fn create_routes(state: AppState) -> Router {
                 .put(pakaian_dinas::update_jenis_pakaian)
                 .delete(pakaian_dinas::delete_jenis_pakaian),
         )
+        // Gambar jenis dan spesifikasi (V022): dibaca semua peran, dipasang admin dan validator pusat.
+        .route(
+            "/pakaian-dinas/jenis/{id}/gambar",
+            get(pakaian_dinas::get_gambar_jenis)
+                .put(pakaian_dinas::pasang_gambar_jenis)
+                .delete(pakaian_dinas::hapus_gambar_jenis),
+        )
+        .route(
+            "/pakaian-dinas/spesifikasi/{id}/gambar",
+            get(pakaian_dinas::get_gambar_spesifikasi)
+                .put(pakaian_dinas::pasang_gambar_spesifikasi)
+                .delete(pakaian_dinas::hapus_gambar_spesifikasi),
+        )
         // Master: Spesifikasi Pakaian Dinas
         .route(
             "/pakaian-dinas/spesifikasi",

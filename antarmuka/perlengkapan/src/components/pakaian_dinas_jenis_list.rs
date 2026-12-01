@@ -6,6 +6,7 @@ use crate::api::{
     AppError, CreateJenisPakaianDinasRequest, JenisPakaianDinas, PaginatedResponse,
     create_jenis_pakaian_dinas, delete_jenis_pakaian_dinas, fetch_jenis_pakaian_dinas,
 };
+use crate::components::gambar_referensi::{GambarReferensi, PemilikGambar, PengelolaGambar};
 use crate::components::layout::{
     ActionError, EmptyState, ErrorState, FormField, LoadingState, PageLayout, SectionCard,
 };
@@ -41,6 +42,10 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
     // offering the buttons only ever answered 403.
     let can_admin = crate::features::auth::AuthService::load_session()
         .map(|s| s.is_admin())
+        .unwrap_or(false);
+    // Admin dan validator pusat mengatur gambar jenis; nama dan keterangannya tetap admin saja.
+    let boleh_gambar = crate::features::auth::AuthService::load_session()
+        .map(|s| s.is_admin() || s.has_role("validator_pusat"))
         .unwrap_or(false);
 
     let client: QueryClient = expect_context();
@@ -183,6 +188,7 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                                 refresh_trigger,
                                 hapus_error,
                                 can_admin,
+                                boleh_gambar,
                             )
                         }
                     }
@@ -200,6 +206,7 @@ fn render_jenis_table(
     refresh_trigger: RwSignal<i32>,
     hapus_error: RwSignal<Option<String>>,
     can_admin: bool,
+    boleh_gambar: bool,
 ) -> AnyView {
     let PaginatedResponse {
         data,
@@ -217,6 +224,9 @@ fn render_jenis_table(
                             <tr>
                                 <th class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
                                     "No"
+                                </th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                    "Gambar"
                                 </th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
                                     "Nama Jenis"
@@ -242,6 +252,11 @@ fn render_jenis_table(
                                     // A signal is `Copy`, so the `<Show>` around the delete button can run again.
                                     let id_del = RwSignal::new(item_id_for_delete.clone());
                                     let num = ((page.get() - 1) * 20 + idx as i32 + 1).to_string();
+                                    let alt_gambar = format!("Gambar jenis {}", item.nama);
+                                    let id_gambar = item.id.clone();
+                                    let versi_gambar = item.gambar_versi.clone();
+                                    let id_pengelola = item.id.clone();
+                                    let ada_gambar = item.gambar_versi.is_some();
                                     let ket = item.deskripsi.unwrap_or_else(|| "-".to_string());
                                     let date = item.created_at.chars().take(10).collect::<String>();
                                     let bg = if idx % 2 == 0 {
@@ -252,6 +267,29 @@ fn render_jenis_table(
                                     view! {
                                         <tr class=format!("border-b border-white/[0.04] {}", bg)>
                                             <td class="px-4 py-3 text-sm text-slate-400">{num}</td>
+                                            <td class="px-4 py-3">
+                                                <div class="flex flex-col items-start gap-1.5">
+                                                    <GambarReferensi
+                                                        pemilik=PemilikGambar::Jenis
+                                                        id=id_gambar
+                                                        versi=versi_gambar
+                                                        alt=alt_gambar
+                                                    />
+                                                    {boleh_gambar
+                                                        .then(|| {
+                                                            view! {
+                                                                <PengelolaGambar
+                                                                    pemilik=PemilikGambar::Jenis
+                                                                    id=id_pengelola
+                                                                    ada=ada_gambar
+                                                                    on_ubah=Callback::new(move |_: ()| {
+                                                                        refresh_trigger.update(|v| *v += 1)
+                                                                    })
+                                                                />
+                                                            }
+                                                        })}
+                                                </div>
+                                            </td>
                                             <td class="px-4 py-3 text-sm font-semibold text-gold-400">
                                                 {item.nama}
                                             </td>

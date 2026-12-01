@@ -1895,6 +1895,25 @@ test.describe("Referensi Ukuran — the descriptions reach whoever fills in the 
       await expect(dialog.getByTestId("ukuran-petunjuk-ukuran").first()).toHaveText("lingkar 98-102 cm");
       // The hint is not part of the value: what is submitted is the size's label.
       await expect(pilihan).toHaveValue(awalUkuran.ukuran);
+
+      // And SAVE it: the request the dialog sends carries the label, not the hint, and the server
+      // holds it afterwards. A regression in the save request would pass everything above.
+      const nip = (await dialog.getByTestId("dialog-nip").innerText()).trim();
+      await page.getByTestId("simpan-ukuran").click();
+      await expect(dialog).toBeHidden({ timeout: 15000 });
+      const sesudah = await request.get(
+        `${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai`,
+        { headers: { Authorization: `Bearer ${operator}` } },
+      );
+      const orang = ((await sesudah.json()).data.pegawai as Array<{
+        nip: string;
+        ukuran: Array<{ pakaian_id: string; ukuran: string }>;
+      }>).find((p) => p.nip === nip);
+      expect(orang, `employee ${nip} is on the roster`).toBeTruthy();
+      expect(
+        orang!.ukuran.map((u) => u.ukuran),
+        "the stored size is the label that was picked, not the hint text",
+      ).toContain(awalUkuran.ukuran);
     } finally {
       await request.put(`${GRUP_API}/${kode}`, {
         headers: authPusat,
@@ -1904,6 +1923,165 @@ test.describe("Referensi Ukuran — the descriptions reach whoever fills in the 
         headers: authPusat,
         data: { deskripsi: awalUkuran.deskripsi },
       });
+    }
+  });
+});
+
+// ── Gambar referensi pakaian dinas (V022) ────────────────────────────────────────────────────
+// A 1x1 PNG (valid, so the browser really decodes it) and a different one for "replace".
+const PNG_A = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+  "base64",
+);
+const PNG_B = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/uFYzjQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+async function gambarBerukuran(img: import("@playwright/test").Locator): Promise<number> {
+  return img.evaluate((el: HTMLImageElement) => el.naturalWidth);
+}
+
+test.describe("Gambar referensi — validator pusat mengatur, semua peran melihat", () => {
+  test.use({ storageState: storageStatePath("validator_pusat") });
+
+  test("jenis: pasang, ganti, tolak yang bukan gambar, hapus — dan operator melihatnya tanpa kendali", async ({
+    page,
+    request,
+    browser,
+  }) => {
+    const pusat = await tokenFor(request, "validator_pusat");
+    const auth = { Authorization: `Bearer ${pusat}` };
+    const daftar = (await (await request.get(`${PD_API}/jenis?page=1&per_page=20`, { headers: auth })).json())
+      .data as Array<{ id: string; nama: string; gambar_versi: string | null }>;
+    const jenis = daftar.find((j) => j.gambar_versi === null);
+    test.skip(!jenis, "every jenis on the first page already has an image");
+    const jalan = `${PD_API}/jenis/${jenis!.id}/gambar`;
+    try {
+      await page.goto(`${BASE}/pakaian-dinas/jenis`, { waitUntil: "domcontentloaded" });
+      const baris = page
+        .locator("tbody tr")
+        .filter({ has: page.getByRole("cell", { name: jenis!.nama, exact: true }) })
+        .first();
+      await expect(baris.getByTestId("gambar-kosong")).toBeVisible({ timeout: 20000 });
+
+      // Pasang.
+      await baris.getByTestId("gambar-berkas").setInputFiles({ name: "pdh.png", mimeType: "image/png", buffer: PNG_A });
+      const img = baris.getByTestId("gambar-referensi");
+      await expect(img).toBeVisible({ timeout: 20000 });
+      expect(await gambarBerukuran(img), "the browser decoded it").toBeGreaterThan(0);
+      const tersimpan = await request.get(jalan, { headers: auth });
+      expect(tersimpan.status()).toBe(200);
+      expect(tersimpan.headers()["content-type"]).toBe("image/png");
+      const etagA = tersimpan.headers()["etag"];
+
+      // Yang bukan gambar raster ditolak di layar, dengan alasan, dan tak mengubah apa pun.
+      await baris.getByTestId("gambar-berkas").setInputFiles({
+        name: "x.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"),
+      });
+      await expect(baris.getByTestId("gambar-galat")).toContainText("PNG, JPEG, atau WebP");
+      expect((await request.get(jalan, { headers: auth })).headers()["etag"], "unchanged").toBe(etagA);
+      // Ekstensi benar tetapi isi bukan gambar: server yang menolak, dan pesannya sampai ke layar.
+      await baris.getByTestId("gambar-berkas").setInputFiles({
+        name: "palsu.png",
+        mimeType: "image/png",
+        buffer: Buffer.from("ini bukan gambar sama sekali"),
+      });
+      await expect(baris.getByTestId("gambar-galat")).toContainText("tidak dikenal", { timeout: 15000 });
+
+      // Ganti.
+      await baris.getByTestId("gambar-berkas").setInputFiles({ name: "baru.png", mimeType: "image/png", buffer: PNG_B });
+      await expect
+        .poll(async () => (await request.get(jalan, { headers: auth })).headers()["etag"], { timeout: 15000 })
+        .not.toBe(etagA);
+      await expect(baris.getByTestId("gambar-referensi")).toBeVisible({ timeout: 20000 });
+
+      // Operator: melihat gambarnya, tanpa satu pun kendali untuk mengubahnya.
+      const ctx = await browser.newContext({ storageState: storageStatePath("operator_a") });
+      const halamanOperator = await ctx.newPage();
+      try {
+        await halamanOperator.goto(`${BASE}/pakaian-dinas/jenis`, { waitUntil: "domcontentloaded" });
+        const barisOperator = halamanOperator
+          .locator("tbody tr")
+          .filter({ has: halamanOperator.getByRole("cell", { name: jenis!.nama, exact: true }) })
+          .first();
+        const imgOperator = barisOperator.getByTestId("gambar-referensi");
+        await expect(imgOperator).toBeVisible({ timeout: 20000 });
+        expect(await gambarBerukuran(imgOperator)).toBeGreaterThan(0);
+        await expect(barisOperator.getByTestId("gambar-pilih")).toHaveCount(0);
+        await expect(barisOperator.getByTestId("gambar-hapus")).toHaveCount(0);
+      } finally {
+        await ctx.close();
+      }
+
+      // Hapus lewat halaman (dua klik).
+      await baris.getByTestId("gambar-hapus").click();
+      await baris.getByTestId("gambar-hapus").click();
+      await expect(baris.getByTestId("gambar-kosong")).toBeVisible({ timeout: 20000 });
+      expect((await request.get(jalan, { headers: auth })).status(), "gone on the server").toBe(404);
+    } finally {
+      await request.delete(jalan, { headers: auth });
+    }
+  });
+
+  test("spesifikasi: dipasang dari halaman spesifikasi dan tampil di dialog pengisian operator", async ({
+    page,
+    request,
+    browser,
+  }) => {
+    const pusat = await tokenFor(request, "validator_pusat");
+    const auth = { Authorization: `Bearer ${pusat}` };
+    // `kampanyeBaru` memilih spesifikasi PERTAMA dari PDH: gambar dipasang pada yang sama, sehingga
+    // satu-satunya kolom di dialog pengisian itulah yang harus menampilkannya.
+    const jenis = await fetchRows<{ id: string; nama: string }>(
+      request,
+      `${PD_API}/jenis?page=1&per_page=100`,
+      pusat,
+      "jenis list",
+    );
+    const pdh = jenis.find((j) => j.nama.trim().toUpperCase() === "PDH");
+    expect(pdh, "V011 seeds PDH").toBeTruthy();
+    const spesifikasi = await fetchRows<{ id: string; nama: string }>(
+      request,
+      `${PD_API}/spesifikasi?page=1&per_page=100&jenis_pakaian_dinas_id=${pdh!.id}`,
+      pusat,
+      "spesifikasi list",
+    );
+    const kolom = spesifikasi[0];
+    const jalan = `${PD_API}/spesifikasi/${kolom.id}/gambar`;
+    try {
+      // Dipasang oleh validator pusat dari halaman spesifikasi jenisnya.
+      await page.goto(`${BASE}/pakaian-dinas/jenis/${pdh!.id}/spesifikasi`, { waitUntil: "domcontentloaded" });
+      const baris = page
+        .getByTestId("spesifikasi-tabel")
+        .locator("tbody tr")
+        .filter({ has: page.getByRole("button", { name: kolom.nama, exact: true }) })
+        .first();
+      await expect(baris.getByTestId("gambar-kosong")).toBeVisible({ timeout: 20000 });
+      await baris.getByTestId("gambar-berkas").setInputFiles({ name: "kemeja.png", mimeType: "image/png", buffer: PNG_A });
+      await expect(baris.getByTestId("gambar-referensi")).toBeVisible({ timeout: 20000 });
+      expect((await request.get(jalan, { headers: auth })).status()).toBe(200);
+
+      const { pengajuanId } = await kampanyeBaru(request);
+      // Operator yang mengisi ukuran melihat apa yang dimaksud kolomnya, di dialog pengisian.
+      const ctx = await browser.newContext({ storageState: storageStatePath("operator_a") });
+      const halaman = await ctx.newPage();
+      try {
+        await halaman.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`, {
+          waitUntil: "domcontentloaded",
+        });
+        await expect(halaman.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+        await halaman.getByRole("button", { name: /^(Isi|Ubah) ukuran /i }).first().click();
+        const img = halaman.getByTestId("dialog-ukuran").getByTestId("gambar-referensi").first();
+        await expect(img).toBeVisible({ timeout: 20000 });
+        expect(await gambarBerukuran(img)).toBeGreaterThan(0);
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      await request.delete(jalan, { headers: auth });
     }
   });
 });

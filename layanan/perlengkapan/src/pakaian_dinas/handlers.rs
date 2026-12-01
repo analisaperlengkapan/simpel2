@@ -384,11 +384,208 @@ pub async fn delete_subspesifikasi_handler(
     )))
 }
 
+// ============ Master: Gambar referensi pakaian dinas (V022) ============
+
+/// Jawaban pemasangan gambar: versi barunya, untuk layar yang langsung menampilkannya.
+#[derive(Debug, serde::Serialize)]
+pub struct GambarDipasang {
+    pub gambar_versi: String,
+}
+
+/// Sajikan gambar `pemilik`, dengan ETag: layar memeriksanya tiap kali (`no-cache`) dan server
+/// menjawab 304 tanpa isi bila tak berubah. Dibaca semua peran, seperti referensinya sendiri.
+async fn sajikan_gambar(
+    service: &PakaianDinasService,
+    pemilik: super::repository::gambar::PemilikGambar,
+    headers: &axum::http::HeaderMap,
+) -> Result<axum::response::Response, AppError> {
+    use axum::http::{HeaderName, header};
+    use axum::response::IntoResponse;
+
+    let gambar = service
+        .repository
+        .get_gambar(pemilik)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Gambar belum dipasang".to_string()))?;
+    let etag = format!("\"{}\"", gambar.checksum);
+    let cocok = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|t| t.trim().trim_start_matches("W/") == etag)
+        });
+    let umum = [
+        (header::ETAG, etag),
+        (header::CACHE_CONTROL, "private, no-cache".to_string()),
+    ];
+    if cocok {
+        return Ok((StatusCode::NOT_MODIFIED, umum).into_response());
+    }
+    Ok((
+        [
+            (header::CONTENT_TYPE, gambar.content_type),
+            (
+                HeaderName::from_static("x-content-type-options"),
+                "nosniff".to_string(),
+            ),
+        ],
+        umum,
+        gambar.data,
+    )
+        .into_response())
+}
+
+/// Baca berkas gambar dari bidang `file`, periksa dari ISInya, dan pasang untuk `pemilik`.
+async fn pasang_gambar(
+    service: &PakaianDinasService,
+    pemilik: super::repository::gambar::PemilikGambar,
+    claims: &Claims,
+    mut multipart: axum::extract::Multipart,
+) -> Result<Json<ApiResponse<GambarDipasang>>, AppError> {
+    // Admin dan validator pusat; peran lain hanya melihat (sama dengan referensi ukuran).
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
+    let mut isi: Option<Vec<u8>> = None;
+    while let Some(bidang) = multipart
+        .next_field()
+        .await
+        .map_err(|_| bad_request("Gagal membaca berkas yang diunggah"))?
+    {
+        if bidang.name() == Some("file") {
+            let data = bidang.bytes().await.map_err(|_| {
+                bad_request("Gagal membaca berkas yang diunggah (mungkin lebih dari 1 MB)")
+            })?;
+            isi = Some(data.to_vec());
+            break;
+        }
+    }
+    let isi = isi.ok_or_else(|| bad_request("Pilih berkas gambar (PNG, JPEG, atau WebP)"))?;
+    // Jenisnya dari ISI berkas, bukan dari nama atau Content-Type klien.
+    let tipe = super::gambar::periksa_gambar(&isi).map_err(|e| bad_request(&e))?;
+    let checksum = super::gambar::checksum_gambar(&isi);
+    service
+        .repository
+        .simpan_gambar(pemilik, tipe, &isi, &checksum, Some(claims.user_id))
+        .await?;
+    Ok(Json(ApiResponse::success(
+        GambarDipasang {
+            gambar_versi: super::gambar::versi_dari_checksum(&checksum),
+        },
+        "Gambar berhasil disimpan".to_string(),
+    )))
+}
+
+async fn hapus_gambar_pemilik(
+    service: &PakaianDinasService,
+    pemilik: super::repository::gambar::PemilikGambar,
+    claims: &Claims,
+) -> Result<Json<ApiResponse<()>>, AppError> {
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
+    if !service.repository.hapus_gambar(pemilik).await? {
+        return Err(AppError::NotFound("Gambar belum dipasang".to_string()));
+    }
+    Ok(Json(ApiResponse::success(
+        (),
+        "Gambar berhasil dihapus".to_string(),
+    )))
+}
+
+/// GET /pakaian-dinas/jenis/{id}/gambar
+pub async fn get_gambar_jenis(
+    State(service): State<PakaianDinasService>,
+    Path(id): Path<Uuid>,
+    _claims: Claims,
+    headers: axum::http::HeaderMap,
+) -> Result<axum::response::Response, AppError> {
+    sajikan_gambar(
+        &service,
+        super::repository::gambar::PemilikGambar::Jenis(id),
+        &headers,
+    )
+    .await
+}
+
+/// PUT /pakaian-dinas/jenis/{id}/gambar (multipart, bidang `file`) — admin dan validator pusat.
+pub async fn pasang_gambar_jenis(
+    State(service): State<PakaianDinasService>,
+    Path(id): Path<Uuid>,
+    claims: Claims,
+    multipart: axum::extract::Multipart,
+) -> Result<Json<ApiResponse<GambarDipasang>>, AppError> {
+    pasang_gambar(
+        &service,
+        super::repository::gambar::PemilikGambar::Jenis(id),
+        &claims,
+        multipart,
+    )
+    .await
+}
+
+/// DELETE /pakaian-dinas/jenis/{id}/gambar — admin dan validator pusat.
+pub async fn hapus_gambar_jenis(
+    State(service): State<PakaianDinasService>,
+    Path(id): Path<Uuid>,
+    claims: Claims,
+) -> Result<Json<ApiResponse<()>>, AppError> {
+    hapus_gambar_pemilik(
+        &service,
+        super::repository::gambar::PemilikGambar::Jenis(id),
+        &claims,
+    )
+    .await
+}
+
+/// GET /pakaian-dinas/spesifikasi/{id}/gambar
+pub async fn get_gambar_spesifikasi(
+    State(service): State<PakaianDinasService>,
+    Path(id): Path<Uuid>,
+    _claims: Claims,
+    headers: axum::http::HeaderMap,
+) -> Result<axum::response::Response, AppError> {
+    sajikan_gambar(
+        &service,
+        super::repository::gambar::PemilikGambar::Spesifikasi(id),
+        &headers,
+    )
+    .await
+}
+
+/// PUT /pakaian-dinas/spesifikasi/{id}/gambar (multipart, bidang `file`) — admin dan validator pusat.
+pub async fn pasang_gambar_spesifikasi(
+    State(service): State<PakaianDinasService>,
+    Path(id): Path<Uuid>,
+    claims: Claims,
+    multipart: axum::extract::Multipart,
+) -> Result<Json<ApiResponse<GambarDipasang>>, AppError> {
+    pasang_gambar(
+        &service,
+        super::repository::gambar::PemilikGambar::Spesifikasi(id),
+        &claims,
+        multipart,
+    )
+    .await
+}
+
+/// DELETE /pakaian-dinas/spesifikasi/{id}/gambar — admin dan validator pusat.
+pub async fn hapus_gambar_spesifikasi(
+    State(service): State<PakaianDinasService>,
+    Path(id): Path<Uuid>,
+    claims: Claims,
+) -> Result<Json<ApiResponse<()>>, AppError> {
+    hapus_gambar_pemilik(
+        &service,
+        super::repository::gambar::PemilikGambar::Spesifikasi(id),
+        &claims,
+    )
+    .await
+}
+
 // ============ Master: Ukuran ============
 
-/// Peran yang boleh mengubah referensi ukuran selain admin (admin selalu boleh). Validator pusat
-/// membuat kampanye dan memilih ukuran apa yang ditawarkan di dalamnya, jadi daftar ukurannya juga
-/// dalam kewenangannya; peran lain hanya membaca.
+/// Peran yang boleh mengubah referensi pakaian dinas yang terbuka bagi pusat selain admin (admin
+/// selalu boleh): daftar ukuran beserta keterangannya, dan gambar jenis dan spesifikasi. Validator
+/// pusat membuat kampanye dan memilih apa yang ditawarkan di dalamnya, jadi itu dalam
+/// kewenangannya; peran lain hanya membaca. Jenis dan spesifikasinya sendiri tetap admin saja.
 const REFERENSI_UKURAN_EDITOR: &[&str] = &["validator_pusat"];
 
 pub async fn get_all_ukuran(

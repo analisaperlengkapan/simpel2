@@ -11,7 +11,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::api::client::{api_delete, api_delete_empty, api_get, api_post, api_put};
+use crate::api::client::{
+    api_delete, api_delete_empty, api_get, api_get_binary, api_post, api_put, api_put_file,
+};
 use crate::api::error::AppResult;
 use crate::api::pakaian_dinas::{RosterPegawai, RosterPengisian, Ukuran};
 
@@ -172,6 +174,30 @@ pub async fn ubah_ukuran_deskripsi(
 
 pub async fn hapus_ukuran(group: &str, ukuran: &str) -> AppResult<()> {
     api_delete_empty(&format!("/pakaian-dinas/ukuran/{group}/{ukuran}")).await
+}
+
+/// Jawaban pemasangan gambar referensi: versi barunya.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct GambarDipasang {
+    pub gambar_versi: String,
+}
+
+/// Gambar jenis (`"jenis"`) atau spesifikasi (`"spesifikasi"`) sebagai byte. 404 bila belum
+/// dipasang. Lewat `fetch` karena `<img src>` tak bisa membawa `Authorization`.
+pub async fn fetch_gambar(segmen: &str, id: &str) -> AppResult<Vec<u8>> {
+    api_get_binary(&format!("/pakaian-dinas/{segmen}/{id}/gambar")).await
+}
+
+/// Pasang atau ganti gambar. Server memeriksa isinya (PNG/JPEG/WebP, paling besar 1 MB) dan
+/// hanya menerima admin dan validator pusat.
+pub async fn unggah_gambar(segmen: &str, id: &str, berkas: &web_sys::File) -> AppResult<String> {
+    let r: Bungkus<GambarDipasang> =
+        api_put_file(&format!("/pakaian-dinas/{segmen}/{id}/gambar"), berkas).await?;
+    Ok(r.data.gambar_versi)
+}
+
+pub async fn hapus_gambar(segmen: &str, id: &str) -> AppResult<()> {
+    api_delete_empty(&format!("/pakaian-dinas/{segmen}/{id}/gambar")).await
 }
 
 /// Profil ukuran milik pemanggil (NIP dari klaim): satu entri per kolom pakaian aktif.
