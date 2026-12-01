@@ -26,8 +26,12 @@ pub const MAKS_BYTE_GAMBAR: usize = 1024 * 1024;
 /// Sisi terpanjang yang diterima, dalam piksel. Dibatasi terpisah dari ukuran berkas: PNG 1 MiB
 /// dapat memuat puluhan ribu piksel per sisi yang saat didekode memakan gigabyte memori.
 pub const MAKS_SISI_PIKSEL: u32 = 4000;
-/// Memori yang boleh dialokasikan pendekode (RGBA 4000×4000 = 64 MB, jadi ini juga menolak PNG
-/// 16-bit yang sebesar itu).
+/// Jumlah piksel paling banyak (8 MP). Pendekode JPEG progresif menyimpan koefisien seluruh
+/// gambar di luar anggaran alokasi di bawah (kira-kira 6 byte per piksel), jadi luasnya dibatasi
+/// langsung: 8 MP ≈ 48 MB, bukan 16 MP ≈ 96 MB yang dibolehkan batas sisi saja.
+pub const MAKS_PIKSEL: u64 = 8_000_000;
+/// Memori yang boleh dialokasikan pendekode untuk bufernya sendiri (RGBA 8 MP = 32 MB; ini juga
+/// menolak PNG 16-bit yang sebesar itu).
 const MAKS_ALOKASI_BYTE: u64 = 72 * 1024 * 1024;
 
 /// Gambar yang lolos pemeriksaan.
@@ -72,6 +76,9 @@ pub fn periksa_gambar(
             ));
         }
     };
+    if format == ImageFormat::Jpeg && !jpeg_berakhir_utuh(data) {
+        return Err(galat_rusak());
+    }
     let (lebar, tinggi) = dekode(data, format)?;
     Ok(GambarSah {
         content_type: sah.content_type,
@@ -81,9 +88,46 @@ pub fn periksa_gambar(
     })
 }
 
+fn galat_rusak() -> AppError {
+    galat(
+        "Gambar rusak atau terpotong sehingga tidak dapat ditampilkan. \
+         Pilih berkas lain, atau simpan ulang gambarnya.",
+    )
+}
+
+/// Apakah sebuah JPEG berakhir dengan penanda EOI (`FF D9`), mengabaikan nol di ujung? Pendekode
+/// JPEG menganggap sebagian akhir yang terpotong di tengah data pindai sebagai berhasil (baris
+/// yang tersisa diisi abu-abu), sehingga "bisa didekode" saja tak membuktikan berkasnya utuh;
+/// berkas yang disalin separuh tak pernah memuat penanda penutupnya.
+fn jpeg_berakhir_utuh(data: &[u8]) -> bool {
+    let akhir = data.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
+    akhir >= 2 && data[akhir - 2..akhir] == [0xFF, 0xD9]
+}
+
+/// Ukuran gambar dari kepalanya saja (tanpa mendekode), terhadap batas sisi dan luas.
+fn periksa_dimensi(data: &[u8], format: ImageFormat) -> Result<(), AppError> {
+    let (lebar, tinggi) = image::ImageReader::with_format(std::io::Cursor::new(data), format)
+        .into_dimensions()
+        .map_err(|_| galat_rusak())?;
+    if lebar > MAKS_SISI_PIKSEL
+        || tinggi > MAKS_SISI_PIKSEL
+        || u64::from(lebar) * u64::from(tinggi) > MAKS_PIKSEL
+    {
+        return Err(galat(format!(
+            "Dimensi gambar ({lebar}×{tinggi} piksel) melebihi batas: paling banyak \
+             {MAKS_SISI_PIKSEL} piksel per sisi dan {} juta piksel seluruhnya. \
+             Perkecil gambarnya lalu coba lagi.",
+            MAKS_PIKSEL / 1_000_000
+        )));
+    }
+    Ok(())
+}
+
 /// Dekode penuh dengan batas dimensi dan alokasi, lalu kembalikan ukurannya. Gagal berarti
-/// peramban pun tak akan dapat menampilkannya.
+/// peramban pun tak akan dapat menampilkannya. Dimensi diperiksa dari kepala SEBELUM apa pun
+/// dialokasikan.
 fn dekode(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppError> {
+    periksa_dimensi(data, format)?;
     let mut batas = Limits::default();
     batas.max_image_width = Some(MAKS_SISI_PIKSEL);
     batas.max_image_height = Some(MAKS_SISI_PIKSEL);
@@ -92,14 +136,10 @@ fn dekode(data: &[u8], format: ImageFormat) -> Result<(u32, u32), AppError> {
     pembaca.limits(batas);
     match pembaca.decode() {
         Ok(gambar) => Ok((gambar.width(), gambar.height())),
-        Err(ImageError::Limits(_)) => Err(galat(format!(
-            "Dimensi gambar melebihi batas {MAKS_SISI_PIKSEL}×{MAKS_SISI_PIKSEL} piksel. \
-             Perkecil gambarnya lalu coba lagi."
-        ))),
-        Err(_) => Err(galat(
-            "Gambar rusak atau terpotong sehingga tidak dapat ditampilkan. \
-             Pilih berkas lain, atau simpan ulang gambarnya.",
+        Err(ImageError::Limits(_)) => Err(galat(
+            "Gambar terlalu besar untuk diperiksa. Perkecil gambarnya lalu coba lagi.",
         )),
+        Err(_) => Err(galat_rusak()),
     }
 }
 
@@ -213,6 +253,50 @@ mod tests {
             *b = 0xAB;
         }
         assert!(periksa_gambar("x.png", None, &rusak).is_err());
+    }
+
+    #[test]
+    fn a_jpeg_cut_off_inside_its_scan_data_is_refused_though_the_decoder_would_accept_it() {
+        // The header and the start of the scan are intact; the end is not. The decoder reports
+        // success (the missing rows come back grey), so completeness is checked separately.
+        let utuh = jpeg();
+        assert!(periksa_gambar("x.jpg", None, &utuh).is_ok());
+        for potong in [
+            utuh.len() / 2,
+            utuh.len() * 9 / 10,
+            utuh.len() - 2,
+            utuh.len() - 1,
+        ] {
+            let e = periksa_gambar("x.jpg", None, &utuh[..potong])
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("rusak atau terpotong"), "cut at {potong}: {e}");
+        }
+        // Zero padding after the end marker is harmless and still accepted.
+        let mut berpadding = utuh.clone();
+        berpadding.extend_from_slice(&[0, 0, 0, 0]);
+        assert!(periksa_gambar("x.jpg", None, &berpadding).is_ok());
+    }
+
+    #[test]
+    fn the_total_area_is_bounded_too_not_only_each_side() {
+        // 3000 x 3000 = 9 MP: every side is within 4000, the area is over 8 MP. A constant colour
+        // compresses to a few KB, so this is small in bytes and large in memory.
+        let polos = {
+            let g =
+                DynamicImage::ImageRgb8(RgbImage::from_pixel(3000, 3000, image::Rgb([9, 9, 9])));
+            let mut k = Cursor::new(Vec::new());
+            g.write_to(&mut k, ImageFormat::Png).unwrap();
+            k.into_inner()
+        };
+        assert!(polos.len() < MAKS_BYTE_GAMBAR);
+        let e = periksa_gambar("x.png", None, &polos)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("Dimensi gambar") && e.contains("3000×3000"),
+            "{e}"
+        );
     }
 
     #[test]

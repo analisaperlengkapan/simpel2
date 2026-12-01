@@ -48,7 +48,7 @@ pub fn tolak_gambar(nama: &str, ukuran_byte: f64) -> Option<String> {
         .any(|akhiran| nama.ends_with(akhiran))
     {
         return Some(
-            "Pilih gambar PNG, JPEG, atau WebP (bukan SVG, GIF, atau dokumen lain).".to_string(),
+            "Pilih gambar PNG atau JPEG (bukan SVG, GIF, WebP, atau dokumen lain).".to_string(),
         );
     }
     if ukuran_byte <= 0.0 {

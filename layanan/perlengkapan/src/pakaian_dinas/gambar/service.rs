@@ -8,6 +8,14 @@ use crate::pakaian_dinas::repository::gambar::{GambarTersimpan, PemilikGambar};
 use crate::pakaian_dinas::services::PakaianDinasService;
 use crate::shared::error::{AppError, AppResult};
 
+/// Dekode yang boleh berjalan bersamaan. Mendekode menghitung dan memakai memori (pendekode JPEG
+/// progresif menyimpan seluruh koefisien gambar di luar anggaran alokasinya), dan prosesnya melayani
+/// semua pengguna: unggahan yang bertumpuk mengantre, bukan saling menambah beban.
+const DEKODE_BERSAMAAN: usize = 2;
+
+static ANTRIAN_DEKODE: std::sync::LazyLock<tokio::sync::Semaphore> =
+    std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(DEKODE_BERSAMAAN));
+
 impl PakaianDinasService {
     /// Periksa lalu pasang atau ganti gambar `pemilik`; mengembalikan versinya yang baru.
     ///
@@ -22,6 +30,10 @@ impl PakaianDinasService {
         data: Vec<u8>,
         oleh: Uuid,
     ) -> AppResult<String> {
+        let _izin = ANTRIAN_DEKODE
+            .acquire()
+            .await
+            .map_err(|_| AppError::Internal("Antrian pemeriksaan gambar tertutup".to_string()))?;
         let (sah, data) = tokio::task::spawn_blocking(move || {
             periksa_gambar(&nama_berkas, tipe_klien.as_deref(), &data).map(|sah| (sah, data))
         })

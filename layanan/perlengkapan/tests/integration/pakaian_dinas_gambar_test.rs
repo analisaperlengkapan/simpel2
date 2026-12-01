@@ -445,7 +445,12 @@ async fn gambar_terpotong_atau_rusak_tak_menimpa_gambar_yang_berfungsi() {
     }
     let mut jpeg_semu = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'];
     jpeg_semu.extend(std::iter::repeat_n(7u8, 64));
+    let utuh_jpeg = jpeg();
+    let separuh_jpeg = utuh_jpeg[..utuh_jpeg.len() / 2].to_vec();
+    let hampir_jpeg = utuh_jpeg[..utuh_jpeg.len() - 2].to_vec();
     for (nama, isi) in [
+        ("separuh.jpg", separuh_jpeg),
+        ("hampir.jpg", hampir_jpeg),
         ("separuh.png", separuh),
         (
             "tanda.png",
@@ -505,6 +510,72 @@ async fn gambar_bom_dimensi_ditolak_walau_kecil_dalam_byte() {
     assert_eq!(r.status_code(), 400, "{}", r.text());
     assert!(r.text().contains("Dimensi gambar"), "{}", r.text());
     assert_eq!(versi_jenis(&server, &id).await, None);
+
+    teardown_test_db(&db_name).await;
+}
+
+/// Decoding is limited to two at a time and the rest queue: a burst of uploads must all finish
+/// (permits are returned, nothing deadlocks) and each must have stored its own picture.
+#[tokio::test]
+async fn unggahan_bersamaan_mengantre_dan_semuanya_selesai() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let r = get(
+        &server,
+        "/pakaian-dinas/jenis?page=1&per_page=100",
+        "admin",
+        ADMIN,
+        SATKER_A,
+    )
+    .await;
+    let ids: Vec<String> = r.json::<Value>()["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .take(6)
+        .map(|j| j["id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        ids.len() >= 4,
+        "enough jenis seeded for a burst: {}",
+        ids.len()
+    );
+    let gambar: Vec<Vec<u8>> = (0..ids.len()).map(|i| png(i as u8 + 1)).collect();
+
+    let hasil = futures::future::join_all(ids.iter().zip(&gambar).map(|(id, isi)| {
+        let server = &server;
+        async move {
+            unggah(
+                server,
+                &format!("/pakaian-dinas/jenis/{id}/gambar"),
+                "validator_pusat",
+                PUSAT,
+                "a.png",
+                isi,
+                "file",
+            )
+            .await
+        }
+    }))
+    .await;
+    for (i, r) in hasil.iter().enumerate() {
+        assert_eq!(r.status_code(), 200, "unggahan {i}: {}", r.text());
+    }
+    for (id, isi) in ids.iter().zip(&gambar) {
+        let r = get(
+            &server,
+            &format!("/pakaian-dinas/jenis/{id}/gambar"),
+            "operator_satker",
+            OPERATOR,
+            SATKER_A,
+        )
+        .await;
+        assert_eq!(
+            r.as_bytes().to_vec(),
+            *isi,
+            "setiap jenis menyimpan gambarnya sendiri"
+        );
+    }
 
     teardown_test_db(&db_name).await;
 }

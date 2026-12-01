@@ -76,9 +76,13 @@ async fn sajikan_gambar(
             (header::CACHE_CONTROL, "private, no-cache".to_string()),
         ]
     };
-    let etag = format!("\"{}\"", service.checksum_gambar_tersimpan(pemilik).await?);
-    if etag_cocok(headers, &etag) {
-        return Ok((StatusCode::NOT_MODIFIED, umum(etag)).into_response());
+    // Hanya permintaan bersyarat yang perlu tahu checksum lebih dulu; tanpa `If-None-Match`
+    // isinya sendiri sudah membawa checksum-nya, jadi tak ada kueri kedua.
+    if headers.contains_key(header::IF_NONE_MATCH) {
+        let etag = format!("\"{}\"", service.checksum_gambar_tersimpan(pemilik).await?);
+        if etag_cocok(headers, &etag) {
+            return Ok((StatusCode::NOT_MODIFIED, umum(etag)).into_response());
+        }
     }
     // Isinya sendiri membawa checksum-nya: bila gambar diganti di antara dua pembacaan, ETag yang
     // dikirim tetap milik byte yang dikirim.
