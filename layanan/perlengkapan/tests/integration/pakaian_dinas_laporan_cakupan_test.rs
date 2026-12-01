@@ -593,13 +593,71 @@ async fn an_export_states_its_coverage_and_marks_the_blocks_that_are_not_final()
     teardown_test_db(&db_name).await;
 }
 
+/// Approves SKR103 from another session: its stage name changes from the provisional label to the
+/// plain name, which is what the satker blocks and the rows beneath them are matched on.
+async fn setujui_skr103(db: &layanan_perlengkapan::shared::db::Database, pengajuan_id: uuid::Uuid) {
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "UPDATE perlengkapan.pengajuan_pakaian_dinas_satker SET aktivitas_id = 1008 \
+             WHERE pengajuan_id = $1 AND satker_id = 'SKR103'",
+            &[&pengajuan_id],
+        )
+        .await
+        .unwrap();
+}
+
+const SKR103_BELUM: &str = "SKR103 — Diajukan ke Pusat (belum disetujui)";
+
 /// The list of satker blocks and the rows beneath them are read separately, and a block's NAME
 /// carries its satker's stage; the pivots group rows into blocks by that name. If an approval
 /// commits between the two reads, the same satker has two names: an empty provisional block, then a
-/// plain block holding the employees. The first half shows that hazard exists with separate reads;
-/// the second proves the export now reads both from one snapshot, so it cannot happen.
+/// plain block holding the employees. This shows that hazard exists with separate reads.
 #[tokio::test]
-async fn the_blocks_and_the_rows_of_an_export_come_from_one_snapshot() {
+async fn separate_reads_disagree_when_an_approval_lands_between_them() {
+    use layanan_perlengkapan::pakaian_dinas::models::LaporanFilter;
+    use layanan_perlengkapan::pakaian_dinas::repository::PakaianDinasRepository;
+    use layanan_perlengkapan::shared::satker_scope::SatkerScope;
+
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let f = seed_semua_tahap(&server, &db).await;
+    let repo = PakaianDinasRepository::new(db.pool().clone());
+    let filter = LaporanFilter {
+        pengajuan_id: Some(f.pengajuan_id),
+        ..Default::default()
+    };
+
+    let nama_sebelum = repo
+        .get_laporan_satker_names(f.pengajuan_id, &filter, &SatkerScope::All)
+        .await
+        .unwrap();
+    assert!(
+        nama_sebelum.iter().any(|n| n == SKR103_BELUM),
+        "{nama_sebelum:?}"
+    );
+    setujui_skr103(&db, f.pengajuan_id).await;
+    let baris_sesudah = repo
+        .get_laporan_daftar_long(f.pengajuan_id, &filter, &SatkerScope::All)
+        .await
+        .unwrap();
+    assert!(
+        baris_sesudah.iter().any(|r| r.satker_nama == "SKR103")
+            && !nama_sebelum.iter().any(|n| n == "SKR103"),
+        "separate reads disagree on the satker's name — the reason for the snapshot"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// The fix, with the approval committing BETWEEN the snapshot's own reads (the `jeda` seam runs
+/// after the blocks are read and before the rows are). Under read committed the rows would carry
+/// the plain name the blocks do not have; under the snapshot every row's name is a block's name,
+/// and the approval is only visible to a read made afterwards.
+#[tokio::test]
+async fn an_approval_between_the_snapshots_own_reads_is_not_seen_by_it() {
     use layanan_perlengkapan::pakaian_dinas::models::{LaporanFilter, build_daftar_report};
     use layanan_perlengkapan::pakaian_dinas::repository::PakaianDinasRepository;
     use layanan_perlengkapan::shared::satker_scope::SatkerScope;
@@ -613,66 +671,44 @@ async fn the_blocks_and_the_rows_of_an_export_come_from_one_snapshot() {
         ..Default::default()
     };
 
-    // The hazard, with separate reads: names first, an approval, then the rows.
-    let nama_sebelum = repo
-        .get_laporan_satker_names(f.pengajuan_id, &filter, &SatkerScope::All)
-        .await
-        .unwrap();
-    assert!(
-        nama_sebelum
-            .iter()
-            .any(|n| n == "SKR103 — Diajukan ke Pusat (belum disetujui)"),
-        "{nama_sebelum:?}"
-    );
-    db.pool()
-        .get()
-        .await
-        .unwrap()
-        .execute(
-            "UPDATE perlengkapan.pengajuan_pakaian_dinas_satker SET aktivitas_id = 1008 \
-             WHERE pengajuan_id = $1 AND satker_id = 'SKR103'",
-            &[&f.pengajuan_id],
-        )
-        .await
-        .unwrap();
-    let baris_sesudah = repo
-        .get_laporan_daftar_long(f.pengajuan_id, &filter, &SatkerScope::All)
-        .await
-        .unwrap();
-    assert!(
-        baris_sesudah.iter().any(|r| r.satker_nama == "SKR103")
-            && !nama_sebelum.iter().any(|n| n == "SKR103"),
-        "separate reads disagree on the satker's name — the reason for the snapshot"
-    );
-
-    // The fix: one snapshot. Every name a row carries is a name in the list of blocks.
     let snap = repo
-        .snapshot_laporan_daftar(f.pengajuan_id, &filter, &SatkerScope::All)
+        .snapshot_laporan_daftar_dengan_jeda(f.pengajuan_id, &filter, &SatkerScope::All, || {
+            setujui_skr103(&db, f.pengajuan_id)
+        })
         .await
         .unwrap();
+    assert!(
+        snap.satker_names.iter().any(|n| n == SKR103_BELUM),
+        "{:?}",
+        snap.satker_names
+    );
     assert!(!snap.rows.is_empty());
     for r in &snap.rows {
         assert!(
             snap.satker_names.contains(&r.satker_nama),
-            "row of {:?} has no block in {:?}",
+            "row of {:?} has no block in {:?}: the second read saw the approval the first did not",
             r.satker_nama,
             snap.satker_names
         );
     }
-    // And the pivot built from it shows each satker once.
+    assert!(
+        !snap.rows.iter().any(|r| r.satker_nama == "SKR103"),
+        "the approval committed after the snapshot began, so its rows keep the provisional name"
+    );
+    // The pivot built from it shows the satker once, under the name it had in the snapshot.
     let laporan = build_daftar_report(
         Default::default(),
         vec!["Baju PDH".to_string()],
         snap.satker_names.clone(),
         snap.rows,
     );
-    let blok_skr103: Vec<_> = laporan
+    let blok: Vec<_> = laporan
         .satkers
         .iter()
         .filter(|g| g.satker_nama.starts_with("SKR103"))
         .collect();
     assert_eq!(
-        blok_skr103.len(),
+        blok.len(),
         1,
         "one block per satker: {:?}",
         laporan
@@ -681,14 +717,59 @@ async fn the_blocks_and_the_rows_of_an_export_come_from_one_snapshot() {
             .map(|g| &g.satker_nama)
             .collect::<Vec<_>>()
     );
-    assert_eq!(
-        blok_skr103[0].satker_nama, "SKR103",
-        "approved in the snapshot: the plain name"
-    );
+    assert_eq!(blok[0].satker_nama, SKR103_BELUM);
+    assert!(!blok[0].rows.is_empty(), "and it holds its employees");
+
+    // The approval did commit: a read made afterwards sees it.
+    let sesudah = repo
+        .snapshot_laporan_daftar(f.pengajuan_id, &filter, &SatkerScope::All)
+        .await
+        .unwrap();
     assert!(
-        !blok_skr103[0].rows.is_empty(),
-        "and it holds its employees"
+        sesudah.rows.iter().any(|r| r.satker_nama == "SKR103")
+            && sesudah.satker_names.iter().any(|n| n == "SKR103"),
+        "a later snapshot sees the approval, in blocks and rows alike"
     );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// The same for a Rekap export.
+#[tokio::test]
+async fn the_rekap_snapshot_is_also_unmoved_by_an_approval_between_its_reads() {
+    use layanan_perlengkapan::pakaian_dinas::models::LaporanFilter;
+    use layanan_perlengkapan::pakaian_dinas::repository::PakaianDinasRepository;
+    use layanan_perlengkapan::shared::satker_scope::SatkerScope;
+
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let f = seed_semua_tahap(&server, &db).await;
+    let repo = PakaianDinasRepository::new(db.pool().clone());
+    let filter = LaporanFilter {
+        pengajuan_id: Some(f.pengajuan_id),
+        ..Default::default()
+    };
+
+    let snap = repo
+        .snapshot_laporan_rekap_dengan_jeda(f.pengajuan_id, &filter, &SatkerScope::All, || {
+            setujui_skr103(&db, f.pengajuan_id)
+        })
+        .await
+        .unwrap();
+    assert!(
+        snap.satker_names.iter().any(|n| n == SKR103_BELUM),
+        "{:?}",
+        snap.satker_names
+    );
+    for r in &snap.rows {
+        assert!(
+            snap.satker_names.contains(&r.satker_nama),
+            "row of {:?} has no block in {:?}",
+            r.satker_nama,
+            snap.satker_names
+        );
+    }
+    assert!(!snap.rows.iter().any(|r| r.satker_nama == "SKR103"));
 
     teardown_test_db(&db_name).await;
 }

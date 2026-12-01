@@ -219,6 +219,41 @@ test.describe('Admin audit log shows the real trail', () => {
     await expect(dari, 'the 8 before the second slash').toHaveValue('15/0/2026');
   });
 
+  // The same text and caret result from Backspace after a slash, Delete before it, and deleting a
+  // selected slash; only the key says which digit (if any) the person meant. Delete used to be
+  // taken for Backspace and erased the digit on its LEFT, which was never touched.
+  test('Delete before a slash never takes the digit on its left', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    const dari = page.getByTestId('audit-dari');
+    const kursor = () => dari.evaluate((el: HTMLInputElement) => el.selectionStart);
+
+    await dari.fill('15/08/2026');
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(2, 2));
+    await page.keyboard.press('Delete');
+    await expect(dari, 'the 5 stays; the digit AFTER the slash goes').toHaveValue('15/8/2026');
+    expect(await kursor(), 'the caret has not moved').toBe(2);
+    await page.keyboard.press('Delete');
+    await expect(dari, 'pressed again it keeps going to the right').toHaveValue('15//2026');
+    await page.keyboard.press('Delete');
+    await expect(dari, 'nothing after the slash: it is stepped over, no digit is lost').toHaveValue('15//2026');
+    expect(await kursor()).toBe(3);
+
+    // Over the second slash.
+    await dari.fill('15/08/2026');
+    await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(5, 5));
+    await page.keyboard.press('Delete');
+    await expect(dari, 'the 8 stays').toHaveValue('15/08/026');
+
+    // A selected slash, deleted by either key, changes nothing.
+    for (const tecan of ['Backspace', 'Delete']) {
+      await dari.fill('15/08/2026');
+      await dari.evaluate((el: HTMLInputElement) => el.setSelectionRange(2, 3));
+      await page.keyboard.press(tecan);
+      await expect(dari, `selected slash + ${tecan}`).toHaveValue('15/08/2026');
+    }
+  });
+
   // An unfinished date reports "no date" to the page; Reset must clear the draft too, or the
   // field stays invalid and the browser blocks the next "Terapkan".
   test('Reset clears a half-typed date and the filter can be applied again', async ({ page }) => {

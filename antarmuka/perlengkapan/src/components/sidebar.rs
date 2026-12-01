@@ -100,13 +100,29 @@ fn dalam_modul(path: &str, items: &'static [navigation::NavItem]) -> bool {
         && belongs_to(path, modul)
 }
 
+/// Style of the collapsible body of a group. A collapsed group is clipped to zero height AND taken
+/// out of the layout tree (`visibility: hidden`, once the slide has finished): a clipped link is
+/// still focusable and still has a box, so Tab walked into links nobody could see and assistive
+/// technology read them out.
+fn gaya_isi_grup(terbuka: bool) -> &'static str {
+    if terbuka {
+        "overflow: hidden; max-height: 500px; visibility: visible; \
+         transition: max-height 0.25s ease, visibility 0s;"
+    } else {
+        "overflow: hidden; max-height: 0; visibility: hidden; \
+         transition: max-height 0.25s ease, visibility 0s linear 0.25s;"
+    }
+}
+
 #[component]
 fn NavLink(
     href: &'static str,
     icon: &'static str,
     label: &'static str,
     #[prop(default = false)] gold: bool,
-    /// Whether this entry is the page being shown. Drives the highlight.
+    /// Whether this entry is the page being shown, or the entry a page below it belongs to. Drives
+    /// the highlight and is exposed as `data-active` (the router's own `aria-current` only follows
+    /// an exact URL match, so a detail page that belongs to "Daftar" has none).
     #[prop(into, default = Signal::stored(false))]
     active: Signal<bool>,
 ) -> impl IntoView {
@@ -128,6 +144,7 @@ fn NavLink(
                 )
             }
             attr:class="hover:bg-white/[0.04] hover:text-white"
+            attr:data-active=move || active.get().to_string()
         >
             <span style=format!(
                 "color: {}; width: 18px; display: inline-flex; justify-content: center;",
@@ -196,12 +213,7 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
                     <AppIcon icon=CARET_RIGHT size=10 />
                 </span>
             </button>
-            <div style=move || {
-                format!(
-                    "overflow: hidden; transition: max-height 0.25s ease; max-height: {};",
-                    if is_open.get() { "500px" } else { "0" },
-                )
-            }>
+            <div style=move || gaya_isi_grup(is_open.get())>
                 <div style="padding-left: 14px; border-left: 1px solid rgba(255,255,255,0.05); margin-left: 27px;">
                     {group
                         .items
@@ -442,5 +454,13 @@ mod tests {
             Some("/perlengkapan/simpel/kebutuhan-bmn")
         );
         assert_eq!(active_item("/perlengkapan/simpel/dashboard", ITEMS), None);
+    }
+
+    #[test]
+    fn a_collapsed_group_is_hidden_from_focus_and_an_open_one_is_not() {
+        assert!(gaya_isi_grup(false).contains("visibility: hidden"));
+        assert!(gaya_isi_grup(false).contains("max-height: 0"));
+        assert!(gaya_isi_grup(true).contains("visibility: visible"));
+        assert!(!gaya_isi_grup(true).contains("visibility: hidden"));
     }
 }

@@ -626,6 +626,26 @@ impl PakaianDinasRepository {
         filter: &LaporanFilter,
         scope: &SatkerScope,
     ) -> AppResult<SnapshotDaftar> {
+        self.snapshot_laporan_daftar_dengan_jeda(pengajuan_id, filter, scope, || async {})
+            .await
+    }
+
+    /// [`snapshot_laporan_daftar`](Self::snapshot_laporan_daftar) with a seam for tests: `jeda`
+    /// runs after the blocks are read and before the rows are, which is exactly where an approval
+    /// from another session would land. A test that approves inside it proves the two reads still
+    /// agree; without the snapshot (read committed) they would not.
+    #[doc(hidden)]
+    pub async fn snapshot_laporan_daftar_dengan_jeda<F, Fut>(
+        &self,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+        jeda: F,
+    ) -> AppResult<SnapshotDaftar>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
         let mut client = self
             .pool
             .get()
@@ -641,6 +661,7 @@ impl PakaianDinasRepository {
         let cakupan = Self::get_laporan_cakupan_with(&tx, pengajuan_id, filter, scope).await?;
         let satker_names =
             Self::get_laporan_satker_names_with(&tx, pengajuan_id, filter, scope).await?;
+        jeda().await;
         let rows = Self::get_laporan_daftar_long_with(&tx, pengajuan_id, filter, scope).await?;
         tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
         Ok(SnapshotDaftar {
@@ -657,6 +678,23 @@ impl PakaianDinasRepository {
         filter: &LaporanFilter,
         scope: &SatkerScope,
     ) -> AppResult<SnapshotRekap> {
+        self.snapshot_laporan_rekap_dengan_jeda(pengajuan_id, filter, scope, || async {})
+            .await
+    }
+
+    /// The test seam of [`snapshot_laporan_rekap`](Self::snapshot_laporan_rekap), as for the Daftar.
+    #[doc(hidden)]
+    pub async fn snapshot_laporan_rekap_dengan_jeda<F, Fut>(
+        &self,
+        pengajuan_id: Uuid,
+        filter: &LaporanFilter,
+        scope: &SatkerScope,
+        jeda: F,
+    ) -> AppResult<SnapshotRekap>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
         let mut client = self
             .pool
             .get()
@@ -672,6 +710,7 @@ impl PakaianDinasRepository {
         let cakupan = Self::get_laporan_cakupan_with(&tx, pengajuan_id, filter, scope).await?;
         let satker_names =
             Self::get_laporan_satker_names_with(&tx, pengajuan_id, filter, scope).await?;
+        jeda().await;
         let rows = Self::get_laporan_rekap_long_with(&tx, pengajuan_id, filter, scope).await?;
         tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
         Ok(SnapshotRekap {

@@ -84,7 +84,9 @@ test.describe('Route coverage — operator reaches the core modules', () => {
 test.describe('Sidebar — the group of the current page is open, the current entry is marked', () => {
   test.use({ storageState: storageStatePath('operator_a') });
 
-  const aktif = (page: import('@playwright/test').Page) => page.locator('nav a[aria-current="page"]');
+  // `data-active` follows the highlight; the router's `aria-current` only exists on an exact URL
+  // match, so a detail page that belongs to "Daftar" has none.
+  const aktif = (page: import('@playwright/test').Page) => page.locator('nav a[data-active="true"]');
 
   test('a deep link to a Kebutuhan BMN detail page opens that group with Daftar marked', async ({ page }) => {
     // The page may say "not found" for this id; the sidebar is drawn around it either way, and that

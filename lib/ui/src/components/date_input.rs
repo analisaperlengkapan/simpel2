@@ -51,33 +51,96 @@ fn posisi_setelah_digit(masked: &str, n: usize) -> usize {
     masked.chars().count()
 }
 
-/// A slash deleted on its own (Backspace right after it): `15/08/2026` → `1508/2026`. Regrouping
-/// that would restore the slash and the caret rule would step across it again, so repeated
-/// Backspace never got past the separator. A person pressing Backspace there means the digit
-/// BEFORE it, so that digit goes and the slash stays: `1/08/2026`, caret after the `1`. `None`
-/// when the edit was anything else.
-fn hapus_pemisah(raw: &str, caret: usize, sebelumnya: &str) -> Option<(String, usize)> {
+/// How the last edit to the field was made, as the browser announces it BEFORE applying it
+/// (`beforeinput`: its `inputType`, and whether anything was selected). The text and caret after
+/// the edit cannot tell these apart: Backspace right after a slash, Delete right before it and
+/// deleting a selected slash all leave the same text with the caret in the same place, yet each
+/// means something different to the person pressing the key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Suntingan {
+    /// Typing, pasting, or anything not listed below.
+    #[default]
+    Lain,
+    /// Backspace with nothing selected.
+    HapusMundur,
+    /// Delete with nothing selected.
+    HapusMaju,
+    /// Something selected was deleted (Backspace, Delete or cut over a selection).
+    HapusPilihan,
+}
+
+impl Suntingan {
+    /// From `InputEvent.inputType` and whether the selection was non-empty before the edit.
+    pub fn dari_input(input_type: &str, ada_pilihan: bool) -> Self {
+        match (input_type, ada_pilihan) {
+            ("deleteContentBackward", false) => Self::HapusMundur,
+            ("deleteContentForward", false) => Self::HapusMaju,
+            (t, true) if t.starts_with("delete") => Self::HapusPilihan,
+            _ => Self::Lain,
+        }
+    }
+}
+
+/// A slash deleted on its own: `15/08/2026` → `1508/2026`. Regrouping that would restore the slash
+/// and the caret rule would step across it again, so what each key MEANS is decided here, from
+/// how the edit was made:
+///
+/// * Backspace right after the slash means the digit BEFORE it: that digit goes and the slash
+///   stays (`1/08/2026`, caret after the `1`), so repeated Backspace gets past the separator;
+/// * Delete right before the slash means the digit AFTER it (`15/8/2026`, caret where it was). It
+///   must never take the digit on its left, which the person did not touch;
+/// * a selected slash that is deleted changes nothing: the text stays and the caret steps over it.
+///
+/// `None` when the edit was anything else.
+fn hapus_pemisah(
+    raw: &str,
+    caret: usize,
+    sebelumnya: &str,
+    suntingan: Suntingan,
+) -> Option<(String, usize)> {
+    if suntingan == Suntingan::Lain {
+        return None;
+    }
     let r: Vec<char> = raw.chars().collect();
     let p: Vec<char> = sebelumnya.chars().collect();
     if p.len() != r.len() + 1 {
         return None;
     }
-    let k = r.iter().zip(&p).take_while(|(a, b)| a == b).count();
-    // Exactly one slash is gone, at k, and nothing else changed.
-    if p.get(k) != Some(&'/') || p[k + 1..] != r[k..] || caret != k {
+    // Exactly one slash is gone, and the caret sits where it was: both Backspace (caret moves back
+    // onto it) and Delete (caret stays) leave the caret at the slash's old index. Taken from the
+    // caret rather than from the first difference between the two texts, which cannot tell two
+    // slashes in a row apart (`15//2026`).
+    let k = caret;
+    if p.get(k) != Some(&'/') || r.len() < k || p[..k] != r[..k] || p[k + 1..] != r[k..] {
         return None;
     }
-    if k == 0 || !p[k - 1].is_ascii_digit() {
-        // Nothing sensible to delete before it: put the slash back and stay.
-        return Some((sebelumnya.to_string(), k + 1));
+    match suntingan {
+        Suntingan::HapusMundur => {
+            if k == 0 || !p[k - 1].is_ascii_digit() {
+                // Nothing sensible to delete before it: put the slash back and stay.
+                return Some((sebelumnya.to_string(), k + 1));
+            }
+            let mut baru = p;
+            baru.remove(k - 1);
+            Some((baru.into_iter().collect(), k - 1))
+        }
+        Suntingan::HapusMaju => {
+            if !p.get(k + 1).is_some_and(char::is_ascii_digit) {
+                // Nothing to delete after it: the slash is just stepped over.
+                return Some((sebelumnya.to_string(), k + 1));
+            }
+            let mut baru = p;
+            baru.remove(k + 1);
+            Some((baru.into_iter().collect(), k))
+        }
+        Suntingan::HapusPilihan => Some((sebelumnya.to_string(), k + 1)),
+        Suntingan::Lain => None,
     }
-    let mut baru = p;
-    baru.remove(k - 1);
-    Some((baru.into_iter().collect(), k - 1))
 }
 
-/// The text after an edit, and where the caret goes, given the field's raw text and the caret
-/// position (in characters) the browser reports after the edit.
+/// The text after an edit, and where the caret goes, given the field's raw text, the caret
+/// position (in characters) the browser reports after the edit, the text before it, and how the
+/// edit was made (see [`Suntingan`]).
 ///
 /// [`mask_dmy`] alone regroups ALL digits into 2/2/4, which is right for typing forwards or
 /// pasting `01122026` but wrong for editing the middle of a date: select `15` in `15/08/2026`,
@@ -89,8 +152,13 @@ fn hapus_pemisah(raw: &str, caret: usize, sebelumnya: &str) -> Option<(String, u
 ///   from the digits, as before;
 /// * the caret stays after the same digit it was after, and steps over a slash when the part
 ///   before it is complete, so typing on carries into the next part.
-pub fn mask_dmy_dengan_kursor(raw: &str, caret: usize, sebelumnya: &str) -> (String, usize) {
-    if let Some(hasil) = hapus_pemisah(raw, caret, sebelumnya) {
+pub fn mask_dmy_dengan_kursor(
+    raw: &str,
+    caret: usize,
+    sebelumnya: &str,
+    suntingan: Suntingan,
+) -> (String, usize) {
+    if let Some(hasil) = hapus_pemisah(raw, caret, sebelumnya, suntingan) {
         return hasil;
     }
     let sebelum = raw.chars().take(caret).filter(char::is_ascii_digit).count();
@@ -206,6 +274,8 @@ pub fn DateInput(
     let terakhir_dilihat = StoredValue::new(value.get_untracked());
     let terakhir_dilaporkan = StoredValue::new(value.get_untracked());
     let field = NodeRef::<leptos::html::Input>::new();
+    // How the next edit is being made, noted by `beforeinput` and used (once) by `input`.
+    let suntingan = StoredValue::new(Suntingan::Lain);
     let picker = NodeRef::<leptos::html::Input>::new();
 
     // The value changed from outside (an edit form filling in, a clear): show it.
@@ -265,13 +335,22 @@ pub fn DateInput(
         }
     });
 
+    let on_beforeinput = move |ev: web_sys::InputEvent| {
+        let ada_pilihan = field.get().is_some_and(|el| {
+            el.selection_start().ok().flatten() != el.selection_end().ok().flatten()
+        });
+        suntingan.set_value(Suntingan::dari_input(&ev.input_type(), ada_pilihan));
+    };
+
     let on_input = move |ev: leptos::ev::Event| {
+        let cara = suntingan.get_value();
+        suntingan.set_value(Suntingan::Lain);
         let raw = event_target_value(&ev);
         let kursor = field
             .get()
             .and_then(|el| el.selection_start().ok().flatten())
             .map_or(raw.chars().count(), |p| p as usize);
-        let (masked, pos) = mask_dmy_dengan_kursor(&raw, kursor, &text.get_untracked());
+        let (masked, pos) = mask_dmy_dengan_kursor(&raw, kursor, &text.get_untracked(), cara);
         // Write the masked text back to the field itself — when the mask leaves the text as it
         // was (a letter typed into a full field) the signal does not change and would not — and
         // put the caret back: assigning `value` moves it to the end, which is what made an edit in
@@ -329,6 +408,7 @@ pub fn DateInput(
                     )
                 }
                 prop:value=move || text.get()
+                on:beforeinput=on_beforeinput
                 on:input=on_input
                 on:blur=move |_| touched.set(true)
             />
@@ -385,47 +465,53 @@ mod tests {
     #[test]
     fn replacing_a_selected_day_keeps_the_month_and_year_where_they_are() {
         // Select `15` in `15/08/2026` and type `2`: the browser reports `2/08/2026`, caret 1.
-        let (t, k) = mask_dmy_dengan_kursor("2/08/2026", 1, "");
+        let (t, k) = mask_dmy_dengan_kursor("2/08/2026", 1, "", Suntingan::Lain);
         assert_eq!(
             t, "2/08/2026",
             "the parts stay as typed, not regrouped to 20/82/026"
         );
         assert_eq!(k, 1, "the caret stays inside the day");
         // The next digit completes the DAY, and the caret then carries over the slash.
-        let (t, k) = mask_dmy_dengan_kursor("20/08/2026", 2, "");
+        let (t, k) = mask_dmy_dengan_kursor("20/08/2026", 2, "", Suntingan::Lain);
         assert_eq!(t, "20/08/2026");
         assert_eq!(k, 3, "after the slash, ready for the month");
     }
 
     #[test]
     fn replacing_a_selected_month_or_year_works_the_same_way() {
-        let (t, k) = mask_dmy_dengan_kursor("15/1/2026", 4, "");
+        let (t, k) = mask_dmy_dengan_kursor("15/1/2026", 4, "", Suntingan::Lain);
         assert_eq!((t.as_str(), k), ("15/1/2026", 4));
-        let (t, k) = mask_dmy_dengan_kursor("15/10/2026", 5, "");
+        let (t, k) = mask_dmy_dengan_kursor("15/10/2026", 5, "", Suntingan::Lain);
         assert_eq!((t.as_str(), k), ("15/10/2026", 6));
-        let (t, k) = mask_dmy_dengan_kursor("15/08/2", 7, "");
+        let (t, k) = mask_dmy_dengan_kursor("15/08/2", 7, "", Suntingan::Lain);
         assert_eq!((t.as_str(), k), ("15/08/2", 7));
     }
 
     #[test]
     fn typing_forwards_and_pasting_still_regroup_from_the_digits() {
         assert_eq!(
-            mask_dmy_dengan_kursor("011", 3, ""),
+            mask_dmy_dengan_kursor("011", 3, "", Suntingan::Lain),
             ("01/1".to_string(), 4)
         );
         assert_eq!(
-            mask_dmy_dengan_kursor("01122026", 8, ""),
+            mask_dmy_dengan_kursor("01122026", 8, "", Suntingan::Lain),
             ("01/12/2026".to_string(), 10),
             "a pasted run of digits"
         );
-        assert_eq!(mask_dmy_dengan_kursor("", 0, ""), (String::new(), 0));
-        assert_eq!(mask_dmy_dengan_kursor("3", 1, ""), ("3".to_string(), 1));
+        assert_eq!(
+            mask_dmy_dengan_kursor("", 0, "", Suntingan::Lain),
+            (String::new(), 0)
+        );
+        assert_eq!(
+            mask_dmy_dengan_kursor("3", 1, "", Suntingan::Lain),
+            ("3".to_string(), 1)
+        );
     }
 
     #[test]
     fn deleting_a_slash_regroups_instead_of_losing_digits() {
         // `01/12/2026` with the first slash deleted arrives as `0112/2026`.
-        let (t, _) = mask_dmy_dengan_kursor("0112/2026", 2, "");
+        let (t, _) = mask_dmy_dengan_kursor("0112/2026", 2, "", Suntingan::Lain);
         assert_eq!(t, "01/12/2026");
     }
 
@@ -433,26 +519,98 @@ mod tests {
     fn backspace_after_a_slash_deletes_the_digit_before_it_and_keeps_the_separator() {
         // `15/08/2026`, caret after the first slash, Backspace: the browser reports `1508/2026`.
         assert_eq!(
-            mask_dmy_dengan_kursor("1508/2026", 2, "15/08/2026"),
+            mask_dmy_dengan_kursor("1508/2026", 2, "15/08/2026", Suntingan::HapusMundur),
             ("1/08/2026".to_string(), 1),
             "the 5 goes, the slash stays, the caret is after the 1"
         );
         // Over the second slash: `15/082026`, caret 5.
         assert_eq!(
-            mask_dmy_dengan_kursor("15/082026", 5, "15/08/2026"),
+            mask_dmy_dengan_kursor("15/082026", 5, "15/08/2026", Suntingan::HapusMundur),
             ("15/0/2026".to_string(), 4)
         );
         // Pressed again it keeps going (the next press is an ordinary digit deletion).
         assert_eq!(
-            mask_dmy_dengan_kursor("/08/2026", 0, "1/08/2026"),
+            mask_dmy_dengan_kursor("/08/2026", 0, "1/08/2026", Suntingan::HapusMundur),
             ("/08/2026".to_string(), 0)
+        );
+    }
+
+    #[test]
+    fn delete_before_a_slash_takes_the_digit_after_it_and_never_the_one_on_its_left() {
+        // `15/08/2026`, caret before the first slash, Delete: the browser reports `1508/2026`,
+        // caret 2. The 5 on its left was not touched; the 0 after the slash is what goes.
+        assert_eq!(
+            mask_dmy_dengan_kursor("1508/2026", 2, "15/08/2026", Suntingan::HapusMaju),
+            ("15/8/2026".to_string(), 2)
+        );
+        // Over the second slash: `15/082026`, caret 5.
+        assert_eq!(
+            mask_dmy_dengan_kursor("15/082026", 5, "15/08/2026", Suntingan::HapusMaju),
+            ("15/08/026".to_string(), 5)
+        );
+        // Nothing after the slash to delete: it is stepped over, nothing is lost.
+        assert_eq!(
+            mask_dmy_dengan_kursor("15/2026", 2, "15//2026", Suntingan::HapusMaju),
+            ("15//2026".to_string(), 3)
+        );
+    }
+
+    #[test]
+    fn the_same_text_and_caret_mean_different_things_for_each_key() {
+        let (raw, caret, sebelumnya) = ("1508/2026", 2, "15/08/2026");
+        let hasil = |s| mask_dmy_dengan_kursor(raw, caret, sebelumnya, s).0;
+        assert_eq!(hasil(Suntingan::HapusMundur), "1/08/2026");
+        assert_eq!(hasil(Suntingan::HapusMaju), "15/8/2026");
+        assert_eq!(
+            hasil(Suntingan::HapusPilihan),
+            "15/08/2026",
+            "a selected slash that is deleted changes nothing"
+        );
+    }
+
+    #[test]
+    fn the_kind_of_edit_comes_from_the_input_type_and_the_selection() {
+        assert_eq!(
+            Suntingan::dari_input("deleteContentBackward", false),
+            Suntingan::HapusMundur
+        );
+        assert_eq!(
+            Suntingan::dari_input("deleteContentForward", false),
+            Suntingan::HapusMaju
+        );
+        // Backspace and Delete over a selection, and cut, are all "a selection was deleted".
+        for t in [
+            "deleteContentBackward",
+            "deleteContentForward",
+            "deleteByCut",
+        ] {
+            assert_eq!(
+                Suntingan::dari_input(t, true),
+                Suntingan::HapusPilihan,
+                "{t}"
+            );
+        }
+        assert_eq!(Suntingan::dari_input("insertText", false), Suntingan::Lain);
+        assert_eq!(
+            Suntingan::dari_input("insertFromPaste", true),
+            Suntingan::Lain
+        );
+        assert_eq!(Suntingan::dari_input("deleteByCut", false), Suntingan::Lain);
+    }
+
+    #[test]
+    fn without_a_delete_the_separator_rule_does_not_apply() {
+        // The same text, but typed/pasted: regrouped from the digits like any other edit.
+        assert_eq!(
+            mask_dmy_dengan_kursor("1508/2026", 2, "15/08/2026", Suntingan::Lain).0,
+            "15/08/2026"
         );
     }
 
     #[test]
     fn a_slash_with_nothing_before_it_to_delete_is_simply_kept() {
         assert_eq!(
-            mask_dmy_dengan_kursor("08/2026", 0, "/08/2026"),
+            mask_dmy_dengan_kursor("08/2026", 0, "/08/2026", Suntingan::HapusMundur),
             ("/08/2026".to_string(), 1)
         );
     }
@@ -461,12 +619,12 @@ mod tests {
     fn an_ordinary_deletion_or_insertion_is_not_mistaken_for_a_separator_edit() {
         // A digit deleted (the slash is still there).
         assert_eq!(
-            mask_dmy_dengan_kursor("1/08/2026", 1, "15/08/2026").0,
+            mask_dmy_dengan_kursor("1/08/2026", 1, "15/08/2026", Suntingan::Lain).0,
             "1/08/2026"
         );
         // A digit and a slash both gone is not "exactly one slash".
         assert_eq!(
-            mask_dmy_dengan_kursor("108/2026", 1, "15/08/2026").0,
+            mask_dmy_dengan_kursor("108/2026", 1, "15/08/2026", Suntingan::Lain).0,
             "10/82/026",
             "regrouped from the digits, as for any paste"
         );
@@ -474,7 +632,7 @@ mod tests {
 
     #[test]
     fn a_letter_typed_into_the_middle_is_dropped_and_the_caret_stays_put() {
-        let (t, k) = mask_dmy_dengan_kursor("15/a08/2026", 4, "");
+        let (t, k) = mask_dmy_dengan_kursor("15/a08/2026", 4, "", Suntingan::Lain);
         assert_eq!(t, "15/08/2026");
         assert_eq!(
             k, 3,
