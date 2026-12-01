@@ -74,6 +74,25 @@ impl PakaianDinasRepository {
         }))
     }
 
+    /// Checksum gambar `pemilik` tanpa isinya, atau `None` bila belum dipasang: menjawab
+    /// `If-None-Match` tanpa membaca bytea sampai 1 MiB dari basis data.
+    pub async fn get_gambar_checksum(&self, pemilik: PemilikGambar) -> AppResult<Option<String>> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let sql = format!(
+            "SELECT checksum FROM perlengkapan.pakaian_dinas_gambar WHERE {} = $1",
+            pemilik.kolom()
+        );
+        let row = client
+            .query_opt(&sql, &[&pemilik.id()])
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        Ok(row.map(|r| r.get("checksum")))
+    }
+
     /// Pasang atau ganti gambar `pemilik`. NotFound bila pemiliknya tak ada (jenis atau spesifikasi
     /// yang sudah dihapus), bukan galat kunci asing mentah.
     pub async fn simpan_gambar(

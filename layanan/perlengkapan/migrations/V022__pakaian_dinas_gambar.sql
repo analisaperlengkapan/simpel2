@@ -6,7 +6,7 @@
 -- memasangkan gambarnya.
 --
 -- Disimpan di basis data (bytea), bukan berkas di disk: gambar referensi kecil (dibatasi 1 MiB,
--- PNG/JPEG/WebP), jumlahnya puluhan, dan ikut tercakup cadangan dan pemulihan basis data tanpa
+-- PNG/JPEG), jumlahnya puluhan, dan ikut tercakup cadangan dan pemulihan basis data tanpa
 -- volume tambahan. Tabel `ms_spesifikasi_pakaian_dinas_foto` lama (path berkas, tak pernah
 -- ditulis atau dibaca aplikasi) dibiarkan: tidak disentuh, tidak dipakai.
 --
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS perlengkapan.pakaian_dinas_gambar (
     CONSTRAINT pakaian_dinas_gambar_satu_pemilik
         CHECK (((jenis_id IS NOT NULL)::int + (spesifikasi_id IS NOT NULL)::int) = 1),
     CONSTRAINT pakaian_dinas_gambar_tipe
-        CHECK (content_type IN ('image/png', 'image/jpeg', 'image/webp')),
+        CHECK (content_type IN ('image/png', 'image/jpeg')),
     CONSTRAINT pakaian_dinas_gambar_ukuran
         CHECK (ukuran_byte > 0 AND ukuran_byte <= 1048576)
 );

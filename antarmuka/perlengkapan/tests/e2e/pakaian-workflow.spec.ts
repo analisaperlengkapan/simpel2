@@ -19,6 +19,7 @@
  */
 import { readFileSync } from "node:fs";
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import * as zlib from "zlib";
 import { tokenFor, storageStatePath, PERLENGKAPAN_API_URL } from "./helpers/real-auth";
 import { reachable } from "./helpers/page-load";
 
@@ -1928,15 +1929,44 @@ test.describe("Referensi Ukuran — the descriptions reach whoever fills in the 
 });
 
 // ── Gambar referensi pakaian dinas (V022) ────────────────────────────────────────────────────
-// A 1x1 PNG (valid, so the browser really decodes it) and a different one for "replace".
-const PNG_A = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
-  "base64",
-);
-const PNG_B = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/uFYzjQAAAABJRU5ErkJggg==",
-  "base64",
-);
+// Two real PNGs (every chunk checksum correct, so any decoder — the browser's and the server's —
+// accepts them) in different colours, for "install" and "replace". Built here rather than pasted
+// as base64: a pasted blob with one wrong checksum is rejected before the test reaches what it
+// tests.
+function crc32(buf: Buffer): number {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+function pngBerwarna(w: number, h: number, rgb: [number, number, number]): Buffer {
+  const potong = (tipe: string, isi: Buffer) => {
+    const panjang = Buffer.alloc(4);
+    panjang.writeUInt32BE(isi.length);
+    const badan = Buffer.concat([Buffer.from(tipe), isi]);
+    const cek = Buffer.alloc(4);
+    cek.writeUInt32BE(crc32(badan));
+    return Buffer.concat([panjang, badan, cek]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const baris = Buffer.alloc(w * 3 + 1); // filter byte 0, then pixels
+  for (let x = 0; x < w; x++) rgb.forEach((v, i) => (baris[1 + x * 3 + i] = v));
+  const mentah = Buffer.concat(Array.from({ length: h }, () => baris));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    potong("IHDR", ihdr),
+    potong("IDAT", zlib.deflateSync(mentah)),
+    potong("IEND", Buffer.alloc(0)),
+  ]);
+}
+const PNG_A = pngBerwarna(32, 32, [60, 120, 90]);
+const PNG_B = pngBerwarna(32, 32, [200, 120, 40]);
 
 async function gambarBerukuran(img: import("@playwright/test").Locator): Promise<number> {
   return img.evaluate((el: HTMLImageElement) => el.naturalWidth);
@@ -1981,7 +2011,7 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
         mimeType: "image/svg+xml",
         buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"),
       });
-      await expect(baris.getByTestId("gambar-galat")).toContainText("PNG, JPEG, atau WebP");
+      await expect(baris.getByTestId("gambar-galat")).toContainText("PNG atau JPEG");
       expect((await request.get(jalan, { headers: auth })).headers()["etag"], "unchanged").toBe(etagA);
       // Ekstensi benar tetapi isi bukan gambar: server yang menolak, dan pesannya sampai ke layar.
       await baris.getByTestId("gambar-berkas").setInputFiles({
@@ -1989,7 +2019,17 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
         mimeType: "image/png",
         buffer: Buffer.from("ini bukan gambar sama sekali"),
       });
-      await expect(baris.getByTestId("gambar-galat")).toContainText("tidak dikenal", { timeout: 15000 });
+      await expect(baris.getByTestId("gambar-galat")).toContainText("tidak sesuai dengan ekstensi", { timeout: 15000 });
+      // Tanda tangan PNG utuh tetapi isinya terpotong: tak boleh menimpa gambar yang berfungsi.
+      await baris.getByTestId("gambar-berkas").setInputFiles({
+        name: "terpotong.png",
+        mimeType: "image/png",
+        buffer: PNG_B.subarray(0, Math.floor(PNG_B.length / 2)),
+      });
+      await expect(baris.getByTestId("gambar-galat")).toContainText("rusak atau terpotong", { timeout: 15000 });
+      const sesudahGagal = await request.get(jalan, { headers: auth });
+      expect(sesudahGagal.headers()["etag"], "the working picture is untouched").toBe(etagA);
+      expect(Buffer.from(await sesudahGagal.body()).equals(PNG_A)).toBe(true);
 
       // Ganti.
       await baris.getByTestId("gambar-berkas").setInputFiles({ name: "baru.png", mimeType: "image/png", buffer: PNG_B });

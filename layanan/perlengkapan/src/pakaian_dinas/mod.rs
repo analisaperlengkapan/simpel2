@@ -21,6 +21,7 @@ pub mod services;
 pub mod validasi_ukuran;
 pub mod xlsx_export;
 
+pub use gambar::handlers::*;
 pub use handlers::*;
 pub use repository::*;
 pub use services::*;

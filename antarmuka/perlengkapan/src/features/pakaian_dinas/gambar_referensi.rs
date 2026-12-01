@@ -6,15 +6,18 @@
 //! `fetch`, dijadikan URL blob, dan baru dipasang ke `<img>`. Daftar referensi membawa
 //! `gambar_versi` (kosong = tak ada gambar), jadi tak ada permintaan sia-sia untuk yang tak punya
 //! dan URL blob berganti sendiri saat gambar diganti.
+//!
+//! URL blob menahan byte gambarnya di memori sampai dilepas, jadi ia dimiliki oleh [`UrlBlob`]:
+//! begitu cache menyingkirkan entrinya dan tak ada lagi yang memegangnya, URL itu dilepas.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos_fetch::QueryClient;
+use leptos_fetch::{QueryClient, QueryOptions, QueryScopeLocal};
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::{IMAGE, TRASH, UPLOAD_SIMPLE};
 
+use super::api::{fetch_gambar, hapus_gambar, unggah_gambar};
 use crate::api::AppError;
-use crate::features::pakaian_dinas::api::{fetch_gambar, hapus_gambar, unggah_gambar};
 
 /// Siapa pemilik sebuah gambar; menentukan segmen URL-nya.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -40,7 +43,7 @@ const MAKS_BYTE: f64 = 1024.0 * 1024.0;
 /// Server memeriksa ISI berkas; ini hanya pemeriksaan ramah di depan, dari nama dan ukuran.
 pub fn tolak_gambar(nama: &str, ukuran_byte: f64) -> Option<String> {
     let nama = nama.to_lowercase();
-    if ![".png", ".jpg", ".jpeg", ".webp"]
+    if ![".png", ".jpg", ".jpeg"]
         .iter()
         .any(|akhiran| nama.ends_with(akhiran))
     {
@@ -66,15 +69,45 @@ fn jenis_isi(byte: &[u8]) -> &'static str {
         "image/png"
     } else if byte.starts_with(&[0xFF, 0xD8, 0xFF]) {
         "image/jpeg"
-    } else if byte.len() >= 12 && &byte[0..4] == b"RIFF" && &byte[8..12] == b"WEBP" {
-        "image/webp"
     } else {
         "application/octet-stream"
     }
 }
 
+/// URL blob sebuah gambar, dan pemiliknya. Pembuatan `URL.createObjectURL` menahan byte gambar di
+/// memori sampai `revokeObjectURL` dipanggil (atau halaman ditutup), dan cache menyimpan nilai
+/// sebagai teks tanpa pemilik yang tahu kapan harus melepasnya: gambar yang diganti atau entri
+/// yang disingkirkan meninggalkan blob lamanya sampai halaman ditutup. Kini URL-nya dibungkus
+/// di sini dan DILEPAS ketika pemegang terakhirnya (entri cache dan komponen yang menampilkannya)
+/// sudah dilepas.
+#[derive(Clone, Debug)]
+pub struct UrlBlob(std::sync::Arc<IsiUrlBlob>);
+
+#[derive(Debug)]
+struct IsiUrlBlob(String);
+
+impl UrlBlob {
+    pub fn url(&self) -> &str {
+        &(self.0).0
+    }
+}
+
+impl Drop for IsiUrlBlob {
+    fn drop(&mut self) {
+        lepas_url(&self.0);
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
-fn url_blob(byte: &[u8]) -> Result<String, AppError> {
+fn lepas_url(url: &str) {
+    let _ = web_sys::Url::revoke_object_url(url);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn lepas_url(_url: &str) {}
+
+#[cfg(target_arch = "wasm32")]
+fn url_blob(byte: &[u8]) -> Result<UrlBlob, AppError> {
     use web_sys::{Blob, BlobPropertyBag, Url};
 
     let array = js_sys::Uint8Array::from(byte);
@@ -85,11 +118,12 @@ fn url_blob(byte: &[u8]) -> Result<String, AppError> {
     let blob = Blob::new_with_u8_array_sequence_and_options(&bagian, &opsi)
         .map_err(|_| AppError::Network("Gambar tidak dapat dibuka".to_string()))?;
     Url::create_object_url_with_blob(&blob)
+        .map(|url| UrlBlob(std::sync::Arc::new(IsiUrlBlob(url))))
         .map_err(|_| AppError::Network("Gambar tidak dapat dibuka".to_string()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn url_blob(byte: &[u8]) -> Result<String, AppError> {
+fn url_blob(byte: &[u8]) -> Result<UrlBlob, AppError> {
     let _ = jenis_isi(byte);
     Err(AppError::Network(
         "Gambar hanya dapat dibuka di peramban".to_string(),
@@ -98,11 +132,16 @@ fn url_blob(byte: &[u8]) -> Result<String, AppError> {
 
 /// leptos-fetch: kuncinya memuat `versi`, jadi gambar yang diganti diambil ulang dan yang sama
 /// dipakai bersama oleh semua tempat yang menampilkannya (satu permintaan per gambar).
-async fn query_gambar(kunci: (PemilikGambar, String, String)) -> Result<String, AppError> {
+async fn query_gambar(kunci: (PemilikGambar, String, String)) -> Result<UrlBlob, AppError> {
     let (pemilik, id, _versi) = kunci;
     let byte = fetch_gambar(pemilik.segmen(), &id).await?;
     url_blob(&byte)
 }
+
+/// Berapa lama sebuah gambar yang sudah diambil dianggap segar dan disimpan tanpa pengamat. Isi di
+/// bawah satu kunci tak pernah berubah (versinya bagian dari kunci), jadi tak perlu diambil ulang
+/// tiap tampil; yang lama disingkirkan, dan URL blob-nya dilepas, setelah jeda ini.
+const UMUR_CACHE: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Gambar referensi, atau kotak kosong bila belum ada (`versi` kosong). Mengeklik gambar
 /// membukanya utuh di tab baru.
@@ -135,7 +174,12 @@ pub fn GambarReferensi(
     };
     let client: QueryClient = expect_context();
     let kunci = (pemilik, id, versi);
-    let hasil = client.local_resource(query_gambar, move || kunci.clone());
+    let lingkup = QueryScopeLocal::new(query_gambar).with_options(
+        QueryOptions::new()
+            .with_stale_time(UMUR_CACHE)
+            .with_gc_time(UMUR_CACHE),
+    );
+    let hasil = client.local_resource(lingkup, move || kunci.clone());
     view! {
         <span class=kotak.clone()>
             {move || match hasil.get() {
@@ -143,8 +187,9 @@ pub fn GambarReferensi(
                     view! { <span class="block h-full w-full animate-pulse bg-white/[0.04]"></span> }
                         .into_any()
                 }
-                Some(Ok(url)) => {
-                    let (tautan, sumber, alt) = (url.clone(), url, alt.clone());
+                Some(Ok(blob)) => {
+                    let sumber = blob.url().to_string();
+                    let (tautan, alt) = (sumber.clone(), alt.clone());
                     view! {
                         <a href=tautan target="_blank" rel="noopener" title="Buka gambar utuh">
                             <img
@@ -291,7 +336,7 @@ pub fn PengelolaGambar(
                     data-testid="gambar-berkas"
                     class="hidden"
                     tabindex="-1"
-                    accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+                    accept="image/png,image/jpeg,.png,.jpg,.jpeg"
                     on:change=pilih
                 />
             </div>
@@ -309,11 +354,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_png_jpeg_and_webp_by_name_are_offered_to_the_server() {
-        for baik in ["a.png", "A.PNG", "foto.jpg", "foto.JPEG", "x.webp"] {
+    fn only_png_and_jpeg_by_name_are_offered_to_the_server() {
+        for baik in ["a.png", "A.PNG", "foto.jpg", "foto.JPEG"] {
             assert_eq!(tolak_gambar(baik, 1000.0), None, "{baik}");
         }
-        for buruk in ["a.svg", "a.gif", "a.pdf", "a", "a.png.exe", "a.html"] {
+        for buruk in [
+            "a.svg",
+            "a.gif",
+            "a.webp",
+            "a.pdf",
+            "a",
+            "a.png.exe",
+            "a.html",
+        ] {
             assert!(tolak_gambar(buruk, 1000.0).is_some(), "{buruk}");
         }
     }
@@ -337,7 +390,10 @@ mod tests {
     fn the_blob_type_comes_from_the_content() {
         assert_eq!(jenis_isi(&[0x89, b'P', b'N', b'G', 0, 0]), "image/png");
         assert_eq!(jenis_isi(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
-        assert_eq!(jenis_isi(b"RIFF\0\0\0\0WEBPVP8 "), "image/webp");
+        assert_eq!(
+            jenis_isi(b"RIFF\0\0\0\0WEBPVP8 "),
+            "application/octet-stream"
+        );
         assert_eq!(jenis_isi(b"<svg>"), "application/octet-stream");
     }
 

@@ -4789,6 +4789,7 @@ dependencies = [
  "http",
  "http-body",
  "http-body-util",
+ "image",
  "jsonwebtoken",
  "layanan-integrasi",
  "lettre",

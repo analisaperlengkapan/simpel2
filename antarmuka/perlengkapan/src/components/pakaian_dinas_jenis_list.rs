@@ -6,9 +6,11 @@ use crate::api::{
     AppError, CreateJenisPakaianDinasRequest, JenisPakaianDinas, PaginatedResponse,
     create_jenis_pakaian_dinas, delete_jenis_pakaian_dinas, fetch_jenis_pakaian_dinas,
 };
-use crate::components::gambar_referensi::{GambarReferensi, PemilikGambar, PengelolaGambar};
 use crate::components::layout::{
     ActionError, EmptyState, ErrorState, FormField, LoadingState, PageLayout, SectionCard,
+};
+use crate::features::pakaian_dinas::gambar_referensi::{
+    GambarReferensi, PemilikGambar, PengelolaGambar,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;

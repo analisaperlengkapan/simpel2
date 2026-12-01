@@ -1,8 +1,9 @@
 //! Gambar referensi pakaian dinas (V022): satu per jenis pakaian dan satu per spesifikasi.
 //!
-//! Dibaca semua peran, dipasang dan dihapus admin dan validator pusat. Berkas diperiksa dari ISInya
-//! (bukan nama atau Content-Type klien), dibatasi 1 MiB, dan hanya PNG/JPEG/WebP yang diterima: SVG
-//! dan dokumen lain ditolak karena disajikan dari asal yang sama dengan aplikasi.
+//! Dibaca semua peran, dipasang dan dihapus admin dan validator pusat. Berkas diperiksa dengan
+//! kebijakan unggah server (ekstensi dalam daftar putih dan cocok dengan isinya), dibatasi 1 MiB dan
+//! 4000 piksel per sisi, dan HARUS bisa didekode: hanya PNG/JPEG yang diterima, dan berkas
+//! terpotong tak boleh menimpa gambar yang sedang berfungsi.
 
 use super::pakaian_dinas_pengisian_test::{OPERATOR, PUSAT, SATKER_A, delete, get, headers, post};
 use crate::common::{setup_test_app, teardown_test_db};
@@ -12,17 +13,22 @@ use serde_json::{Value, json};
 const ADMIN: &str = "00000000-0000-0000-0000-000000000003";
 const BATAS: &str = "----simpelGambarBatas7MA4YWxkTrZu0gW";
 
-/// PNG minimal: tanda tangan + isi acak yang berbeda per `isi` (checksum berbeda).
+/// PNG sungguhan (dapat didekode); `isi` mengubah pikselnya sehingga checksum-nya berbeda.
 fn png(isi: u8) -> Vec<u8> {
-    let mut v = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-    v.extend(std::iter::repeat_n(isi, 64));
-    v
+    kodekan(image::ImageFormat::Png, 24, 16, isi)
 }
 
 fn jpeg() -> Vec<u8> {
-    let mut v = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'];
-    v.extend(std::iter::repeat_n(7u8, 64));
-    v
+    kodekan(image::ImageFormat::Jpeg, 24, 16, 7)
+}
+
+fn kodekan(format: image::ImageFormat, lebar: u32, tinggi: u32, isi: u8) -> Vec<u8> {
+    let gambar = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(lebar, tinggi, |x, y| {
+        image::Rgb([(x * 9) as u8 ^ isi, (y * 11) as u8, isi.wrapping_mul(31)])
+    }));
+    let mut keluar = std::io::Cursor::new(Vec::new());
+    gambar.write_to(&mut keluar, format).unwrap();
+    keluar.into_inner()
 }
 
 /// PUT multipart dengan bidang `file`. Dirakit tangan: tak ada pustaka multipart di sisi klien tes.
@@ -260,19 +266,39 @@ async fn berkas_yang_bukan_gambar_raster_ditolak_apa_pun_namanya_dan_tak_ada_yan
         (
             "x.png",
             b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".to_vec(),
-            "tidak dikenal",
+            "tidak sesuai dengan ekstensi",
+        ),
+        (
+            "x.svg",
+            b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec(),
+            "tidak diizinkan",
         ),
         (
             "x.png",
             b"<html><script>alert(1)</script></html>".to_vec(),
-            "tidak dikenal",
+            "tidak sesuai dengan ekstensi",
         ),
-        ("x.png", b"GIF89a\x01\x00\x01\x00".to_vec(), "tidak dikenal"),
+        (
+            "x.png",
+            b"GIF89a\x01\x00\x01\x00".to_vec(),
+            "tidak sesuai dengan ekstensi",
+        ),
         (
             "x.png",
             b"MZ\x90\x00\x03 bukan gambar".to_vec(),
-            "tidak dikenal",
+            "tidak sesuai dengan ekstensi",
         ),
+        // Ekstensi harus cocok dengan isinya, ke dua arah.
+        ("x.jpg", png(1), "tidak sesuai dengan ekstensi"),
+        ("x.png", jpeg(), "tidak sesuai dengan ekstensi"),
+        // WebP tak termasuk daftar putih ekstensi gambar.
+        (
+            "x.webp",
+            b"RIFF\0\0\0\0WEBPVP8 ".to_vec(),
+            "tidak diizinkan",
+        ),
+        ("tanpa-ekstensi", png(1), "tidak memiliki ekstensi"),
+        ("x.pdf", b"%PDF-1.4 isi".to_vec(), "PNG atau JPEG"),
         ("x.png", Vec::new(), "kosong"),
         ("besar.png", besar, "1 MB"),
     ] {
@@ -378,6 +404,107 @@ async fn menghapus_jenis_ikut_menghapus_gambarnya() {
         0,
         "gambar ikut terhapus (ON DELETE CASCADE)"
     );
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn gambar_terpotong_atau_rusak_tak_menimpa_gambar_yang_berfungsi() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let id = jenis_pertama(&server).await;
+    let jalan = format!("/pakaian-dinas/jenis/{id}/gambar");
+
+    let asli = png(1);
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "asli.png",
+        &asli,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    let versi = versi_jenis(&server, &id).await;
+    let etag = get(&server, &jalan, "operator_satker", OPERATOR, SATKER_A)
+        .await
+        .header("etag")
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    // Tanda tangan utuh, isi terpotong; tanda tangan saja; sisa yang dirusak.
+    let mut separuh = png(2);
+    separuh.truncate(separuh.len() / 2);
+    let mut rusak = png(3);
+    let n = rusak.len();
+    for b in &mut rusak[n / 2..] {
+        *b = 0xAB;
+    }
+    let mut jpeg_semu = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'];
+    jpeg_semu.extend(std::iter::repeat_n(7u8, 64));
+    for (nama, isi) in [
+        ("separuh.png", separuh),
+        (
+            "tanda.png",
+            vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A],
+        ),
+        ("rusak.png", rusak),
+        ("semu.jpg", jpeg_semu),
+    ] {
+        let r = unggah(
+            &server,
+            &jalan,
+            "validator_pusat",
+            PUSAT,
+            nama,
+            &isi,
+            "file",
+        )
+        .await;
+        assert_eq!(r.status_code(), 400, "{nama}: {}", r.text());
+        assert!(
+            r.text().contains("rusak atau terpotong"),
+            "{nama}: {}",
+            r.text()
+        );
+    }
+
+    // Gambar lama, versinya, dan ETag-nya tak tersentuh; isinya masih persis yang asli.
+    assert_eq!(versi_jenis(&server, &id).await, versi);
+    let r = get(&server, &jalan, "operator_satker", OPERATOR, SATKER_A).await;
+    assert_eq!(r.status_code(), 200);
+    assert_eq!(r.header("etag").to_str().unwrap(), etag);
+    assert_eq!(r.as_bytes().to_vec(), asli, "yang asli masih utuh");
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn gambar_bom_dimensi_ditolak_walau_kecil_dalam_byte() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let id = jenis_pertama(&server).await;
+    let jalan = format!("/pakaian-dinas/jenis/{id}/gambar");
+
+    // 6000 x 8 piksel: puluhan KB, tetapi melampaui 4000 piksel per sisi.
+    let bom = kodekan(image::ImageFormat::Png, 6000, 8, 1);
+    assert!(bom.len() < 1024 * 1024);
+    let r = unggah(
+        &server,
+        &jalan,
+        "validator_pusat",
+        PUSAT,
+        "bom.png",
+        &bom,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 400, "{}", r.text());
+    assert!(r.text().contains("Dimensi gambar"), "{}", r.text());
+    assert_eq!(versi_jenis(&server, &id).await, None);
 
     teardown_test_db(&db_name).await;
 }

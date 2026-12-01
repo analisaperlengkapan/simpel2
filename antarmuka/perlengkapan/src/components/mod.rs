@@ -4,7 +4,6 @@ pub mod analisis_list;
 pub mod app_chrome;
 pub mod batch_operations_toolbar;
 pub mod faq;
-pub mod gambar_referensi;
 pub mod guards;
 pub mod helpdesk;
 pub mod kebutuhan_bmn_detail;
