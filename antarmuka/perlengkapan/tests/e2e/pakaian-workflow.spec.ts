@@ -1813,8 +1813,97 @@ test.describe("Referensi Ukuran — validator pusat may change it too, and descr
         headers: { Authorization: `Bearer ${operator}` },
       });
       expect((await dibaca.json()).data[0].deskripsi).toBe("lingkar 56-57 cm");
+
+      // Deleting is also theirs, and through the page: the size first (two clicks: the first asks
+      // "Yakin?"), then the now-empty group. Cleanup below runs as admin only if this did not.
+      await page.getByTestId("hapus-56").click();
+      await page.getByTestId("hapus-56").click();
+      await expect(page.locator('[data-testid="ukuran-baris"][data-ukuran="56"]')).toHaveCount(0, {
+        timeout: 15000,
+      });
+      await page.getByTestId("hapus-grup").click();
+      await page.getByTestId("hapus-grup").click();
+      await expect(page.getByTestId("referensi-sukses")).toContainText("Grup dihapus", {
+        timeout: 15000,
+      });
+      await expect(page.getByTestId(`grup-${kode}`)).toHaveCount(0);
+      const sisa = await request.get(GRUP_API, { headers: { Authorization: `Bearer ${operator}` } });
+      const kodeGrup = ((await sisa.json()).data as Array<{ kode: string }>).map((g) => g.kode);
+      expect(kodeGrup, "the server no longer has it").not.toContain(kode);
     } finally {
       await bersihkanGrup(request, kode);
+    }
+  });
+});
+
+test.describe("Referensi Ukuran — the descriptions reach whoever fills in the sizes", () => {
+  test.use({ storageState: storageStatePath("operator_a") });
+
+  test("group guidance and a size's meaning show in the fill-in dialog; the submitted size is unchanged", async ({
+    page,
+    request,
+  }) => {
+    const pusat = await tokenFor(request, "validator_pusat");
+    const authPusat = { Authorization: `Bearer ${pusat}` };
+    const { pengajuanId } = await kampanyeBaru(request);
+    await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+
+    // The first column that is a list (not free text) tells which group and which size to describe.
+    const operator = await tokenFor(request, "operator_a");
+    const roster = await request.get(`${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai`, {
+      headers: { Authorization: `Bearer ${operator}` },
+    });
+    const kolom = ((await roster.json()).data.pakaian as Array<{ spesifikasi_ukuran_group: string }>)[0];
+    const kode = kolom.spesifikasi_ukuran_group.toUpperCase();
+    const semuaGrup = (await (await request.get(GRUP_API, { headers: authPusat })).json()).data as Array<{
+      kode: string;
+      nama: string;
+      urutan: number;
+      is_active: boolean;
+      tipe: string;
+      deskripsi: string | null;
+    }>;
+    const grup = semuaGrup.find((g) => g.kode === kode)!;
+    test.skip(grup.tipe === "TEKS", "the first column of this campaign is free text: no sizes to describe");
+    const ukuran = (await (await request.get(`${PD_API}/ukuran?group=${kode}`, { headers: authPusat })).json())
+      .data as Array<{ ukuran: string; deskripsi: string | null }>;
+    const awalUkuran = ukuran[0];
+
+    try {
+      let r = await request.put(`${GRUP_API}/${kode}`, {
+        headers: authPusat,
+        data: { nama: grup.nama, urutan: grup.urutan, is_active: grup.is_active, deskripsi: "Ukur pada bagian yang terlebar" },
+      });
+      expect(r.ok(), await r.text()).toBeTruthy();
+      r = await request.put(`${PD_API}/ukuran/${kode}/${encodeURIComponent(awalUkuran.ukuran)}/deskripsi`, {
+        headers: authPusat,
+        data: { deskripsi: "lingkar 98-102 cm" },
+      });
+      expect(r.ok(), await r.text()).toBeTruthy();
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+      await page.getByRole("button", { name: /^(Isi|Ubah) ukuran /i }).first().click();
+      const dialog = page.getByTestId("dialog-ukuran");
+      await expect(dialog.getByTestId("ukuran-petunjuk-grup").first()).toHaveText("Ukur pada bagian yang terlebar");
+
+      const pilihan = dialog.locator("select").first();
+      await pilihan.selectOption(awalUkuran.ukuran);
+      await expect(dialog.getByTestId("ukuran-petunjuk-ukuran").first()).toHaveText("lingkar 98-102 cm");
+      // The hint is not part of the value: what is submitted is the size's label.
+      await expect(pilihan).toHaveValue(awalUkuran.ukuran);
+    } finally {
+      await request.put(`${GRUP_API}/${kode}`, {
+        headers: authPusat,
+        data: { nama: grup.nama, urutan: grup.urutan, is_active: grup.is_active, deskripsi: grup.deskripsi },
+      });
+      await request.put(`${PD_API}/ukuran/${kode}/${encodeURIComponent(awalUkuran.ukuran)}/deskripsi`, {
+        headers: authPusat,
+        data: { deskripsi: awalUkuran.deskripsi },
+      });
     }
   });
 });

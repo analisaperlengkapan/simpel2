@@ -257,9 +257,28 @@ pub struct UpdateUkuranGrupRequest {
     pub urutan: Option<i32>,
     #[serde(default = "default_true")]
     pub is_active: bool,
-    /// Kosong/dihilangkan = hapus keterangan.
-    #[validate(length(max = 500, message = "Deskripsi maksimal 500 karakter"))]
-    pub deskripsi: Option<String>,
+    /// Keterangan grup, tiga keadaan yang BERBEDA:
+    ///
+    /// * dihilangkan dari badan permintaan → keterangan yang ada TIDAK diubah;
+    /// * `null` atau teks kosong → keterangan dihapus;
+    /// * teks → keterangan diganti.
+    ///
+    /// Penyunting versi lama (tab yang masih terbuka sejak sebelum kolom ini ada) tidak mengirim
+    /// bidang ini sama sekali; membacanya sebagai "hapus" membuat setiap simpan nama atau status
+    /// diam-diam menghapus keterangan yang ditulis orang lain. Panjangnya diperiksa di layanan
+    /// (validator tak memeriksa `Option<Option<_>>`).
+    #[serde(default, deserialize_with = "deserialize_some")]
+    pub deskripsi: Option<Option<String>>,
+}
+
+/// Membedakan "bidang tidak ada" dari "bidang null": `default` mengisi `None` bila bidangnya
+/// hilang, dan fungsi ini membungkus nilai yang ADA (termasuk `null`) dalam `Some`.
+fn deserialize_some<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 /// Request DTO untuk menambah satu ukuran ke daftar sebuah grup `PILIHAN`.

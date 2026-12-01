@@ -694,7 +694,8 @@ impl PakaianDinasRepository {
         nama: &str,
         urutan: Option<i32>,
         is_active: bool,
-        deskripsi: Option<&str>,
+        // `None` = leave the stored description alone; `Some(None)` = clear it.
+        deskripsi: Option<Option<&str>>,
     ) -> AppResult<UkuranGrup> {
         let client = self
             .pool
@@ -704,11 +705,19 @@ impl PakaianDinasRepository {
         let row = client
             .query_opt(
                 "UPDATE perlengkapan.ms_ukuran_group
-                 SET nama = $2, urutan = COALESCE($3, urutan), is_active = $4, deskripsi = $5,
+                 SET nama = $2, urutan = COALESCE($3, urutan), is_active = $4,
+                     deskripsi = CASE WHEN $6::boolean THEN $5::text ELSE deskripsi END,
                      updated_at = now()
                  WHERE kode = $1
                  RETURNING kode, nama, tipe, urutan, is_active, deskripsi",
-                &[&kode, &nama, &urutan, &is_active, &deskripsi],
+                &[
+                    &kode,
+                    &nama,
+                    &urutan,
+                    &is_active,
+                    &deskripsi.flatten(),
+                    &deskripsi.is_some(),
+                ],
             )
             .await
             .map_err(|e| bad_request(&e.to_string()))?;

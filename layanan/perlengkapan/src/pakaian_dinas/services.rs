@@ -1462,14 +1462,21 @@ impl PakaianDinasService {
         if nama.is_empty() {
             return Err(bad_request("Nama harus diisi"));
         }
+        // `None` = the request did not mention it: leave what is stored alone.
+        let deskripsi = match &request.deskripsi {
+            None => None,
+            Some(teks) => {
+                if teks
+                    .as_deref()
+                    .is_some_and(|t| t.trim().chars().count() > 500)
+                {
+                    return Err(bad_request("Deskripsi maksimal 500 karakter"));
+                }
+                Some(keterangan(teks.as_deref()))
+            }
+        };
         self.repository
-            .update_ukuran_grup(
-                &kode,
-                nama,
-                request.urutan,
-                request.is_active,
-                keterangan(request.deskripsi.as_deref()),
-            )
+            .update_ukuran_grup(&kode, nama, request.urutan, request.is_active, deskripsi)
             .await
     }
 
@@ -1559,8 +1566,67 @@ impl PakaianDinasService {
 
 /// Keterangan yang disimpan: dipangkas, dan kosong menjadi `None` (dihapus), bukan string kosong
 /// yang tampil sebagai kotak hampa di layar.
-fn keterangan(teks: Option<&str>) -> Option<&str> {
+pub(crate) fn keterangan(teks: Option<&str>) -> Option<&str> {
     teks.map(str::trim).filter(|t| !t.is_empty())
+}
+
+#[cfg(test)]
+mod keterangan_tests {
+    use super::*;
+    use crate::pakaian_dinas::models::UpdateUkuranGrupRequest;
+
+    #[test]
+    fn a_description_is_trimmed() {
+        assert_eq!(keterangan(Some("  ukur dada  ")), Some("ukur dada"));
+        assert_eq!(
+            keterangan(Some("a\nb")),
+            Some("a\nb"),
+            "inner whitespace is kept"
+        );
+    }
+
+    #[test]
+    fn nothing_blank_or_missing_is_stored_as_a_description() {
+        assert_eq!(keterangan(None), None);
+        assert_eq!(keterangan(Some("")), None);
+        assert_eq!(
+            keterangan(Some("   \t\n ")),
+            None,
+            "blank clears, it is not stored as spaces"
+        );
+    }
+
+    fn pembaruan(json: &str) -> UpdateUkuranGrupRequest {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn an_update_that_does_not_mention_the_description_leaves_it_alone() {
+        // What a tab opened before the field existed sends: the old editor wrote `nama` and
+        // `is_active`, nothing else.
+        assert_eq!(
+            pembaruan(r#"{"nama":"Baju","is_active":true}"#).deskripsi,
+            None
+        );
+    }
+
+    #[test]
+    fn null_and_text_are_both_explicit_instructions() {
+        assert_eq!(
+            pembaruan(r#"{"nama":"Baju","deskripsi":null}"#).deskripsi,
+            Some(None),
+            "null = clear"
+        );
+        assert_eq!(
+            pembaruan(r#"{"nama":"Baju","deskripsi":""}"#).deskripsi,
+            Some(Some(String::new())),
+            "empty text reaches the service, which stores it as no description"
+        );
+        assert_eq!(
+            pembaruan(r#"{"nama":"Baju","deskripsi":"ukur dada"}"#).deskripsi,
+            Some(Some("ukur dada".to_string()))
+        );
+    }
 }
 
 // ============ Impor profil ukuran awal ============

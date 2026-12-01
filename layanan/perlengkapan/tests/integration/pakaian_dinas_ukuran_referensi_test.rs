@@ -1236,6 +1236,64 @@ async fn validator_pusat_mengubah_referensi_ukuran_dan_menulis_keterangan() {
         "Lingkar dada terlebar"
     );
 
+    // Tiga keadaan yang berbeda. Editor versi lama (tab yang terbuka sejak sebelum kolom ini ada)
+    // tidak mengirim `deskripsi` sama sekali: mengganti nama TIDAK boleh menghapus keterangan.
+    let res = put(
+        &server,
+        "/pakaian-dinas/ukuran-grup/ROMPI",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"nama": "Rompi Dinas Baru", "is_active": true}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{}", res.text());
+    let data = &res.json::<Value>()["data"];
+    assert_eq!(data["nama"], "Rompi Dinas Baru", "nama berubah");
+    assert_eq!(
+        data["deskripsi"], "Lingkar dada terlebar",
+        "bidang yang tidak dikirim tidak mengubah keterangan"
+    );
+    // `null` dan teks kosong adalah perintah menghapus.
+    for hapus in [json!(null), json!("   ")] {
+        let res = put(
+            &server,
+            "/pakaian-dinas/ukuran-grup/ROMPI",
+            "validator_pusat",
+            PUSAT,
+            SATKER_A,
+            json!({"nama": "Rompi Dinas Baru", "deskripsi": hapus}),
+        )
+        .await;
+        assert_eq!(res.status_code(), 200, "{}", res.text());
+        assert!(
+            res.json::<Value>()["data"]["deskripsi"].is_null(),
+            "dihapus oleh {hapus}"
+        );
+        // Kembalikan untuk iterasi berikutnya.
+        let res = put(
+            &server,
+            "/pakaian-dinas/ukuran-grup/ROMPI",
+            "validator_pusat",
+            PUSAT,
+            SATKER_A,
+            json!({"nama": "Rompi Dinas Baru", "deskripsi": "Lingkar dada terlebar"}),
+        )
+        .await;
+        assert_eq!(res.status_code(), 200, "{}", res.text());
+    }
+    // 501 karakter ditolak (bukan dipotong).
+    let res = put(
+        &server,
+        "/pakaian-dinas/ukuran-grup/ROMPI",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({"nama": "Rompi Dinas Baru", "deskripsi": "x".repeat(501)}),
+    )
+    .await;
+    assert_ne!(res.status_code(), 200, "501 karakter melebihi batas");
+
     // Terlalu panjang ditolak, bukan dipotong diam-diam.
     let res = put(
         &server,

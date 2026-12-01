@@ -928,3 +928,22 @@ fn daftar_ukuran(
     }
     .into_any()
 }
+
+#[cfg(test)]
+mod keterangan_tests {
+    use super::keterangan;
+
+    #[test]
+    fn a_description_is_trimmed_before_it_is_sent() {
+        assert_eq!(
+            keterangan("  lingkar dada  "),
+            Some("lingkar dada".to_string())
+        );
+    }
+
+    #[test]
+    fn blank_means_no_description_not_an_empty_one() {
+        assert_eq!(keterangan(""), None);
+        assert_eq!(keterangan("   \t "), None);
+    }
+}

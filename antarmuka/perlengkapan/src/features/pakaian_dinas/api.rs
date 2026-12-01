@@ -207,6 +207,28 @@ pub fn kelompokkan_ukuran(ukuran: &[Ukuran]) -> HashMap<String, Vec<String>> {
         .collect()
 }
 
+/// Keterangan tiap ukuran, kunci `(KODE_GRUP_HURUF_BESAR, ukuran)`. Hanya yang punya isi: ukuran
+/// tanpa keterangan tidak ada di peta, jadi tak ada petunjuk kosong di layar.
+pub fn keterangan_ukuran(ukuran: &[Ukuran]) -> HashMap<(String, String), String> {
+    ukuran
+        .iter()
+        .filter_map(|u| {
+            let d = u.deskripsi.as_deref()?.trim();
+            (!d.is_empty()).then(|| ((u.group.to_uppercase(), u.ukuran.clone()), d.to_string()))
+        })
+        .collect()
+}
+
+/// Keterangan tiap grup, kunci kode grup huruf besar. Hanya yang punya isi.
+pub fn keterangan_grup(grup: &[UkuranGrup]) -> HashMap<String, String> {
+    grup.iter()
+        .filter_map(|g| {
+            let d = g.deskripsi.as_deref()?.trim();
+            (!d.is_empty()).then(|| (g.kode.to_uppercase(), d.to_string()))
+        })
+        .collect()
+}
+
 /// Ikon (nama Font Awesome yang dikenal `icon_from_fa_class`) dan kelas warnanya untuk sebuah
 /// grup. Grup baru dari referensi yang tak dikenal mendapat penggaris netral, bukan ikon tanda tanya.
 pub fn ikon_grup(kode: &str) -> &'static str {
@@ -672,5 +694,59 @@ mod hitung_pengisian_tests {
     #[test]
     fn an_empty_roster_owes_nothing() {
         assert_eq!(hitung_pengisian(&[]).belum(), 0);
+    }
+}
+
+#[cfg(test)]
+mod keterangan_tests {
+    use super::*;
+
+    fn ukuran(grup: &str, nilai: &str, deskripsi: Option<&str>) -> Ukuran {
+        Ukuran {
+            ukuran: nilai.to_string(),
+            group: grup.to_string(),
+            urutan: 1,
+            deskripsi: deskripsi.map(str::to_string),
+        }
+    }
+
+    fn grup(kode: &str, deskripsi: Option<&str>) -> UkuranGrup {
+        UkuranGrup {
+            kode: kode.to_string(),
+            nama: kode.to_string(),
+            tipe: "PILIHAN".to_string(),
+            urutan: 1,
+            is_active: true,
+            deskripsi: deskripsi.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn only_sizes_with_a_description_are_in_the_map_keyed_by_upper_case_group() {
+        let m = keterangan_ukuran(&[
+            ukuran("baju", "M", Some("  lingkar dada 98-102 cm ")),
+            ukuran("BAJU", "L", None),
+            ukuran("BAJU", "XL", Some("   ")),
+        ]);
+        assert_eq!(m.len(), 1);
+        assert_eq!(
+            m.get(&("BAJU".to_string(), "M".to_string()))
+                .map(String::as_str),
+            Some("lingkar dada 98-102 cm")
+        );
+    }
+
+    #[test]
+    fn only_groups_with_a_description_are_in_the_map() {
+        let m = keterangan_grup(&[
+            grup("baju", Some("Ukur bagian dada yang terlebar")),
+            grup("CELANA", None),
+            grup("TOPI", Some("")),
+        ]);
+        assert_eq!(m.len(), 1);
+        assert_eq!(
+            m.get("BAJU").map(String::as_str),
+            Some("Ukur bagian dada yang terlebar")
+        );
     }
 }

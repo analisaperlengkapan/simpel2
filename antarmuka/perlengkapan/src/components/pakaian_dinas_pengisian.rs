@@ -34,7 +34,8 @@ use crate::api::pakaian_dinas::{
 use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::components::workflow_ui::{ActionTone, ConfirmDialog};
 use crate::features::pakaian_dinas::api::{
-    fetch_ukuran_grup, hitung_pengisian, kelompokkan_ukuran, masukkan_kembali_pegawai,
+    fetch_ukuran_grup, hitung_pengisian, kelompokkan_ukuran, keterangan_grup, keterangan_ukuran,
+    masukkan_kembali_pegawai,
 };
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::{format_iso_local, format_iso_wib};
@@ -62,9 +63,29 @@ struct DaftarUkuran {
     per_grup: HashMap<String, Vec<String>>,
     /// Kode grup (huruf besar) bertipe `TEKS`: kolomnya berupa kotak teks, bukan pilihan.
     teks: HashSet<String>,
+    /// Petunjuk yang ditulis admin atau validator pusat di referensi: cara mengukur satu grup.
+    petunjuk_grup: HashMap<String, String>,
+    /// Arti satu ukuran ("lingkar dada 98-102 cm"), kunci `(KODE_GRUP, ukuran)`.
+    petunjuk_ukuran: HashMap<(String, String), String>,
 }
 
 impl DaftarUkuran {
+    fn petunjuk_grup(&self, grup: &str) -> Option<&str> {
+        self.petunjuk_grup
+            .get(&grup.to_uppercase())
+            .map(String::as_str)
+    }
+
+    /// Keterangan tiap pilihan sebuah grup, untuk yang punya.
+    fn petunjuk_pilihan(&self, grup: &str) -> HashMap<String, String> {
+        let kode = grup.to_uppercase();
+        self.petunjuk_ukuran
+            .iter()
+            .filter(|((g, _), _)| *g == kode)
+            .map(|((_, u), d)| (u.clone(), d.clone()))
+            .collect()
+    }
+
     fn is_teks(&self, grup: &str) -> bool {
         self.teks.contains(&grup.to_uppercase())
     }
@@ -88,6 +109,8 @@ async fn query_ukuran(_key: ()) -> Result<DaftarUkuran, crate::api::AppError> {
     .await?;
     Ok(DaftarUkuran {
         per_grup: kelompokkan_ukuran(&ukuran),
+        petunjuk_ukuran: keterangan_ukuran(&ukuran),
+        petunjuk_grup: keterangan_grup(&grup),
         teks: grup
             .into_iter()
             .filter(|g| g.is_teks())
@@ -911,6 +934,15 @@ fn DialogUkuran(
                             let teks = grup.is_teks(&item.spesifikasi_ukuran_group);
                             let opsi = grup.opsi(&item.spesifikasi_ukuran_group);
                             let judul = item.judul();
+                            // Cara mengukur (grup) dan arti tiap pilihan (ukuran), dari referensi.
+                            // Hanya petunjuk: nilai yang dikirim tetap labelnya.
+                            let petunjuk_grup = grup
+                                .petunjuk_grup(&item.spesifikasi_ukuran_group)
+                                .map(str::to_string);
+                            let petunjuk_pilihan = grup
+                                .petunjuk_pilihan(&item.spesifikasi_ukuran_group);
+                            let petunjuk_pilihan_dipilih = petunjuk_pilihan.clone();
+                            let pakaian_id_petunjuk = item.id.clone();
                             view! {
                                 <div class="flex flex-col gap-1.5">
                                     <label
@@ -919,6 +951,17 @@ fn DialogUkuran(
                                     >
                                         {judul}
                                     </label>
+                                    {petunjuk_grup
+                                        .map(|d| {
+                                            view! {
+                                                <p
+                                                    data-testid="ukuran-petunjuk-grup"
+                                                    class="text-xs text-slate-400"
+                                                >
+                                                    {d}
+                                                </p>
+                                            }
+                                        })}
                                     {if teks {
                                         // Grup bertipe TEKS (mis. nama dada): isian bebas, tanpa daftar.
                                         view! {
@@ -974,12 +1017,42 @@ fn DialogUkuran(
                                                 {opsi
                                                     .into_iter()
                                                     .map(|u| {
-                                                        view! { <option value=u.clone()>{u.clone()}</option> }
+                                                        let arti = petunjuk_pilihan
+                                                            .get(&u)
+                                                            .cloned()
+                                                            .unwrap_or_default();
+                                                        view! {
+                                                            <option value=u.clone() title=arti>
+                                                                {u.clone()}
+                                                            </option>
+                                                        }
                                                     })
                                                     .collect_view()}
                                             </select>
                                         }
                                             .into_any()
+                                    }}
+                                    // Arti ukuran yang sedang dipilih, di bawah kotaknya: menu
+                                    // pilihan bawaan browser tidak menampilkan petunjuk.
+                                    {move || {
+                                        let dipilih = pilihan
+                                            .get()
+                                            .get(&pakaian_id_petunjuk)
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        petunjuk_pilihan_dipilih
+                                            .get(&dipilih)
+                                            .cloned()
+                                            .map(|d| {
+                                                view! {
+                                                    <p
+                                                        data-testid="ukuran-petunjuk-ukuran"
+                                                        class="text-xs text-gold-300"
+                                                    >
+                                                        {d}
+                                                    </p>
+                                                }
+                                            })
                                     }}
                                 // Daftar ukurannya datang dari master
                                 // `ms_ukuran`, jadi tidak ada panduan yang
