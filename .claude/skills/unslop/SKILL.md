@@ -44,7 +44,7 @@ If a screen is already good, say so and stop; never change a good screen just to
 
 ## Run it
 
-1. **Look at the screen as people see it.** Build or run the app (the local stack and `trunk build` recipes are in `antarmuka/AGENTS.md` and the project notes), open the page in a real browser (Playwright), and take the **before** screenshot at 1280×720 and at phone width (390). Judging from code alone is how white-on-white dropdowns and menus that opened in the wrong corner reached production.
+1. **Look at the screen as people see it.** Build or run the app (the local stack and `trunk build` recipes are in `antarmuka/AGENTS.md` and the project notes), open the page in a real browser (Playwright), and take the **before** screenshot at 1280×720 and at phone width (390). A new screen or route has no before: take the neighbouring screen it should resemble instead, and use it as the baseline for the check. Judging from code alone is how white-on-white dropdowns and menus that opened in the wrong corner reached production.
 2. **Audit** with `references/signs.md` and `references/simpel.md`. One line per sign, with where it lives.
 3. **Fix** — in the order of the nine passes, finishing one pass across the screen before the next. Spacing first (everything reads differently once the rhythm is right); copy before type and layout (a headline's length decides its size); motion last.
 4. **Check** the checklist at the end, then take the **after** screenshots (same page, same viewport, same data) and **look at them**. A screenshot that was taken but not read proves nothing. Keyboard: Tab through the change, Esc closes what opened.
@@ -133,7 +133,7 @@ SIMPEL is a tool, not a landing page. Decorative filler (blobs, orbs, glowing gr
 
 ## Checklist (tick before saying "done")
 
-- [ ] I looked at the real rendered screen before and after (1280 and 390 wide), and **read** the screenshots
+- [ ] I looked at the real rendered screen (1280 and 390 wide) and **read** the screenshots: before and after for a changed screen; for a brand-new screen or route there is no "before", so the "after" is compared with the neighbouring screen it is modelled on (same page pattern, spacing, controls)
 - [ ] Spacing on the 4px scale; equal things equal; columns aligned
 - [ ] One neutral ramp, three text roles, one accent with 4.5:1 contrast; no hue gradients, glows, gradient text
 - [ ] No emoji in the interface; one icon set (Phosphor via `AppIcon`)
@@ -147,7 +147,7 @@ SIMPEL is a tool, not a landing page. Decorative filler (blobs, orbs, glowing gr
 - [ ] Phone width: nothing clipped, no sideways page scroll
 - [ ] No looping motion, no `transition-all`
 - [ ] Template check: if the product name were swapped for another product's, would the copy still fit? Make the copy use this product's own nouns (satker, BMN, pengajuan, validator)
-- [ ] Before/after screenshots are in the report to the user
+- [ ] Before/after screenshots (after + the neighbouring baseline, for a new screen) are in the report to the user
 
 ---
 

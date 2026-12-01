@@ -4,8 +4,8 @@ Each of these passed `cargo check`, clippy and a green e2e run, and was found by
 
 ## Native controls
 
-- **A dropdown whose options are invisible.** The app is dark and the text is near-white, but the browser drew the `<select>` list with its own light palette, so every option was white on white. Cause: no `color-scheme: dark`. Fix: `html { color-scheme: dark }` plus an `option` background in `antarmuka/perlengkapan/styles/tailwind.css`. Check: open every `<select>`, date picker and scrollbar in the dark app and read the options.
-- **A date field that reads `MM/DD/YYYY`.** `<input type="date">` takes its format from the browser's locale, which a page cannot change; an English browser showed `03/12/2026` for the 3rd of December. Fix: `lib_ui::components::DateInput` (DD/MM/YYYY mask, calendar button, value still ISO `YYYY-MM-DD`). Check: type `31/12/2026`, `31/02/2026`, `3/1/26` and read what the field and the saved record say. A filter that sends a date to the API still converts it to an RFC 3339 instant (see `antarmuka/AGENTS.md`).
+- **A dropdown whose options are invisible.** The app is dark and the text is near-white, but the browser drew the `<select>` list with its own light palette, so every option was white on white. Cause: no `color-scheme: dark`. Fix (PR #1177): `html { color-scheme: dark }` plus an `option` background in `antarmuka/perlengkapan/styles/tailwind.css`. Check: open every `<select>`, date picker and scrollbar in the dark app and read the options.
+- **A date field that reads `MM/DD/YYYY`.** `<input type="date">` takes its format from the browser's locale, which a page cannot change; an English browser showed `03/12/2026` for the 3rd of December. Fix (PR #1177): `lib_ui::components::DateInput` (DD/MM/YYYY mask, calendar button, value still ISO `YYYY-MM-DD`); use it for every date field, never `<input type="date">`. Both the component and the stylesheet rule land with #1177, so this skill must merge after it. Check: type `31/12/2026`, `31/02/2026`, `3/1/26` and read what the field and the saved record say. A filter that sends a date to the API still converts it to an RFC 3339 instant (see `antarmuka/AGENTS.md`).
 
 ## Menus, popovers, panels
 
@@ -26,7 +26,7 @@ Each of these passed `cargo check`, clippy and a green e2e run, and was found by
 
 ## Markup and tests
 
-- **`>` inside a `view!` attribute value ends the tag.** Wrap comparisons in `{ }`.
+- **A comparison (`>`, `<`, `>=`, `<=`) in a `view!` attribute position ends the tag and breaks formatters.** Extract it into a `Memo` above the `view!` and pass the memo (`let on_last_page = Memo::new(move |_| page.get() >= total_pages.get());` then `disabled=on_last_page`). That is the rule in `antarmuka/AGENTS.md` ("Aturan yang tetap berlaku", 1); do not use the `{ }`-wrapping workaround.
 - **leptosfmt is gone.** Do not run it; it silently rewrites markup. Hand-format `view!`, run rustfmt only.
 - **`getByText` passes while reading the wrong element** (substring, case-insensitive). Assert on role and exact name, and on the data, not only on a title.
 - **A spec that is not listed in a Playwright project's `testMatch` never runs.** Register new specs.

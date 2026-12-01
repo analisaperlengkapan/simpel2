@@ -21,7 +21,7 @@ Source: `antarmuka/*/tailwind.config.js` (palette), `antarmuka/perlengkapan/styl
 
 The portal is light: page `bg-gray-50`, cards white with `border-gray-200`, navy header (`navy-700`), gold accent. Its `dark:` variants follow a `dark` class on `<html>` (not the OS) and only light is complete — do not rely on `dark:` there.
 
-`color-scheme: dark` is set on `html` in Perlengkapan's `tailwind.css`; keep it, native controls depend on it.
+Perlengkapan must declare `html { color-scheme: dark }` in `antarmuka/perlengkapan/styles/tailwind.css` (added by PR #1177): without it the browser draws `<select>` lists, date pickers and scrollbars in its light palette. Keep it; if it is ever missing, restore it before anything else.
 
 ## Spacing scale
 
