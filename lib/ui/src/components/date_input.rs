@@ -239,6 +239,15 @@ fn open_native_picker(el: &web_sys::HtmlInputElement) {
 #[cfg(not(target_arch = "wasm32"))]
 fn open_native_picker(_el: &web_sys::HtmlInputElement) {}
 
+/// The "complete the date" message. It floats under the field instead of taking a line of its own,
+/// and ignores the pointer. The message appears when the field LOSES focus, which is on the
+/// mousedown of whatever the person clicked next; a line inserted at that moment pushes the control
+/// they are pressing down by a line, the mouseup lands somewhere else, and the click — a Reset, a
+/// radio button, a submit — is lost. Floating over the next control (which stays clickable through
+/// it) shifts nothing.
+const PESAN_GALAT: &str = "pointer-events-none absolute left-0 top-full z-10 mt-1 rounded-md \
+     border border-red-500/30 bg-navy-900 px-2 py-1 text-xs text-red-300 shadow-lg";
+
 /// A DD/MM/YYYY date field. See the module docs.
 ///
 /// * `value` — the ISO date (`YYYY-MM-DD`) or `""`.
@@ -441,7 +450,7 @@ pub fn DateInput(
                 on:change=on_pick
             />
             <Show when=move || touched.get() && invalid()>
-                <p class="mt-1 text-xs text-red-300" role="alert">
+                <p class=PESAN_GALAT role="alert">
                     "Isi tanggal lengkap berformat HH/BB/TTTT, misalnya 31/12/2026."
                 </p>
             </Show>
@@ -452,6 +461,13 @@ pub fn DateInput(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_error_message_floats_and_lets_the_pointer_through() {
+        // Layout-shifting or click-catching here loses the click that moved focus out of the field.
+        assert!(PESAN_GALAT.contains("absolute"));
+        assert!(PESAN_GALAT.contains("pointer-events-none"));
+    }
 
     #[test]
     fn the_mask_keeps_digits_and_puts_the_slashes_in() {

@@ -325,6 +325,29 @@ test.describe('Kebutuhan BMN — buat & laporan', () => {
     await expect(mulai, 'the draft survives edits elsewhere in the form').toHaveValue('12/0');
   });
 
+  // The message about an unfinished date appears when the field loses focus — on the mousedown of
+  // whatever is clicked next. If it took a line of its own it pushed that control down, the mouseup
+  // landed elsewhere and the click (a radio button, Reset, Simpan) was lost.
+  test('leaving an unfinished date shifts nothing, so the click that left it still lands', async ({
+    page,
+  }) => {
+    await page.goto(`${BASE}/kebutuhan-bmn/buat`);
+    await expect(shell(page)).toBeVisible({ timeout: 20000 });
+    const mulai = page.getByTestId('kebutuhan-tgl-mulai');
+    await mulai.click();
+    await page.keyboard.type('120');
+    const radio = page.getByLabel('Sebagian Satker');
+    const sebelum = await radio.boundingBox();
+    await mulai.evaluate((el: HTMLInputElement) => el.blur());
+    await expect(page.getByRole('alert').filter({ hasText: 'HH/BB/TTTT' })).toBeVisible();
+    const sesudah = await radio.boundingBox();
+    expect(sesudah?.y, 'the control below did not move').toBe(sebelum?.y);
+    // The click that takes focus away from the field is the one that must land.
+    await radio.click();
+    await expect(radio).toBeChecked();
+    await expect(mulai, 'and the draft is still there').toHaveValue('12/0');
+  });
+
   test('validator_pusat creates a campaign through the form; operator is 403', async ({
     page,
     request,
