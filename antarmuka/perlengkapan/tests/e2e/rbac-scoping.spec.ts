@@ -42,6 +42,33 @@ import {
   scopedTotalFor,
 } from './helpers/real-auth';
 
+/**
+ * Setiap baris sebuah daftar berhalaman, halaman demi halaman.
+ *
+ * Jendela tetap (`per_page=50`) hanya membaca 50 baris TERBARU. Kampanye seed adalah yang TERLAMA, dan
+ * setiap run e2e di staging menambah kampanye yang lebih baru, jadi jendela itu menemukan seed sampai hari
+ * ia tak lagi menemukannya. Itu terjadi pada 2026-12-02: staging memuat 52 kampanye Kebutuhan, seed
+ * berperingkat 51, dan deploy v0.1.1-rc1 gagal pada tiga tes yang tak ada hubungannya dengan rilisnya
+ * ("the seed must give ONE kebutuhan campaign participation rows for BOTH operators"), lalu di-rollback.
+ */
+async function semuaBaris<T>(
+  request: APIRequestContext,
+  url: string,
+  token: string,
+  label: string,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let page = 1; ; page++) {
+    const res = await request.get(`${url}${url.includes('?') ? '&' : '?'}page=${page}&per_page=50`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status(), `${label}: page ${page}`).toBe(200);
+    const body = (await res.json()) as PaginatedResponse<T>;
+    rows.push(...body.data);
+    if (body.data.length === 0 || !(body.total_pages > page)) return rows;
+  }
+}
+
 test.describe('Perlengkapan RBAC data-scoping (bank_aset)', () => {
   // ── Layer 1: authenc mints role + satker into each per-role JWT ───────────
   for (const user of TEST_USERS) {
@@ -545,11 +572,15 @@ test.describe('Pakaian dinas campaign scoping — server-side', () => {
   /** A campaign both operators can see, plus its participation rows as pusat sees them. */
   async function campaignWithTwoParticipants(request: APIRequestContext) {
     const tokP = await tokenFor(request, 'validator_pusat');
-    const list = await request.get(`${API}/pengajuan?per_page=50`, { headers: bearer(tokP) });
-    expect(list.status(), 'pusat must be able to list campaigns').toBe(200);
-    const campaigns = ((await list.json()) as PaginatedResponse<{ id: string }>).data;
+    const campaigns = await semuaBaris<{ id: string }>(
+      request,
+      `${API}/pengajuan`,
+      tokP,
+      'pusat must be able to list campaigns',
+    );
 
-    for (const c of campaigns) {
+    // Seed adalah yang terlama, jadi cari dari belakang: biasanya kena pada percobaan pertama.
+    for (const c of [...campaigns].reverse()) {
       const resp = await request.get(`${API}/pengajuan/${c.id}/satker?per_page=50`, {
         headers: bearer(tokP),
       });
@@ -694,11 +725,15 @@ test.describe('Kebutuhan BMN satker scoping — server-side', () => {
   /** A campaign whose participants include both operators' satkers. */
   async function campaignWithBothOperators(request: APIRequestContext) {
     const tokP = await tokenFor(request, 'validator_pusat');
-    const list = await request.get(`${API}/pengajuan?per_page=50`, { headers: bearer(tokP) });
-    expect(list.status(), 'pusat must be able to list kebutuhan campaigns').toBe(200);
-    const campaigns = ((await list.json()) as PaginatedResponse<{ id: string }>).data;
+    const campaigns = await semuaBaris<{ id: string }>(
+      request,
+      `${API}/pengajuan`,
+      tokP,
+      'pusat must be able to list kebutuhan campaigns',
+    );
 
-    for (const c of campaigns) {
+    // Seed adalah yang terlama, jadi cari dari belakang: biasanya kena pada percobaan pertama.
+    for (const c of [...campaigns].reverse()) {
       const resp = await request.get(`${API}/pengajuan/${c.id}/satker`, { headers: bearer(tokP) });
       if (!resp.ok()) continue;
       const rows = ((await resp.json()) as { data: Array<{ id: string; satker_id: string }> }).data;
