@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::client::{
-    api_delete, api_delete_empty, api_get, api_get_binary, api_post, api_put, api_put_file,
+    api_delete, api_delete_empty, api_get, api_get_binary, api_post, api_post_file, api_put,
+    api_put_file,
 };
 use crate::api::error::AppResult;
 use crate::api::pakaian_dinas::{RosterPegawai, RosterPengisian, Ukuran};
@@ -198,6 +199,52 @@ pub async fn unggah_gambar(segmen: &str, id: &str, berkas: &web_sys::File) -> Ap
 
 pub async fn hapus_gambar(segmen: &str, id: &str) -> AppResult<()> {
     api_delete_empty(&format!("/pakaian-dinas/{segmen}/{id}/gambar")).await
+}
+
+/// Satu kesalahan pada berkas Excel yang diunggah, dengan tempatnya.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct GalatImpor {
+    /// Nomor baris di Excel (dari 1); 0 = menyangkut seluruh berkas.
+    pub baris: u32,
+    #[serde(default)]
+    pub nip: Option<String>,
+    /// Judul kolom sebagaimana tertulis di berkas; kosong bila bukan soal satu kolom.
+    pub kolom: String,
+    pub pesan: String,
+}
+
+/// Jawaban unggah. `diterapkan = false` bukan kegagalan teknis: berkas diperiksa dan ditolak
+/// utuh, dan `galat` menyebut tempat tiap kesalahan (paling banyak 100; `galat_total` yang benar).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct HasilImporUkuran {
+    pub diterapkan: bool,
+    pub baris_dibaca: usize,
+    pub pegawai_diperbarui: usize,
+    pub pegawai_tetap: usize,
+    #[serde(default)]
+    pub galat: Vec<GalatImpor>,
+    pub galat_total: usize,
+}
+
+fn ukuran_excel_url(pengajuan_id: &str, satker_code: &str) -> String {
+    format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ukuran-excel")
+}
+
+/// Berkas Excel daftar pegawai satker ini, berisi ukuran yang sudah tersimpan.
+pub async fn unduh_template_ukuran(pengajuan_id: &str, satker_code: &str) -> AppResult<Vec<u8>> {
+    api_get_binary(&ukuran_excel_url(pengajuan_id, satker_code)).await
+}
+
+/// Unggah berkas Excel yang sudah diisi. Berkas yang sama sekali bukan Excel dijawab sebagai
+/// galat; berkas Excel yang isinya salah dijawab sebagai hasil dengan `diterapkan = false`.
+pub async fn impor_ukuran_excel(
+    pengajuan_id: &str,
+    satker_code: &str,
+    berkas: &web_sys::File,
+) -> AppResult<HasilImporUkuran> {
+    let r: Bungkus<HasilImporUkuran> =
+        api_post_file(&ukuran_excel_url(pengajuan_id, satker_code), berkas).await?;
+    Ok(r.data)
 }
 
 /// Profil ukuran milik pemanggil (NIP dari klaim): satu entri per kolom pakaian aktif.

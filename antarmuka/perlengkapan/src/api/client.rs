@@ -4,7 +4,7 @@
 //! canonical error type (`AppError`), one auth token source, and one request
 //! pipeline that translates status codes into typed errors.
 
-use gloo_net::http::Request;
+use gloo_net::http::{Request, RequestBuilder};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -91,18 +91,30 @@ pub async fn api_get_binary(path: &str) -> AppResult<Vec<u8>> {
 }
 
 /// PUT one file as `multipart/form-data` (field `file`) and parse the JSON answer.
+pub async fn api_put_file<T: DeserializeOwned>(path: &str, file: &web_sys::File) -> AppResult<T> {
+    kirim_berkas(Request::put(&full_url(path)), file).await
+}
+
+/// POST one file as `multipart/form-data` (field `file`) and parse the JSON answer.
+pub async fn api_post_file<T: DeserializeOwned>(path: &str, file: &web_sys::File) -> AppResult<T> {
+    kirim_berkas(Request::post(&full_url(path)), file).await
+}
+
+/// Shared body of the two upload calls above.
 ///
 /// No `Content-Type` is set by hand: the browser writes it with the multipart boundary, and a
 /// hand-written one without the boundary makes the server reject the body.
-pub async fn api_put_file<T: DeserializeOwned>(path: &str, file: &web_sys::File) -> AppResult<T> {
+async fn kirim_berkas<T: DeserializeOwned>(
+    permintaan: RequestBuilder,
+    file: &web_sys::File,
+) -> AppResult<T> {
     let token = require_auth_token()?;
-    let url = full_url(path);
     let form = web_sys::FormData::new()
         .map_err(|_| AppError::Network("Peramban tidak dapat menyiapkan berkas".to_string()))?;
     form.append_with_blob_and_filename("file", file, &file.name())
         .map_err(|_| AppError::Network("Peramban tidak dapat menyiapkan berkas".to_string()))?;
 
-    let resp = Request::put(&url)
+    let resp = permintaan
         .header("Authorization", &format!("Bearer {token}"))
         .header("Accept", "application/json")
         .body(form)

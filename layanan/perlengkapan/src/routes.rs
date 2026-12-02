@@ -269,6 +269,15 @@ pub fn create_routes(state: AppState) -> Router {
             "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/pegawai/{nip}/keluarkan",
             delete(pakaian_dinas::masukkan_kembali_pegawai),
         )
+        // Pengisian lewat Excel: unduh daftar pegawai, unggah kembali yang sudah diisi.
+        .route(
+            "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ukuran-excel",
+            get(pakaian_dinas::unduh_template_ukuran)
+                .post(pakaian_dinas::impor_ukuran_excel)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    pakaian_dinas::MAKS_BYTE_EXCEL + pakaian_dinas::RUANG_BINGKAI_MULTIPART,
+                )),
+        )
         .route(
             "/pakaian-dinas/satker/{id}",
             get(pakaian_dinas::get_pengajuan_satker_by_id),

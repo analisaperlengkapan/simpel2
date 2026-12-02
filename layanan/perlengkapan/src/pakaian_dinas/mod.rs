@@ -12,6 +12,7 @@
 pub mod gambar;
 pub mod handlers;
 pub mod impor_profil;
+pub mod impor_ukuran;
 pub mod models;
 pub mod notifikasi;
 pub mod pdf_export;
@@ -20,6 +21,7 @@ pub mod scope;
 pub mod services;
 pub mod validasi_ukuran;
 pub mod xlsx_export;
+pub mod xlsx_ukuran;
 
 pub use gambar::handlers::*;
 pub use handlers::*;

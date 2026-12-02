@@ -14,8 +14,10 @@ use uuid::Uuid;
 
 use super::PakaianDinasRepository;
 use super::pegawai::{aturan_grup, kunci_grup_bersama};
+use crate::pakaian_dinas::impor_ukuran::{HasilImporUkuran, periksa_impor};
 use crate::pakaian_dinas::models::*;
 use crate::pakaian_dinas::validasi_ukuran::validasi_ukuran;
+use crate::pakaian_dinas::xlsx_ukuran::BarisLembar;
 use crate::shared::error::{AppError, AppResult, bad_request};
 use crate::shared::pegawai_ref::{PEGAWAI_KODE_SATKER_SQL, PEGAWAI_SATKER_JOIN_SQL};
 use crate::shared::satker_scope::SatkerScope;
@@ -580,6 +582,101 @@ impl PakaianDinasRepository {
         Ok(())
     }
 
+    /// Bahan templat Excel: roster (kolom dan pegawai dengan ukurannya) dan aturan tiap grup ukuran
+    /// yang dipakai kolomnya. Dibaca dengan lingkup baca yang sama dengan layar pengisian.
+    pub async fn siapkan_template_ukuran(
+        &self,
+        pengajuan_id: Uuid,
+        satker_code: &str,
+        scope: &SatkerScope,
+    ) -> AppResult<(RosterPengisian, HashMap<String, (UkuranGrup, Vec<String>)>)> {
+        let roster = self
+            .get_roster_pengisian(pengajuan_id, satker_code, scope)
+            .await?;
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let aturan = aturan_grup(&client, &kode_grup_roster(&roster)).await?;
+        Ok((roster, aturan))
+    }
+
+    /// Terapkan berkas Excel pengisian: SEMUA diperiksa lebih dulu, lalu ditulis dalam satu
+    /// transaksi, atau tak satu pun ditulis (lihat `impor_ukuran`).
+    ///
+    /// Pemeriksaan terjadi DI DALAM transaksi, sesudah baris satker dikunci dan daftar ukuran
+    /// dibaca di bawah kunci bersama grup — urutan yang sama dengan penyimpanan per pegawai, jadi
+    /// tak ada ukuran yang lolos terhadap daftar yang sedang dihapus, dan tak ada tulisan yang
+    /// mendarat pada pengajuan yang baru saja diajukan.
+    pub async fn impor_ukuran(
+        &self,
+        pengajuan_id: Uuid,
+        satker_code: &str,
+        lembar: &[BarisLembar],
+        scope: &SatkerScope,
+    ) -> AppResult<HasilImporUkuran> {
+        // Lingkup TULIS (`own_satker_from_claims`) sudah diterapkan pemanggil lewat `scope`.
+        let roster = self
+            .get_roster_pengisian(pengajuan_id, satker_code, scope)
+            .await?;
+        self.pastikan_periode(pengajuan_id, true).await?;
+        let pesan_terkunci =
+            "Pengajuan satker ini sudah diajukan, ukurannya tidak dapat diubah lagi";
+        if !roster.dapat_diubah {
+            return Err(bad_request(pesan_terkunci));
+        }
+
+        let mut client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let tx = client
+            .transaction()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        pastikan_dapat_diubah(
+            kunci_baris_satker(&tx, roster.pengajuan_satker_id).await?,
+            pesan_terkunci,
+        )?;
+        let grup = kode_grup_roster(&roster);
+        kunci_grup_bersama(&tx, &grup).await?;
+        let aturan = aturan_grup(&tx, &grup).await?;
+
+        let periksa = periksa_impor(lembar, &roster, &aturan);
+        let hasil = |diterapkan: bool| HasilImporUkuran {
+            diterapkan,
+            baris_dibaca: periksa.baris_dibaca,
+            pegawai_diperbarui: if diterapkan { periksa.diubah.len() } else { 0 },
+            pegawai_tetap: periksa.tetap,
+            galat: periksa.galat.clone(),
+            galat_total: periksa.galat_total,
+        };
+        if periksa.galat_total > 0 {
+            // `tx` dibuang tanpa commit: tak ada yang tertulis.
+            return Ok(hasil(false));
+        }
+
+        let orang: HashMap<&str, &RosterPegawai> =
+            roster.pegawai.iter().map(|p| (p.nip.as_str(), p)).collect();
+        for p in &periksa.diubah {
+            let Some(identitas) = orang.get(p.nip.as_str()) else {
+                continue; // tak mungkin: pemeriksa hanya meloloskan NIP dari roster ini
+            };
+            tulis_ukuran_pegawai(
+                &tx,
+                roster.pengajuan_satker_id,
+                identitas,
+                p.with_hijab,
+                &p.ukuran,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
+        Ok(hasil(true))
+    }
+
     /// Keluarkan satu pegawai dari pengajuan.
     ///
     /// Untuk yang memang tidak memerlukan pakaian dinas. Barisnya dihapus, bukan
@@ -726,6 +823,107 @@ fn pastikan_dapat_diubah(aktivitas_id: i32, pesan: &str) -> AppResult<()> {
     } else {
         Err(bad_request(pesan))
     }
+}
+
+/// Kode grup ukuran yang dipakai kolom-kolom roster (huruf besar, tanpa kembar).
+fn kode_grup_roster(roster: &RosterPengisian) -> Vec<String> {
+    let mut kode: Vec<String> = roster
+        .pakaian
+        .iter()
+        .map(|p| p.spesifikasi_ukuran_group.to_uppercase())
+        .collect();
+    kode.sort();
+    kode.dedup();
+    kode
+}
+
+/// Simpan keadaan akhir satu pegawai di dalam transaksi yang sudah berjalan: baris partisipasi
+/// di-upsert dari identitas roster (bukan dari berkas), ukurannya diganti seluruhnya.
+///
+/// Kembaran dari jalur per pegawai (`simpan_ukuran_pegawai`), dipisah karena itu membuka
+/// transaksinya sendiri per pegawai sedangkan unggahan harus satu transaksi untuk semuanya.
+async fn tulis_ukuran_pegawai(
+    tx: &tokio_postgres::Transaction<'_>,
+    pengajuan_satker_id: Uuid,
+    p: &RosterPegawai,
+    with_hijab: bool,
+    ukuran: &[(Uuid, String)],
+) -> AppResult<()> {
+    let ada = tx
+        .query_opt(
+            "SELECT id FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
+             WHERE pengajuan_satker_id = $1 AND nip = $2",
+            &[&pengajuan_satker_id, &p.nip],
+        )
+        .await
+        .map_err(|e| bad_request(&e.to_string()))?;
+    let jk = p.jenis_kelamin.to_uppercase();
+    let pegawai_id: Uuid = match ada {
+        Some(row) => {
+            let id: Uuid = row.get("id");
+            tx.execute(
+                "UPDATE perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
+                 SET nama = $2, pangkat = $3, jabatan = $4, eselon = $5,
+                     jenis_kelamin = $6, gol_kd = $7, jenis = $8, with_hijab = $9
+                 WHERE id = $1",
+                &[
+                    &id,
+                    &p.nama,
+                    &p.pangkat,
+                    &p.jabatan,
+                    &p.eselon,
+                    &jk,
+                    &p.gol_kd,
+                    &p.jenis,
+                    &with_hijab,
+                ],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+            id
+        }
+        None => tx
+            .query_one(
+                "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
+                     (pengajuan_satker_id, nip, nama, pangkat, jabatan, eselon,
+                      jenis_kelamin, gol_kd, jenis, with_hijab)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                 RETURNING id",
+                &[
+                    &pengajuan_satker_id,
+                    &p.nip,
+                    &p.nama,
+                    &p.pangkat,
+                    &p.jabatan,
+                    &p.eselon,
+                    &jk,
+                    &p.gol_kd,
+                    &p.jenis,
+                    &with_hijab,
+                ],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?
+            .get("id"),
+    };
+    tx.execute(
+        "DELETE FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran
+         WHERE pegawai_id = $1",
+        &[&pegawai_id],
+    )
+    .await
+    .map_err(|e| bad_request(&e.to_string()))?;
+    for (pakaian_id, nilai) in ukuran {
+        tx.execute(
+            "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran
+                 (pengajuan_satker_id, pegawai_id, pakaian_id, ukuran)
+             VALUES ($1, $2, $3, $4)",
+            &[&pengajuan_satker_id, &pegawai_id, pakaian_id, nilai],
+        )
+        .await
+        .map_err(|e| bad_request(&e.to_string()))?;
+    }
+    Ok(())
 }
 
 /// Baris satker satu pengajuan, apa yang dibutuhkan pemanggilnya.

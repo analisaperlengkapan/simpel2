@@ -3,7 +3,8 @@
 //! Operator membuka pengajuannya, melihat daftar pegawai satkernya sendiri,
 //! menekan "Isi Ukuran" pada satu baris, mengisi di jendela kecil, menyimpan,
 //! dan kembali ke daftar yang sudah diperbarui. Begitu seterusnya per pegawai,
-//! lalu "Ajukan" sekali di akhir.
+//! lalu "Ajukan" sekali di akhir. Untuk satker besar ada jalur Excel di atas daftar
+//! (`features/pakaian_dinas/excel_ukuran.rs`): unduh, isi di luar aplikasi, unggah kembali.
 //!
 //! Dua hal yang membentuk rancangan ini:
 //!
@@ -34,9 +35,10 @@ use crate::api::pakaian_dinas::{
 use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::components::workflow_ui::{ActionTone, ConfirmDialog};
 use crate::features::pakaian_dinas::api::{
-    fetch_ukuran_grup, hitung_pengisian, kelompokkan_ukuran, keterangan_grup, keterangan_ukuran,
-    masukkan_kembali_pegawai,
+    HasilImporUkuran, fetch_ukuran_grup, hitung_pengisian, kelompokkan_ukuran, keterangan_grup,
+    keterangan_ukuran, masukkan_kembali_pegawai,
 };
+use crate::features::pakaian_dinas::excel_ukuran::ExcelPengisian;
 use crate::features::pakaian_dinas::gambar_referensi::{GambarReferensi, PemilikGambar};
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::{format_iso_local, format_iso_wib};
@@ -148,6 +150,9 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
     let sedang_diisi = RwSignal::new(Option::<RosterPegawai>::None);
     let pesan = RwSignal::new(Option::<String>::None);
     let sibuk = RwSignal::new(false);
+    // Hasil unggah Excel terakhir. Di tingkat halaman, bukan di panelnya: unggahan yang berhasil
+    // memuat ulang daftar, dan hasil yang tinggal di dalam daftar ikut terhapus bersamanya.
+    let hasil_impor = RwSignal::new(Option::<HasilImporUkuran>::None);
     // Pengajuan yang menunggu konfirmasi "Ajukan" — kalau ada pegawai yang
     // belum mengisi, modal-nya memberi peringatan sebelum tetap mengajukan.
     let konfirmasi = RwSignal::new(Option::<AjukanPending>::None);
@@ -198,6 +203,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                         sibuk,
                         refresh,
                         konfirmasi,
+                        hasil_impor,
                     )
                 }}
             </Suspense>
@@ -361,6 +367,7 @@ fn halaman(
     sibuk: RwSignal<bool>,
     refresh: RwSignal<i32>,
     konfirmasi: RwSignal<Option<AjukanPending>>,
+    hasil_impor: RwSignal<Option<HasilImporUkuran>>,
 ) -> AnyView {
     // Orang yang dikeluarkan tidak berutang ukuran, jadi ia tidak boleh muncul
     // di penyebut "x dari y sudah diisi" maupun di peringatan "Ajukan" —
@@ -506,7 +513,7 @@ fn halaman(
                 }
                     .into_any()
             } else {
-                daftar_pegawai(
+                let tabel = daftar_pegawai(
                     data.pegawai.clone(),
                     pakaian.clone(),
                     dapat_diubah,
@@ -518,7 +525,18 @@ fn halaman(
                         pesan,
                         sibuk,
                     },
-                )
+                );
+                view! {
+                    <ExcelPengisian
+                        pengajuan_id=id_untuk_tabel.clone()
+                        satker_kode=satker_kode.clone()
+                        dapat_diubah=dapat_diubah
+                        refresh=refresh
+                        hasil=hasil_impor
+                    />
+                    {tabel}
+                }
+                    .into_any()
             }}
         </SectionCard>
     }

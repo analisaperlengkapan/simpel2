@@ -22,6 +22,7 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 import * as zlib from "zlib";
 import { tokenFor, storageStatePath, PERLENGKAPAN_API_URL } from "./helpers/real-auth";
 import { reachable } from "./helpers/page-load";
+import { buatXlsx } from "./helpers/xlsx-mini";
 
 const BASE = "/perlengkapan/simpel";
 const PD_API = `${PERLENGKAPAN_API_URL}/api/v1/perlengkapan/pakaian-dinas`;
@@ -2231,5 +2232,193 @@ test.describe("Pakaian Dinas — a text column in the fill-in dialog", () => {
 
     // The table shows the text in its own cell (cut to fit, whole in the tooltip).
     await expect(page.getByTestId("pengisian-tabel").locator(`td span[title="${panjang}"]`)).toHaveCount(1);
+  });
+});
+
+// ── Excel untuk satker besar ────────────────────────────────────────────────────────────────────
+// Unduh daftar pegawai, isi di luar aplikasi, unggah kembali. Berkas diperiksa SEKALIGUS di server:
+// diterapkan seluruhnya atau tidak sama sekali, dan kesalahan menyebut baris, NIP, dan kolomnya.
+// Berkas unggahan dirakit di sini (`helpers/xlsx-mini.ts`) dari judul kolom yang dibaca dari
+// roster, jadi yang diuji adalah pembaca di server, bukan salinan templatnya.
+interface RosterExcel {
+  pakaian: Array<{
+    spesifikasi_nama: string;
+    subspesifikasi_nama: string | null;
+    subspesifikasi_gender: string | null;
+    spesifikasi_ukuran_group: string;
+  }>;
+  pegawai: Array<{
+    nip: string;
+    nama: string;
+    jenis_kelamin: string;
+    dikeluarkan: boolean;
+    sudah_diisi: boolean;
+    ukuran: Array<{ ukuran: string }>;
+  }>;
+}
+
+test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () => {
+  test.use({ storageState: storageStatePath("operator_a") });
+
+  const NIP = "200000000000000001";
+
+  async function siapkan(request: APIRequestContext) {
+    const { pengajuanId } = await kampanyeBaru(request);
+    const pusat = await tokenFor(request, "validator_pusat");
+    const baca = async (): Promise<RosterExcel> =>
+      (
+        await (
+          await request.get(`${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai`, {
+            headers: { Authorization: `Bearer ${pusat}` },
+          })
+        ).json()
+      ).data as RosterExcel;
+    const roster = await baca();
+    const kolom = roster.pakaian[0];
+    const judul = (kolom.subspesifikasi_nama ?? "").trim() || kolom.spesifikasi_nama.trim();
+    const daftar = await fetchRows<{ ukuran: string }>(
+      request,
+      `${PD_API}/ukuran?group=${encodeURIComponent(kolom.spesifikasi_ukuran_group)}`,
+      pusat,
+      "valid sizes of the column",
+    );
+    expect(daftar.length, "the column's size family has choices").toBeGreaterThan(0);
+    return {
+      pengajuanId,
+      baca,
+      judul,
+      ukuranSah: daftar[0].ukuran,
+      pegawai: roster.pegawai.find((p) => p.nip === NIP)!,
+      halaman: `${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`,
+    };
+  }
+
+  const kepala = (judul: string) => ["NIP", "Nama", "Jenis Kelamin", "Berhijab (Y/T)", judul];
+
+  test("the file comes down as a real spreadsheet named for the satker", async ({ page, request }) => {
+    const { halaman } = await siapkan(request);
+    await page.goto(halaman, { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+
+    const [unduhan] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("unduh-excel").click(),
+    ]);
+    expect(unduhan.suggestedFilename()).toBe(`Ukuran_Pakaian_Dinas_${SATKER_REVISI}.xlsx`);
+    const jalan = await unduhan.path();
+    const byte = readFileSync(jalan);
+    expect(byte.subarray(0, 2).toString("latin1"), "an .xlsx is a zip: it starts with PK").toBe("PK");
+    expect(byte.length).toBeGreaterThan(2000);
+  });
+
+  test("a file that is not .xlsx is refused on screen and never sent", async ({ page, request }) => {
+    const { halaman } = await siapkan(request);
+    const kiriman: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().includes("/ukuran-excel")) kiriman.push(r.url());
+    });
+    await page.goto(halaman, { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+
+    await page.getByTestId("berkas-excel").setInputFiles({
+      name: "data.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("NIP,Nama\n"),
+    });
+    await expect(page.getByTestId("excel-galat-umum")).toContainText(".xlsx");
+    await page.getByTestId("berkas-excel").setInputFiles({
+      name: "besar.xlsx",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.alloc(2 * 1024 * 1024 + 1),
+    });
+    await expect(page.getByTestId("excel-galat-umum")).toContainText("2 MB");
+    expect(kiriman, "a refused file costs no request").toEqual([]);
+  });
+
+  test("a file with mistakes is refused whole, every mistake names its row and column, nothing is saved", async ({
+    page,
+    request,
+  }) => {
+    const { halaman, judul, baca } = await siapkan(request);
+    await page.goto(halaman, { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+
+    // Row 2: a size that is not on the list. Row 3: a NIP that is not on this satker.
+    const berkas = buatXlsx([
+      kepala(judul),
+      [NIP, "", "", "", "UKURAN-NGAWUR"],
+      ["199999999999999999", "", "", "", "L"],
+    ]);
+    await page.getByTestId("berkas-excel").setInputFiles({
+      name: "isi.xlsx",
+      mimeType: "application/octet-stream",
+      buffer: berkas,
+    });
+    const hasil = page.getByTestId("excel-hasil");
+    await expect(hasil).toBeVisible({ timeout: 20000 });
+    await expect(hasil).toHaveAttribute("data-diterapkan", "false");
+    await expect(hasil).toContainText("2 kesalahan");
+    const galat = page.getByTestId("excel-galat");
+    await expect(galat, "every mistake is listed, not just the first").toHaveCount(2);
+    await expect(galat.nth(0)).toContainText(NIP);
+    await expect(galat.nth(0)).toContainText(judul);
+    await expect(galat.nth(0).getByTestId("excel-galat-baris"), "the Excel row of the first mistake").toHaveText("2");
+    await expect(galat.nth(1).getByTestId("excel-galat-baris")).toHaveText("3");
+
+    const sesudah = await baca();
+    expect(
+      sesudah.pegawai.find((p) => p.nip === NIP)!.sudah_diisi,
+      "a refused file leaves the satker exactly as it was",
+    ).toBe(false);
+  });
+
+  test("a correct file is applied, the list shows it, and it can be uploaded again unchanged", async ({
+    page,
+    request,
+  }) => {
+    const { halaman, judul, ukuranSah, baca } = await siapkan(request);
+    await page.goto(halaman, { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+
+    const berkas = buatXlsx([kepala(judul), [NIP, "", "", "", ukuranSah]]);
+    const unggah = () =>
+      page.getByTestId("berkas-excel").setInputFiles({
+        name: "isi.xlsx",
+        mimeType: "application/octet-stream",
+        buffer: berkas,
+      });
+    await unggah();
+    const hasil = page.getByTestId("excel-hasil");
+    await expect(hasil).toHaveAttribute("data-diterapkan", "true", { timeout: 20000 });
+    await expect(hasil).toContainText("1 pegawai diperbarui");
+
+    const tersimpan = (await baca()).pegawai.find((p) => p.nip === NIP)!;
+    expect(tersimpan.sudah_diisi).toBe(true);
+    expect(tersimpan.ukuran.map((u) => u.ukuran)).toEqual([ukuranSah]);
+    // The list was reloaded: the size is in a cell of its own.
+    await expect(
+      page.getByTestId("pengisian-tabel").locator("td").filter({ hasText: new RegExp(`^\\s*${ukuranSah}\\s*$`) }).first(),
+    ).toBeVisible({ timeout: 15000 });
+
+    // The same file again changes nobody: it is accepted and says so.
+    await unggah();
+    await expect(page.getByTestId("excel-hasil")).toContainText("0 pegawai diperbarui", { timeout: 20000 });
+  });
+
+  test("someone who only reads the satker may download the file but is not offered the upload", async ({
+    browser,
+    request,
+  }) => {
+    const { halaman } = await siapkan(request);
+    const ctx = await browser.newContext({ storageState: storageStatePath("validator_pusat") });
+    try {
+      const pw = await ctx.newPage();
+      await pw.goto(halaman, { waitUntil: "domcontentloaded" });
+      await expect(pw.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+      await expect(pw.getByTestId("unduh-excel")).toBeVisible();
+      await expect(pw.getByTestId("unggah-excel")).toHaveCount(0);
+    } finally {
+      await ctx.close();
+    }
   });
 });
