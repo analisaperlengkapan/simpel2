@@ -168,9 +168,17 @@ Jika pengajuan dikembalikan untuk revisi:
      ditekan.
    - Berpindah ke halaman lain di aplikasi tidak menghilangkan perubahan: yang
      sedang dikirim diselesaikan sendiri, termasuk perubahan kedua yang
-     mengantre. Bila itu gagal, pemberitahuannya muncul di pojok layar. Menutup
-     atau memuat ulang tab selagi ada baris yang belum tersimpan memunculkan
-     peringatan dari peramban.
+     mengantre. Bila itu gagal, pemberitahuannya muncul di pojok layar. Bila
+     Anda membuka daftar yang sama lagi selagi perubahan tadi masih disimpan,
+     halaman menulis bahwa perubahan sebelumnya masih disimpan dan membuka
+     tabel setelah semuanya selesai, supaya yang Anda ubah berikutnya tidak
+     tertimpa. Server yang tidak menjawab dalam 30 detik dianggap gagal dan
+     baris itu menawarkan **"Coba lagi"**.
+   - Menutup atau memuat ulang tab memunculkan peringatan dari peramban selagi
+     ada baris yang belum tersimpan, atau selagi ada ketikan di kotak teks
+     (mis. Nama Dada) yang belum Anda tinggalkan. Kotak teks tersimpan saat
+     fokus pindah atau Enter, bukan tiap huruf; mengetik lalu menghapusnya
+     kembali seperti semula tidak dihitung sebagai perubahan.
    - Selama unggahan Excel diproses, kotak-kotak di tabel terkunci. Setelah
      selesai, tabel dimuat ulang dan menampilkan hasil impor.
 

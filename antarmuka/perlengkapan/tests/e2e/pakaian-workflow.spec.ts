@@ -1693,6 +1693,140 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     await expect(barisPegawai(page, NIP_OPERATOR_A)).toHaveCount(1, { timeout: 15000 });
     await expect(kotak, "the query survives the list being reloaded").toHaveValue("jakpus");
   });
+
+  // ── Penyimpanan lama yang masih terbang, dan ketikan yang belum di-commit ───────
+  test("reopening the roster waits for an old save still in flight, so it cannot overwrite what is done next", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(90_000);
+    const { pilihan, opsi, tersimpan } = await buka(page, request);
+    expect(opsi.length, "three sizes to tell the saves apart").toBeGreaterThan(2);
+    // The server applies the FIRST save at once; only its answer reaches the page 12 s late. The saves
+    // that follow are not held. 12 s is past the ten the loader used to wait before giving up.
+    let tahan = true;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      const asli = await route.fetch();
+      if (tahan) {
+        tahan = false;
+        await new Promise((r) => setTimeout(r, 12_000));
+      }
+      await route.fulfill({ response: asli });
+    });
+
+    await pilihan.selectOption(opsi[0]);
+    await pilihan.selectOption(opsi[1]);
+    await page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+    await page.goBack();
+
+    await expect(page.getByTestId("pengisian-menunggu")).toBeVisible({ timeout: 10_000 });
+    await expect(
+      page.getByTestId("pengisian-tabel"),
+      "no table is offered while the old queue can still write",
+    ).toHaveCount(0);
+    await page.waitForTimeout(11_000);
+    await expect(
+      page.getByTestId("pengisian-tabel"),
+      "still waiting past the old ten-second limit",
+    ).toHaveCount(0);
+
+    const ulang = barisPegawai(page, NIP_OPERATOR_A).getByTestId("ukuran-pilihan").first();
+    await expect(ulang, "opens once both saves have landed, showing the newest").toHaveValue(opsi[1], {
+      timeout: 40_000,
+    });
+    // What is done in the reopened table is not undone by the old queue.
+    await ulang.selectOption(opsi[2]);
+    await expect(barisPegawai(page, NIP_OPERATOR_A).getByTestId("status-baris")).toHaveText("Tersimpan");
+    await page.waitForTimeout(1500);
+    expect((await tersimpan()).ukuran.map((u) => u.ukuran)).toEqual([opsi[2]]);
+  });
+
+  test("closing the tab over text that has not been committed asks first, without saving per keystroke", async ({
+    page,
+    request,
+  }) => {
+    const operator = await tokenFor(request, "operator_a");
+    const pusat = await tokenFor(request, "validator_pusat");
+    const kolomProfil = await fetchRows<{ spesifikasi_id: string; jenis_pakaian_nama: string; spesifikasi_nama: string }>(
+      request,
+      `${PD_API}/ukuran-profil`,
+      operator,
+      "profile columns",
+    );
+    const kaos = kolomProfil.find((k) => k.jenis_pakaian_nama === "PDL" && k.spesifikasi_nama === "Kaos");
+    const namaDada = kolomProfil.find((k) => k.jenis_pakaian_nama === "PDL" && k.spesifikasi_nama === "Nama Dada");
+    expect(kaos && namaDada, "V019 seeds PDL / Kaos and PDL / Nama Dada").toBeTruthy();
+    const jenis = await fetchRows<{ id: string; nama: string }>(request, `${PD_API}/jenis?page=1&per_page=100`, pusat, "jenis list");
+    const pdl = jenis.find((j) => j.nama.trim().toUpperCase() === "PDL");
+    const dibuat = await request.post(`${PD_API}/pengajuan`, {
+      headers: { Authorization: `Bearer ${pusat}` },
+      data: {
+        nama: `E2E draf teks ${Date.now()}`,
+        tahun: 2026,
+        tgl_mulai: hari(-60),
+        tgl_selesai: hari(300),
+        is_reguler: true,
+        pilihan_satker: "sebagian",
+        jenis_pakaian_dinas_id: pdl!.id,
+        spesifikasi_ids: [kaos!.spesifikasi_id, namaDada!.spesifikasi_id],
+        satker_ids: [SATKER_REVISI],
+      },
+    });
+    expect(dibuat.status(), await dibuat.text()).toBe(201);
+    const pengajuanId = (await dibuat.json()).data.id as string;
+
+    const simpan: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "PUT" && r.url().includes("/pegawai/")) simpan.push(r.url());
+    });
+    const dialog: string[] = [];
+    page.on("dialog", (d) => {
+      dialog.push(d.type());
+      void d.dismiss();
+    });
+    await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+    const teks = barisPegawai(page, NIP_OPERATOR_A).getByTestId("ukuran-teks");
+
+    // Closing for real only happens when nothing stops it, so it can only be the LAST step. Before that,
+    // a synthetic `beforeunload` says whether the page asked to be stopped.
+    const diminta = () =>
+      page.evaluate(() => {
+        const e = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+    expect(await diminta(), "nothing typed: no prompt").toBe(false);
+
+    // Typed, never committed: the box is still focused, so no `change` has fired and no save has started.
+    await teks.click();
+    await page.keyboard.type("RINA");
+    expect(simpan, "typing does not save per keystroke").toEqual([]);
+    expect(await diminta(), "uncommitted text: the page asks to be stopped").toBe(true);
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => dialog, { timeout: 5000 }).toContain("beforeunload");
+
+    // Typing it back to what it was leaves nothing to lose.
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
+    expect(await diminta(), "back to the stored text: no prompt").toBe(false);
+    await page.keyboard.type("RINA");
+    expect(await diminta(), "typed again: prompt again").toBe(true);
+
+    // Committed (focus leaves the cell) and saved: nothing to lose either.
+    await page.keyboard.press("Tab");
+    await expect(barisPegawai(page, NIP_OPERATOR_A).getByTestId("status-baris")).toHaveText("Tersimpan", {
+      timeout: 15000,
+    });
+    expect(await diminta(), "saved: no prompt").toBe(false);
+    dialog.length = 0;
+    await page.close({ runBeforeUnload: true });
+    await new Promise((r) => setTimeout(r, 700));
+    expect(dialog, "closing for real after the save: no dialog").toEqual([]);
+    expect(simpan.length, "one save, from the commit").toBe(1);
+  });
 });
 
 // ── Failures that used to be silent ─────────────────────────────────────────

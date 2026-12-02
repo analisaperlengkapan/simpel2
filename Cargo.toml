@@ -429,6 +429,7 @@ js-sys = "0.3.99"
 gloo-net = { version = "0.7.0", features = ["http"] }
 gloo-utils = { version = "0.3.0", features = ["serde"] }
 web-sys = { version = "0.3.99", features = [
+  "AbortController",
   "HtmlInputElement",
   "HtmlFormElement",
   "Window",

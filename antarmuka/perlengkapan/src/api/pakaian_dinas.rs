@@ -1677,6 +1677,12 @@ pub async fn fetch_roster_pengisian(
     ))
 }
 
+/// Batas waktu satu permintaan simpan baris. Penyimpan baris menunggu tiap permintaan selesai sebelum
+/// mengirim suntingan berikutnya, dan membuka ulang roster yang sama menunggu penyimpanan yang masih
+/// terbang; permintaan yang menggantung tanpa batas akan menahan keduanya selamanya.
+#[cfg(target_arch = "wasm32")]
+const BATAS_SIMPAN_MS: u32 = 30_000;
+
 #[cfg(target_arch = "wasm32")]
 pub async fn simpan_ukuran_pegawai(
     pengajuan_id: String,
@@ -1690,15 +1696,37 @@ pub async fn simpan_ukuran_pegawai(
     let token = get_auth_token().ok_or_else(|| {
         crate::api::AppError::network("No authentication token found".to_string())
     })?;
+    // Dibatalkan sendiri bila server tak menjawab dalam batas waktu. Pewaktunya hidup sampai fungsi ini
+    // selesai (membaca badan jawaban pun bisa menggantung); menjatuhkannya membatalkan pewaktu.
+    let pengendali = web_sys::AbortController::new()
+        .map_err(|_| crate::api::AppError::network("AbortController tak tersedia".to_string()))?;
+    let sinyal = pengendali.signal();
+    let _batas = gloo_timers::callback::Timeout::new(BATAS_SIMPAN_MS, {
+        let pengendali = pengendali.clone();
+        move || pengendali.abort()
+    });
+    let lewat_batas = || {
+        crate::api::AppError::Unknown(
+            "Server tidak menjawab dalam 30 detik, jadi perubahan ini belum tersimpan.".to_string(),
+        )
+    };
     let resp = Request::put(&format!(
         "{}/{}",
         roster_url(&pengajuan_id, &satker_code),
         nip
     ))
     .header("Authorization", &format!("Bearer {}", token))
+    .abort_signal(Some(&sinyal))
     .json(&request)?
     .send()
-    .await?;
+    .await
+    .map_err(|e| {
+        if sinyal.aborted() {
+            lewat_batas()
+        } else {
+            e.into()
+        }
+    })?;
     if !resp.ok() {
         // The server's own words, by status — not "connection failed" for a
         // refusal that came back perfectly well.
@@ -1706,7 +1734,13 @@ pub async fn simpan_ukuran_pegawai(
         let body = resp.text().await.unwrap_or_default();
         return Err(crate::api::AppError::from_status(status, &body));
     }
-    let result: ApiResponse<RosterPengisian> = resp.json().await?;
+    let result: ApiResponse<RosterPengisian> = resp.json().await.map_err(|e| {
+        if sinyal.aborted() {
+            lewat_batas()
+        } else {
+            e.into()
+        }
+    })?;
     Ok(result.data)
 }
 

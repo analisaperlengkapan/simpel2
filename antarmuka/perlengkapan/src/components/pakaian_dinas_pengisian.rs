@@ -26,7 +26,6 @@
 //!   menunggu.** Yang pertama akan mengajukan data yang tak sama dengan layar; dua lainnya memuat
 //!   ulang daftar dan membuang suntingan yang gagal tanpa kabar.
 
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -72,54 +71,180 @@ async fn query_roster(
     key: (String, String, u32, i32),
 ) -> Result<RosterPengisian, crate::api::AppError> {
     let (pengajuan_id, satker_code, _kemunculan, _muat_ulang) = key;
-    // Penyimpanan yang masih berjalan dari kemunculan sebelumnya (halaman ditinggalkan selagi
-    // permintaannya terbang) harus mendarat dulu, kalau tidak roster yang dibaca ikut ketinggalan.
-    tunggu_penyimpanan_selesai().await;
+    // Penyimpanan roster INI yang masih terbang dari kemunculan sebelumnya (halaman ditinggalkan
+    // selagi permintaannya terbang) harus mendarat dulu. Menunggu TANPA batas: ia menulis seluruh isi
+    // sebuah baris, jadi tabel yang dibuka selagi ia masih bisa mendarat akan ditimpa olehnya. Yang
+    // menjamin penantian ini berakhir adalah tenggat tiap permintaan simpan, bukan angka di sini.
+    let kunci: KunciRoster = (pengajuan_id.clone(), satker_code.clone());
+    tunggu_penyimpanan_selesai(&kunci).await;
     fetch_roster_pengisian(pengajuan_id, satker_code).await
 }
 
 /// Pencacah kemunculan halaman pengisian, untuk kunci [`query_roster`].
 static KEMUNCULAN_HALAMAN: AtomicU32 = AtomicU32::new(0);
 
+/// Identitas sebuah roster: pengajuan dan kode satker.
+type KunciRoster = (String, String);
+
 thread_local! {
-    /// Berapa penyimpanan baris sedang terbang. Hidup di luar sinyal dan komponen: permintaan terus
-    /// berjalan setelah halamannya ditinggalkan, dan pemuat roster harus bisa menunggunya.
-    static SEDANG_MENYIMPAN: Cell<usize> = const { Cell::new(0) };
+    /// Penyimpanan baris yang sedang terbang, dihitung per roster. `ArcRwSignal`, bukan `RwSignal`:
+    /// ia tak terikat pemilik reaktif mana pun, jadi tetap ada dan tetap bisa dibaca halaman yang dibuka
+    /// kemudian, sesudah halaman yang memulai penyimpanan itu ditinggalkan dan sinyalnya dibuang.
+    static TERBANG: ArcRwSignal<HashMap<KunciRoster, usize>> = ArcRwSignal::new(HashMap::new());
+}
+
+fn tambah_terbang(peta: &mut HashMap<KunciRoster, usize>, kunci: &KunciRoster) {
+    *peta.entry(kunci.clone()).or_insert(0) += 1;
+}
+
+fn kurangi_terbang(peta: &mut HashMap<KunciRoster, usize>, kunci: &KunciRoster) {
+    if let Some(n) = peta.get_mut(kunci) {
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            peta.remove(kunci);
+        }
+    }
 }
 
 /// Penanda satu penyimpanan yang sedang terbang; berkurang sendiri di tiap jalan keluar (`Drop`).
-struct Penerbangan;
+struct Penerbangan {
+    kunci: KunciRoster,
+}
 
 impl Penerbangan {
-    fn mulai() -> Self {
-        SEDANG_MENYIMPAN.with(|c| c.set(c.get() + 1));
-        Self
+    fn mulai(kunci: KunciRoster) -> Self {
+        TERBANG.with(|s| s.update(|m| tambah_terbang(m, &kunci)));
+        Self { kunci }
     }
 }
 
 impl Drop for Penerbangan {
     fn drop(&mut self) {
-        SEDANG_MENYIMPAN.with(|c| c.set(c.get().saturating_sub(1)));
+        TERBANG.with(|s| s.update(|m| kurangi_terbang(m, &self.kunci)));
     }
 }
 
-fn penyimpanan_berjalan() -> usize {
-    SEDANG_MENYIMPAN.with(Cell::get)
+/// Masih ada penyimpanan yang terbang untuk roster ini? Dibaca secara reaktif (untuk pesan menunggu).
+fn roster_masih_menyimpan(kunci: &KunciRoster) -> bool {
+    TERBANG.with(|s| s.with(|m| m.contains_key(kunci)))
 }
 
-/// Menunggu (paling lama 10 detik) sampai tak ada penyimpanan yang terbang.
+fn roster_masih_menyimpan_sekarang(kunci: &KunciRoster) -> bool {
+    TERBANG.with(|s| s.with_untracked(|m| m.contains_key(kunci)))
+}
+
+/// Menunggu sampai tak ada penyimpanan yang terbang untuk roster ini.
 #[cfg(target_arch = "wasm32")]
-async fn tunggu_penyimpanan_selesai() {
-    for _ in 0..200 {
-        if penyimpanan_berjalan() == 0 {
-            return;
-        }
+async fn tunggu_penyimpanan_selesai(kunci: &KunciRoster) {
+    while roster_masih_menyimpan_sekarang(kunci) {
         gloo_timers::future::TimeoutFuture::new(50).await;
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn tunggu_penyimpanan_selesai() {}
+async fn tunggu_penyimpanan_selesai(_kunci: &KunciRoster) {}
+
+/// Pesan yang tampil selagi daftar menunggu penyimpanan yang tertinggal dari halaman sebelumnya.
+fn menunggu_penyimpanan_lama(kunci: KunciRoster) -> AnyView {
+    let menunggu = Memo::new(move |_| roster_masih_menyimpan(&kunci));
+    view! {
+        <Show when=move || menunggu.get()>
+            <p
+                data-testid="pengisian-menunggu"
+                role="status"
+                class="mt-4 flex items-start gap-2 rounded-lg border border-info-500/20 bg-info-500/10 px-3 py-2 text-sm text-info-300"
+            >
+                <AppIcon icon=WARNING_CIRCLE />
+                "Perubahan sebelumnya masih disimpan. Daftar dibuka begitu semuanya tersimpan, supaya yang baru Anda ubah tidak tertimpa."
+            </p>
+        </Show>
+    }
+    .into_any()
+}
+
+/// Ketikan di sel teks yang belum di-commit. `change` baru menyala saat fokus pindah, jadi memuat ulang
+/// selagi sebuah sel teks masih terfokus tidak menyentuh antrean simpan sama sekali; tanpa catatan
+/// ini, peringatan tutup tak tahu ada yang akan hilang. Murni (tanpa sinyal), supaya aturannya teruji.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct JejakDraf {
+    /// Isi kolom pada penyimpanan terakhir (atau saat dimuat): pembanding "sama seperti semula".
+    terkomit: HashMap<String, String>,
+    /// Kolom yang isinya kini berbeda dari `terkomit`.
+    kotor: HashSet<String>,
+}
+
+impl JejakDraf {
+    fn dari(terkomit: HashMap<String, String>) -> Self {
+        Self {
+            terkomit,
+            kotor: HashSet::new(),
+        }
+    }
+
+    /// Ketikan baru di satu kolom. `true` bila baris ini kini punya draf. Mengetik lalu menghapus
+    /// kembali ke isi semula bukan draf.
+    fn ketik(&mut self, kolom: &str, teks: &str) -> bool {
+        let semula = self.terkomit.get(kolom).map_or("", String::as_str);
+        if semula == teks {
+            self.kotor.remove(kolom);
+        } else {
+            self.kotor.insert(kolom.to_string());
+        }
+        !self.kotor.is_empty()
+    }
+
+    /// Isi baris ini sedang diserahkan ke antrean simpan: semuanya, termasuk ketikan, sudah tertangkap.
+    fn komit(&mut self, isi: &HashMap<String, String>) {
+        self.terkomit = isi.clone();
+        self.kotor.clear();
+    }
+}
+
+fn kunci_draf(j: &Arc<Mutex<JejakDraf>>) -> MutexGuard<'_, JejakDraf> {
+    j.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Draf satu baris, dan daftar NIP yang punya draf di tingkat halaman (dibaca peringatan tutup).
+#[derive(Clone)]
+struct DrafBaris {
+    nip: String,
+    jejak: Arc<Mutex<JejakDraf>>,
+    halaman: RwSignal<HashSet<String>>,
+}
+
+impl DrafBaris {
+    fn baru(
+        nip: String,
+        awal: HashMap<String, String>,
+        halaman: RwSignal<HashSet<String>>,
+    ) -> Self {
+        Self {
+            nip,
+            jejak: Arc::new(Mutex::new(JejakDraf::dari(awal))),
+            halaman,
+        }
+    }
+
+    fn catat(&self, ada: bool) {
+        self.halaman.update(|h| {
+            if ada {
+                h.insert(self.nip.clone());
+            } else {
+                h.remove(&self.nip);
+            }
+        });
+    }
+
+    fn ketik(&self, kolom: &str, teks: &str) {
+        let ada = kunci_draf(&self.jejak).ketik(kolom, teks);
+        self.catat(ada);
+    }
+
+    fn komit(&self, isi: &HashMap<String, String>) {
+        kunci_draf(&self.jejak).komit(isi);
+        self.catat(false);
+    }
+}
 
 /// Boleh sebuah baris mengirim suntingannya? Tidak selagi unggahan Excel berjalan (impor menulis
 /// lebih dulu dan simpan baris yang membawa nilai SEBELUM impor menimpanya lagi) dan tidak selagi aksi
@@ -146,6 +271,9 @@ struct Gerbang {
     /// Unggahan Excel yang sah sedang berjalan. Dilepas bila unggahan gagal atau tak diterapkan;
     /// bila diterapkan, ia bertahan sampai daftar yang dimuat ulang menggantikan yang lama.
     mengunggah: RwSignal<bool>,
+    /// NIP baris yang punya ketikan di sel teks yang belum di-commit. Tak menahan aksi apa pun (menekan
+    /// tombol memindahkan fokus dan meng-commit-nya); hanya dibaca peringatan tutup.
+    draf: RwSignal<HashSet<String>>,
 }
 
 impl Gerbang {
@@ -154,6 +282,7 @@ impl Gerbang {
             sibuk: RwSignal::new(false),
             tertunda: RwSignal::new(HashMap::new()),
             mengunggah: RwSignal::new(false),
+            draf: RwSignal::new(HashSet::new()),
         }
     }
 
@@ -162,6 +291,7 @@ impl Gerbang {
     fn untuk_daftar_baru(&self) {
         self.tertunda.set(HashMap::new());
         self.mengunggah.set(false);
+        self.draf.set(HashSet::new());
     }
 
     fn baris_boleh_menulis(&self) -> bool {
@@ -193,12 +323,17 @@ impl Gerbang {
 /// (Berpindah halaman di dalam aplikasi tak butuh ini: penyimpanan yang berjalan diselesaikan
 /// sendiri, lihat `KirimBaris`.)
 #[cfg(target_arch = "wasm32")]
-fn peringatkan_saat_tutup(tertunda: RwSignal<HashMap<String, bool>>) {
+fn peringatkan_saat_tutup(gerbang: Gerbang) {
     let pegangan = window_event_listener(leptos::ev::beforeunload, move |ev| {
-        if tertunda
+        let belum_tersimpan = gerbang
+            .tertunda
             .try_with_untracked(|t| !t.is_empty())
             .unwrap_or(false)
-        {
+            || gerbang
+                .draf
+                .try_with_untracked(|d| !d.is_empty())
+                .unwrap_or(false);
+        if belum_tersimpan {
             ev.prevent_default();
             ev.set_return_value("");
         }
@@ -207,7 +342,7 @@ fn peringatkan_saat_tutup(tertunda: RwSignal<HashMap<String, bool>>) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn peringatkan_saat_tutup(_tertunda: RwSignal<HashMap<String, bool>>) {}
+fn peringatkan_saat_tutup(_gerbang: Gerbang) {}
 
 async fn query_aktivitas(
     pengajuan_satker_id: String,
@@ -308,7 +443,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
     // Di tingkat halaman, bukan di daftar: daftar dimuat ulang (impor, keluarkan, masukkan kembali) dan
     // kueri yang sedang diketik tak boleh ikut hilang.
     let pencarian = TableSearch::new();
-    peringatkan_saat_tutup(gerbang.tertunda);
+    peringatkan_saat_tutup(gerbang);
     // Hasil unggah Excel terakhir. Di tingkat halaman, bukan di panelnya: unggahan yang berhasil
     // memuat ulang daftar, dan hasil yang tinggal di dalam daftar ikut terhapus bersamanya.
     let hasil_impor = RwSignal::new(Option::<HasilImporUkuran>::None);
@@ -351,7 +486,11 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
             description="Pilih ukuran tiap pegawai di tabel; setiap perubahan tersimpan otomatis. Ajukan setelah seluruhnya sesuai."
         >
             <Suspense fallback=move || {
-                view! { <LoadingState /> }
+                let kunci: KunciRoster = (pengajuan_id(), satker_code());
+                view! {
+                    <LoadingState />
+                    {menunggu_penyimpanan_lama(kunci)}
+                }
             }>
                 {move || {
                     let (Some(hasil), Some(daftar_ukuran)) = (roster.get(), ukuran.get()) else {
@@ -1172,6 +1311,7 @@ fn sel_isian(
     nilai: RwSignal<HashMap<String, String>>,
     simpan: Callback<()>,
     boleh: Memo<bool>,
+    draf: DrafBaris,
 ) -> AnyView {
     let id = item.id.clone();
     let grup = item.spesifikasi_ukuran_group.clone();
@@ -1202,6 +1342,7 @@ fn sel_isian(
                     let id = id.clone();
                     move |ev| {
                         let v = event_target_value(&ev);
+                        draf.ketik(&id, &v);
                         nilai
                             .update(|m| {
                                 m.insert(id.clone(), v);
@@ -1315,6 +1456,7 @@ fn BarisPegawai(
     let tertunda = gerbang.tertunda;
     let boleh = Memo::new(move |_| gerbang.baris_boleh_menulis());
     let cocok = aksi.pencarian.row_matches(bahan_pegawai(&p));
+    let draf = DrafBaris::baru(p.nip.clone(), nilai.get_untracked(), gerbang.draf);
     let aksi_ok = Memo::new(move |_| gerbang.aksi_daftar_boleh_mulai());
     let toast = use_toast();
 
@@ -1326,6 +1468,7 @@ fn BarisPegawai(
         let satker_kode = aksi.satker_kode.clone();
         let kolom = pakaian.clone();
         let kirim = Arc::clone(&kirim);
+        let draf = draf.clone();
         move |_: ()| {
             if !gerbang.baris_boleh_menulis_sekarang() {
                 // Kontrolnya dikunci selama ini, jadi jalan ini tak terjangkau dari layar; tetapi
@@ -1342,6 +1485,8 @@ fn BarisPegawai(
                 nilai: nilai.get_untracked(),
                 hijab: hijab.get_untracked(),
             };
+            // Semua isi baris, termasuk ketikan yang belum di-commit, kini diserahkan ke antrean.
+            draf.komit(&isi.nilai);
             if !kunci(&kirim).ubah(isi) {
                 return;
             }
@@ -1349,7 +1494,7 @@ fn BarisPegawai(
             tertunda.update(|t| {
                 t.insert(nip.clone(), false);
             });
-            let penerbangan = Penerbangan::mulai();
+            let penerbangan = Penerbangan::mulai((pengajuan_id.clone(), satker_kode.clone()));
             let (nip, nama, jk, pengajuan_id, satker_kode, kolom, kirim) = (
                 nip.clone(),
                 nama.clone(),
@@ -1476,7 +1621,7 @@ fn BarisPegawai(
             if !item.berlaku_untuk(&p.jenis_kelamin) {
                 sel_tak_berlaku()
             } else if dapat_diubah {
-                sel_isian(item, &p, &daftar, nilai, simpan, boleh)
+                sel_isian(item, &p, &daftar, nilai, simpan, boleh, draf.clone())
             } else {
                 sel_dibaca(p.ukuran_untuk(&item.id).map(str::to_string))
             }
@@ -1752,9 +1897,9 @@ mod isian_langsung_tests {
     use std::collections::HashMap;
 
     use super::{
-        Antrean, DaftarUkuran, IsiBaris, KirimBaris, Penerbangan, aksi_daftar_boleh_mulai,
-        bangun_permintaan, baris_boleh_menulis, penyimpanan_berjalan, pilihan_kolom,
-        usulan_untuk_kolom_kosong,
+        Antrean, DaftarUkuran, IsiBaris, JejakDraf, KirimBaris, KunciRoster, Penerbangan,
+        aksi_daftar_boleh_mulai, bangun_permintaan, baris_boleh_menulis, pilihan_kolom,
+        roster_masih_menyimpan_sekarang, usulan_untuk_kolom_kosong,
     };
     use crate::api::pakaian_dinas::{PengajuanPakaianItem, RosterPegawai, UkuranPegawaiItem};
 
@@ -2023,25 +2168,98 @@ mod isian_langsung_tests {
         }
     }
 
+    fn roster(satker: &str) -> KunciRoster {
+        ("pengajuan".to_string(), satker.to_string())
+    }
+
     #[test]
-    fn the_in_flight_counter_returns_to_zero_on_every_exit() {
-        assert_eq!(penyimpanan_berjalan(), 0);
-        let a = Penerbangan::mulai();
-        let b = Penerbangan::mulai();
-        assert_eq!(penyimpanan_berjalan(), 2);
-        drop(a);
-        assert_eq!(penyimpanan_berjalan(), 1);
+    fn in_flight_saves_are_counted_per_roster_and_released_on_every_exit() {
+        let (a, b) = (roster("0200010"), roster("0200020"));
+        assert!(!roster_masih_menyimpan_sekarang(&a));
+        let pertama = Penerbangan::mulai(a.clone());
+        let kedua = Penerbangan::mulai(a.clone());
+        let lain = Penerbangan::mulai(b.clone());
+        assert!(roster_masih_menyimpan_sekarang(&a));
+        assert!(roster_masih_menyimpan_sekarang(&b));
+        drop(pertama);
+        assert!(
+            roster_masih_menyimpan_sekarang(&a),
+            "masih ada satu yang terbang untuk roster ini"
+        );
+        drop(kedua);
+        assert!(
+            !roster_masih_menyimpan_sekarang(&a),
+            "habis untuk roster ini..."
+        );
+        assert!(
+            roster_masih_menyimpan_sekarang(&b),
+            "...tetapi roster lain tak terpengaruh"
+        );
         {
-            let _c = Penerbangan::mulai();
-            assert_eq!(penyimpanan_berjalan(), 2);
+            let _sementara = Penerbangan::mulai(a.clone());
+            assert!(roster_masih_menyimpan_sekarang(&a));
         }
-        assert_eq!(
-            penyimpanan_berjalan(),
-            1,
+        assert!(
+            !roster_masih_menyimpan_sekarang(&a),
             "keluar dari lingkup (jalan keluar mana pun) melepasnya"
         );
-        drop(b);
-        assert_eq!(penyimpanan_berjalan(), 0);
+        drop(lain);
+        assert!(!roster_masih_menyimpan_sekarang(&b));
+    }
+
+    #[test]
+    fn a_roster_is_never_held_back_by_another_rosters_saves() {
+        let (a, b) = (roster("0200010"), roster("0200020"));
+        let _terbang = Penerbangan::mulai(a);
+        assert!(
+            !roster_masih_menyimpan_sekarang(&b),
+            "pemuat roster B tak menunggu penyimpanan roster A"
+        );
+    }
+
+    #[test]
+    fn typing_makes_a_draft_and_typing_back_to_the_original_does_not() {
+        let mut j = JejakDraf::dari(peta(&[("nama", "BUDI")]));
+        assert!(!j.ketik("nama", "BUDI"), "isi yang sama bukan draf");
+        assert!(
+            j.ketik("nama", "BUDIA"),
+            "berbeda dari yang tersimpan: draf"
+        );
+        assert!(j.ketik("nama", "BUDIAN"));
+        assert!(
+            !j.ketik("nama", "BUDI"),
+            "diketik kembali ke semula: bukan draf lagi"
+        );
+    }
+
+    #[test]
+    fn a_column_that_was_empty_counts_empty_text_as_unchanged() {
+        let mut j = JejakDraf::dari(HashMap::new());
+        assert!(
+            !j.ketik("nama", ""),
+            "kolom tanpa isi tersimpan dan kotak kosong: tak ada yang hilang"
+        );
+        assert!(j.ketik("nama", "R"));
+        assert!(!j.ketik("nama", ""));
+    }
+
+    #[test]
+    fn drafts_are_tracked_per_column_and_a_commit_clears_all_of_them() {
+        let mut j = JejakDraf::dari(HashMap::new());
+        assert!(j.ketik("nama", "R"));
+        assert!(j.ketik("lain", "X"));
+        assert!(j.ketik("nama", ""), "kolom lain masih berdraf");
+        let isi = peta(&[("nama", "RINA"), ("lain", "X")]);
+        j.komit(&isi);
+        assert!(
+            j.kotor.is_empty(),
+            "isi baris diserahkan ke antrean simpan: tak ada draf tersisa"
+        );
+        assert!(
+            !j.ketik("nama", "RINA"),
+            "yang diserahkan jadi pembanding baru"
+        );
+        assert!(j.ketik("nama", "RINAX"));
     }
 
     #[test]
