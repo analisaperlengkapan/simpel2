@@ -8,7 +8,10 @@
 global:
   environment: production
   # Semver immutable (per AGENTS.md). Tag mutable 'prod' di-deprecate.
-  imageTag: v0.1.0
+  # v0.1.1 = promosi dari v0.1.1-rc1 (digest identik, lihat values-staging.yaml untuk isinya). Tag final
+  # HARUS berada di commit yang sama dengan tag rc-nya (promote-guard), jadi baris ini dan imageTag staging
+  # berubah dalam satu PR.
+  imageTag: v0.1.1
   # ghcr.io publik registry — pull dengan ghcr-pull secret yang dipasang per namespace.
   imagePullPolicy: IfNotPresent
   domain: simpel.kejaksaan.go.id
@@ -136,6 +139,14 @@ layananIntegrasi:
   # CronJob AKTIF di production (override staging suspend=true), KECUALI monsakti.
   # Schedule warisi dari values.yaml:
   #   SIMAN Minggu 04:00 WIB, MySIMKARI tiap 6 jam.
+  #
+  # PENGINGAT, KEADAAN DEMO (2026-12-02): ketiganya DI-SUSPEND sampai data dan kredensial asli ada. Produksi
+  # dipasang seadanya untuk presentasi (v0.1.0, 2026-11-28): data integrasi adalah SALINAN staging dan token
+  # MySIMKARI belum ada, jadi sinkron yang berjalan hanya akan gagal atau menimpa salinan itu di tengah
+  # presentasi. Dulu penangguhan ini hanya override tmpfs pada `helm upgrade` manual; pipeline deploy
+  # produksi membawa HANYA `secrets`, sehingga override itu hilang pada upgrade pertama lewat pipeline.
+  # Saat data asli ada: ubah siman dan mysimkari menjadi `suspend: false`, lalu jalankan sinkron pertama
+  # (RUNBOOK 1.7b) dan bandingkan jumlah baris.
   # monsakti DI-SUSPEND (operator, 2026-11-10): MonSAKTI sudah tidak aktif; penggantinya MyIntress
   # (API + dokumentasinya masih diminta, belum ada klien di layanan-integrasi). Dibiarkan jalan, Job
   # harian ini gagal tiap malam (exit non-nol sejak rc43) terhadap layanan yang sudah mati. Tak ada
@@ -143,8 +154,8 @@ layananIntegrasi:
   # Kunci `MONSAKTI_*` boleh dihilangkan dari `secrets.integration` (pod memakai envFrom: kunci yang
   # tak ada tidak jadi masalah). Nyalakan lagi atau ganti dengan MyIntress bila API-nya sudah ada.
   cronjobs:
-    siman:      { suspend: false }
-    mysimkari:  { suspend: false }
+    siman:      { suspend: true }
+    mysimkari:  { suspend: true }
     monsakti:   { suspend: true }
 layananPerlengkapan:
   replicas: 3
@@ -229,7 +240,13 @@ istio:
   gateway:
     name: simpelv2-prod-gateway
     hosts: ["simpel.kejaksaan.go.id"]
-    httpsRedirect: true
+    # TLS publik dihentikan di perangkat DEPAN klaster: semua klien masuk sebagai HTTP polos ke port 80
+    # (ditemukan 2026-11-28 dari log ingress, 0 permintaan ke 443). `true` di sini membuat gateway
+    # menjawab 301 ke https, perangkat depan meneruskannya lagi sebagai HTTP, dan peramban berakhir di
+    # ERR_TOO_MANY_REDIRECTS. Dulu diperbaiki hanya lewat override `helm upgrade` manual (rev 6), yang
+    # hilang pada upgrade lewat pipeline (hanya `secrets` yang dibawa). Kembalikan ke `true` HANYA bila
+    # klaster sendiri yang menghentikan TLS dengan sertifikat DigiCert-nya.
+    httpsRedirect: false
     tls:
       enabled: true
       mode: SIMPLE
