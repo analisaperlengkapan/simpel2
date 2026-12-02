@@ -143,6 +143,10 @@ struct Titipan {
     isi: IsiBaris,
     /// Isi baris di server pada saat suntingan ini dimulai (`KirimBaris::dasar`).
     dasar: IsiBaris,
+    /// Isi yang pernah DICOBA dikirim sejak `dasar` dan belum pernah dijawab berhasil. Handler meng-commit
+    /// lalu membaca roster, jadi permintaan yang gagal (terutama timeout) bisa saja sudah mendarat di
+    /// server. Tanpa ini, tulisan tab ini sendiri tak bisa dibedakan dari perubahan di tempat lain.
+    dicoba: Vec<IsiBaris>,
     /// Alasan penyimpanan terakhir gagal, untuk ditampilkan di baris saat dikembalikan.
     alasan: String,
 }
@@ -187,33 +191,48 @@ struct Pemulihan {
     bentrok: Vec<Bentrok>,
 }
 
-/// Terapkan HANYA kolom yang disunting operator (`dasar` -> `draf`) ke isi baris yang segar dari server.
+/// Terapkan HANYA kolom yang disunting operator ke isi baris yang segar dari server.
 ///
-/// - kolom yang tak disunting: nilai server menang, jadi yang disimpan tab lain tak hilang;
-/// - kolom yang disunting dan server masih seperti `dasar`: pilihan operator dipakai (termasuk
-///   mengosongkan kolom dan mengganti hijab);
-/// - kolom yang disunting dan server sudah bernilai sama dengan pilihan operator: tak ada yang perlu dikirim;
-/// - kolom yang disunting dan server sudah berubah ke nilai LAIN: nilai server dipertahankan dan
-///   dilaporkan sebagai bentrok, bukan diam-diam dimenangkan salah satunya. Yang sudah tersimpan di
-///   server adalah tindakan yang disengaja, sedangkan draf ini belum pernah sampai.
+/// Sebuah kolom "disunting" bila dasar, isi yang pernah dicoba kirim (`dicoba`), dan pilihan akhir (`draf`)
+/// tidak semuanya sama: kolom yang tak pernah disentuh tab ini selalu memakai nilai server, jadi yang
+/// disimpan tab lain tak hilang. Untuk kolom yang disunting, dengan `s` nilai server sekarang:
 ///
-/// Murni, supaya aturannya teruji.
-fn pulihkan_draf(segar: &IsiBaris, dasar: &IsiBaris, draf: &IsiBaris) -> Pemulihan {
+/// - `s` sudah sama dengan pilihan akhir: tak ada yang perlu dikirim;
+/// - `s` masih seperti dasar, ATAU sama dengan salah satu isi yang pernah dicoba kirim: pilihan akhir
+///   operator dipakai. Yang kedua adalah tulisan tab ini sendiri yang sudah mendarat padahal balasannya
+///   tak sampai (handler meng-commit lalu membaca roster). Tulisan itu tak bisa dibedakan dari perubahan
+///   tempat lain yang kebetulan sama, jadi pilihan yang lebih baru tidak dibuang atau dilaporkan sebagai
+///   bentrok: ia ditawarkan lagi sebagai draf, dan operator sendiri yang memutuskan lewat "Coba lagi";
+/// - `s` bernilai lain: bentrok sungguhan. Nilai server dipertahankan dan dilaporkan, bukan dimenangkan
+///   diam-diam. Yang sudah tersimpan di server adalah tindakan yang disengaja; draf ini belum pernah sampai.
+///
+/// Mengosongkan kolom dan hijab juga suntingan. Murni, supaya aturannya teruji.
+fn pulihkan_draf(
+    segar: &IsiBaris,
+    dasar: &IsiBaris,
+    dicoba: &[IsiBaris],
+    draf: &IsiBaris,
+) -> Pemulihan {
     let mut isi = segar.clone();
     let mut bentrok = Vec::new();
-    let mut kolom: Vec<&String> = dasar.nilai.keys().chain(draf.nilai.keys()).collect();
+    let mut kolom: Vec<&String> = dasar
+        .nilai
+        .keys()
+        .chain(draf.nilai.keys())
+        .chain(dicoba.iter().flat_map(|c| c.nilai.keys()))
+        .collect();
     kolom.sort();
     kolom.dedup();
     for k in kolom {
         let (d, m) = (ukuran_di(&dasar.nilai, k), ukuran_di(&draf.nilai, k));
-        if d == m {
+        if d == m && dicoba.iter().all(|c| ukuran_di(&c.nilai, k) == m) {
             continue;
         }
         let s = ukuran_di(&segar.nilai, k);
         if s == m {
             continue;
         }
-        if s == d {
+        if s == d || dicoba.iter().any(|c| ukuran_di(&c.nilai, k) == s) {
             if m.is_empty() {
                 isi.nilai.remove(k);
             } else {
@@ -227,8 +246,9 @@ fn pulihkan_draf(segar: &IsiBaris, dasar: &IsiBaris, draf: &IsiBaris) -> Pemulih
             });
         }
     }
-    // Hijab hanya dua nilai: server bernilai seperti `dasar` (terapkan) atau seperti pilihan operator (sudah).
-    if dasar.hijab != draf.hijab && segar.hijab == dasar.hijab {
+    // Hijab hanya dua nilai: yang bukan pilihan akhir pasti dasar atau salah satu isi yang dicoba, jadi
+    // tak ada bentrok; cukup tahu apakah tab ini pernah menyentuhnya.
+    if dasar.hijab != draf.hijab || dicoba.iter().any(|c| c.hijab != draf.hijab) {
         isi.hijab = draf.hijab;
     }
     Pemulihan { isi, bentrok }
@@ -1359,6 +1379,9 @@ struct KirimBaris {
     /// Isi baris di server sepanjang yang diketahui halaman ini: saat baris dibuat, lalu yang terakhir
     /// berhasil dikirim. Pembanding untuk mengetahui kolom mana yang benar-benar disunting.
     dasar: IsiBaris,
+    /// Isi yang pernah dicoba dikirim sejak `dasar` dan belum dijawab berhasil: hasilnya tak pasti, karena
+    /// server meng-commit sebelum menjawab. Dititipkan bersama suntingan terbaru (lihat `Titipan::dicoba`).
+    dicoba: Vec<IsiBaris>,
     terbaru: IsiBaris,
     /// Alasan penyimpanan terakhir gagal, bila baris ini kini dalam keadaan gagal. Dipegang di sini
     /// (bukan di sinyal) supaya masih terbaca saat halaman dibongkar dan sinyal barisnya dibuang.
@@ -1383,10 +1406,21 @@ impl KirimBaris {
         self.antrean.minta()
     }
 
-    /// Satu permintaan berhasil, dan `terkirim` adalah isi yang dikirimnya (kini juga isi di server).
+    /// Mulai satu permintaan dengan keadaan TERBARU, dan catat bahwa isi itu pernah dicoba dikirim.
+    fn mulai_kirim(&mut self) -> IsiBaris {
+        let isi = self.terbaru.clone();
+        if !self.dicoba.contains(&isi) {
+            self.dicoba.push(isi.clone());
+        }
+        isi
+    }
+
+    /// Satu permintaan berhasil, dan `terkirim` adalah isi yang dikirimnya (kini juga isi di server;
+    /// penyimpanan mengganti seluruh baris, jadi percobaan sebelumnya yang tak pasti sudah tertimpa).
     /// `true` bila ada suntingan yang menunggu: kirim `terbaru` lagi.
     fn selesai(&mut self, terkirim: IsiBaris) -> bool {
         self.dasar = terkirim;
+        self.dicoba.clear();
         self.antrean.selesai()
     }
 
@@ -1401,6 +1435,7 @@ impl KirimBaris {
         self.gagal_karena.as_ref().map(|alasan| Titipan {
             isi: self.terbaru.clone(),
             dasar: self.dasar.clone(),
+            dicoba: self.dicoba.clone(),
             alasan: alasan.clone(),
         })
     }
@@ -1675,7 +1710,7 @@ fn BarisPegawai(
     };
     let pemulihan = titipan
         .as_ref()
-        .map(|t| pulihkan_draf(&segar, &t.dasar, &t.isi));
+        .map(|t| pulihkan_draf(&segar, &t.dasar, &t.dicoba, &t.isi));
     let (isi_awal, bentrok) = pemulihan.as_ref().map_or_else(
         || (segar.clone(), Vec::new()),
         |pm| (pm.isi.clone(), pm.bentrok.clone()),
@@ -1783,7 +1818,7 @@ fn BarisPegawai(
                 // Yang dibaca di sini adalah `kirim`, bukan sinyal baris: halaman bisa sudah
                 // ditinggalkan, dan sinyalnya ikut dibuang. Semua penulisan ke sinyal memakai `try_*`.
                 loop {
-                    let isi = kunci(&kirim).terbaru.clone();
+                    let isi = kunci(&kirim).mulai_kirim();
                     let permintaan = bangun_permintaan(&isi.nilai, isi.hijab, &kolom, &jk);
                     let hasil = simpan_ukuran_pegawai(
                         pengajuan_id.clone(),
@@ -2503,6 +2538,7 @@ mod isian_langsung_tests {
         Titipan {
             isi: isi(ukuran),
             dasar: IsiBaris::default(),
+            dicoba: Vec::new(),
             alasan: alasan.to_string(),
         }
     }
@@ -2548,7 +2584,7 @@ mod isian_langsung_tests {
         let dasar = isi(&[]);
         let draf = isi(&[("celana", "34")]);
         let segar = isi(&[("baju", "L")]);
-        let p = pulihkan_draf(&segar, &dasar, &draf);
+        let p = pulihkan_draf(&segar, &dasar, &[], &draf);
         assert_eq!(
             p.isi.nilai,
             peta(&[("baju", "L"), ("celana", "34")]),
@@ -2563,7 +2599,7 @@ mod isian_langsung_tests {
         let dasar = isi(&[("celana", "32")]);
         let draf = isi(&[("celana", "34"), ("baju", "M")]);
         let segar = isi(&[("celana", "36")]);
-        let p = pulihkan_draf(&segar, &dasar, &draf);
+        let p = pulihkan_draf(&segar, &dasar, &[], &draf);
         assert_eq!(
             p.isi.nilai,
             peta(&[("celana", "36"), ("baju", "M")]),
@@ -2586,7 +2622,7 @@ mod isian_langsung_tests {
         let dasar = isi(&[]);
         let draf = isi(&[("baju", "S"), ("celana", "34")]);
         let segar = isi(&[("baju", "S"), ("celana", "34")]);
-        let p = pulihkan_draf(&segar, &dasar, &draf);
+        let p = pulihkan_draf(&segar, &dasar, &[], &draf);
         assert_eq!(p.isi, segar, "tak ada yang tersisa untuk dikirim");
         assert!(p.bentrok.is_empty(), "nilai yang sama bukan bentrok");
     }
@@ -2598,6 +2634,7 @@ mod isian_langsung_tests {
         let p = pulihkan_draf(
             &isi(&[("baju", "S"), ("celana", "32")]),
             &dasar,
+            &[],
             &dikosongkan,
         );
         assert_eq!(
@@ -2605,7 +2642,7 @@ mod isian_langsung_tests {
             peta(&[("celana", "32")]),
             "baju dikosongkan sesuai draf; celana dari tab lain bertahan"
         );
-        let bentrok = pulihkan_draf(&isi(&[("baju", "L")]), &dasar, &dikosongkan);
+        let bentrok = pulihkan_draf(&isi(&[("baju", "L")]), &dasar, &[], &dikosongkan);
         assert_eq!(
             bentrok.isi.nilai,
             peta(&[("baju", "L")]),
@@ -2623,7 +2660,7 @@ mod isian_langsung_tests {
         let dasar = isi(&[]);
         let mut draf = isi(&[]);
         draf.hijab = true;
-        let p = pulihkan_draf(&isi(&[("baju", "L")]), &dasar, &draf);
+        let p = pulihkan_draf(&isi(&[("baju", "L")]), &dasar, &[], &draf);
         assert!(
             p.isi.hijab,
             "hijab disunting dan server masih seperti semula"
@@ -2631,7 +2668,7 @@ mod isian_langsung_tests {
         assert_eq!(p.isi.nilai, peta(&[("baju", "L")]));
         let mut sudah = isi(&[("baju", "L")]);
         sudah.hijab = true;
-        let p2 = pulihkan_draf(&sudah, &dasar, &draf);
+        let p2 = pulihkan_draf(&sudah, &dasar, &[], &draf);
         assert_eq!(p2.isi, sudah, "sudah sama di server: tak ada yang dikirim");
     }
 
@@ -2643,12 +2680,18 @@ mod isian_langsung_tests {
         let mut k = KirimBaris::baru(awal.clone());
         let pertama = isi(&[("baju", "S")]);
         assert!(k.ubah(pertama.clone()));
+        assert_eq!(k.mulai_kirim(), pertama);
         let kedua = isi(&[("baju", "S"), ("celana", "34")]);
         assert!(!k.ubah(kedua.clone()));
         assert!(
             k.selesai(pertama.clone()),
             "yang pertama mendarat; yang kedua menunggu"
         );
+        assert!(
+            k.dicoba.is_empty(),
+            "yang pertama dijawab berhasil: tak ada lagi yang tak pasti"
+        );
+        assert_eq!(k.mulai_kirim(), kedua);
         k.gagal("server lambat".to_string());
         let t = k.untuk_dititipkan().expect("gagal");
         assert_eq!(
@@ -2657,10 +2700,128 @@ mod isian_langsung_tests {
         );
         assert_eq!(t.isi, kedua);
         // Tab lain mengganti baju di sela itu: bukan bentrok, karena baju bukan suntingan draf ini.
-        let p = pulihkan_draf(&isi(&[("baju", "L")]), &t.dasar, &t.isi);
+        let p = pulihkan_draf(&isi(&[("baju", "L")]), &t.dasar, &t.dicoba, &t.isi);
         assert_eq!(p.isi.nilai, peta(&[("baju", "L"), ("celana", "34")]));
         assert!(p.bentrok.is_empty());
         assert_eq!(KirimBaris::baru(awal.clone()).dasar, awal);
+    }
+
+    // ---- Penyimpanan yang hasilnya tak pasti: server meng-commit sebelum menjawab, jadi permintaan yang
+    // gagal bisa saja sudah mendarat. Tulisan tab ini sendiri tak boleh dianggap perubahan dari tempat lain.
+
+    /// Satu baris yang menyimpan `dikirim`, lalu menerima suntingan `menyusul` selagi itu berjalan, lalu
+    /// gagal tanpa jawaban. Yang dikembalikan adalah yang dititipkan.
+    fn gagal_tanpa_jawaban(dasar: IsiBaris, dikirim: IsiBaris, menyusul: IsiBaris) -> Titipan {
+        let mut k = KirimBaris::baru(dasar);
+        assert!(k.ubah(dikirim.clone()));
+        assert_eq!(k.mulai_kirim(), dikirim, "yang berjalan");
+        assert!(!k.ubah(menyusul), "mengantre");
+        k.gagal("tidak menjawab".to_string());
+        k.untuk_dititipkan().expect("baris gagal dititipkan")
+    }
+
+    #[test]
+    fn a_queued_replacement_after_a_committed_write_with_a_failed_response_is_offered_again() {
+        // Tanpa ukuran baju: pilih M (disimpan, server SUDAH meng-commit, balasannya tak sampai), lalu L.
+        let t = gagal_tanpa_jawaban(isi(&[]), isi(&[("baju", "M")]), isi(&[("baju", "L")]));
+        assert_eq!(
+            t.dicoba,
+            vec![isi(&[("baju", "M")])],
+            "yang pernah dicoba dikirim ikut dititipkan"
+        );
+        let server = isi(&[("baju", "M")]);
+        let p = pulihkan_draf(&server, &t.dasar, &t.dicoba, &t.isi);
+        assert_eq!(
+            p.isi.nilai,
+            peta(&[("baju", "L")]),
+            "pilihan terakhir ditawarkan lagi"
+        );
+        assert!(
+            p.bentrok.is_empty(),
+            "tulisan tab ini sendiri bukan perubahan dari tempat lain"
+        );
+        assert_ne!(p.isi, server, "masih ada yang harus dikirim");
+    }
+
+    #[test]
+    fn a_queued_revert_after_a_committed_write_with_a_failed_response_is_offered_again() {
+        // Pilih M (ter-commit, balasan tak sampai), lalu kosongkan lagi: pilihan terakhir sama dengan dasar.
+        let t = gagal_tanpa_jawaban(isi(&[]), isi(&[("baju", "M")]), isi(&[]));
+        assert_eq!(
+            t.isi, t.dasar,
+            "tanpa catatan percobaan ini tampak seperti tak ada suntingan sama sekali"
+        );
+        let server = isi(&[("baju", "M")]);
+        let p = pulihkan_draf(&server, &t.dasar, &t.dicoba, &t.isi);
+        assert!(
+            p.isi.nilai.is_empty(),
+            "pilihan terakhir (kosong) ditawarkan lagi, bukan M yang tampil tanpa tawaran"
+        );
+        assert!(p.bentrok.is_empty());
+        assert_ne!(p.isi, server, "masih ada yang harus dikirim");
+    }
+
+    #[test]
+    fn a_value_that_matches_no_attempt_is_still_a_clash_after_an_uncertain_save() {
+        let t = gagal_tanpa_jawaban(isi(&[]), isi(&[("baju", "M")]), isi(&[("baju", "L")]));
+        // Tab lain menyimpan XL: bukan dasar, bukan yang dicoba tab ini, bukan pilihan terakhir.
+        let p = pulihkan_draf(&isi(&[("baju", "XL")]), &t.dasar, &t.dicoba, &t.isi);
+        assert_eq!(
+            p.isi.nilai,
+            peta(&[("baju", "XL")]),
+            "nilai server dipertahankan"
+        );
+        assert_eq!(p.bentrok.len(), 1);
+        assert_eq!(
+            (
+                p.bentrok[0].milik_anda.as_str(),
+                p.bentrok[0].di_server.as_str()
+            ),
+            ("L", "XL")
+        );
+    }
+
+    #[test]
+    fn a_column_this_tab_never_touched_still_follows_the_server_after_an_uncertain_save() {
+        let t = gagal_tanpa_jawaban(isi(&[]), isi(&[("baju", "M")]), isi(&[("baju", "L")]));
+        let server = isi(&[("baju", "M"), ("celana", "36")]);
+        let p = pulihkan_draf(&server, &t.dasar, &t.dicoba, &t.isi);
+        assert_eq!(
+            p.isi.nilai,
+            peta(&[("baju", "L"), ("celana", "36")]),
+            "celana dari tab lain bertahan; baju memakai pilihan terakhir"
+        );
+        assert!(p.bentrok.is_empty());
+    }
+
+    #[test]
+    fn a_hijab_revert_after_an_uncertain_save_is_offered_again() {
+        let mut dikirim = isi(&[]);
+        dikirim.hijab = true;
+        let t = gagal_tanpa_jawaban(isi(&[]), dikirim.clone(), isi(&[]));
+        // Server menyimpan hijab; pilihan terakhir operator: tidak berhijab, sama dengan dasar.
+        let p = pulihkan_draf(&dikirim, &t.dasar, &t.dicoba, &t.isi);
+        assert!(!p.isi.hijab, "pilihan terakhir ditawarkan lagi");
+    }
+
+    #[test]
+    fn a_failure_keeps_every_attempt_until_one_is_answered() {
+        let mut k = KirimBaris::baru(isi(&[]));
+        assert!(k.ubah(isi(&[("baju", "M")])));
+        k.mulai_kirim();
+        k.gagal("tidak menjawab".to_string());
+        assert!(k.ubah(isi(&[("baju", "L")])), "suntingan baru memulai lagi");
+        k.mulai_kirim();
+        assert_eq!(
+            k.dicoba,
+            vec![isi(&[("baju", "M")]), isi(&[("baju", "L")])],
+            "keduanya tak pasti"
+        );
+        assert!(!k.selesai(isi(&[("baju", "L")])));
+        assert!(
+            k.dicoba.is_empty(),
+            "yang berhasil menimpa seluruh baris, jadi yang lama tak relevan lagi"
+        );
     }
 
     #[test]
