@@ -586,7 +586,28 @@ global:
   #
   # Tanpa migrasi, tanpa perubahan API dan tanpa perubahan chart relatif rc60: `helm rollback` ke rc60 aman
   # tanpa restore database.
-  imageTag: v0.1.0-rc61
+  #
+  # v0.1.1-rc1 = rc61 + semua yang masuk sejak itu (#1169-#1180), dan calon rilis yang diteruskan ke
+  # PRODUKSI. Nomor patch naik karena `v0.1.0` sudah dipakai produksi (rc60 yang di-retag; tag tak boleh
+  # dipakai ulang) dan guard promosi mewajibkan tag final berada di commit tag rc yang lulus staging.
+  # Isi: #1177 dropdown gelap, tanggal DD/MM/YYYY, grup sidebar aktif, laporan yang menyertakan satker yang
+  # sudah diajukan; #1178 validator pusat mengubah referensi ukuran (dengan keterangan) dan memasang gambar
+  # referensi; #1179 satu satker diisi dari Excel, diperiksa semua-atau-tidak-sama-sekali; #1180 ukuran
+  # dipilih langsung di sel tabel dan tersimpan sendiri (antrean per baris, draf yang dititipkan saat
+  # halaman ditinggalkan atau server tak menjawab, pelindung tutup tab), pencarian pegawai, dan komponen
+  # pencarian tabel bersama. Sisanya dependensi.
+  #
+  # DUA migrasi perlengkapan, keduanya ADITIF dan berjalan saat perlengkapan mulai: V021 (kolom `deskripsi`
+  # nullable pada grup dan ukuran) dan V022 (tabel baru `pakaian_dinas_gambar`). Satu perubahan server di
+  # #1180: PUT ukuran pegawai menjawab 5xx, bukan 400, bila gagal SESUDAH commit (layar membaca 4xx sebagai
+  # "tak ada yang tertulis"). CSP nginx menambah `blob:` pada img-src (gambar referensi). `helm rollback` ke
+  # rc61 aman tanpa restore database: kolom dan tabel baru dibiarkan, runner perlengkapan memakai
+  # `abort_missing = false`.
+  #
+  # Yang perlu dilihat di staging: Pengisian ukuran Pakaian Dinas (pilih ukuran di tabel tanpa tombol,
+  # tersimpan, cari pegawai, unggah Excel), referensi ukuran dengan keterangan dan gambar di kolom, dropdown
+  # dan tanggal di semua modul.
+  imageTag: v0.1.1-rc1
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
