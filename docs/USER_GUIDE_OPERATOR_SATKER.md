@@ -152,8 +152,17 @@ Jika pengajuan dikembalikan untuk revisi:
      **"Tersimpan"**. Ukuran tetap ada saat halaman dimuat ulang.
    - Bila gagal (mis. koneksi putus atau periode sudah ditutup), baris itu
      menyebut alasannya dan menawarkan **"Coba lagi"**; pilihan Anda tetap di
-     layar. Selama ada baris yang belum tersimpan, tombol **"Ajukan"** dan
-     unggah Excel menunggu, supaya yang diajukan sama dengan yang tampil.
+     layar. Selama ada baris yang belum tersimpan, tombol **"Ajukan"**, unggah
+     Excel, dan pengeluaran pegawai menunggu, supaya yang diajukan sama dengan
+     yang tampil. Konfirmasi yang sudah terbuka pun diperiksa ulang saat
+     ditekan.
+   - Berpindah ke halaman lain di aplikasi tidak menghilangkan perubahan: yang
+     sedang dikirim diselesaikan sendiri, termasuk perubahan kedua yang
+     mengantre. Bila itu gagal, pemberitahuannya muncul di pojok layar. Menutup
+     atau memuat ulang tab selagi ada baris yang belum tersimpan memunculkan
+     peringatan dari peramban.
+   - Selama unggahan Excel diproses, kotak-kotak di tabel terkunci. Setelah
+     selesai, tabel dimuat ulang dan menampilkan hasil impor.
 
    **Satker besar: isi lewat Excel.** Di atas daftar ada **"Unduh Excel"** dan
    **"Unggah Excel"**. Unduh daftar pegawai, isi ukurannya di Excel, lalu

@@ -26,7 +26,10 @@
 //!   menunggu.** Yang pertama akan mengajukan data yang tak sama dengan layar; dua lainnya memuat
 //!   ulang daftar dan membuang suntingan yang gagal tanpa kabar.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -48,21 +51,162 @@ use crate::features::pakaian_dinas::api::{
 use crate::features::pakaian_dinas::excel_ukuran::ExcelPengisian;
 use crate::features::pakaian_dinas::gambar_referensi::{GambarReferensi, PemilikGambar};
 use lib_ui::components::icon::AppIcon;
+use lib_ui::hooks::use_toast::use_toast;
 use lib_ui::utils::formatters::{format_iso_local, format_iso_wib};
 use phosphor_leptos::{ARROW_LEFT, CHECK_CIRCLE, PAPER_PLANE_TILT, USER_MINUS, WARNING_CIRCLE};
 
 /// Kotak isian di dalam sel tabel: lebih rapat daripada formulir, supaya satu baris tetap muat.
 const SEL: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-white/10 \
-                   bg-white/[0.04] px-2 py-1.5 text-sm text-slate-100";
+                   bg-white/[0.04] px-2 py-1.5 text-sm text-slate-100 disabled:opacity-60";
 /// Sama dengan `SEL`, tetapi redup: kotak pilihan yang belum diisi tak boleh tampak seperti yang
 /// sudah berisi "Pilih".
 const SEL_KOSONG: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-white/10 \
-                          bg-white/[0.04] px-2 py-1.5 text-sm text-slate-400";
+                          bg-white/[0.04] px-2 py-1.5 text-sm text-slate-400 disabled:opacity-60";
 
-async fn query_roster(key: (String, String, i32)) -> Result<RosterPengisian, crate::api::AppError> {
-    let (pengajuan_id, satker_code, _trigger) = key;
+/// Kunci roster: pengajuan, satker, kemunculan halaman, pencacah muat ulang. Kemunculan halaman ikut
+/// kunci supaya membuka halaman ini lagi TIDAK dijawab dari salinan tersimpan roster yang dimuat
+/// sebelum ukuran-ukuran barusan disimpan: tanpa itu operator yang pergi lalu kembali melihat
+/// ukuran lama, mengisinya lagi, dan menimpa yang sudah benar.
+async fn query_roster(
+    key: (String, String, u32, i32),
+) -> Result<RosterPengisian, crate::api::AppError> {
+    let (pengajuan_id, satker_code, _kemunculan, _muat_ulang) = key;
+    // Penyimpanan yang masih berjalan dari kemunculan sebelumnya (halaman ditinggalkan selagi
+    // permintaannya terbang) harus mendarat dulu, kalau tidak roster yang dibaca ikut ketinggalan.
+    tunggu_penyimpanan_selesai().await;
     fetch_roster_pengisian(pengajuan_id, satker_code).await
 }
+
+/// Pencacah kemunculan halaman pengisian, untuk kunci [`query_roster`].
+static KEMUNCULAN_HALAMAN: AtomicU32 = AtomicU32::new(0);
+
+thread_local! {
+    /// Berapa penyimpanan baris sedang terbang. Hidup di luar sinyal dan komponen: permintaan terus
+    /// berjalan setelah halamannya ditinggalkan, dan pemuat roster harus bisa menunggunya.
+    static SEDANG_MENYIMPAN: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Penanda satu penyimpanan yang sedang terbang; berkurang sendiri di tiap jalan keluar (`Drop`).
+struct Penerbangan;
+
+impl Penerbangan {
+    fn mulai() -> Self {
+        SEDANG_MENYIMPAN.with(|c| c.set(c.get() + 1));
+        Self
+    }
+}
+
+impl Drop for Penerbangan {
+    fn drop(&mut self) {
+        SEDANG_MENYIMPAN.with(|c| c.set(c.get().saturating_sub(1)));
+    }
+}
+
+fn penyimpanan_berjalan() -> usize {
+    SEDANG_MENYIMPAN.with(Cell::get)
+}
+
+/// Menunggu (paling lama 10 detik) sampai tak ada penyimpanan yang terbang.
+#[cfg(target_arch = "wasm32")]
+async fn tunggu_penyimpanan_selesai() {
+    for _ in 0..200 {
+        if penyimpanan_berjalan() == 0 {
+            return;
+        }
+        gloo_timers::future::TimeoutFuture::new(50).await;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn tunggu_penyimpanan_selesai() {}
+
+/// Boleh sebuah baris mengirim suntingannya? Tidak selagi unggahan Excel berjalan (impor menulis
+/// lebih dulu dan simpan baris yang membawa nilai SEBELUM impor menimpanya lagi) dan tidak selagi aksi
+/// tingkat-daftar berjalan.
+fn baris_boleh_menulis(mengunggah: bool, sibuk: bool) -> bool {
+    !mengunggah && !sibuk
+}
+
+/// Boleh sebuah aksi yang memuat ulang atau mengajukan daftar dimulai? Tidak selagi ada baris yang
+/// belum tersimpan (dikirim atau gagal), aksi lain berjalan, atau unggahan berjalan.
+fn aksi_daftar_boleh_mulai(ada_tertunda: bool, sibuk: bool, mengunggah: bool) -> bool {
+    !ada_tertunda && !sibuk && !mengunggah
+}
+
+/// Keadaan penulisan satu halaman, dipakai bersama oleh panel Excel, baris tabel, dan dialog
+/// konfirmasi. Satu tempat, supaya yang menonaktifkan sebuah kontrol dan yang memeriksa ulang di
+/// callback-nya selalu membaca aturan yang sama.
+#[derive(Clone, Copy)]
+struct Gerbang {
+    /// Aksi tingkat-daftar sedang berjalan (ajukan, keluarkan, masukkan kembali).
+    sibuk: RwSignal<bool>,
+    /// NIP baris yang belum tersimpan di server: `false` = sedang dikirim, `true` = gagal.
+    tertunda: RwSignal<HashMap<String, bool>>,
+    /// Unggahan Excel yang sah sedang berjalan. Dilepas bila unggahan gagal atau tak diterapkan;
+    /// bila diterapkan, ia bertahan sampai daftar yang dimuat ulang menggantikan yang lama.
+    mengunggah: RwSignal<bool>,
+}
+
+impl Gerbang {
+    fn baru() -> Self {
+        Self {
+            sibuk: RwSignal::new(false),
+            tertunda: RwSignal::new(HashMap::new()),
+            mengunggah: RwSignal::new(false),
+        }
+    }
+
+    /// Daftar baru menggantikan yang lama: baris-barisnya baru, jadi tak ada yang tertunda dan
+    /// unggahan yang tadi menahan sudah selesai dibaca.
+    fn untuk_daftar_baru(&self) {
+        self.tertunda.set(HashMap::new());
+        self.mengunggah.set(false);
+    }
+
+    fn baris_boleh_menulis(&self) -> bool {
+        baris_boleh_menulis(self.mengunggah.get(), self.sibuk.get())
+    }
+
+    fn baris_boleh_menulis_sekarang(&self) -> bool {
+        baris_boleh_menulis(self.mengunggah.get_untracked(), self.sibuk.get_untracked())
+    }
+
+    fn aksi_daftar_boleh_mulai(&self) -> bool {
+        aksi_daftar_boleh_mulai(
+            self.tertunda.with(|t| !t.is_empty()),
+            self.sibuk.get(),
+            self.mengunggah.get(),
+        )
+    }
+
+    fn aksi_daftar_boleh_mulai_sekarang(&self) -> bool {
+        aksi_daftar_boleh_mulai(
+            self.tertunda.with_untracked(|t| !t.is_empty()),
+            self.sibuk.get_untracked(),
+            self.mengunggah.get_untracked(),
+        )
+    }
+}
+
+/// Peramban memperingatkan saat tab ditutup atau dimuat ulang selagi ada baris yang belum tersimpan.
+/// (Berpindah halaman di dalam aplikasi tak butuh ini: penyimpanan yang berjalan diselesaikan
+/// sendiri, lihat `KirimBaris`.)
+#[cfg(target_arch = "wasm32")]
+fn peringatkan_saat_tutup(tertunda: RwSignal<HashMap<String, bool>>) {
+    let pegangan = window_event_listener(leptos::ev::beforeunload, move |ev| {
+        if tertunda
+            .try_with_untracked(|t| !t.is_empty())
+            .unwrap_or(false)
+        {
+            ev.prevent_default();
+            ev.set_return_value("");
+        }
+    });
+    on_cleanup(move || pegangan.remove());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn peringatkan_saat_tutup(_tertunda: RwSignal<HashMap<String, bool>>) {}
 
 async fn query_aktivitas(
     pengajuan_satker_id: String,
@@ -150,14 +294,17 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
     let satker_code = move || params.with(|p| p.get("satker_code").unwrap_or_default().to_string());
 
     let refresh = RwSignal::new(0);
+    let kemunculan = KEMUNCULAN_HALAMAN.fetch_add(1, Ordering::Relaxed);
     let client: QueryClient = expect_context();
     let roster = client.local_resource(query_roster, move || {
-        (pengajuan_id(), satker_code(), refresh.get())
+        (pengajuan_id(), satker_code(), kemunculan, refresh.get())
     });
     let ukuran = client.local_resource(query_ukuran, || ());
 
     let pesan = RwSignal::new(Option::<String>::None);
-    let sibuk = RwSignal::new(false);
+    let gerbang = Gerbang::baru();
+    let sibuk = gerbang.sibuk;
+    peringatkan_saat_tutup(gerbang.tertunda);
     // Hasil unggah Excel terakhir. Di tingkat halaman, bukan di panelnya: unggahan yang berhasil
     // memuat ulang daftar, dan hasil yang tinggal di dalam daftar ikut terhapus bersamanya.
     let hasil_impor = RwSignal::new(Option::<HasilImporUkuran>::None);
@@ -166,6 +313,16 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
     let konfirmasi = RwSignal::new(Option::<AjukanPending>::None);
 
     let ajukan = Callback::new(move |pengajuan_satker_id: String| {
+        // Dicek ulang tepat sebelum mengajukan: konfirmasinya bisa sudah terbuka sebelum sebuah baris
+        // gagal disimpan atau unggahan mulai, dan tombolnya yang nonaktif tak menghentikan yang sudah terbuka.
+        if !gerbang.aksi_daftar_boleh_mulai_sekarang() {
+            konfirmasi.set(None);
+            pesan.set(Some(
+                "Masih ada perubahan yang belum tersimpan. Tunggu sampai semuanya tersimpan (atau pilih \"Coba lagi\" pada baris yang gagal), lalu ajukan lagi."
+                    .to_string(),
+            ));
+            return;
+        }
         sibuk.set(true);
         pesan.set(None);
         spawn_local(async move {
@@ -209,7 +366,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                         pengajuan_id(),
                         daftar_ukuran,
                         pesan,
-                        sibuk,
+                        gerbang,
                         refresh,
                         konfirmasi,
                         hasil_impor,
@@ -344,7 +501,7 @@ fn halaman(
     pengajuan_id_url: String,
     daftar_ukuran: DaftarUkuran,
     pesan: RwSignal<Option<String>>,
-    sibuk: RwSignal<bool>,
+    gerbang: Gerbang,
     refresh: RwSignal<i32>,
     konfirmasi: RwSignal<Option<AjukanPending>>,
     hasil_impor: RwSignal<Option<HasilImporUkuran>>,
@@ -359,11 +516,13 @@ fn halaman(
     let total = Memo::new(move |_| hitung.get().total);
     let terisi = Memo::new(move |_| hitung.get().terisi);
 
+    // Daftar ini baru: tak ada baris yang tertunda, dan unggahan yang tadi menahan sudah selesai dibaca.
+    gerbang.untuk_daftar_baru();
     // Baris yang belum tersimpan di server: sedang dikirim (`false`) atau gagal (`true`). Selama ada,
     // "Ajukan", unggah Excel, dan pengeluaran pegawai menunggu: yang pertama akan mengajukan data yang
     // tak sama dengan layar, dua lainnya memuat ulang daftar dan membuang suntingan yang gagal.
-    let tertunda: RwSignal<HashMap<String, bool>> = RwSignal::new(HashMap::new());
-    let ada_tertunda = Memo::new(move |_| tertunda.with(|t| !t.is_empty()));
+    let tertunda = gerbang.tertunda;
+    let aksi_daftar_ok = Memo::new(move |_| gerbang.aksi_daftar_boleh_mulai());
     let ada_gagal = Memo::new(move |_| tertunda.with(|t| t.values().any(|g| *g)));
     let jumlah_gagal = Memo::new(move |_| tertunda.with(|t| t.values().filter(|g| **g).count()));
 
@@ -416,11 +575,9 @@ fn halaman(
                         type="button"
                         data-testid="ajukan-pengisian"
                         class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
-                        prop:disabled=move || {
-                            sibuk.get() || ada_tertunda.get() || terisi.get() == 0
-                        }
+                        prop:disabled=move || { !aksi_daftar_ok.get() || terisi.get() == 0 }
                         title=move || {
-                            if ada_tertunda.get() {
+                            if !aksi_daftar_ok.get() {
                                 "Tunggu sampai semua perubahan tersimpan"
                             } else if terisi.get() == 0 {
                                 "Isi ukuran minimal satu pegawai sebelum mengajukan"
@@ -533,7 +690,8 @@ fn halaman(
                         dapat_diubah=dapat_diubah
                         refresh=refresh
                         hasil=hasil_impor
-                        tertahan=Signal::from(ada_tertunda)
+                        tertahan=Signal::derive(move || !aksi_daftar_ok.get())
+                        mengunggah=gerbang.mengunggah
                     />
                     {daftar_pegawai(
                         data.pegawai.clone(),
@@ -545,8 +703,7 @@ fn halaman(
                             satker_kode: satker_kode.clone(),
                             refresh,
                             pesan,
-                            sibuk,
-                            tertunda,
+                            gerbang,
                         },
                         terisi_peta,
                     )}
@@ -566,9 +723,7 @@ struct AksiRoster {
     satker_kode: String,
     refresh: RwSignal<i32>,
     pesan: RwSignal<Option<String>>,
-    sibuk: RwSignal<bool>,
-    /// NIP baris yang belum tersimpan di server: `false` = sedang dikirim, `true` = gagal.
-    tertunda: RwSignal<HashMap<String, bool>>,
+    gerbang: Gerbang,
 }
 
 /// The employee list plus the people the operator excluded. Excluded people
@@ -625,13 +780,13 @@ fn daftar_pegawai(
 
 fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
     let nip = p.nip.clone();
-    let sibuk = aksi.sibuk;
-    let tertunda = aksi.tertunda;
+    let gerbang = aksi.gerbang;
+    let diblok = Memo::new(move |_| !gerbang.aksi_daftar_boleh_mulai());
     let on_click = move |_| {
-        if aksi.sibuk.get() || tertunda.with_untracked(|t| !t.is_empty()) {
+        if !gerbang.aksi_daftar_boleh_mulai_sekarang() {
             return;
         }
-        aksi.sibuk.set(true);
+        aksi.gerbang.sibuk.set(true);
         aksi.pesan.set(None);
         let (pid, kode, nip) = (
             aksi.pengajuan_id.clone(),
@@ -643,7 +798,7 @@ fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
                 Ok(_) => aksi.refresh.update(|v| *v += 1),
                 Err(e) => aksi.pesan.set(Some(e.user_message())),
             }
-            aksi.sibuk.set(false);
+            aksi.gerbang.sibuk.set(false);
         });
     };
     view! {
@@ -656,7 +811,7 @@ fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
                 type="button"
                 data-testid="masukkan-kembali"
                 class="rounded-lg border border-white/10 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-white/[0.04] disabled:opacity-50"
-                prop:disabled=move || sibuk.get() || tertunda.with(|t| !t.is_empty())
+                prop:disabled=move || diblok.get()
                 on:click=on_click
                 title="Kembalikan pegawai ini ke daftar yang harus diisi"
             >
@@ -823,6 +978,45 @@ impl Antrean {
     }
 }
 
+/// Isi satu baris yang dikirim ke server.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct IsiBaris {
+    nilai: HashMap<String, String>,
+    hijab: bool,
+}
+
+/// Antrean penyimpanan satu baris BESERTA keadaan terbarunya, tanpa sinyal. Sinyal ikut dibuang
+/// ketika halaman ditinggalkan; kalau keadaan terbaru atau tanda "ada yang menunggu" tinggal di
+/// sana, suntingan kedua yang masih mengantre hilang begitu operator berpindah halaman, sementara
+/// permintaan pertamanya tetap mendarat. Di sini keduanya dipegang `Arc`, jadi tugas yang sedang
+/// berjalan bisa menyelesaikan pekerjaannya sendiri.
+#[derive(Debug, Default)]
+struct KirimBaris {
+    antrean: Antrean,
+    terbaru: IsiBaris,
+}
+
+impl KirimBaris {
+    /// Catat keadaan TERBARU. `true` bila permintaan harus dimulai sekarang.
+    fn ubah(&mut self, isi: IsiBaris) -> bool {
+        self.terbaru = isi;
+        self.antrean.minta()
+    }
+
+    /// Satu permintaan berhasil. `true` bila ada suntingan yang menunggu: kirim `terbaru` lagi.
+    fn selesai(&mut self) -> bool {
+        self.antrean.selesai()
+    }
+
+    fn gagal(&mut self) {
+        self.antrean.gagal();
+    }
+}
+
+fn kunci(k: &Arc<Mutex<KirimBaris>>) -> MutexGuard<'_, KirimBaris> {
+    k.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Isi permintaan simpan untuk keadaan satu baris: hanya kolom yang berlaku bagi gender pegawai
 /// itu dan yang berisi (isian kosong tidak dikirim, dan karena penyimpanan mengganti seluruh isi
 /// baris, itulah yang menghapus ukuran yang dikosongkan). Murni, supaya aturannya teruji.
@@ -933,6 +1127,7 @@ fn sel_isian(
     daftar: &DaftarUkuran,
     nilai: RwSignal<HashMap<String, String>>,
     simpan: Callback<()>,
+    boleh: Memo<bool>,
 ) -> AnyView {
     let id = item.id.clone();
     let grup = item.spesifikasi_ukuran_group.clone();
@@ -954,6 +1149,7 @@ fn sel_isian(
                 class=SEL
                 maxlength="100"
                 placeholder="Tulis isiannya"
+                prop:disabled=move || !boleh.get()
                 prop:value={
                     let id = id.clone();
                     move || nilai.with(|m| m.get(&id).cloned().unwrap_or_default())
@@ -978,6 +1174,7 @@ fn sel_isian(
                 data-testid="ukuran-pilihan"
                 aria-label=aria
                 class=move || if kosong() { SEL_KOSONG } else { SEL }
+                prop:disabled=move || !boleh.get()
                 prop:value={
                     let id = id.clone();
                     move || nilai.with(|m| m.get(&id).cloned().unwrap_or_default())
@@ -1067,40 +1264,63 @@ fn BarisPegawai(
     );
     let hijab = RwSignal::new(p.with_hijab);
     let status = RwSignal::new(StatusSimpan::Diam);
-    let antrean = RwSignal::new(Antrean::default());
+    // Antrean dan keadaan terbaru hidup di luar sinyal (lihat `KirimBaris`).
+    let kirim = Arc::new(Mutex::new(KirimBaris::default()));
     let konfirmasi_keluar = RwSignal::new(false);
-    let tertunda = aksi.tertunda;
+    let gerbang = aksi.gerbang;
+    let tertunda = gerbang.tertunda;
+    let boleh = Memo::new(move |_| gerbang.baris_boleh_menulis());
+    let aksi_ok = Memo::new(move |_| gerbang.aksi_daftar_boleh_mulai());
+    let toast = use_toast();
 
     let simpan = Callback::new({
         let nip = p.nip.clone();
+        let nama = p.nama.clone();
         let jk = p.jenis_kelamin.clone();
         let pengajuan_id = aksi.pengajuan_id.clone();
         let satker_kode = aksi.satker_kode.clone();
         let kolom = pakaian.clone();
+        let kirim = Arc::clone(&kirim);
         move |_: ()| {
-            if !antrean.try_update(Antrean::minta).unwrap_or(false) {
+            if !gerbang.baris_boleh_menulis_sekarang() {
+                // Kontrolnya dikunci selama ini, jadi jalan ini tak terjangkau dari layar; tetapi
+                // suntingan yang sampai ke sini tak boleh dibuang diam-diam.
+                status.set(StatusSimpan::Gagal(
+                    "Daftar sedang diperbarui; perubahan ini belum tersimpan.".to_string(),
+                ));
+                tertunda.update(|t| {
+                    t.insert(nip.clone(), true);
+                });
+                return;
+            }
+            let isi = IsiBaris {
+                nilai: nilai.get_untracked(),
+                hijab: hijab.get_untracked(),
+            };
+            if !kunci(&kirim).ubah(isi) {
                 return;
             }
             status.set(StatusSimpan::Menyimpan);
             tertunda.update(|t| {
                 t.insert(nip.clone(), false);
             });
-            let (nip, jk, pengajuan_id, satker_kode, kolom) = (
+            let penerbangan = Penerbangan::mulai();
+            let (nip, nama, jk, pengajuan_id, satker_kode, kolom, kirim) = (
                 nip.clone(),
+                nama.clone(),
                 jk.clone(),
                 pengajuan_id.clone(),
                 satker_kode.clone(),
                 kolom.clone(),
+                Arc::clone(&kirim),
             );
             spawn_local(async move {
-                // Sinyal bisa sudah dibuang bila orangnya meninggalkan halaman selagi menunggu
-                // jawaban: semua akses sesudah `await` memakai `try_*`.
+                let _penerbangan = penerbangan;
+                // Yang dibaca di sini adalah `kirim`, bukan sinyal baris: halaman bisa sudah
+                // ditinggalkan, dan sinyalnya ikut dibuang. Semua penulisan ke sinyal memakai `try_*`.
                 loop {
-                    let (Some(n), Some(h)) = (nilai.try_get_untracked(), hijab.try_get_untracked())
-                    else {
-                        return;
-                    };
-                    let permintaan = bangun_permintaan(&n, h, &kolom, &jk);
+                    let isi = kunci(&kirim).terbaru.clone();
+                    let permintaan = bangun_permintaan(&isi.nilai, isi.hijab, &kolom, &jk);
                     let hasil = simpan_ukuran_pegawai(
                         pengajuan_id.clone(),
                         satker_kode.clone(),
@@ -1116,7 +1336,7 @@ fn BarisPegawai(
                                     m.insert(nip.clone(), diisi);
                                 });
                             }
-                            if antrean.try_update(Antrean::selesai).unwrap_or(false) {
+                            if kunci(&kirim).selesai() {
                                 continue;
                             }
                             let _ = status.try_set(StatusSimpan::Tersimpan);
@@ -1126,11 +1346,19 @@ fn BarisPegawai(
                             return;
                         }
                         Err(e) => {
-                            let _ = antrean.try_update(Antrean::gagal);
-                            let _ = status.try_set(StatusSimpan::Gagal(e.user_message()));
+                            kunci(&kirim).gagal();
+                            let alasan = e.user_message();
                             let _ = tertunda.try_update(|t| {
                                 t.insert(nip.clone(), true);
                             });
+                            if status
+                                .try_set(StatusSimpan::Gagal(alasan.clone()))
+                                .is_some()
+                            {
+                                // Halaman sudah ditinggalkan: tak ada baris yang bisa menampilkan
+                                // galat, jadi sampaikan di tempat yang masih ada.
+                                toast.error(format!("Ukuran {nama} tidak tersimpan: {alasan}"));
+                            }
                             return;
                         }
                     }
@@ -1143,12 +1371,17 @@ fn BarisPegawai(
         let nip = p.nip.clone();
         let aksi = aksi.clone();
         move |_: ()| {
+            // Dicek ulang tepat sebelum bertindak: prompt konfirmasinya bisa sudah terbuka sebelum
+            // baris lain gagal disimpan, dan memuat ulang daftar akan membuang suntingan itu.
+            if !gerbang.aksi_daftar_boleh_mulai_sekarang() {
+                return;
+            }
             if !konfirmasi_keluar.get_untracked() {
                 konfirmasi_keluar.set(true);
                 return;
             }
             konfirmasi_keluar.set(false);
-            aksi.sibuk.set(true);
+            aksi.gerbang.sibuk.set(true);
             aksi.pesan.set(None);
             let (pid, kode, nip, aksi) = (
                 aksi.pengajuan_id.clone(),
@@ -1161,7 +1394,7 @@ fn BarisPegawai(
                     Ok(_) => aksi.refresh.update(|v| *v += 1),
                     Err(e) => aksi.pesan.set(Some(e.user_message())),
                 }
-                aksi.sibuk.set(false);
+                aksi.gerbang.sibuk.set(false);
             });
         }
     });
@@ -1187,6 +1420,7 @@ fn BarisPegawai(
         let (p, kolom, daftar) = (p.clone(), pakaian.clone(), daftar.clone());
         Memo::new(move |_| {
             dapat_diubah
+                && boleh.get()
                 && nilai.with(|m| !usulan_untuk_kolom_kosong(&p, &kolom, &daftar, m).is_empty())
         })
     };
@@ -1197,7 +1431,7 @@ fn BarisPegawai(
             if !item.berlaku_untuk(&p.jenis_kelamin) {
                 sel_tak_berlaku()
             } else if dapat_diubah {
-                sel_isian(item, &p, &daftar, nilai, simpan)
+                sel_isian(item, &p, &daftar, nilai, simpan, boleh)
             } else {
                 sel_dibaca(p.ukuran_untuk(&item.id).map(str::to_string))
             }
@@ -1208,7 +1442,6 @@ fn BarisPegawai(
         let nip = p.nip.clone();
         move || terisi.with(|m| m.get(&nip).copied().unwrap_or(false))
     };
-    let menunggu = Memo::new(move |_| tertunda.with(|t| !t.is_empty()));
     let aria_hijab = format!("Berhijab — {}", p.nama);
     let aria_keluarkan = format!("Keluarkan {} dari pengajuan", p.nama);
     // Di layar sempit kolom jabatan disembunyikan (lebarnya dibutuhkan kolom isian); isinya pindah
@@ -1251,13 +1484,13 @@ fn BarisPegawai(
                                             aria-label=aria_keluarkan.clone()
                                             class="focus-ring shrink-0 rounded-md p-1 text-slate-500 transition-colors hover:text-danger-300 disabled:opacity-50"
                                             title=move || {
-                                                if menunggu.get() {
+                                                if !aksi_ok.get() {
                                                     "Tunggu sampai semua perubahan tersimpan"
                                                 } else {
                                                     "Keluarkan dari pengajuan: untuk pegawai yang tidak memerlukan pakaian dinas"
                                                 }
                                             }
-                                            prop:disabled=move || menunggu.get()
+                                            prop:disabled=move || !aksi_ok.get()
                                             on:click=move |_| keluarkan.run(())
                                         >
                                             <AppIcon icon=USER_MINUS size=16 />
@@ -1346,7 +1579,12 @@ fn BarisPegawai(
                             <button
                                 type="button"
                                 data-testid="keluarkan-yakin"
-                                class="focus-ring rounded-sm font-medium text-danger-300 underline"
+                                class="focus-ring rounded-sm font-medium text-danger-300 underline disabled:opacity-50"
+                                title=move || {
+                                    (!aksi_ok.get())
+                                        .then_some("Tunggu sampai semua perubahan tersimpan")
+                                }
+                                prop:disabled=move || !aksi_ok.get()
                                 on:click=move |_| keluarkan.run(())
                             >
                                 "Ya, keluarkan"
@@ -1381,7 +1619,8 @@ fn BarisPegawai(
                                         type="checkbox"
                                         data-testid="ukuran-hijab"
                                         aria-label=aria_hijab
-                                        class="focus-ring h-4 w-4"
+                                        class="focus-ring h-4 w-4 disabled:opacity-60"
+                                        prop:disabled=move || !boleh.get()
                                         prop:checked=move || hijab.get()
                                         on:change=move |ev| {
                                             hijab.set(event_target_checked(&ev));
@@ -1467,7 +1706,9 @@ mod isian_langsung_tests {
     use std::collections::HashMap;
 
     use super::{
-        Antrean, DaftarUkuran, bangun_permintaan, pilihan_kolom, usulan_untuk_kolom_kosong,
+        Antrean, DaftarUkuran, IsiBaris, KirimBaris, Penerbangan, aksi_daftar_boleh_mulai,
+        bangun_permintaan, baris_boleh_menulis, penyimpanan_berjalan, pilihan_kolom,
+        usulan_untuk_kolom_kosong,
     };
     use crate::api::pakaian_dinas::{PengajuanPakaianItem, RosterPegawai, UkuranPegawaiItem};
 
@@ -1667,6 +1908,94 @@ mod isian_langsung_tests {
             2,
             "isian berisi spasi dianggap kosong"
         );
+    }
+
+    fn isi(pasangan: &[(&str, &str)]) -> IsiBaris {
+        IsiBaris {
+            nilai: peta(pasangan),
+            hijab: false,
+        }
+    }
+
+    #[test]
+    fn a_queued_edit_is_carried_by_the_queue_so_it_survives_the_row_being_gone() {
+        // Halaman ditinggalkan selagi permintaan pertama terbang: sinyal baris dibuang, tetapi tugas
+        // yang berjalan masih memegang antrean ini. Suntingan kedua harus ada DI SINI.
+        let mut k = KirimBaris::default();
+        let pertama = isi(&[("baju", "S")]);
+        let kedua = isi(&[("baju", "S"), ("celana", "32")]);
+        assert!(k.ubah(pertama), "tak ada yang berjalan: mulai");
+        assert!(!k.ubah(kedua.clone()), "suntingan kedua menunggu");
+        assert!(k.selesai(), "yang pertama selesai dan ada yang menunggu");
+        assert_eq!(
+            k.terbaru, kedua,
+            "yang dikirim berikutnya adalah keadaan TERBARU, dibaca dari antrean, bukan dari sinyal"
+        );
+        assert!(!k.selesai(), "sesudah itu tak ada lagi yang menunggu");
+    }
+
+    #[test]
+    fn the_newest_state_waits_in_the_queue_through_a_failure() {
+        let mut k = KirimBaris::default();
+        assert!(k.ubah(isi(&[("baju", "S")])));
+        let terbaru = isi(&[("baju", "S"), ("celana", "32")]);
+        assert!(!k.ubah(terbaru.clone()));
+        k.gagal();
+        assert_eq!(
+            k.terbaru, terbaru,
+            "gagal tak membuang suntingan yang menunggu"
+        );
+        assert!(
+            k.ubah(terbaru),
+            "Coba lagi atau suntingan berikutnya memulai permintaan baru"
+        );
+    }
+
+    #[test]
+    fn a_row_may_not_write_while_an_upload_or_a_list_action_runs() {
+        assert!(baris_boleh_menulis(false, false));
+        assert!(!baris_boleh_menulis(true, false), "unggahan Excel berjalan");
+        assert!(
+            !baris_boleh_menulis(false, true),
+            "aksi tingkat-daftar berjalan"
+        );
+        assert!(!baris_boleh_menulis(true, true));
+    }
+
+    #[test]
+    fn a_list_action_waits_for_unsaved_rows_other_actions_and_uploads() {
+        for ada_tertunda in [false, true] {
+            for sibuk in [false, true] {
+                for mengunggah in [false, true] {
+                    assert_eq!(
+                        aksi_daftar_boleh_mulai(ada_tertunda, sibuk, mengunggah),
+                        !ada_tertunda && !sibuk && !mengunggah,
+                        "tertunda={ada_tertunda} sibuk={sibuk} mengunggah={mengunggah}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_in_flight_counter_returns_to_zero_on_every_exit() {
+        assert_eq!(penyimpanan_berjalan(), 0);
+        let a = Penerbangan::mulai();
+        let b = Penerbangan::mulai();
+        assert_eq!(penyimpanan_berjalan(), 2);
+        drop(a);
+        assert_eq!(penyimpanan_berjalan(), 1);
+        {
+            let _c = Penerbangan::mulai();
+            assert_eq!(penyimpanan_berjalan(), 2);
+        }
+        assert_eq!(
+            penyimpanan_berjalan(),
+            1,
+            "keluar dari lingkup (jalan keluar mana pun) melepasnya"
+        );
+        drop(b);
+        assert_eq!(penyimpanan_berjalan(), 0);
     }
 
     #[test]
