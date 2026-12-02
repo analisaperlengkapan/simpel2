@@ -106,10 +106,10 @@ pub fn ExcelPengisian(
             let (pid, kode) = (pengajuan_id.clone(), satker_kode.clone());
             spawn_local(async move {
                 match unduh_template_ukuran(&pid, &kode).await {
-                    Ok(bytes) => simpan_berkas(
+                    Ok((bytes, nama)) => simpan_berkas(
                         &bytes,
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        &format!("Ukuran_Pakaian_Dinas_{kode}.xlsx"),
+                        &nama.unwrap_or_else(|| format!("Ukuran_Pakaian_Dinas_{kode}.xlsx")),
                     ),
                     Err(e) => galat.set(Some(format!("Unduh gagal: {}", e.user_message()))),
                 }
@@ -330,6 +330,30 @@ mod tests {
     fn the_intro_never_tells_a_reader_to_upload() {
         assert!(petunjuk_panel(true).contains("unggah kembali"));
         assert!(!petunjuk_panel(false).contains("unggah"));
+    }
+
+    #[test]
+    fn the_download_name_comes_from_the_server_and_only_when_it_is_safe() {
+        use crate::api::client::nama_dari_content_disposition as nama;
+        assert_eq!(
+            nama(r#"attachment; filename="Ukuran_PDH_2026_0200010_ab12cd34.xlsx""#).as_deref(),
+            Some("Ukuran_PDH_2026_0200010_ab12cd34.xlsx")
+        );
+        assert_eq!(
+            nama("attachment; filename=laporan.xlsx").as_deref(),
+            Some("laporan.xlsx")
+        );
+        for buruk in [
+            "attachment",
+            r#"attachment; filename="""#,
+            r#"attachment; filename="../../etc/passwd""#,
+            r#"attachment; filename="a\\b.xlsx""#,
+            "attachment; filename=\"a\nb.xlsx\"",
+        ] {
+            assert_eq!(nama(buruk), None, "{buruk:?}");
+        }
+        let panjang = format!(r#"attachment; filename="{}.xlsx""#, "A".repeat(200));
+        assert_eq!(nama(&panjang), None, "terlalu panjang");
     }
 
     #[test]

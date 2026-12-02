@@ -17,7 +17,7 @@ use super::pegawai::{aturan_grup, kunci_grup_bersama};
 use crate::pakaian_dinas::impor_ukuran::{HasilImporUkuran, periksa_impor};
 use crate::pakaian_dinas::models::*;
 use crate::pakaian_dinas::validasi_ukuran::validasi_ukuran;
-use crate::pakaian_dinas::xlsx_ukuran::BarisLembar;
+use crate::pakaian_dinas::xlsx_ukuran::{BarisLembar, Penanda};
 use crate::shared::error::{AppError, AppResult, bad_request};
 use crate::shared::pegawai_ref::{PEGAWAI_KODE_SATKER_SQL, PEGAWAI_SATKER_JOIN_SQL};
 use crate::shared::satker_scope::SatkerScope;
@@ -117,7 +117,7 @@ impl PakaianDinasRepository {
     /// perlu tahu asalnya; hanya `roster_snapshot_at` yang membedakannya.
     async fn daftar_pegawai_satker(
         &self,
-        client: &tokio_postgres::Client,
+        client: &impl tokio_postgres::GenericClient,
         pengajuan_id: Uuid,
         satker_code: &str,
         snapshot_at: Option<DateTime<Utc>>,
@@ -193,15 +193,32 @@ impl PakaianDinasRepository {
         let satker = self
             .pengajuan_satker_row(pengajuan_id, satker_code, scope)
             .await?;
-        let pengajuan_satker_id = satker.id;
-        let aktivitas_id = satker.aktivitas_id;
         let pakaian = self.list_pakaian_pengajuan(pengajuan_id).await?;
-
         let client = self
             .pool
             .get()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
+        self.muat_roster(&**client, pengajuan_id, satker_code, &satker, pakaian)
+            .await
+    }
+
+    /// Bagian [`Self::get_roster_pengisian`] yang membaca keadaan yang BISA BERUBAH (ukuran
+    /// tersimpan, pegawai dan pengecualiannya, profil), dari `client` yang diberikan pemanggil:
+    /// koneksi biasa, atau TRANSAKSI. Penulis yang harus memeriksa terhadap keadaan sekarang (impor
+    /// Excel) memanggilnya di dalam transaksi SESUDAH mengunci baris satker; dibaca sebelum
+    /// menunggu kunci, pengecualian pegawai yang commit selama menunggu tak terlihat, dan impor
+    /// menghidupkan kembali pegawai itu.
+    async fn muat_roster(
+        &self,
+        client: &impl tokio_postgres::GenericClient,
+        pengajuan_id: Uuid,
+        satker_code: &str,
+        satker: &SatkerRow,
+        pakaian: Vec<PengajuanPakaianItem>,
+    ) -> AppResult<RosterPengisian> {
+        let pengajuan_satker_id = satker.id;
+        let aktivitas_id = satker.aktivitas_id;
 
         // Ukuran yang sudah tersimpan, dikelompokkan per NIP. Diambil sekali
         // lalu dipetakan di memori: satu kueri per pegawai akan menjadi ratusan
@@ -239,12 +256,7 @@ impl PakaianDinasRepository {
         // mutasi masuk/keluar mengubah kampanye lama. Pegawai yang baru masuk
         // satker tetap muncul pada kampanye tanpa snapshot.
         let pegawai_rows = self
-            .daftar_pegawai_satker(
-                &client,
-                pengajuan_id,
-                satker_code,
-                satker.roster_snapshot_at,
-            )
+            .daftar_pegawai_satker(client, pengajuan_id, satker_code, satker.roster_snapshot_at)
             .await?;
 
         // Ukuran yang sudah tercatat di profil tiap pegawai (halaman Ukuran),
@@ -331,6 +343,7 @@ impl PakaianDinasRepository {
                     jenis: row.try_get("jenis_jabatan_terakhir").ok().flatten(),
                     foto: row.try_get("foto").ok().flatten(),
                     with_hijab,
+                    hijab_tersimpan: simpanan.is_some(),
                     ukuran,
                 }
             })
@@ -338,9 +351,9 @@ impl PakaianDinasRepository {
 
         Ok(RosterPengisian {
             pengajuan_satker_id,
-            pengajuan_nama: satker.pengajuan_nama,
+            pengajuan_nama: satker.pengajuan_nama.clone(),
             satker_kode: satker_code.to_string(),
-            satker_nama: satker.nama_satker,
+            satker_nama: satker.nama_satker.clone(),
             aktivitas_id,
             dapat_diubah: STATUS_DAPAT_DIUBAH.contains(&aktivitas_id),
             roster_snapshot_at: satker.roster_snapshot_at,
@@ -614,18 +627,18 @@ impl PakaianDinasRepository {
         pengajuan_id: Uuid,
         satker_code: &str,
         lembar: &[BarisLembar],
+        penanda: Option<&Penanda>,
         scope: &SatkerScope,
     ) -> AppResult<HasilImporUkuran> {
-        // Lingkup TULIS (`own_satker_from_claims`) sudah diterapkan pemanggil lewat `scope`.
-        let roster = self
-            .get_roster_pengisian(pengajuan_id, satker_code, scope)
+        // Lingkup TULIS (`own_satker_from_claims`) sudah diterapkan pemanggil lewat `scope`. Di sini
+        // hanya baris satkernya yang dicari (untuk ID-nya); roster DIBACA NANTI, di dalam transaksi.
+        let satker = self
+            .pengajuan_satker_row(pengajuan_id, satker_code, scope)
             .await?;
         self.pastikan_periode(pengajuan_id, true).await?;
         let pesan_terkunci =
             "Pengajuan satker ini sudah diajukan, ukurannya tidak dapat diubah lagi";
-        if !roster.dapat_diubah {
-            return Err(bad_request(pesan_terkunci));
-        }
+        let pakaian = self.list_pakaian_pengajuan(pengajuan_id).await?;
 
         let mut client = self
             .pool
@@ -636,15 +649,22 @@ impl PakaianDinasRepository {
             .transaction()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
-        pastikan_dapat_diubah(
-            kunci_baris_satker(&tx, roster.pengajuan_satker_id).await?,
-            pesan_terkunci,
-        )?;
+        // KUNCI dulu, baru baca. Roster yang dibaca sebelum menunggu kunci tidak melihat penulis
+        // lain yang commit selama menunggu (mis. pengecualian pegawai, yang menghapus ukuran dan
+        // baris partisipasinya lalu mencatat pengecualian): impor lalu memeriksa terhadap pegawai
+        // yang menurutnya masih aktif dan menghidupkan kembali baris partisipasinya, sehingga
+        // pengecualian dan partisipasi hidup berdampingan dan laporan pengadaan menghitungnya.
+        // Setelah kunci dipegang, tak ada penulis lain yang dapat commit ke satker ini, jadi apa
+        // yang dibaca di bawah ini adalah yang akan ditimpa.
+        pastikan_dapat_diubah(kunci_baris_satker(&tx, satker.id).await?, pesan_terkunci)?;
+        let roster = self
+            .muat_roster(&*tx, pengajuan_id, satker_code, &satker, pakaian)
+            .await?;
         let grup = kode_grup_roster(&roster);
         kunci_grup_bersama(&tx, &grup).await?;
         let aturan = aturan_grup(&tx, &grup).await?;
 
-        let periksa = periksa_impor(lembar, &roster, &aturan);
+        let periksa = periksa_impor(lembar, penanda, &roster, &aturan);
         let hasil = |diterapkan: bool| HasilImporUkuran {
             diterapkan,
             baris_dibaca: periksa.baris_dibaca,
@@ -688,6 +708,28 @@ impl PakaianDinasRepository {
         satker_code: &str,
         nip: &str,
         scope: &SatkerScope,
+    ) -> AppResult<()> {
+        self.hapus_pegawai_dari_pengajuan_dengan_jeda(
+            pengajuan_id,
+            satker_code,
+            nip,
+            scope,
+            std::future::ready(()),
+        )
+        .await
+    }
+
+    /// [`Self::hapus_pegawai_dari_pengajuan`] dengan celah uji: `jeda` berjalan sesudah SEMUA
+    /// tulisan dan sebelum commit, saat kunci baris satker masih dipegang. Tes memakainya untuk
+    /// membuktikan apa yang dilihat penulis lain (impor Excel) yang menunggu kunci itu: ia harus
+    /// membaca keadaan SESUDAH commit ini, bukan keadaan yang dibacanya sebelum menunggu.
+    pub async fn hapus_pegawai_dari_pengajuan_dengan_jeda(
+        &self,
+        pengajuan_id: Uuid,
+        satker_code: &str,
+        nip: &str,
+        scope: &SatkerScope,
+        jeda: impl std::future::Future<Output = ()>,
     ) -> AppResult<()> {
         let satker = self
             .pengajuan_satker_row(pengajuan_id, satker_code, scope)
@@ -738,6 +780,7 @@ impl PakaianDinasRepository {
         )
         .await
         .map_err(|e| bad_request(&e.to_string()))?;
+        jeda.await;
         tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
         Ok(())
     }

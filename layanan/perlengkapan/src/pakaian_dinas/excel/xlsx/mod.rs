@@ -15,8 +15,6 @@
 //!
 //! Aturan nilai (ukuran sah, kolom yang berlaku bagi gender) TIDAK ada di sini; itu `impor_ukuran`.
 
-use std::collections::HashMap;
-
 use crate::pakaian_dinas::models::PengajuanPakaianItem;
 
 /// Nama lembar isian. Pembaca mencarinya dengan nama ini, lalu jatuh ke lembar pertama.
@@ -27,12 +25,49 @@ pub const KOLOM_JENIS_KELAMIN: &str = "Jenis Kelamin";
 pub const KOLOM_HIJAB: &str = "Berhijab (Y/T)";
 /// Jumlah kolom tetap sebelum kolom-kolom pakaian.
 pub const JUMLAH_KOLOM_TETAP: usize = 4;
+/// Judul lain yang dikenali pembaca sebagai kolom hijab (selain [`KOLOM_HIJAB`]). Hanya judul
+/// yang PERSIS sama, bukan awalan: pakaian bernama "Berhijab Lengkap" adalah kolom pakaian.
+pub const ALIAS_HIJAB: [&str; 2] = ["Berhijab", "Hijab"];
+/// Semua judul yang dimiliki kolom tetap: judul kolom pakaian tak boleh sama dengan salah satunya
+/// (tanpa membedakan huruf besar/kecil), karena pembaca akan membacanya sebagai kolom tetap.
+pub const JUDUL_TETAP: [&str; 6] = [
+    KOLOM_NIP,
+    KOLOM_NAMA,
+    KOLOM_JENIS_KELAMIN,
+    KOLOM_HIJAB,
+    ALIAS_HIJAB[0],
+    ALIAS_HIJAB[1],
+];
+
+/// Lembar tersembunyi berisi penanda: berkas unduhan ini untuk baris pengajuan-satker yang mana.
+pub const NAMA_LEMBAR_PENANDA: &str = "Meta";
+
+/// Penanda yang ditulis templat di [`NAMA_LEMBAR_PENANDA`]. Yang dipercaya hanya ID baris
+/// pengajuan-satker (satu per kampanye dan satker); nama kampanye dan kode satker ada supaya pesan
+/// penolakan dapat menyebut berkas itu milik siapa.
+///
+/// Kebijakan: berkas TANPA penanda tidak didukung. Dua kampanye untuk satu satker bisa memuat
+/// pegawai dan judul kolom yang sama persis; tanpa penanda, berkas kampanye pertama yang diunggah
+/// di halaman kampanye kedua akan menimpa ukuran di kampanye yang salah tanpa ada yang tahu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Penanda {
+    pub pengajuan_satker_id: uuid::Uuid,
+    pub satker_kode: String,
+    pub pengajuan_nama: String,
+}
 
 /// Batas pembacaan. Berkas datang dari pengguna: tanpa batas, sebuah zip kecil bisa mengembang
 /// jadi gigabita XML ("zip bomb") dan menghabiskan memori pod.
 const MAKS_BYTE_ENTRI: u64 = 32 * 1024 * 1024;
 pub const MAKS_BARIS: usize = 5_000;
 pub const MAKS_KOLOM: usize = 80;
+/// Teks terpanjang yang boleh dimuat SATU sel (byte). Isi sel yang sah: NIP 18 digit, ukuran,
+/// satu nama dada (paling banyak 100 karakter). Sel yang lebih panjang bukan isian.
+pub const MAKS_TEKS_SEL: usize = 2_000;
+/// Jumlah teks SELURUH sel yang boleh dimuat (byte), setelah string bersama dikembangkan. Batas
+/// per entri zip di atas tak menahan ini: satu string bersama sepanjang puluhan KB yang dirujuk
+/// ratusan ribu sel dikembangkan menjadi gigabita, dan tiap rujukan menyalin isinya.
+pub const MAKS_TOTAL_TEKS: usize = 4 * 1024 * 1024;
 
 /// Satu baris lembar: nomor baris di Excel (dari 1) dan sel-selnya sebagai teks, kolom A di
 /// indeks 0. Sel kosong adalah string kosong, jadi indeks selalu sama dengan kolomnya.
@@ -40,6 +75,10 @@ pub const MAKS_KOLOM: usize = 80;
 pub struct BarisLembar {
     pub nomor: u32,
     pub sel: Vec<String>,
+    /// Indeks kolom sel yang berisi GALAT Excel (`#N/A`, `#REF!`, ...: sel bertipe `e`). Teksnya
+    /// tetap ada di `sel` supaya dapat disebut dalam pesan, tetapi ia bukan isian: pemeriksa
+    /// menolaknya alih-alih menyimpannya sebagai nama atau ukuran.
+    pub galat_sel: Vec<usize>,
 }
 
 // ─────────────────────────── judul kolom ───────────────────────────
@@ -62,30 +101,76 @@ pub fn berlaku_untuk(item: &PengajuanPakaianItem, jk: &str) -> bool {
     }
 }
 
-/// Judul tiap kolom, DIJAMIN berbeda satu sama lain: dua jenis pakaian bisa berjudul sama
-/// (mis. "Sepatu" pada PDH dan PDL), dan berkas yang dua kolomnya bernama sama tak bisa dibaca
-/// balik tanpa menebak. Yang kedua dan seterusnya diberi nama jenis pakaiannya, lalu nomor.
+/// Nama berkas unduhan: nama kampanye (disederhanakan), kode satker, dan delapan karakter pertama
+/// ID baris pengajuan-satker. Dua kampanye terbuka untuk satu satker memuat pegawai dan judul kolom
+/// yang sama, dan peramban menamai unduhan kedua "(1)": operator tak akan tahu mana milik siapa.
+/// Hanya karakter aman (ASCII huruf, angka, `_`, `-`) karena nama ini masuk ke header.
+pub fn nama_berkas_templat(
+    pengajuan_nama: &str,
+    satker_kode: &str,
+    pengajuan_satker_id: uuid::Uuid,
+) -> String {
+    let aman = |s: &str| -> String {
+        s.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>()
+            .split('_')
+            .filter(|bagian| !bagian.is_empty())
+            .collect::<Vec<_>>()
+            .join("_")
+    };
+    let mut kampanye = aman(pengajuan_nama);
+    kampanye.truncate(30);
+    let kampanye = kampanye.trim_matches('_');
+    let kampanye = if kampanye.is_empty() {
+        "Pakaian_Dinas"
+    } else {
+        kampanye
+    };
+    let satker = aman(satker_kode);
+    let id = pengajuan_satker_id.simple().to_string();
+    format!("Ukuran_{kampanye}_{satker}_{}.xlsx", &id[..8])
+}
+
+/// Judul tiap kolom pakaian, DIJAMIN berbeda satu sama lain DAN berbeda dari judul kolom tetap
+/// ([`JUDUL_TETAP`]), tanpa membedakan huruf besar/kecil. Nama pakaian bebas diketik admin: dua jenis
+/// pakaian bisa berjudul sama ("Sepatu" pada PDH dan PDL), dan satu pakaian bisa bernama "Nama" atau
+/// "Hijab". Berkas yang dua kolomnya bernama sama, atau yang kolom pakaiannya terbaca sebagai kolom
+/// tetap, tak bisa dibaca balik.
+///
+/// Yang bertabrakan diberi nama jenis pakaiannya, lalu nomor, dan yang DICATAT adalah judul akhir
+/// yang benar-benar dipakai (bukan calonnya): nomor yang dibangkitkan pun tak boleh sama dengan
+/// nama asli pakaian lain. Deterministik menurut urutan `pakaian`, yang sama dengan urutan pada
+/// pembaca, jadi judul yang ditulis dan yang dicari sama.
 pub fn judul_kolom_unik(pakaian: &[PengajuanPakaianItem]) -> Vec<String> {
-    let dasar: Vec<String> = pakaian.iter().map(judul_pakaian).collect();
-    let mut dipakai: HashMap<String, usize> = HashMap::new();
-    let mut hasil = Vec::with_capacity(dasar.len());
-    for (i, judul) in dasar.iter().enumerate() {
-        let kunci = judul.to_lowercase();
-        let sudah = dasar[..i].iter().any(|d| d.to_lowercase() == kunci);
-        let mut calon = if sudah {
-            format!("{judul} ({})", pakaian[i].jenis_pakaian_nama.trim())
-        } else {
-            judul.clone()
-        };
-        // Masih kembar (jenis pakaian yang sama juga)? Nomori.
-        let n = dipakai.entry(calon.to_lowercase()).or_insert(0);
-        *n += 1;
-        if *n > 1 {
-            calon = format!("{calon} #{n}");
-        }
-        hasil.push(calon);
-    }
-    hasil
+    let norm = |s: &str| s.trim().to_lowercase();
+    let mut terpakai: std::collections::HashSet<String> =
+        JUDUL_TETAP.iter().map(|j| norm(j)).collect();
+    pakaian
+        .iter()
+        .map(|item| {
+            let dasar = judul_pakaian(item);
+            let jenis = item.jenis_pakaian_nama.trim();
+            let mut calon = dasar.clone();
+            if terpakai.contains(&norm(&calon)) && !jenis.is_empty() {
+                calon = format!("{dasar} ({jenis})");
+            }
+            let akar = calon.clone();
+            let mut n = 1;
+            while terpakai.contains(&norm(&calon)) {
+                n += 1;
+                calon = format!("{akar} #{n}");
+            }
+            terpakai.insert(norm(&calon));
+            calon
+        })
+        .collect()
 }
 
 /// Huruf kolom Excel untuk indeks 0-based (0 → A, 25 → Z, 26 → AA).
@@ -124,8 +209,56 @@ fn indeks_kolom(rujukan: &str) -> Option<usize> {
 mod pembaca;
 mod penulis;
 
-pub use pembaca::baca_lembar;
+pub use pembaca::{baca_lembar, baca_penanda};
 pub use penulis::buat_template;
+
+/// Pembantu uji: berkas `.xlsx` mentah yang isinya ditulis tangan, untuk bentuk yang tak dihasilkan
+/// penulis (string bersama raksasa, sel galat, judul kosong).
+#[cfg(test)]
+pub(crate) mod uji {
+    use std::io::{Cursor, Write};
+
+    /// `data_baris` adalah isi `<sheetData>`; `shared` adalah isi `<sst>` bila ada.
+    pub fn xlsx_mentah(shared: Option<&str>, data_baris: &str) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opsi = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        let ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let mut tulis = |nama: &str, isi: &str| {
+            zip.start_file(nama, opsi).unwrap();
+            zip.write_all(isi.as_bytes()).unwrap();
+        };
+        tulis(
+            "xl/workbook.xml",
+            &format!(
+                r#"<workbook xmlns="{ns}" xmlns:r="{rel}"><sheets><sheet name="Ukuran" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+            ),
+        );
+        tulis(
+            "xl/_rels/workbook.xml.rels",
+            &format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#
+            ),
+        );
+        tulis(
+            "xl/worksheets/sheet1.xml",
+            &format!(r#"<worksheet xmlns="{ns}"><sheetData>{data_baris}</sheetData></worksheet>"#),
+        );
+        if let Some(s) = shared {
+            tulis(
+                "xl/sharedStrings.xml",
+                &format!(r#"<sst xmlns="{ns}">{s}</sst>"#),
+            );
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    /// Sel teks inline `<c r=".." t="inlineStr">`.
+    pub fn sel_teks(rujukan: &str, teks: &str) -> String {
+        format!(r#"<c r="{rujukan}" t="inlineStr"><is><t>{teks}</t></is></c>"#)
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -134,6 +267,7 @@ mod tests {
         PengajuanPakaianItem, RosterPegawai, RosterPengisian, UkuranGrup, UkuranPegawaiItem,
     };
     use rust_xlsxwriter::Workbook;
+    use std::collections::HashMap;
     use uuid::Uuid;
 
     fn item(
@@ -191,6 +325,174 @@ mod tests {
         unik.sort();
         unik.dedup();
         assert_eq!(unik.len(), t.len(), "{t:?}");
+    }
+
+    #[test]
+    fn generated_titles_never_collide_with_the_fixed_headings_or_with_each_other() {
+        let p = vec![
+            item("PDH", "Nama", None, None),
+            item("PDH", "nip", None, None),
+            item("PDH", "Jenis Kelamin", None, None),
+            item("PDH", "Berhijab (Y/T)", None, None),
+            item("PDH", "Berhijab", None, None),
+            item("PDH", "Hijab", None, None),
+            item("PDH", "Sepatu", None, None),
+            item("PDL", "Sepatu", None, None),
+            // Nama asli yang persis sama dengan judul turunan di atas.
+            item("PDH", "Sepatu (PDL)", None, None),
+            item("PDL", "Sepatu (PDL)", None, None),
+            item("PDL", "Sepatu (PDL) #2", None, None),
+        ];
+        let t = judul_kolom_unik(&p);
+        let tetap: Vec<String> = JUDUL_TETAP.iter().map(|s| s.to_lowercase()).collect();
+        let mut lihat = std::collections::HashSet::new();
+        for judul in &t {
+            let k = judul.trim().to_lowercase();
+            assert!(
+                !tetap.contains(&k),
+                "{judul:?} bertabrakan dengan judul tetap: {t:?}"
+            );
+            assert!(lihat.insert(k), "{judul:?} muncul dua kali: {t:?}");
+        }
+        assert_eq!(t[0], "Nama (PDH)", "{t:?}");
+    }
+
+    #[test]
+    fn the_hijab_cell_shows_a_saved_choice_and_never_a_profile_suggestion() {
+        let p1 = item("PDH", "Baju", None, None);
+        let orang = |nip: &str, jk: &str, hijab: bool, tersimpan: bool| RosterPegawai {
+            nip: nip.to_string(),
+            nama: format!("Pegawai {nip}"),
+            jabatan: None,
+            pangkat: None,
+            gol_kd: None,
+            eselon: None,
+            jenis_kelamin: jk.to_string(),
+            jenis: None,
+            foto: None,
+            with_hijab: hijab,
+            hijab_tersimpan: tersimpan,
+            ukuran: Vec::new(),
+            saran: Vec::new(),
+            sudah_diisi: false,
+            dikeluarkan: false,
+        };
+        let roster = RosterPengisian {
+            pengajuan_satker_id: Uuid::new_v4(),
+            pengajuan_nama: "P".to_string(),
+            satker_kode: "0200010".to_string(),
+            satker_nama: None,
+            aktivitas_id: 1000,
+            dapat_diubah: true,
+            roster_snapshot_at: None,
+            pakaian: vec![p1],
+            pegawai: vec![
+                orang("1", "P", true, true),   // tersimpan Y
+                orang("2", "P", false, true),  // tersimpan T
+                orang("3", "P", true, false),  // hanya saran profil: dikosongkan
+                orang("4", "L", false, false), // laki-laki: tak ada kolom hijab
+            ],
+        };
+        let bytes = buat_template(&roster, &HashMap::new()).unwrap();
+        let baris = baca_lembar(&bytes).unwrap();
+        let hijab = |nip: &str| {
+            baris
+                .iter()
+                .find(|b| b.sel[0] == nip)
+                .map(|b| b.sel.get(3).cloned().unwrap_or_default())
+                .unwrap()
+        };
+        assert_eq!(hijab("1"), "Y");
+        assert_eq!(hijab("2"), "T");
+        assert_eq!(hijab("3"), "", "saran profil bukan pilihan yang tersimpan");
+        assert_eq!(hijab("4"), "");
+    }
+
+    fn roster_penanda() -> RosterPengisian {
+        RosterPengisian {
+            pengajuan_satker_id: Uuid::new_v4(),
+            pengajuan_nama: "PDH 2026 <Triwulan & I>".to_string(),
+            satker_kode: "0200010".to_string(),
+            satker_nama: None,
+            aktivitas_id: 1000,
+            dapat_diubah: true,
+            roster_snapshot_at: None,
+            pakaian: vec![item("PDH", "Baju", None, None)],
+            pegawai: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_template_carries_a_hidden_marker_naming_its_campaign_and_satker() {
+        let roster = roster_penanda();
+        let bytes = buat_template(&roster, &HashMap::new()).unwrap();
+        assert_eq!(
+            baca_penanda(&bytes),
+            Some(Penanda {
+                pengajuan_satker_id: roster.pengajuan_satker_id,
+                satker_kode: "0200010".to_string(),
+                pengajuan_nama: "PDH 2026 <Triwulan & I>".to_string(),
+            })
+        );
+        // Lembar penanda tersembunyi, dan lembar jawabannya tetap `Ukuran`.
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("xl/workbook.xml").unwrap(), &mut xml)
+            .unwrap();
+        assert!(
+            xml.contains(r#"name="Meta""#) && xml.contains(r#"state="hidden""#),
+            "{xml}"
+        );
+        let lembar = baca_lembar(&bytes).unwrap();
+        assert_eq!(lembar[0].sel[0], "NIP", "lembar jawaban bukan lembar Meta");
+    }
+
+    #[test]
+    fn a_workbook_that_was_not_downloaded_here_has_no_marker() {
+        let bytes = uji::xlsx_mentah(
+            None,
+            &format!(r#"<row r="1">{}</row>"#, uji::sel_teks("A1", "NIP")),
+        );
+        assert_eq!(baca_penanda(&bytes), None);
+        assert_eq!(baca_penanda(b"bukan zip"), None);
+        // Penanda yang ID-nya bukan UUID juga dianggap tak ada.
+        let mut buku = Workbook::new();
+        buku.add_worksheet().set_name(NAMA_LEMBAR).unwrap();
+        let meta = buku.add_worksheet();
+        meta.set_name(NAMA_LEMBAR_PENANDA).unwrap();
+        meta.write_string(0, 0, "pengajuan_satker_id").unwrap();
+        meta.write_string(0, 1, "bukan-uuid").unwrap();
+        meta.write_string(1, 0, "satker_kode").unwrap();
+        meta.write_string(1, 1, "0200010").unwrap();
+        assert_eq!(baca_penanda(&buku.save_to_buffer().unwrap()), None);
+    }
+
+    #[test]
+    fn download_names_tell_two_campaigns_of_one_satker_apart_and_stay_header_safe() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let n1 = nama_berkas_templat("Kebutuhan PDH 2026", "0200010", a);
+        let n2 = nama_berkas_templat("Kebutuhan PDH 2026", "0200010", b);
+        assert_ne!(n1, n2, "nama kampanye sama, ID berbeda");
+        assert_eq!(
+            nama_berkas_templat("Kebutuhan PDH 2026", "0200010", a),
+            n1,
+            "deterministik"
+        );
+        assert!(n1.starts_with("Ukuran_Kebutuhan_PDH_2026_0200010_") && n1.ends_with(".xlsx"));
+        // Karakter yang bisa merusak header atau jalur dibuang; nama kosong/non-ASCII punya cadangan.
+        let aneh = nama_berkas_templat("PDH \"2026\"/../ä\r\nX-Injeksi: 1", "02/00;10", a);
+        assert!(
+            aneh.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)),
+            "{aneh}"
+        );
+        assert!(!aneh.contains("..") && aneh.ends_with(".xlsx"), "{aneh}");
+        assert!(nama_berkas_templat("日本語", "0200010", a).starts_with("Ukuran_Pakaian_Dinas_"));
+        assert!(
+            nama_berkas_templat(&"A".repeat(500), "0200010", a).len() < 70,
+            "panjang dibatasi"
+        );
     }
 
     #[test]
@@ -252,6 +554,119 @@ mod tests {
         assert_eq!(baris[0].sel, ["NIP"]);
     }
 
+    /// Galat dari `baca_lembar`, atau gagal TANPA mencetak isi berkas yang diterima (`expect_err`
+    /// mencetak seluruh hasil, ratusan MB bila batasnya tak bekerja).
+    fn galat_dari(bytes: &[u8]) -> String {
+        match baca_lembar(bytes) {
+            Err(e) => e,
+            Ok(baris) => panic!("diterima padahal harus ditolak: {} baris", baris.len()),
+        }
+    }
+
+    /// Baris `1..=baris` dengan `kolom` sel `t="s"` yang semuanya merujuk string bersama nomor 0.
+    fn sel_merujuk_string_bersama(baris: u32, kolom: usize) -> String {
+        (1..=baris)
+            .map(|r| {
+                let sel: String = (0..kolom)
+                    .map(|c| format!(r#"<c r="{}{r}" t="s"><v>0</v></c>"#, col_huruf(c)))
+                    .collect();
+                format!(r#"<row r="{r}">{sel}</row>"#)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn one_shared_string_cannot_be_expanded_into_every_cell() {
+        // Satu string bersama 100 KB (beberapa ratus byte di zip) yang dirujuk 1000 sel: tiap rujukan
+        // menyalin isinya, jadi 100 MB di memori dari berkas beberapa KB. Batas ukuran file dan
+        // entri zip tak menahannya; yang menahannya adalah anggaran teks hasil pengembangan.
+        let besar = "A".repeat(100_000);
+        let bytes = uji::xlsx_mentah(
+            Some(&format!("<si><t>{besar}</t></si>")),
+            &sel_merujuk_string_bersama(25, 40),
+        );
+        assert!(
+            bytes.len() < 100_000,
+            "premise: berkasnya kecil ({} byte)",
+            bytes.len()
+        );
+        let e = galat_dari(&bytes);
+        assert!(e.contains("terlalu"), "{e}");
+    }
+
+    #[test]
+    fn a_cell_longer_than_any_answer_is_refused_with_its_row() {
+        let pas = "x".repeat(MAKS_TEKS_SEL);
+        let lebih = "x".repeat(MAKS_TEKS_SEL + 1);
+        let ok = baca_lembar(&uji::xlsx_mentah(
+            None,
+            &format!(r#"<row r="1">{}</row>"#, uji::sel_teks("A1", &pas)),
+        ))
+        .expect("tepat di batas masih sah");
+        assert_eq!(ok[0].sel[0].len(), MAKS_TEKS_SEL);
+        let e = galat_dari(&uji::xlsx_mentah(
+            None,
+            &format!(
+                r#"<row r="1">{}</row><row r="5">{}</row>"#,
+                uji::sel_teks("A1", "NIP"),
+                uji::sel_teks("A5", &lebih)
+            ),
+        ));
+        assert!(
+            e.contains("Baris 5") && e.contains("terlalu panjang"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn the_text_of_all_cells_together_is_budgeted() {
+        // Tiap sel di bawah batas per sel, tetapi 3000 sel x 1900 byte = 5,4 MiB > 4 MiB.
+        let teks = "y".repeat(1_900);
+        let baris: String = (1..=300)
+            .map(|r| {
+                let sel: String = (0..10)
+                    .map(|c| uji::sel_teks(&format!("{}{r}", col_huruf(c)), &teks))
+                    .collect();
+                format!(r#"<row r="{r}">{sel}</row>"#)
+            })
+            .collect();
+        let e = galat_dari(&uji::xlsx_mentah(None, &baris));
+        assert!(e.contains("terlalu"), "{e}");
+    }
+
+    #[test]
+    fn an_ordinary_workbook_stays_far_inside_the_budget() {
+        let baris: String = (1..=200)
+            .map(|r| {
+                let sel: String = (0..12)
+                    .map(|c| uji::sel_teks(&format!("{}{r}", col_huruf(c)), "contoh isi sel"))
+                    .collect();
+                format!(r#"<row r="{r}">{sel}</row>"#)
+            })
+            .collect();
+        let hasil = baca_lembar(&uji::xlsx_mentah(None, &baris)).expect("berkas biasa");
+        assert_eq!(hasil.len(), 200);
+    }
+
+    #[test]
+    fn an_excel_error_cell_is_kept_apart_from_literal_text() {
+        let baris = format!(
+            r#"<row r="1">{}{}</row><row r="2">{}<c r="B2" t="e"><v>#N/A</v></c>{}</row>"#,
+            uji::sel_teks("A1", "NIP"),
+            uji::sel_teks("B1", "Nama Dada"),
+            uji::sel_teks("A2", "199203142014031001"),
+            uji::sel_teks("C2", "#N/A"),
+        );
+        let hasil = baca_lembar(&uji::xlsx_mentah(None, &baris)).unwrap();
+        assert_eq!(hasil[1].sel, ["199203142014031001", "#N/A", "#N/A"]);
+        assert_eq!(
+            hasil[1].galat_sel,
+            [1],
+            "hanya sel bertipe galat yang ditandai, bukan teks yang kebetulan berbunyi #N/A"
+        );
+        assert!(hasil[0].galat_sel.is_empty());
+    }
+
     #[test]
     fn anything_that_is_not_an_xlsx_is_refused_with_a_sentence() {
         for bad in [&b""[..], b"NIP,Nama\n1,2", b"PK\x03\x04 bukan zip utuh"] {
@@ -275,6 +690,7 @@ mod tests {
             jenis: None,
             foto: None,
             with_hijab: jk == "P",
+            hijab_tersimpan: jk == "P",
             ukuran,
             saran: Vec::new(),
             sudah_diisi: false,

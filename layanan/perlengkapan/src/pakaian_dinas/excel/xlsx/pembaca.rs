@@ -7,7 +7,10 @@ use std::io::{Cursor, Read};
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 
-use super::{BarisLembar, MAKS_BARIS, MAKS_BYTE_ENTRI, MAKS_KOLOM, NAMA_LEMBAR, indeks_kolom};
+use super::{
+    BarisLembar, MAKS_BARIS, MAKS_BYTE_ENTRI, MAKS_KOLOM, MAKS_TEKS_SEL, MAKS_TOTAL_TEKS,
+    NAMA_LEMBAR, NAMA_LEMBAR_PENANDA, Penanda, indeks_kolom,
+};
 
 // ─────────────────────────── pembaca ───────────────────────────
 
@@ -119,8 +122,9 @@ fn baca_shared_strings(zip: &mut Zip<'_>) -> Result<Vec<String>, String> {
     Ok(hasil)
 }
 
-/// Jalur entri lembar yang dipakai: lembar bernama `Ukuran`, selain itu lembar pertama.
-fn cari_lembar(zip: &mut Zip<'_>) -> Result<String, String> {
+/// Jalur entri lembar yang dipakai. `nama = None`: lembar bernama `Ukuran`, selain itu lembar
+/// pertama. `nama = Some(n)`: hanya lembar bernama `n` (galat bila tak ada).
+fn cari_lembar(zip: &mut Zip<'_>, nama: Option<&str>) -> Result<String, String> {
     let wb = baca_entri(zip, "xl/workbook.xml")?.ok_or_else(|| GALAT_BUKAN_XLSX.to_string())?;
     let mut r = Reader::from_reader(wb.as_slice());
     let mut buf = Vec::new();
@@ -138,11 +142,14 @@ fn cari_lembar(zip: &mut Zip<'_>) -> Result<String, String> {
         }
         buf.clear();
     }
-    let (_, id) = lembar
-        .iter()
-        .find(|(n, _)| n.eq_ignore_ascii_case(NAMA_LEMBAR))
-        .or_else(|| lembar.first())
-        .ok_or_else(|| "Berkas tidak berisi lembar apa pun.".to_string())?;
+    let dicari = match nama {
+        Some(n) => lembar.iter().find(|(l, _)| l.eq_ignore_ascii_case(n)),
+        None => lembar
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(NAMA_LEMBAR))
+            .or_else(|| lembar.first()),
+    };
+    let (_, id) = dicari.ok_or_else(|| "Berkas tidak berisi lembar apa pun.".to_string())?;
 
     let rels = baca_entri(zip, "xl/_rels/workbook.xml.rels")?
         .ok_or_else(|| GALAT_BUKAN_XLSX.to_string())?;
@@ -176,9 +183,52 @@ pub fn baca_lembar(bytes: &[u8]) -> Result<Vec<BarisLembar>, String> {
     let mut zip =
         zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| GALAT_BUKAN_XLSX.to_string())?;
     let shared = baca_shared_strings(&mut zip)?;
-    let jalur = cari_lembar(&mut zip)?;
+    let jalur = cari_lembar(&mut zip, None)?;
     let xml = baca_entri(&mut zip, &jalur)?.ok_or_else(|| GALAT_BUKAN_XLSX.to_string())?;
     urai_lembar(&xml, &shared)
+}
+
+/// Penanda dari lembar tersembunyi `Meta`, atau `None` bila berkas tak memilikinya (berkas buatan
+/// sendiri, atau unduhan sebelum penanda ada) atau isinya tak sah.
+pub fn baca_penanda(bytes: &[u8]) -> Option<Penanda> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let shared = baca_shared_strings(&mut zip).ok()?;
+    let jalur = cari_lembar(&mut zip, Some(NAMA_LEMBAR_PENANDA)).ok()?;
+    let xml = baca_entri(&mut zip, &jalur).ok()??;
+    let baris = urai_lembar(&xml, &shared).ok()?;
+    let nilai = |kunci: &str| {
+        baris
+            .iter()
+            .find(|b| b.sel.first().is_some_and(|k| k.trim() == kunci))
+            .and_then(|b| b.sel.get(1))
+            .map(|v| v.trim().to_string())
+    };
+    Some(Penanda {
+        pengajuan_satker_id: nilai("pengajuan_satker_id")?.parse().ok()?,
+        satker_kode: nilai("satker_kode")?,
+        pengajuan_nama: nilai("pengajuan_nama").unwrap_or_default(),
+    })
+}
+
+/// Catat `panjang` byte teks sebuah sel dan tolak bila melampaui batas per sel atau anggaran
+/// seluruh berkas. Dipanggil SEBELUM teksnya disalin: string bersama yang dirujuk banyak sel
+/// disalin per rujukan, jadi pemeriksaan sesudah menyalin sudah terlambat.
+fn catat_teks(panjang: usize, nomor_baris: u32, total: &mut usize) -> Result<(), String> {
+    if panjang > MAKS_TEKS_SEL {
+        return Err(format!(
+            "Baris {nomor_baris} memuat sel dengan teks terlalu panjang (lebih dari \
+             {MAKS_TEKS_SEL} karakter). Gunakan berkas hasil unduhan dan isi sesuai petunjuknya."
+        ));
+    }
+    *total = total.saturating_add(panjang);
+    if *total > MAKS_TOTAL_TEKS {
+        return Err(format!(
+            "Isi berkas terlalu besar: seluruh teks di dalam sel melebihi {} MB (sampai baris \
+             {nomor_baris}). Gunakan berkas hasil unduhan.",
+            MAKS_TOTAL_TEKS / (1024 * 1024)
+        ));
+    }
+    Ok(())
 }
 
 fn urai_lembar(xml: &[u8], shared: &[String]) -> Result<Vec<BarisLembar>, String> {
@@ -196,6 +246,8 @@ fn urai_lembar(xml: &[u8], shared: &[String]) -> Result<Vec<BarisLembar>, String
     let mut dalam_t = false; // <t> di dalam <is> (inline string)
     let mut teks_inline = String::new();
     let mut berikut_kolom: usize = 0;
+    let mut galat_sel: Vec<usize> = Vec::new();
+    let mut total_teks: usize = 0;
 
     loop {
         match r.read_event_into(&mut buf) {
@@ -205,6 +257,7 @@ fn urai_lembar(xml: &[u8], shared: &[String]) -> Result<Vec<BarisLembar>, String
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(nomor_baris + 1);
                     sel = Vec::new();
+                    galat_sel = Vec::new();
                     berikut_kolom = 0;
                 }
                 b"c" => {
@@ -255,13 +308,21 @@ fn urai_lembar(xml: &[u8], shared: &[String]) -> Result<Vec<BarisLembar>, String
                 b"c" => {
                     di_sel = false;
                     let isi = match tipe.as_str() {
-                        "s" => nilai
-                            .trim()
-                            .parse::<usize>()
-                            .ok()
-                            .and_then(|i| shared.get(i).cloned())
-                            .unwrap_or_default(),
-                        "inlineStr" => teks_inline.clone(),
+                        "s" => {
+                            let teks = nilai
+                                .trim()
+                                .parse::<usize>()
+                                .ok()
+                                .and_then(|i| shared.get(i))
+                                .map(String::as_str)
+                                .unwrap_or_default();
+                            catat_teks(teks.len(), nomor_baris, &mut total_teks)?;
+                            teks.to_string()
+                        }
+                        "inlineStr" => {
+                            catat_teks(teks_inline.len(), nomor_baris, &mut total_teks)?;
+                            teks_inline.clone()
+                        }
                         "b" => {
                             if nilai.trim() == "1" {
                                 "TRUE".to_string()
@@ -270,8 +331,15 @@ fn urai_lembar(xml: &[u8], shared: &[String]) -> Result<Vec<BarisLembar>, String
                             }
                         }
                         // n, str, e, d: nilainya apa adanya (angka tetap sebagai teks angka).
-                        _ => nilai.clone(),
+                        _ => {
+                            catat_teks(nilai.len(), nomor_baris, &mut total_teks)?;
+                            nilai.clone()
+                        }
                     };
+                    // Sel galat (`#N/A`, `#REF!`, ...) ditandai: teksnya bukan isian pengguna.
+                    if tipe == "e" {
+                        galat_sel.push(kolom);
+                    }
                     if kolom >= MAKS_KOLOM {
                         if !isi.trim().is_empty() {
                             return Err(format!(
@@ -296,6 +364,7 @@ fn urai_lembar(xml: &[u8], shared: &[String]) -> Result<Vec<BarisLembar>, String
                     baris.push(BarisLembar {
                         nomor: nomor_baris,
                         sel: std::mem::take(&mut sel),
+                        galat_sel: std::mem::take(&mut galat_sel),
                     });
                 }
                 _ => {}

@@ -26,8 +26,8 @@ use crate::pakaian_dinas::models::{
 };
 use crate::pakaian_dinas::validasi_ukuran::validasi_ukuran;
 use crate::pakaian_dinas::xlsx_ukuran::{
-    BarisLembar, KOLOM_HIJAB, KOLOM_JENIS_KELAMIN, KOLOM_NAMA, KOLOM_NIP, berlaku_untuk,
-    judul_kolom_unik,
+    ALIAS_HIJAB, BarisLembar, KOLOM_HIJAB, KOLOM_JENIS_KELAMIN, KOLOM_NAMA, KOLOM_NIP, Penanda,
+    berlaku_untuk, col_huruf, judul_kolom_unik,
 };
 
 /// Paling banyak galat yang dikembalikan; sisanya hanya dihitung. Berkas yang salah seluruhnya
@@ -101,6 +101,25 @@ fn norm(s: &str) -> String {
     s.trim().to_lowercase()
 }
 
+/// Potongan teks sel untuk pesan galat.
+fn ringkas_teks(s: &str) -> String {
+    const BATAS: usize = 30;
+    let s = s.trim();
+    if s.chars().count() <= BATAS {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(BATAS).collect::<String>())
+    }
+}
+
+/// Pesan untuk sel yang berisi galat Excel (`#N/A`, `#REF!`, ...): bukan isian pengguna.
+fn pesan_galat_sel(teks: &str) -> String {
+    format!(
+        "Sel berisi galat Excel ({}), bukan isian. Perbaiki rumusnya atau ketik isiannya langsung.",
+        ringkas_teks(teks)
+    )
+}
+
 /// Y/T dari sel hijab. `Ok(None)` = kosong (tak diubah).
 fn baca_hijab(sel: &str) -> Result<Option<bool>, ()> {
     match norm(sel).as_str() {
@@ -143,9 +162,28 @@ fn pilihan_ringkas(daftar: &[String]) -> String {
     }
 }
 
+/// Berkas harus memuat penanda dan penanda itu harus menunjuk pengajuan-satker halaman ini.
+fn periksa_penanda(penanda: Option<&Penanda>, roster: &RosterPengisian) -> Result<(), String> {
+    match penanda {
+        None => Err(
+            "Berkas ini tidak memuat penanda pengajuan, jadi tidak dapat dipastikan untuk pengajuan \
+             mana ia diisi. Unduh berkas dari halaman pengisian ini, isi, lalu unggah kembali \
+             (berkas buatan sendiri, atau hasil unduhan versi lama, tidak dapat dipakai)."
+                .to_string(),
+        ),
+        Some(p) if p.pengajuan_satker_id == roster.pengajuan_satker_id => Ok(()),
+        Some(p) => Err(format!(
+            "Berkas ini diunduh untuk pengajuan \"{}\" satker {}, sedangkan halaman ini untuk \
+             pengajuan \"{}\" satker {}. Unduh berkas dari halaman pengisian ini.",
+            p.pengajuan_nama, p.satker_kode, roster.pengajuan_nama, roster.satker_kode
+        )),
+    }
+}
+
 /// Periksa seluruh berkas terhadap roster dan aturan grup.
 pub fn periksa_impor(
     lembar: &[BarisLembar],
+    penanda: Option<&Penanda>,
     roster: &RosterPengisian,
     aturan: &HashMap<String, (UkuranGrup, Vec<String>)>,
 ) -> HasilPeriksa {
@@ -158,6 +196,13 @@ pub fn periksa_impor(
         hasil.galat_total = cat.total;
         hasil
     };
+
+    // Berkas ini untuk pengajuan-satker yang mana? Diperiksa PERTAMA dan menolak seluruh berkas:
+    // pegawai dan judul kolom yang sama persis bisa ada di dua kampanye.
+    if let Err(pesan) = periksa_penanda(penanda, roster) {
+        cat.tambah(0, None, "", pesan);
+        return selesai(cat, HasilPeriksa::default());
+    }
 
     let Some(kepala) = lembar.first() else {
         cat.tambah(
@@ -180,11 +225,15 @@ pub fn periksa_impor(
     let mut kol_hijab: Option<usize> = None;
     let mut kol_ukuran: Vec<(usize, usize)> = Vec::new(); // (kolom di berkas, indeks pakaian)
     let mut terlihat: HashSet<String> = HashSet::new();
+    // Kolom yang judulnya terisi (judul yang tak dikenal pun, sudah dilaporkan di bawah). Isi di
+    // kolom TANPA judul tak dapat dibaca dan dilaporkan per baris.
+    let mut berjudul = vec![false; kepala.sel.len()];
     for (c, teks) in kepala.sel.iter().enumerate() {
         let h = norm(teks);
         if h.is_empty() {
             continue;
         }
+        berjudul[c] = true;
         if !terlihat.insert(h.clone()) {
             cat.tambah(
                 kepala.nomor,
@@ -198,7 +247,7 @@ pub fn periksa_impor(
             kol_nip = Some(c);
         } else if h == norm(KOLOM_NAMA) || h == norm(KOLOM_JENIS_KELAMIN) {
             // Informasi saja; yang dipakai NIP.
-        } else if h.starts_with("berhijab") || h == norm(KOLOM_HIJAB) {
+        } else if h == norm(KOLOM_HIJAB) || ALIAS_HIJAB.iter().any(|a| h == norm(a)) {
             kol_hijab = Some(c);
         } else if let Some(&i) = per_judul.get(&h) {
             kol_ukuran.push((c, i));
@@ -247,7 +296,33 @@ pub fn periksa_impor(
         let sel = |c: usize| baris.sel.get(c).map(String::as_str).unwrap_or("");
         hasil.baris_dibaca += 1;
 
-        let nip = match baca_nip(sel(kol_nip)) {
+        // Isi di kolom TANPA judul (judulnya kosong, atau di kanan judul terakhir) tak dapat dibaca.
+        // Kolom pemisah yang kosong tak berbahaya; yang berisi berarti ukuran ditaruh di tempat
+        // yang salah, dan bila didiamkan berkas "berhasil" tanpa menyimpannya.
+        let nip_untuk_galat = baca_nip(sel(kol_nip)).ok();
+        for c in 0..baris.sel.len() {
+            let isi = sel(c).trim();
+            if isi.is_empty() || berjudul.get(c).copied().unwrap_or(false) {
+                continue;
+            }
+            let huruf = col_huruf(c);
+            cat.tambah(
+                baris.nomor,
+                nip_untuk_galat.as_deref(),
+                &format!("(kolom {huruf} tanpa judul)"),
+                format!(
+                    "Ada isi \"{}\" di kolom {huruf} yang tanpa judul, jadi tidak dapat dibaca dan tidak akan disimpan. Pindahkan ke kolom yang berjudul, atau kosongkan sel itu.",
+                    ringkas_teks(isi)
+                ),
+            );
+        }
+
+        let nip_dibaca = if baris.galat_sel.contains(&kol_nip) {
+            Err(pesan_galat_sel(sel(kol_nip)))
+        } else {
+            baca_nip(sel(kol_nip))
+        };
+        let nip = match nip_dibaca {
             Ok(n) => n,
             Err(pesan) => {
                 cat.tambah(baris.nomor, None, KOLOM_NIP, pesan);
@@ -285,6 +360,18 @@ pub fn periksa_impor(
             );
             continue;
         }
+        // Baris yang tak diisi apa pun tak mengubah apa pun: identitasnya sudah diperiksa di atas,
+        // dan jenis kelamin yang tak terpakai hanya menghalangi PERUBAHAN, bukan pegawai yang
+        // dibiarkan. Tanpa ini satu baris yang tak disentuh menolak ukuran semua pegawai lain.
+        let ada_usulan = kol_hijab.is_some_and(|c| !sel(c).trim().is_empty())
+            || kol_ukuran.iter().any(|&(c, _)| {
+                let nilai = sel(c).trim();
+                !nilai.is_empty() && nilai != "-"
+            });
+        if !ada_usulan {
+            hasil.tetap += 1;
+            continue;
+        }
         let jk = pegawai.jenis_kelamin.to_uppercase();
         if jk != "L" && jk != "P" {
             cat.tambah(
@@ -307,7 +394,18 @@ pub fn periksa_impor(
         let galat_sebelum = cat.total;
 
         if let Some(c) = kol_hijab {
-            match baca_hijab(sel(c)) {
+            let dibaca = if baris.galat_sel.contains(&c) {
+                cat.tambah(
+                    baris.nomor,
+                    Some(&nip),
+                    KOLOM_HIJAB,
+                    pesan_galat_sel(sel(c)),
+                );
+                Ok(None)
+            } else {
+                baca_hijab(sel(c))
+            };
+            match dibaca {
                 Ok(None) => {}
                 Ok(Some(true)) if jk == "L" => cat.tambah(
                     baris.nomor,
@@ -333,6 +431,10 @@ pub fn periksa_impor(
             let judul = &judul_pakaian[i];
             let nilai = sel(c).trim();
             if nilai.is_empty() || nilai == "-" {
+                continue;
+            }
+            if baris.galat_sel.contains(&c) {
+                cat.tambah(baris.nomor, Some(&nip), judul, pesan_galat_sel(nilai));
                 continue;
             }
             if !berlaku_untuk(item, &jk) {
@@ -436,6 +538,7 @@ mod tests {
             jenis: None,
             foto: None,
             with_hijab: false,
+            hijab_tersimpan: false,
             ukuran,
             saran: Vec::new(),
             sudah_diisi: false,
@@ -513,6 +616,7 @@ mod tests {
         BarisLembar {
             nomor,
             sel: sel.iter().map(|s| s.to_string()).collect(),
+            galat_sel: Vec::new(),
         }
     }
 
@@ -531,10 +635,218 @@ mod tests {
         )
     }
 
+    /// Penanda yang dimuat berkas unduhan halaman ini.
+    fn penanda_dunia(d: &Dunia) -> Penanda {
+        Penanda {
+            pengajuan_satker_id: d.roster.pengajuan_satker_id,
+            satker_kode: d.roster.satker_kode.clone(),
+            pengajuan_nama: d.roster.pengajuan_nama.clone(),
+        }
+    }
+
     fn periksa(d: &Dunia, isi: Vec<BarisLembar>) -> HasilPeriksa {
         let mut l = vec![kepala()];
         l.extend(isi);
-        periksa_impor(&l, &d.roster, &d.aturan)
+        periksa_impor(&l, Some(&penanda_dunia(d)), &d.roster, &d.aturan)
+    }
+
+    /// Seperti `periksa`, tetapi dengan baris judul sendiri.
+    fn periksa_dengan(d: &Dunia, kepala: BarisLembar, isi: Vec<BarisLembar>) -> HasilPeriksa {
+        let mut l = vec![kepala];
+        l.extend(isi);
+        periksa_impor(&l, Some(&penanda_dunia(d)), &d.roster, &d.aturan)
+    }
+
+    /// Baris dengan sel-sel yang berisi galat Excel pada indeks `galat`.
+    fn baris_galat(nomor: u32, sel: &[&str], galat: &[usize]) -> BarisLembar {
+        BarisLembar {
+            galat_sel: galat.to_vec(),
+            ..baris(nomor, sel)
+        }
+    }
+
+    #[test]
+    fn an_excel_error_in_a_cell_that_would_be_read_is_refused_not_saved_as_text() {
+        // `#N/A` dari rumus pencarian lolos aturan nama dada (teks pendek tak kosong) dan tersimpan
+        // sebagai nama: berkas ditolak dengan sebutan sel dan galatnya.
+        let d = dunia();
+        for (sel, galat, kolom) in [
+            ([NIP_A, "", "", "", "", "", "#N/A"], [6usize], "Nama Dada"),
+            ([NIP_A, "", "", "", "#REF!", "", ""], [4], "Baju"),
+            (
+                [NIP_B, "", "", "#VALUE!", "", "", ""],
+                [3],
+                "Berhijab (Y/T)",
+            ),
+        ] {
+            let h = periksa(&d, vec![baris_galat(2, &sel, &galat)]);
+            assert_eq!(h.galat_total, 1, "{kolom}: {:?}", h.galat);
+            let g = &h.galat[0];
+            assert_eq!((g.baris, g.kolom.as_str()), (2, kolom), "{g:?}");
+            assert!(
+                g.pesan.contains("galat Excel") && g.pesan.contains(sel[galat[0]]),
+                "{}",
+                g.pesan
+            );
+            assert!(h.diubah.is_empty());
+        }
+        // Teks yang kebetulan berbunyi #N/A tetapi BUKAN sel galat tetap isian biasa.
+        let h = periksa(&d, vec![baris(2, &[NIP_A, "", "", "", "", "", "#N/A"])]);
+        assert_eq!(h.galat_total, 0, "{:?}", h.galat);
+    }
+
+    #[test]
+    fn sizes_under_a_blank_or_missing_heading_are_reported_not_dropped() {
+        let d = dunia();
+        // Judul di kolom H kosong; sepatu "XL" ditempel di bawahnya, sedangkan Baju terisi benar.
+        let kepala = baris(
+            1,
+            &[
+                "NIP",
+                "Nama",
+                "Jenis Kelamin",
+                "Berhijab (Y/T)",
+                "Baju",
+                "Baju Muslimah",
+                "Nama Dada",
+                "",
+            ],
+        );
+        let h = periksa_dengan(
+            &d,
+            kepala.clone(),
+            vec![baris(2, &[NIP_A, "", "", "", "L", "", "", "XL"])],
+        );
+        assert_eq!(h.galat_total, 1, "{:?}", h.galat);
+        let g = &h.galat[0];
+        assert_eq!((g.baris, g.nip.as_deref()), (2, Some(NIP_A)));
+        assert!(
+            g.kolom.contains('H') && g.pesan.contains("tanpa judul"),
+            "{g:?}"
+        );
+        assert!(h.diubah.is_empty(), "Baju yang benar pun tak disimpan");
+        // Di kanan judul terakhir (tak ada sel judul sama sekali): kolom I.
+        let h = periksa_dengan(
+            &d,
+            kepala,
+            vec![baris(2, &[NIP_A, "", "", "", "L", "", "", "", "M"])],
+        );
+        assert_eq!(h.galat_total, 1, "{:?}", h.galat);
+        assert!(h.galat[0].kolom.contains('I'), "{:?}", h.galat[0]);
+        // Kolom pemisah yang KOSONG tetap tak berbahaya.
+        let h = periksa_dengan(
+            &d,
+            baris(1, &["NIP", "", "Baju"]),
+            vec![baris(2, &[NIP_A, "", "L"])],
+        );
+        assert_eq!(h.galat_total, 0, "{:?}", h.galat);
+    }
+
+    #[test]
+    fn a_row_nobody_edited_does_not_block_the_others_even_with_an_unusable_gender() {
+        let mut d = dunia();
+        d.roster
+            .pegawai
+            .push(pegawai("199203142014031004", "", Vec::new()));
+        d.roster
+            .pegawai
+            .push(pegawai("199203142014031005", "X", Vec::new()));
+        // Baris itu dibiarkan (sel ukuran kosong), pegawai lain terisi benar.
+        let h = periksa(
+            &d,
+            vec![
+                baris(2, &["199203142014031004", "", "", "", "", "", ""]),
+                baris(3, &["199203142014031005", "", "", "", "", "", ""]),
+                baris(4, &[NIP_A, "", "", "", "L", "", ""]),
+            ],
+        );
+        assert_eq!(h.galat_total, 0, "{:?}", h.galat);
+        assert_eq!(h.diubah.len(), 1);
+        assert_eq!(h.diubah[0].nip, NIP_A);
+        // Mengisi ukuran untuk pegawai yang jenis kelaminnya tak terpakai tetap ditolak.
+        let h = periksa(
+            &d,
+            vec![baris(2, &["199203142014031004", "", "", "", "L", "", ""])],
+        );
+        assert_eq!(h.galat_total, 1, "{:?}", h.galat);
+        assert_eq!(h.galat[0].kolom, "Jenis Kelamin");
+        // Begitu pula mengubah pilihan berhijab.
+        let h = periksa(
+            &d,
+            vec![baris(2, &["199203142014031005", "", "", "Y", "", "", ""])],
+        );
+        assert_eq!(h.galat_total, 1, "{:?}", h.galat);
+    }
+
+    #[test]
+    fn a_garment_named_berhijab_is_a_garment_column_and_not_the_hijab_field() {
+        let mut d = dunia();
+        let lengkap = item("Berhijab Lengkap", "BAJU", Some("P"));
+        d.roster.pakaian.push(lengkap.clone());
+        let kepala = baris(1, &["NIP", "Berhijab (Y/T)", "Baju", "Berhijab Lengkap"]);
+        let h = periksa_dengan(&d, kepala, vec![baris(2, &[NIP_B, "Y", "", "L"])]);
+        assert_eq!(h.galat_total, 0, "{:?}", h.galat);
+        let p = &h.diubah[0];
+        assert!(p.with_hijab, "kolom Berhijab (Y/T) tetap kolom hijab");
+        assert_eq!(
+            p.ukuran,
+            vec![(lengkap.id, "L".to_string())],
+            "ukuran pakaian 'Berhijab Lengkap' tersimpan sebagai ukuran, bukan dibaca sebagai Y/T"
+        );
+    }
+
+    #[test]
+    fn an_untouched_template_with_a_garment_called_nama_is_accepted() {
+        // Pakaian bernama "Nama" bertabrakan dengan judul tetap "Nama": berkas unduhan yang tak
+        // diubah ditolak sebagai "judul ganda".
+        use crate::pakaian_dinas::xlsx_ukuran::{baca_lembar, baca_penanda, buat_template};
+        let mut d = dunia();
+        for nama in ["Nama", "NIP", "Jenis Kelamin", "Berhijab (Y/T)", "Hijab"] {
+            d.roster.pakaian.push(item(nama, "BAJU", None));
+        }
+        let bytes = buat_template(&d.roster, &d.aturan).expect("templat");
+        let lembar = baca_lembar(&bytes).expect("terbaca");
+        let h = periksa_impor(&lembar, baca_penanda(&bytes).as_ref(), &d.roster, &d.aturan);
+        assert_eq!(h.galat_total, 0, "{:?}", h.galat);
+        assert_eq!(h.diubah.len(), 0, "tak diubah, tak ada yang ditulis");
+    }
+
+    #[test]
+    fn a_workbook_without_a_marker_or_from_another_campaign_is_refused_whole() {
+        // Dua kampanye untuk satu satker memuat pegawai dan judul kolom yang sama: tanpa penanda,
+        // berkas kampanye pertama yang diunggah di halaman kampanye kedua menimpa ukuran di sana.
+        let d = dunia();
+        let isi = vec![kepala(), baris(2, &[NIP_A, "", "", "", "XL", "", ""])];
+        let tanpa = periksa_impor(&isi, None, &d.roster, &d.aturan);
+        assert_eq!(tanpa.galat_total, 1, "{:?}", tanpa.galat);
+        assert_eq!(tanpa.galat[0].baris, 0, "menyangkut seluruh berkas");
+        assert!(
+            tanpa.galat[0].pesan.contains("penanda") && tanpa.galat[0].pesan.contains("Unduh"),
+            "{}",
+            tanpa.galat[0].pesan
+        );
+        assert!(tanpa.diubah.is_empty());
+
+        let lain = Penanda {
+            pengajuan_satker_id: Uuid::new_v4(),
+            satker_kode: "SKR001".to_string(),
+            pengajuan_nama: "PDH 2025".to_string(),
+        };
+        let h = periksa_impor(&isi, Some(&lain), &d.roster, &d.aturan);
+        assert_eq!(h.galat_total, 1, "{:?}", h.galat);
+        let pesan = &h.galat[0].pesan;
+        assert!(
+            pesan.contains("PDH 2025") && pesan.contains(&d.roster.pengajuan_nama),
+            "menyebut kedua pengajuan: {pesan}"
+        );
+        assert!(
+            h.diubah.is_empty(),
+            "XL tak boleh tertulis di pengajuan yang salah"
+        );
+
+        let sama = periksa_impor(&isi, Some(&penanda_dunia(&d)), &d.roster, &d.aturan);
+        assert_eq!(sama.galat_total, 0, "{:?}", sama.galat);
+        assert_eq!(sama.diubah.len(), 1);
     }
 
     #[test]
@@ -700,15 +1012,15 @@ mod tests {
         // Judul kolom asing.
         let mut l = vec![baris(1, &["NIP", "Sepatu PDL"])];
         l.push(baris(2, &[NIP_A, "42"]));
-        let h = periksa_impor(&l, &d.roster, &d.aturan);
+        let h = periksa_impor(&l, Some(&penanda_dunia(&d)), &d.roster, &d.aturan);
         assert!(h.galat[0].pesan.contains("tidak dikenal"), "{:?}", h.galat);
         assert!(h.diubah.is_empty());
         // Tanpa kolom NIP.
         let l = vec![baris(1, &["Nama", "Baju"]), baris(2, &["x", "M"])];
-        let h = periksa_impor(&l, &d.roster, &d.aturan);
+        let h = periksa_impor(&l, Some(&penanda_dunia(&d)), &d.roster, &d.aturan);
         assert!(h.galat[0].pesan.contains("Kolom NIP"));
         // Kosong.
-        let h = periksa_impor(&[], &d.roster, &d.aturan);
+        let h = periksa_impor(&[], Some(&penanda_dunia(&d)), &d.roster, &d.aturan);
         assert!(h.galat[0].pesan.contains("kosong"));
     }
 
@@ -739,7 +1051,7 @@ mod tests {
     fn a_file_with_only_some_columns_is_fine() {
         let d = dunia();
         let l = vec![baris(1, &["NIP", "Nama Dada"]), baris(2, &[NIP_A, "BUDI"])];
-        let h = periksa_impor(&l, &d.roster, &d.aturan);
+        let h = periksa_impor(&l, Some(&penanda_dunia(&d)), &d.roster, &d.aturan);
         assert!(h.galat.is_empty(), "{:?}", h.galat);
         let a = &h.diubah[0];
         assert!(

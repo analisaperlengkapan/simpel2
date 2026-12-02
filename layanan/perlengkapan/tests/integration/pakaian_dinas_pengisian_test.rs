@@ -22,7 +22,7 @@ const ADMIN: &str = "00000000-0000-0000-0000-000000000003";
 pub(crate) const OPERATOR: &str = "00000000-0000-0000-0000-000000000001";
 pub(crate) const PUSAT: &str = "00000000-0000-0000-0000-000000000002";
 pub(crate) const SATKER_A: &str = "SKR001";
-const SATKER_B: &str = "SKR002";
+pub(crate) const SATKER_B: &str = "SKR002";
 pub(crate) const NIP_A: &str = "19800101000000001";
 
 pub(crate) fn headers(role: &str, user: &str, satker: &str) -> Headers {

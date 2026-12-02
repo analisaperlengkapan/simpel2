@@ -6,7 +6,7 @@ use rust_xlsxwriter::{DataValidation, Format, FormatAlign, Formula, Workbook, Xl
 
 use super::{
     JUMLAH_KOLOM_TETAP, KOLOM_HIJAB, KOLOM_JENIS_KELAMIN, KOLOM_NAMA, KOLOM_NIP, NAMA_LEMBAR,
-    berlaku_untuk, col_huruf, judul_kolom_unik,
+    NAMA_LEMBAR_PENANDA, berlaku_untuk, col_huruf, judul_kolom_unik,
 };
 use crate::pakaian_dinas::models::{RosterPengisian, UkuranGrup};
 use crate::shared::error::{AppError, AppResult};
@@ -90,7 +90,10 @@ pub fn buat_template(
             ws.write_string(baris, 1, &p.nama).map_err(xlsx_err)?;
             ws.write_string(baris, 2, &p.jenis_kelamin)
                 .map_err(xlsx_err)?;
-            if p.jenis_kelamin.eq_ignore_ascii_case("P") {
+            // Hanya pilihan yang SUDAH tersimpan pada pengajuan ini. Saran dari profil pegawai bukan
+            // pilihan: menampilkannya sebagai Y/T membuat operator mengira ia sudah dicatat, dan
+            // mengunggah berkas apa adanya akan menetapkannya.
+            if p.jenis_kelamin.eq_ignore_ascii_case("P") && p.hijab_tersimpan {
                 ws.write_string(baris, 3, if p.with_hijab { "Y" } else { "T" })
                     .map_err(xlsx_err)?;
             }
@@ -168,7 +171,7 @@ pub fn buat_template(
         );
         ws.write_string_with_format(0, 0, "Cara mengisi", &judul_petunjuk)
             .map_err(xlsx_err)?;
-        let baris: [&str; 11] = [
+        let baris: [&str; 12] = [
             &nama_pengajuan,
             &satker,
             "",
@@ -180,10 +183,31 @@ pub fn buat_template(
             "6. Pegawai yang tidak ada di berkas tidak diubah. NIP yang tak terdaftar pada satker ini, atau pegawai yang dikeluarkan dari pengajuan, ditolak.",
             "7. Seluruh berkas diperiksa lebih dulu. Bila ada satu saja yang salah, TIDAK ADA yang disimpan, dan daftar kesalahan menyebut baris dan kolomnya.",
             "8. Unggah berkas .xlsx ini lewat tombol \"Unggah Excel\" di halaman pengisian. Pengajuan yang sudah diajukan tidak dapat diubah lagi.",
+            "9. Jangan menghapus atau mengubah lembar tersembunyi \"Meta\": ia menandai berkas ini untuk pengajuan dan satker yang mana. Berkas tanpa penanda, atau yang diunduh dari pengajuan lain, ditolak; unduh ulang dari halaman pengisian pengajuan yang dituju.",
         ];
         for (i, teks) in baris.iter().enumerate() {
             ws.write_string((i + 1) as u32, 0, *teks)
                 .map_err(xlsx_err)?;
+        }
+    }
+
+    // ── Lembar 4: Meta (tersembunyi) — untuk pengajuan-satker mana berkas ini diunduh
+    {
+        let ws = buku.add_worksheet();
+        ws.set_name(NAMA_LEMBAR_PENANDA).map_err(xlsx_err)?;
+        ws.set_hidden(true);
+        let isi = [
+            (
+                "pengajuan_satker_id",
+                roster.pengajuan_satker_id.to_string(),
+            ),
+            ("satker_kode", roster.satker_kode.clone()),
+            ("pengajuan_nama", roster.pengajuan_nama.clone()),
+            ("versi", "1".to_string()),
+        ];
+        for (r, (kunci, nilai)) in isi.iter().enumerate() {
+            ws.write_string(r as u32, 0, *kunci).map_err(xlsx_err)?;
+            ws.write_string(r as u32, 1, nilai).map_err(xlsx_err)?;
         }
     }
 

@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::api::client::{
-    api_delete, api_delete_empty, api_get, api_get_binary, api_post, api_post_file, api_put,
-    api_put_file,
+    api_delete, api_delete_empty, api_get, api_get_binary, api_get_file, api_post, api_post_file,
+    api_put, api_put_file,
 };
 use crate::api::error::AppResult;
 use crate::api::pakaian_dinas::{RosterPegawai, RosterPengisian, Ukuran};
@@ -230,9 +230,13 @@ fn ukuran_excel_url(pengajuan_id: &str, satker_code: &str) -> String {
     format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ukuran-excel")
 }
 
-/// Berkas Excel daftar pegawai satker ini, berisi ukuran yang sudah tersimpan.
-pub async fn unduh_template_ukuran(pengajuan_id: &str, satker_code: &str) -> AppResult<Vec<u8>> {
-    api_get_binary(&ukuran_excel_url(pengajuan_id, satker_code)).await
+/// Berkas Excel daftar pegawai satker ini, berisi ukuran yang sudah tersimpan, beserta nama yang
+/// diberikan server (memuat nama kampanye dan satker, jadi dua kampanye tak bernama sama).
+pub async fn unduh_template_ukuran(
+    pengajuan_id: &str,
+    satker_code: &str,
+) -> AppResult<(Vec<u8>, Option<String>)> {
+    api_get_file(&ukuran_excel_url(pengajuan_id, satker_code)).await
 }
 
 /// Unggah berkas Excel yang sudah diisi. Berkas yang sama sekali bukan Excel dijawab sebagai

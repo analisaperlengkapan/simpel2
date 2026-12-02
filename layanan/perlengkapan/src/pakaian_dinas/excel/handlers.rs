@@ -38,12 +38,11 @@ pub async fn unduh_template_ukuran(
         )
         .await?;
     let buffer = crate::pakaian_dinas::xlsx_ukuran::buat_template(&roster, &aturan)?;
-    // Kode satker dari URL menjadi bagian nama berkas: hanya karakter aman.
-    let aman: String = satker_code
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
-    let nama = format!("Ukuran_Pakaian_Dinas_{aman}.xlsx");
+    let nama = crate::pakaian_dinas::xlsx_ukuran::nama_berkas_templat(
+        &roster.pengajuan_nama,
+        &roster.satker_kode,
+        roster.pengajuan_satker_id,
+    );
     Ok((
         [
             (
@@ -97,6 +96,8 @@ pub async fn impor_ukuran_excel(
         .map_err(|_| bad_request(GALAT_BACA_EXCEL))?
     {
         if bidang.name() == Some("file") {
+            let nama = bidang.file_name().unwrap_or_default().to_string();
+            let tipe_klien = bidang.content_type().map(str::to_string);
             let data = bidang
                 .bytes()
                 .await
@@ -104,6 +105,17 @@ pub async fn impor_ukuran_excel(
             if data.len() > MAKS_BYTE_EXCEL {
                 return Err(bad_request(
                     "Berkas lebih dari 2 MB. Kurangi isinya atau bagi menjadi beberapa berkas.",
+                ));
+            }
+            // Kebijakan unggah server (daftar putih ekstensi, isi cocok dengan ekstensinya, tipe
+            // klien tak boleh bertentangan), BUKAN hanya pemeriksaan di layar: layar bisa dilewati.
+            // Daftar putih bersama juga mengizinkan pdf/png/docx; Excel hanya `.xlsx`, dan `.docx`
+            // lolos pemeriksaan isi (sama-sama zip), jadi jenisnya diwajibkan di sini.
+            let sah = crate::shared::upload::validate_upload(&nama, tipe_klien.as_deref(), &data)?;
+            if sah.ext != "xlsx" {
+                return Err(bad_request(
+                    "Pilih berkas Excel berformat .xlsx (bukan .xls, .csv, .docx, atau yang lain). \
+                     Gunakan berkas hasil unduhan dari halaman ini.",
                 ));
             }
             berkas = Some(data.to_vec());
@@ -114,9 +126,16 @@ pub async fn impor_ukuran_excel(
         berkas.ok_or_else(|| bad_request("Pilih berkas Excel (.xlsx) yang akan diunggah"))?;
     let lembar =
         crate::pakaian_dinas::xlsx_ukuran::baca_lembar(&berkas).map_err(|e| bad_request(&e))?;
+    let penanda = crate::pakaian_dinas::xlsx_ukuran::baca_penanda(&berkas);
     let hasil = service
         .repository
-        .impor_ukuran(pengajuan_id, &satker_code, &lembar, &scope)
+        .impor_ukuran(
+            pengajuan_id,
+            &satker_code,
+            &lembar,
+            penanda.as_ref(),
+            &scope,
+        )
         .await?;
     let pesan = if hasil.diterapkan {
         format!(

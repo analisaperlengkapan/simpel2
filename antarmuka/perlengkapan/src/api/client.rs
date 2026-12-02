@@ -95,6 +95,48 @@ pub async fn api_put_file<T: DeserializeOwned>(path: &str, file: &web_sys::File)
     kirim_berkas(Request::put(&full_url(path)), file).await
 }
 
+/// GET a file and ALSO the name the server gave it (`Content-Disposition`), with the JWT attached.
+/// The server names a download after what it holds (campaign, satker); a name written again on the
+/// screen would drift from it, and two downloads for one satker would both end up "(1)".
+pub async fn api_get_file(path: &str) -> AppResult<(Vec<u8>, Option<String>)> {
+    let token = require_auth_token()?;
+    let url = full_url(path);
+
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(AppError::from)?;
+
+    let status = resp.status();
+    if !(200..300).contains(&status) {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(AppError::from_status(status, &body));
+    }
+
+    let nama = resp
+        .headers()
+        .get("content-disposition")
+        .and_then(|h| nama_dari_content_disposition(&h));
+    let isi = resp.binary().await.map_err(AppError::from)?;
+    Ok((isi, nama))
+}
+
+/// `filename="…"` dari header `Content-Disposition`, hanya bila aman dipakai sebagai nama berkas
+/// (tanpa pemisah jalur atau karakter kontrol): header datang dari jaringan.
+pub fn nama_dari_content_disposition(header: &str) -> Option<String> {
+    let nilai = header.split("filename=").nth(1)?.trim();
+    let nama = match nilai.strip_prefix('"') {
+        Some(sisa) => sisa.split('"').next()?,
+        None => nilai.split(';').next()?.trim(),
+    };
+    let aman = !nama.is_empty()
+        && nama.len() <= 120
+        && !nama.contains(['/', '\\'])
+        && !nama.chars().any(char::is_control);
+    aman.then(|| nama.to_string())
+}
+
 /// POST one file as `multipart/form-data` (field `file`) and parse the JSON answer.
 pub async fn api_post_file<T: DeserializeOwned>(path: &str, file: &web_sys::File) -> AppResult<T> {
     kirim_berkas(Request::post(&full_url(path)), file).await

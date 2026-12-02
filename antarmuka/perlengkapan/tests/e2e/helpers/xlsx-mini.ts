@@ -7,6 +7,8 @@
  * (dan ditolak server dengan kalimat khusus), jadi spec tak boleh menulisnya sebagai angka.
  */
 
+import { randomBytes } from "node:crypto";
+
 function crc32(buf: Buffer): number {
   let c = ~0;
   for (const b of buf) {
@@ -80,8 +82,25 @@ export function hurufKolom(indeks: number): string {
   return hasil;
 }
 
+/** Penanda yang ditulis server di lembar tersembunyi `Meta` pada berkas unduhan. */
+export interface Penanda {
+  pengajuanSatkerId: string;
+  satkerKode: string;
+  pengajuanNama: string;
+}
+
+export interface OpsiXlsx {
+  namaLembar?: string;
+  /** Tanpa penanda, server menolak berkas seluruhnya: berkas buatan sendiri tak didukung. */
+  penanda?: Penanda;
+  /** Byte acak yang tak bisa dimampatkan, disimpan sebagai entri zip yang TAK DIBACA pembaca:
+   * membuat berkasnya besar tanpa mengubah isinya (mis. untuk melewati batas 1 MiB nginx). */
+  ganjalByte?: number;
+}
+
 /** Satu lembar bernama `namaLembar`; `baris[0]` adalah baris judul. Sel kosong dilewati. */
-export function buatXlsx(baris: string[][], namaLembar = "Ukuran"): Buffer {
+export function buatXlsx(baris: string[][], opsi: OpsiXlsx = {}): Buffer {
+  const namaLembar = opsi.namaLembar ?? "Ukuran";
   const dataBaris = baris
     .map((sel, r) => {
       const isi = sel
@@ -99,7 +118,7 @@ export function buatXlsx(baris: string[][], namaLembar = "Ukuran"): Buffer {
   const bagian: Array<[string, string]> = [
     [
       "[Content_Types].xml",
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>${opsi.penanda ? `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` : ""}</Types>`,
     ],
     [
       "_rels/.rels",
@@ -107,16 +126,43 @@ export function buatXlsx(baris: string[][], namaLembar = "Ukuran"): Buffer {
     ],
     [
       "xl/workbook.xml",
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="${xml(namaLembar)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="${xml(namaLembar)}" sheetId="1" r:id="rId1"/>${opsi.penanda ? `<sheet name="Meta" sheetId="2" state="hidden" r:id="rId2"/>` : ""}</sheets></workbook>`,
     ],
     [
       "xl/_rels/workbook.xml.rels",
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/>${opsi.penanda ? `<Relationship Id="rId2" Type="${rel}/worksheet" Target="worksheets/sheet2.xml"/>` : ""}</Relationships>`,
     ],
     [
       "xl/worksheets/sheet1.xml",
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${ns}"><sheetData>${dataBaris}</sheetData></worksheet>`,
     ],
   ];
-  return zipTanpaKompresi(bagian.map(([nama, isi]) => ({ nama, isi: Buffer.from(isi, "utf8") })));
+  if (opsi.penanda) {
+    const p = opsi.penanda;
+    const meta: string[][] = [
+      ["pengajuan_satker_id", p.pengajuanSatkerId],
+      ["satker_kode", p.satkerKode],
+      ["pengajuan_nama", p.pengajuanNama],
+    ];
+    const barisMeta = meta
+      .map(
+        (sel, r) =>
+          `<row r="${r + 1}">${sel
+            .map(
+              (teks, c) =>
+                `<c r="${hurufKolom(c)}${r + 1}" t="inlineStr"><is><t xml:space="preserve">${xml(teks)}</t></is></c>`,
+            )
+            .join("")}</row>`,
+      )
+      .join("");
+    bagian.push([
+      "xl/worksheets/sheet2.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${ns}"><sheetData>${barisMeta}</sheetData></worksheet>`,
+    ]);
+  }
+  const entri = bagian.map(([nama, isi]) => ({ nama, isi: Buffer.from(isi, "utf8") }));
+  if (opsi.ganjalByte) {
+    entri.push({ nama: "xl/media/ganjal.bin", isi: randomBytes(opsi.ganjalByte) });
+  }
+  return zipTanpaKompresi(entri);
 }
