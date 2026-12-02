@@ -4,6 +4,7 @@
 //! tinggal di sini, bukan di `pages/` dan `api/` lama yang sedang dimigrasi.
 
 pub mod api;
+pub mod excel_ukuran;
 pub mod gambar_referensi;
 pub mod referensi_ukuran_page;
 

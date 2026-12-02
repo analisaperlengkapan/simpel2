@@ -9,6 +9,7 @@
 //! - Employee size tracking integrated with MySIMKARI
 //! - Report generation for uniform distribution
 
+pub mod excel;
 pub mod gambar;
 pub mod handlers;
 pub mod impor_profil;
@@ -21,6 +22,8 @@ pub mod services;
 pub mod validasi_ukuran;
 pub mod xlsx_export;
 
+pub use excel::handlers::*;
+pub use excel::{impor as impor_ukuran, xlsx as xlsx_ukuran};
 pub use gambar::handlers::*;
 pub use handlers::*;
 pub use repository::*;

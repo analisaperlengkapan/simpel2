@@ -734,6 +734,11 @@ pub struct RosterPegawai {
     pub jenis: Option<String>,
     pub foto: Option<String>,
     pub with_hijab: bool,
+    /// `with_hijab` adalah pilihan yang SUDAH tersimpan pada pengajuan ini (ada baris
+    /// partisipasinya), bukan nilai awal dari profil pegawai. Tidak ikut kontrak JSON: dipakai di
+    /// dalam layanan, mis. templat Excel yang tak boleh menampilkan saran profil sebagai pilihan.
+    #[serde(skip)]
+    pub hijab_tersimpan: bool,
     pub sudah_diisi: bool,
     /// Pegawai ini sengaja dikeluarkan operator dari pengajuan (tidak
     /// memerlukan pakaian dinas). Tidak dihitung di kesiapan dan tidak

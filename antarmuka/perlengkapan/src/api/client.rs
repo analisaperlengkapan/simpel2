@@ -4,7 +4,7 @@
 //! canonical error type (`AppError`), one auth token source, and one request
 //! pipeline that translates status codes into typed errors.
 
-use gloo_net::http::Request;
+use gloo_net::http::{Request, RequestBuilder};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -91,18 +91,72 @@ pub async fn api_get_binary(path: &str) -> AppResult<Vec<u8>> {
 }
 
 /// PUT one file as `multipart/form-data` (field `file`) and parse the JSON answer.
+pub async fn api_put_file<T: DeserializeOwned>(path: &str, file: &web_sys::File) -> AppResult<T> {
+    kirim_berkas(Request::put(&full_url(path)), file).await
+}
+
+/// GET a file and ALSO the name the server gave it (`Content-Disposition`), with the JWT attached.
+/// The server names a download after what it holds (campaign, satker); a name written again on the
+/// screen would drift from it, and two downloads for one satker would both end up "(1)".
+pub async fn api_get_file(path: &str) -> AppResult<(Vec<u8>, Option<String>)> {
+    let token = require_auth_token()?;
+    let url = full_url(path);
+
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(AppError::from)?;
+
+    let status = resp.status();
+    if !(200..300).contains(&status) {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(AppError::from_status(status, &body));
+    }
+
+    let nama = resp
+        .headers()
+        .get("content-disposition")
+        .and_then(|h| nama_dari_content_disposition(&h));
+    let isi = resp.binary().await.map_err(AppError::from)?;
+    Ok((isi, nama))
+}
+
+/// `filename="…"` dari header `Content-Disposition`, hanya bila aman dipakai sebagai nama berkas
+/// (tanpa pemisah jalur atau karakter kontrol): header datang dari jaringan.
+pub fn nama_dari_content_disposition(header: &str) -> Option<String> {
+    let nilai = header.split("filename=").nth(1)?.trim();
+    let nama = match nilai.strip_prefix('"') {
+        Some(sisa) => sisa.split('"').next()?,
+        None => nilai.split(';').next()?.trim(),
+    };
+    let aman = !nama.is_empty()
+        && nama.len() <= 120
+        && !nama.contains(['/', '\\'])
+        && !nama.chars().any(char::is_control);
+    aman.then(|| nama.to_string())
+}
+
+/// POST one file as `multipart/form-data` (field `file`) and parse the JSON answer.
+pub async fn api_post_file<T: DeserializeOwned>(path: &str, file: &web_sys::File) -> AppResult<T> {
+    kirim_berkas(Request::post(&full_url(path)), file).await
+}
+
+/// Shared body of the two upload calls above.
 ///
 /// No `Content-Type` is set by hand: the browser writes it with the multipart boundary, and a
 /// hand-written one without the boundary makes the server reject the body.
-pub async fn api_put_file<T: DeserializeOwned>(path: &str, file: &web_sys::File) -> AppResult<T> {
+async fn kirim_berkas<T: DeserializeOwned>(
+    permintaan: RequestBuilder,
+    file: &web_sys::File,
+) -> AppResult<T> {
     let token = require_auth_token()?;
-    let url = full_url(path);
     let form = web_sys::FormData::new()
         .map_err(|_| AppError::Network("Peramban tidak dapat menyiapkan berkas".to_string()))?;
     form.append_with_blob_and_filename("file", file, &file.name())
         .map_err(|_| AppError::Network("Peramban tidak dapat menyiapkan berkas".to_string()))?;
 
-    let resp = Request::put(&url)
+    let resp = permintaan
         .header("Authorization", &format!("Bearer {token}"))
         .header("Accept", "application/json")
         .body(form)
