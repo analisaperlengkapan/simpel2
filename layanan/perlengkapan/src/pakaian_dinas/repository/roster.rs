@@ -591,7 +591,11 @@ impl PakaianDinasRepository {
             .map_err(|e| bad_request(&e.to_string()))?;
         }
 
-        tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
+        // Kegagalan COMMIT sendiri tak boleh 4xx: layar membaca 4xx pada endpoint ini sebagai "tak ada
+        // yang tertulis", sedangkan commit yang terputus di tengah jalan bisa saja sudah mendarat.
+        tx.commit()
+            .await
+            .map_err(|e| AppError::Internal(format!("commit ukuran pegawai gagal: {e}")))?;
         Ok(())
     }
 

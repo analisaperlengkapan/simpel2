@@ -1918,6 +1918,68 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     expect((await tersimpan()).ukuran, "the retry cleared the committed size").toEqual([]);
   });
 
+  test("a size another tab saved is a clash, not this tab's own write, when every save of this tab was rejected", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    const { pengajuanId, pilihan, opsi, tersimpan } = await buka(page, request);
+    expect(opsi.length).toBeGreaterThan(1);
+    const operator = await tokenFor(request, "operator_a");
+    const pusat = await tokenFor(request, "validator_pusat");
+    const baris = barisPegawai(page, NIP_OPERATOR_A);
+
+    // The server rejects both saves BEFORE committing (4xx): nothing was written.
+    let tolak = true;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, (route) =>
+      route.request().method() === "PUT" && tolak
+        ? route.fulfill({
+            status: 400,
+            contentType: "application/json",
+            body: JSON.stringify({ success: false, error_code: "BAD_REQUEST", message: "Ukuran tidak ada dalam daftar" }),
+          })
+        : route.continue(),
+    );
+    await pilihan.selectOption(opsi[0]);
+    await expect(baris.locator("[data-status=gagal]")).toBeVisible({ timeout: 15000 });
+    await pilihan.selectOption(opsi[1]);
+    await page.waitForTimeout(1000);
+    tolak = false;
+    await page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+
+    // Another tab saves a size that happens to equal this tab's FIRST rejected attempt.
+    const roster = (
+      await (
+        await request.get(`${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai`, {
+          headers: { Authorization: `Bearer ${pusat}` },
+        })
+      ).json()
+    ).data as { pakaian: Array<{ id: string }> };
+    const dariTabLain = await request.put(
+      `${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai/${NIP_OPERATOR_A}`,
+      {
+        headers: { Authorization: `Bearer ${operator}` },
+        data: { with_hijab: false, ukuran: [{ pakaian_id: roster.pakaian[0].id, ukuran: opsi[0] }] },
+      },
+    );
+    expect(dariTabLain.ok(), await dariTabLain.text()).toBeTruthy();
+
+    const put: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "PUT" && r.url().includes("/pegawai/")) put.push(r.url());
+    });
+    await page.goBack();
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+    const kembali = barisPegawai(page, NIP_OPERATOR_A);
+    await expect(kembali.getByTestId("ukuran-pilihan").first(), "the other tab's value is kept").toHaveValue(opsi[0]);
+    await expect(kembali.locator("[data-status=bentrok]"), "and reported as a clash").toContainText("dari tempat lain");
+    await expect(kembali.locator("[data-status=gagal]")).toHaveCount(0);
+    await expect(kembali.getByTestId("coba-lagi"), "nothing offered that could overwrite it").toHaveCount(0);
+    await page.waitForTimeout(1500);
+    expect(put, "nothing was sent").toEqual([]);
+    expect((await tersimpan()).ukuran.map((u) => u.ukuran)).toEqual([opsi[0]]);
+  });
+
   test("a row that already failed is not lost when the page is left: it comes back as a retryable draft", async ({
     page,
     request,

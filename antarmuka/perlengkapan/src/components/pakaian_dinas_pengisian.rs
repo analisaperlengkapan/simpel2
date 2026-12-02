@@ -1409,9 +1409,9 @@ impl KirimBaris {
     /// Mulai satu permintaan dengan keadaan TERBARU, dan catat bahwa isi itu pernah dicoba dikirim.
     fn mulai_kirim(&mut self) -> IsiBaris {
         let isi = self.terbaru.clone();
-        if !self.dicoba.contains(&isi) {
-            self.dicoba.push(isi.clone());
-        }
+        // Tiap percobaan dicatat sendiri, juga bila isinya sama dengan yang sebelumnya: yang lama bisa
+        // saja tak pasti sementara yang ini ditolak pasti, dan yang ditolak tak boleh menghapus yang lama.
+        self.dicoba.push(isi.clone());
         isi
     }
 
@@ -1424,9 +1424,16 @@ impl KirimBaris {
         self.antrean.selesai()
     }
 
-    fn gagal(&mut self, alasan: String) {
+    /// Satu permintaan gagal. `dikirim` adalah isi yang dikirimnya. Bila `ditolak` (server menolaknya
+    /// SEBELUM commit, lihat `ditolak_sebelum_commit`), tak ada yang tertulis dan percobaan itu dibuang
+    /// dari catatan: sisanya tetap tak pasti. Bila tidak, hasilnya tak diketahui dan percobaan itu
+    /// dipertahankan sebagai kemungkinan sudah ter-commit.
+    fn gagal(&mut self, alasan: String, dikirim: &IsiBaris, ditolak: bool) {
         self.antrean.gagal();
         self.gagal_karena = Some(alasan);
+        if ditolak && let Some(i) = self.dicoba.iter().rposition(|c| c == dikirim) {
+            self.dicoba.remove(i);
+        }
     }
 
     /// Suntingan yang belum tersimpan dan harus dititipkan bila halamannya dibongkar: keadaan terbaru
@@ -1439,6 +1446,25 @@ impl KirimBaris {
             alasan: alasan.clone(),
         })
     }
+}
+
+/// Server menolak simpan ukuran SEBELUM commit, jadi tak ada yang tertulis?
+///
+/// Hanya jawaban 4xx yang pasti: endpoint itu menjamin bahwa galat sesudah commit (pembacaan roster
+/// untuk jawabannya, kegagalan COMMIT) tak pernah 4xx. Yang lain tak pasti dan harus dianggap bisa
+/// sudah tersimpan: 5xx, koneksi terputus, tak menjawab dalam batas waktu, dan jawaban yang tak bisa
+/// dibaca (server sudah menjawab 200, tetapi isinya tak terproses). Status 4xx yang tak dikenal
+/// (`Unknown`) sengaja ikut tak pasti: salah ke arah itu hanya menawarkan pilihan terakhir sekali lagi.
+fn ditolak_sebelum_commit(e: &crate::api::AppError) -> bool {
+    use crate::api::AppError;
+    matches!(
+        e,
+        AppError::Auth(_)
+            | AppError::Forbidden(_)
+            | AppError::NotFound(_)
+            | AppError::Conflict(_)
+            | AppError::Validation(_)
+    )
 }
 
 fn kunci(k: &Arc<Mutex<KirimBaris>>) -> MutexGuard<'_, KirimBaris> {
@@ -1846,7 +1872,7 @@ fn BarisPegawai(
                         }
                         Err(e) => {
                             let alasan = e.user_message();
-                            kunci(&kirim).gagal(alasan.clone());
+                            kunci(&kirim).gagal(alasan.clone(), &isi, ditolak_sebelum_commit(&e));
                             let titipan = kunci(&kirim).untuk_dititipkan();
                             let _ = tertunda.try_update(|t| {
                                 t.insert(nip.clone(), true);
@@ -2232,8 +2258,9 @@ mod isian_langsung_tests {
     use super::{
         Antrean, Bentrok, DaftarUkuran, IsiBaris, JejakDraf, KirimBaris, KunciRoster, Penerbangan,
         Titipan, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai, ambil_titipan,
-        bangun_permintaan, baris_boleh_menulis, catatan_bentrok, pilihan_kolom, pulihkan_draf,
-        roster_masih_menyimpan_sekarang, titip, usulan_untuk_kolom_kosong,
+        bangun_permintaan, baris_boleh_menulis, catatan_bentrok, ditolak_sebelum_commit,
+        pilihan_kolom, pulihkan_draf, roster_masih_menyimpan_sekarang, titip,
+        usulan_untuk_kolom_kosong,
     };
     use crate::api::pakaian_dinas::{PengajuanPakaianItem, RosterPegawai, UkuranPegawaiItem};
 
@@ -2468,7 +2495,7 @@ mod isian_langsung_tests {
         assert!(k.ubah(isi(&[("baju", "S")])));
         let terbaru = isi(&[("baju", "S"), ("celana", "32")]);
         assert!(!k.ubah(terbaru.clone()));
-        k.gagal("server lambat".to_string());
+        k.gagal("server lambat".to_string(), &IsiBaris::default(), false);
         assert_eq!(
             k.terbaru, terbaru,
             "gagal tak membuang suntingan yang menunggu"
@@ -2489,7 +2516,7 @@ mod isian_langsung_tests {
         );
         assert!(k.ubah(isi(&[("baju", "S")])));
         assert!(!k.ubah(isi(&[("baju", "S"), ("celana", "32")])));
-        k.gagal("tidak menjawab".to_string());
+        k.gagal("tidak menjawab".to_string(), &IsiBaris::default(), false);
         let t = k.untuk_dititipkan().expect("baris gagal dititipkan");
         assert_eq!(
             t.isi.nilai.len(),
@@ -2692,7 +2719,7 @@ mod isian_langsung_tests {
             "yang pertama dijawab berhasil: tak ada lagi yang tak pasti"
         );
         assert_eq!(k.mulai_kirim(), kedua);
-        k.gagal("server lambat".to_string());
+        k.gagal("server lambat".to_string(), &IsiBaris::default(), false);
         let t = k.untuk_dititipkan().expect("gagal");
         assert_eq!(
             t.dasar, pertama,
@@ -2716,7 +2743,7 @@ mod isian_langsung_tests {
         assert!(k.ubah(dikirim.clone()));
         assert_eq!(k.mulai_kirim(), dikirim, "yang berjalan");
         assert!(!k.ubah(menyusul), "mengantre");
-        k.gagal("tidak menjawab".to_string());
+        k.gagal("tidak menjawab".to_string(), &IsiBaris::default(), false);
         k.untuk_dititipkan().expect("baris gagal dititipkan")
     }
 
@@ -2809,7 +2836,7 @@ mod isian_langsung_tests {
         let mut k = KirimBaris::baru(isi(&[]));
         assert!(k.ubah(isi(&[("baju", "M")])));
         k.mulai_kirim();
-        k.gagal("tidak menjawab".to_string());
+        k.gagal("tidak menjawab".to_string(), &IsiBaris::default(), false);
         assert!(k.ubah(isi(&[("baju", "L")])), "suntingan baru memulai lagi");
         k.mulai_kirim();
         assert_eq!(
@@ -2822,6 +2849,121 @@ mod isian_langsung_tests {
             k.dicoba.is_empty(),
             "yang berhasil menimpa seluruh baris, jadi yang lama tak relevan lagi"
         );
+    }
+
+    // ---- Penolakan pasti (sebelum commit) bukan bukti tulisan: hanya yang tak pasti yang menutupi bentrok.
+
+    #[test]
+    fn only_a_4xx_answer_proves_that_nothing_was_written() {
+        use crate::api::AppError;
+        for pasti in [
+            AppError::Auth("sesi berakhir".to_string()),
+            AppError::Forbidden("bukan satker Anda".to_string()),
+            AppError::NotFound("tak ditemukan".to_string()),
+            AppError::Conflict("berubah".to_string()),
+            AppError::Validation(Vec::new()),
+        ] {
+            assert!(
+                ditolak_sebelum_commit(&pasti),
+                "{pasti:?} ditolak sebelum commit"
+            );
+        }
+        for tak_pasti in [
+            AppError::Server("kesalahan server (500)".to_string()),
+            AppError::Network("terputus".to_string()),
+            AppError::Parse("badan tak terbaca".to_string()),
+            AppError::Unknown("Server tidak menjawab dalam 30 detik".to_string()),
+        ] {
+            assert!(
+                !ditolak_sebelum_commit(&tak_pasti),
+                "{tak_pasti:?} bisa sudah tersimpan"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rejected_attempt_is_dropped_from_the_record_and_an_unknown_one_is_kept() {
+        let mut k = KirimBaris::baru(isi(&[]));
+        let tak_pasti = isi(&[("baju", "M")]);
+        assert!(k.ubah(tak_pasti.clone()));
+        assert_eq!(k.mulai_kirim(), tak_pasti);
+        k.gagal("tidak menjawab".to_string(), &tak_pasti, false);
+        assert_eq!(
+            k.dicoba,
+            vec![tak_pasti.clone()],
+            "hasilnya tak diketahui: dipertahankan"
+        );
+
+        let ditolak = isi(&[("baju", "L")]);
+        assert!(k.ubah(ditolak.clone()));
+        assert_eq!(k.mulai_kirim(), ditolak);
+        k.gagal("ukuran tak valid".to_string(), &ditolak, true);
+        assert_eq!(
+            k.dicoba,
+            vec![tak_pasti],
+            "yang ditolak dibuang; yang tak pasti sebelumnya tetap"
+        );
+    }
+
+    #[test]
+    fn a_rejection_does_not_erase_an_earlier_unknown_attempt_with_the_same_content() {
+        let mut k = KirimBaris::baru(isi(&[]));
+        let sama = isi(&[("baju", "M")]);
+        assert!(k.ubah(sama.clone()));
+        k.mulai_kirim();
+        k.gagal("tidak menjawab".to_string(), &sama, false);
+        assert!(k.ubah(sama.clone()));
+        k.mulai_kirim();
+        k.gagal("ditolak".to_string(), &sama, true);
+        assert_eq!(
+            k.dicoba,
+            vec![sama],
+            "isinya sama, tetapi yang pertama tak pasti: tetap tercatat"
+        );
+    }
+
+    #[test]
+    fn a_size_another_tab_saved_is_a_clash_when_this_tabs_attempts_were_all_rejected() {
+        // Tab A membuka baris kosong sebelum admin menghapus ukuran sepatu 42 dari master: setiap simpan
+        // membawa ukuran basi itu dan ditolak seluruhnya (tak ada sel yang tersimpan).
+        let mut k = KirimBaris::baru(isi(&[]));
+        for baju in ["M", "L"] {
+            let dikirim = isi(&[("sepatu", "42"), ("baju", baju)]);
+            assert!(k.ubah(dikirim.clone()));
+            assert_eq!(k.mulai_kirim(), dikirim);
+            k.gagal(
+                "Sepatu: ukuran tak ada dalam daftar".to_string(),
+                &dikirim,
+                true,
+            );
+        }
+        let t = k.untuk_dititipkan().expect("baris gagal dititipkan");
+        assert!(t.dicoba.is_empty(), "tak satu pun mungkin ter-commit");
+        // Tab B menyimpan sepatu yang sah dan baju M, yang kebetulan sama dengan salah satu percobaan A.
+        let server = isi(&[("sepatu", "41"), ("baju", "M")]);
+        let p = pulihkan_draf(&server, &t.dasar, &t.dicoba, &t.isi);
+        assert_eq!(
+            p.isi.nilai.get("baju").map(String::as_str),
+            Some("M"),
+            "yang disimpan tab B dipertahankan"
+        );
+        assert!(
+            p.bentrok
+                .iter()
+                .any(|b| b.kolom == "baju" && b.milik_anda == "L" && b.di_server == "M"),
+            "baju L ditolak server, jadi M milik tab lain: bentrok sungguhan, bukan tulisan sendiri"
+        );
+        // Kebalikannya: bila hasilnya TAK PASTI, M bisa saja tulisan sendiri dan L ditawarkan lagi.
+        let mut u = KirimBaris::baru(isi(&[]));
+        let m = isi(&[("baju", "M")]);
+        assert!(u.ubah(m.clone()));
+        u.mulai_kirim();
+        assert!(!u.ubah(isi(&[("baju", "L")])));
+        u.gagal("tidak menjawab".to_string(), &m, false);
+        let tu = u.untuk_dititipkan().expect("gagal");
+        let pu = pulihkan_draf(&isi(&[("baju", "M")]), &tu.dasar, &tu.dicoba, &tu.isi);
+        assert_eq!(pu.isi.nilai, peta(&[("baju", "L")]));
+        assert!(pu.bentrok.is_empty());
     }
 
     #[test]
