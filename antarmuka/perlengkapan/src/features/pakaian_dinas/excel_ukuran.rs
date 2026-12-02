@@ -83,7 +83,14 @@ fn petunjuk_panel(dapat_diubah: bool) -> &'static str {
     }
 }
 
+/// Alasan unggahan ditahan selagi tabel masih menyimpan.
+const PESAN_TERTAHAN: &str =
+    "Tunggu sampai semua perubahan di tabel tersimpan, lalu unggah berkasnya.";
+
 /// Tombol unduh/unggah Excel di atas daftar, dan hasil unggahan terakhir.
+///
+/// `tertahan`: selama ada baris tabel yang belum tersimpan, unggahan menunggu. Yang masih dikirim
+/// akan tiba SESUDAH impor dan menimpanya dengan isi lama baris itu.
 #[component]
 pub fn ExcelPengisian(
     pengajuan_id: String,
@@ -91,12 +98,15 @@ pub fn ExcelPengisian(
     dapat_diubah: bool,
     refresh: RwSignal<i32>,
     hasil: RwSignal<Option<HasilImporUkuran>>,
+    #[prop(optional, into)] tertahan: Option<Signal<bool>>,
 ) -> impl IntoView {
     let galat = RwSignal::new(Option::<String>::None);
     let sibuk_unduh = RwSignal::new(false);
     let sibuk_unggah = RwSignal::new(false);
     let input_ref = NodeRef::<leptos::html::Input>::new();
     let petunjuk = petunjuk_panel(dapat_diubah);
+    let tertahan_tampil = move || tertahan.is_some_and(|t| t.get());
+    let tertahan_sekarang = move || tertahan.is_some_and(|t| t.get_untracked());
 
     let unduh = {
         let (pengajuan_id, satker_kode) = (pengajuan_id.clone(), satker_kode.clone());
@@ -130,6 +140,11 @@ pub fn ExcelPengisian(
             // Kosongkan pilihan: memilih berkas yang SAMA lagi (setelah memperbaikinya) tidak
             // memicu `change` bila nilainya tetap.
             el.set_value("");
+            if tertahan_sekarang() {
+                hasil.set(None);
+                galat.set(Some(PESAN_TERTAHAN.to_string()));
+                return;
+            }
             if let Some(alasan) = tolak_berkas(&berkas.name(), berkas.size()) {
                 hasil.set(None);
                 galat.set(Some(alasan));
@@ -175,7 +190,8 @@ pub fn ExcelPengisian(
                             type="button"
                             data-testid="unggah-excel"
                             class="inline-flex items-center gap-2 rounded-lg border border-gold-500/40 bg-gold-500/[0.08] px-3 py-2 text-sm text-gold-200 transition hover:bg-gold-500/[0.14] disabled:opacity-50"
-                            prop:disabled=move || sibuk_unggah.get()
+                            prop:disabled=move || sibuk_unggah.get() || tertahan_tampil()
+                            title=move || tertahan_tampil().then_some(PESAN_TERTAHAN)
                             on:click=move |_| {
                                 if let Some(el) = input_ref.get() {
                                     el.click();

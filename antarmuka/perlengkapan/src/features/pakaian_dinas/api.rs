@@ -561,11 +561,22 @@ impl HitungPengisian {
     }
 }
 
-pub fn hitung_pengisian(pegawai: &[RosterPegawai]) -> HitungPengisian {
-    let aktif = || pegawai.iter().filter(|p| !p.dikeluarkan);
+/// NIP → "sudah diisi" untuk orang yang MASIH wajib mengisi. Yang dikeluarkan tak ada di peta sama
+/// sekali, jadi tak bisa masuk ke salah satu angka. Peta (bukan hitungan jadi) karena halaman
+/// pengisian memperbaruinya per baris tiap penyimpanan otomatis berhasil.
+pub fn peta_pengisian(pegawai: &[RosterPegawai]) -> HashMap<String, bool> {
+    pegawai
+        .iter()
+        .filter(|p| !p.dikeluarkan)
+        .map(|p| (p.nip.clone(), p.sudah_diisi))
+        .collect()
+}
+
+/// Hitungan dari [`peta_pengisian`].
+pub fn hitung_pengisian(peta: &HashMap<String, bool>) -> HitungPengisian {
     HitungPengisian {
-        total: aktif().count(),
-        terisi: aktif().filter(|p| p.sudah_diisi).count(),
+        total: peta.len(),
+        terisi: peta.values().filter(|diisi| **diisi).count(),
     }
 }
 
@@ -721,8 +732,12 @@ mod kesiapan_ringkasan_tests {
 
 #[cfg(test)]
 mod hitung_pengisian_tests {
-    use super::{HitungPengisian, hitung_pengisian};
+    use super::{HitungPengisian, hitung_pengisian, peta_pengisian};
     use crate::api::pakaian_dinas::RosterPegawai;
+
+    fn hitung(roster: &[RosterPegawai]) -> HitungPengisian {
+        hitung_pengisian(&peta_pengisian(roster))
+    }
 
     fn orang(nip: &str, sudah_diisi: bool, dikeluarkan: bool) -> RosterPegawai {
         RosterPegawai {
@@ -747,14 +762,14 @@ mod hitung_pengisian_tests {
     fn excluded_people_are_out_of_both_numbers() {
         let roster = vec![orang("1", true, false), orang("2", false, true)];
         assert_eq!(
-            hitung_pengisian(&roster),
+            hitung(&roster),
             HitungPengisian {
                 total: 1,
                 terisi: 1
             },
             "satu-satunya yang wajib mengisi sudah mengisi: tidak ada peringatan"
         );
-        assert_eq!(hitung_pengisian(&roster).belum(), 0);
+        assert_eq!(hitung(&roster).belum(), 0);
     }
 
     #[test]
@@ -764,13 +779,13 @@ mod hitung_pengisian_tests {
             orang("2", false, false),
             orang("3", false, true),
         ];
-        let h = hitung_pengisian(&roster);
+        let h = hitung(&roster);
         assert_eq!((h.total, h.terisi, h.belum()), (2, 1, 1));
     }
 
     #[test]
     fn an_empty_roster_owes_nothing() {
-        assert_eq!(hitung_pengisian(&[]).belum(), 0);
+        assert_eq!(hitung(&[]).belum(), 0);
     }
 }
 

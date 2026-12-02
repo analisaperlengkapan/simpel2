@@ -1,10 +1,10 @@
 //! Pengisian ukuran pakaian dinas satu satker.
 //!
-//! Operator membuka pengajuannya, melihat daftar pegawai satkernya sendiri,
-//! menekan "Isi Ukuran" pada satu baris, mengisi di jendela kecil, menyimpan,
-//! dan kembali ke daftar yang sudah diperbarui. Begitu seterusnya per pegawai,
-//! lalu "Ajukan" sekali di akhir. Untuk satker besar ada jalur Excel di atas daftar
-//! (`features/pakaian_dinas/excel_ukuran.rs`): unduh, isi di luar aplikasi, unggah kembali.
+//! Operator membuka pengajuannya, melihat daftar pegawai satkernya sendiri, dan memilih ukuran
+//! LANGSUNG di sel tabel: tiap perubahan tersimpan sendiri pada barisnya (tanpa tombol aksi per
+//! baris) dan masih ada setelah halaman dimuat ulang. Lalu "Ajukan" sekali di akhir. Untuk satker
+//! besar ada jalur Excel di atas daftar (`features/pakaian_dinas/excel_ukuran.rs`): unduh, isi di
+//! luar aplikasi, unggah kembali.
 //!
 //! Dua hal yang membentuk rancangan ini:
 //!
@@ -17,7 +17,14 @@
 //!   berisi ratusan orang; kehilangan seluruhnya karena satu kegagalan di
 //!   langkah terakhir adalah kerugian yang tidak perlu. simpelv1 menyimpan
 //!   semuanya di hidden input lalu satu tombol Simpan — bagian itu tidak
-//!   diikuti.
+//!   diikuti. Kini penyimpanan terjadi tiap sel berubah, dan hasilnya terlihat per baris
+//!   ("Menyimpan…", "Tersimpan", atau alasan gagal beserta "Coba lagi").
+//! - **Satu permintaan per baris pada satu waktu** (`Antrean`). Penyimpanan menimpa seluruh isi
+//!   baris, jadi dua perubahan beruntun tak boleh berlomba: yang tiba terakhir di server harus yang
+//!   paling baru. Perubahan kedua menunggu, lalu dikirim dengan keadaan terbaru.
+//! - **Selama ada baris yang belum tersimpan, "Ajukan", unggah Excel, dan pengeluaran pegawai
+//!   menunggu.** Yang pertama akan mengajukan data yang tak sama dengan layar; dua lainnya memuat
+//!   ulang daftar dan membuang suntingan yang gagal tanpa kabar.
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,18 +43,21 @@ use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCar
 use crate::components::workflow_ui::{ActionTone, ConfirmDialog};
 use crate::features::pakaian_dinas::api::{
     HasilImporUkuran, fetch_ukuran_grup, hitung_pengisian, kelompokkan_ukuran, keterangan_grup,
-    keterangan_ukuran, masukkan_kembali_pegawai,
+    keterangan_ukuran, masukkan_kembali_pegawai, peta_pengisian,
 };
 use crate::features::pakaian_dinas::excel_ukuran::ExcelPengisian;
 use crate::features::pakaian_dinas::gambar_referensi::{GambarReferensi, PemilikGambar};
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::{format_iso_local, format_iso_wib};
-use phosphor_leptos::{
-    ARROW_LEFT, CHECK_CIRCLE, PAPER_PLANE_TILT, PENCIL_SIMPLE, WARNING_CIRCLE, X,
-};
+use phosphor_leptos::{ARROW_LEFT, CHECK_CIRCLE, PAPER_PLANE_TILT, USER_MINUS, WARNING_CIRCLE};
 
-const FIELD: &str = "focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] \
-                     px-3 py-2 text-sm text-slate-100";
+/// Kotak isian di dalam sel tabel: lebih rapat daripada formulir, supaya satu baris tetap muat.
+const SEL: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-white/10 \
+                   bg-white/[0.04] px-2 py-1.5 text-sm text-slate-100";
+/// Sama dengan `SEL`, tetapi redup: kotak pilihan yang belum diisi tak boleh tampak seperti yang
+/// sudah berisi "Pilih".
+const SEL_KOSONG: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-white/10 \
+                          bg-white/[0.04] px-2 py-1.5 text-sm text-slate-400";
 
 async fn query_roster(key: (String, String, i32)) -> Result<RosterPengisian, crate::api::AppError> {
     let (pengajuan_id, satker_code, _trigger) = key;
@@ -146,8 +156,6 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
     });
     let ukuran = client.local_resource(query_ukuran, || ());
 
-    // Baris yang sedang diedit. `None` berarti tidak ada jendela terbuka.
-    let sedang_diisi = RwSignal::new(Option::<RosterPegawai>::None);
     let pesan = RwSignal::new(Option::<String>::None);
     let sibuk = RwSignal::new(false);
     // Hasil unggah Excel terakhir. Di tingkat halaman, bukan di panelnya: unggahan yang berhasil
@@ -179,7 +187,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
         <PageLayout
             title="Pengisian Ukuran Pakaian Dinas"
             icon="fas fa-tshirt"
-            description="Pilih pegawai, isi ukurannya, simpan. Ajukan setelah seluruhnya sesuai."
+            description="Pilih ukuran tiap pegawai di tabel; setiap perubahan tersimpan otomatis. Ajukan setelah seluruhnya sesuai."
         >
             <Suspense fallback=move || {
                 view! { <LoadingState /> }
@@ -192,13 +200,14 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                         Ok(d) => d,
                         Err(e) => return view! { <ErrorState error=e /> }.into_any(),
                     };
-                    if let Err(e) = daftar_ukuran {
-                        return view! { <ErrorState error=e /> }.into_any();
-                    }
+                    let daftar_ukuran = match daftar_ukuran {
+                        Ok(d) => d,
+                        Err(e) => return view! { <ErrorState error=e /> }.into_any(),
+                    };
                     halaman(
                         data,
                         pengajuan_id(),
-                        sedang_diisi,
+                        daftar_ukuran,
                         pesan,
                         sibuk,
                         refresh,
@@ -207,35 +216,6 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                     )
                 }}
             </Suspense>
-
-            {move || {
-                sedang_diisi
-                    .get()
-                    .map(|pegawai| {
-                        let daftar_ukuran = ukuran.get().and_then(|r| r.ok()).unwrap_or_default();
-                        let data = roster.get().and_then(|r| r.ok());
-                        data.map(|d| {
-                            view! {
-                                <DialogUkuran
-                                    pegawai=pegawai.clone()
-                                    pakaian=d.pakaian.clone()
-                                    grup=daftar_ukuran.clone()
-                                    pengajuan_id=d.pengajuan_satker_id.clone()
-                                    kode_pengajuan=params
-                                        .with(|p| {
-                                            p.get("pengajuan_id").unwrap_or_default().to_string()
-                                        })
-                                    satker_code=d.satker_kode.clone()
-                                    tutup=Callback::new(move |_| sedang_diisi.set(None))
-                                    tersimpan=Callback::new(move |_| {
-                                        sedang_diisi.set(None);
-                                        refresh.update(|v| *v += 1);
-                                    })
-                                />
-                            }
-                        })
-                    })
-            }}
 
             // Confirmation before submitting to the wilayah validator. The
             // roster is already on screen, so the counts come from it: no extra
@@ -362,18 +342,31 @@ fn halaman(
     // `pengajuan_pakaian_dinas.id` dari URL — respons membawa id BARIS satker,
     // bukan id kampanyenya, jadi tautan kembali mengambilnya dari rute.
     pengajuan_id_url: String,
-    sedang_diisi: RwSignal<Option<RosterPegawai>>,
+    daftar_ukuran: DaftarUkuran,
     pesan: RwSignal<Option<String>>,
     sibuk: RwSignal<bool>,
     refresh: RwSignal<i32>,
     konfirmasi: RwSignal<Option<AjukanPending>>,
     hasil_impor: RwSignal<Option<HasilImporUkuran>>,
 ) -> AnyView {
-    // Orang yang dikeluarkan tidak berutang ukuran, jadi ia tidak boleh muncul
-    // di penyebut "x dari y sudah diisi" maupun di peringatan "Ajukan" —
-    // server (kesiapan) juga tidak menghitungnya.
-    let hitung = hitung_pengisian(&data.pegawai);
-    let (total, terisi) = (hitung.total, hitung.terisi);
+    // "Sudah diisi" per pegawai yang masih diikutkan, HIDUP: tiap penyimpanan otomatis pada sebuah
+    // baris memperbaruinya, jadi hitungan di kepala halaman dan tombol "Ajukan" tak basi. Orang
+    // yang dikeluarkan tidak berutang ukuran: ia tak ada di peta ini, jadi tak muncul di
+    // penyebut "x dari y sudah diisi" maupun di peringatan "Ajukan" — server (kesiapan) juga
+    // tidak menghitungnya.
+    let terisi_peta: RwSignal<HashMap<String, bool>> = RwSignal::new(peta_pengisian(&data.pegawai));
+    let hitung = Memo::new(move |_| terisi_peta.with(hitung_pengisian));
+    let total = Memo::new(move |_| hitung.get().total);
+    let terisi = Memo::new(move |_| hitung.get().terisi);
+
+    // Baris yang belum tersimpan di server: sedang dikirim (`false`) atau gagal (`true`). Selama ada,
+    // "Ajukan", unggah Excel, dan pengeluaran pegawai menunggu: yang pertama akan mengajukan data yang
+    // tak sama dengan layar, dua lainnya memuat ulang daftar dan membuang suntingan yang gagal.
+    let tertunda: RwSignal<HashMap<String, bool>> = RwSignal::new(HashMap::new());
+    let ada_tertunda = Memo::new(move |_| tertunda.with(|t| !t.is_empty()));
+    let ada_gagal = Memo::new(move |_| tertunda.with(|t| t.values().any(|g| *g)));
+    let jumlah_gagal = Memo::new(move |_| tertunda.with(|t| t.values().filter(|g| **g).count()));
+
     // Only the satker's own operator edits; a validator or administrator who opens
     // the page is reading it. The server refuses anyone else's write, so the
     // controls would only ever answer an error.
@@ -386,8 +379,6 @@ fn halaman(
     let pengajuan_satker_id = data.pengajuan_satker_id.clone();
     // `view!` memindahkan nilai ke closure tombol sebelum atribut lain dievaluasi.
     let id_catatan_revisi = data.pengajuan_satker_id.clone();
-    let kode_pengajuan = data.pengajuan_satker_id.clone();
-    let _ = kode_pengajuan;
     // `view!` consumes the URL for the back link before the table is built.
     let id_untuk_tabel = pengajuan_id_url.clone();
     let satker_kode = data.satker_kode.clone();
@@ -410,10 +401,13 @@ fn halaman(
                         {data.satker_nama.clone().unwrap_or(kode_fallback)}
                         <span class="ml-2 text-slate-500">{kode_tampil}</span>
                     </p>
-                    <p class="mt-1 text-sm text-slate-400">
-                        <span class="font-semibold text-slate-200">{terisi}</span>
+                    <p
+                        class="mt-1 text-sm tabular-nums text-slate-400"
+                        data-testid="pengisian-hitungan"
+                    >
+                        <span class="font-medium text-slate-200">{move || terisi.get()}</span>
                         " dari "
-                        {total}
+                        {move || total.get()}
                         " pegawai sudah diisi"
                     </p>
                 </div>
@@ -422,9 +416,13 @@ fn halaman(
                         type="button"
                         data-testid="ajukan-pengisian"
                         class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
-                        prop:disabled=move || sibuk.get() || terisi == 0
+                        prop:disabled=move || {
+                            sibuk.get() || ada_tertunda.get() || terisi.get() == 0
+                        }
                         title=move || {
-                            if terisi == 0 {
+                            if ada_tertunda.get() {
+                                "Tunggu sampai semua perubahan tersimpan"
+                            } else if terisi.get() == 0 {
                                 "Isi ukuran minimal satu pegawai sebelum mengajukan"
                             } else {
                                 "Ajukan ke Validator Wilayah"
@@ -433,12 +431,13 @@ fn halaman(
                         on:click={
                             let id = pengajuan_satker_id.clone();
                             move |_| {
+                                let h = hitung.get_untracked();
                                 konfirmasi
                                     .set(
                                         Some(AjukanPending {
                                             pengajuan_satker_id: id.clone(),
-                                            belum: hitung.belum(),
-                                            total,
+                                            belum: h.belum(),
+                                            total: h.total,
                                         }),
                                     )
                             }
@@ -449,6 +448,20 @@ fn halaman(
                     </button>
                 </Show>
             </div>
+
+            <Show when=move || ada_gagal.get()>
+                <p
+                    data-testid="pengisian-tertunda"
+                    role="alert"
+                    class="mt-4 flex items-start gap-2 rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-2 text-sm text-danger-300"
+                >
+                    <AppIcon icon=WARNING_CIRCLE />
+                    <span>
+                        {move || jumlah_gagal.get()}
+                        " baris belum tersimpan. Pilih \"Coba lagi\" pada baris yang bertanda gagal; \"Ajukan\" menunggu sampai semuanya tersimpan."
+                    </span>
+                </p>
+            </Show>
 
             {(data.aktivitas_id == STATUS_REVISI_PELAKSANA)
                 .then(|| view! { <CatatanRevisi pengajuan_satker_id=id_catatan_revisi.clone() /> })}
@@ -513,19 +526,6 @@ fn halaman(
                 }
                     .into_any()
             } else {
-                let tabel = daftar_pegawai(
-                    data.pegawai.clone(),
-                    pakaian.clone(),
-                    dapat_diubah,
-                    sedang_diisi,
-                    AksiRoster {
-                        pengajuan_id: id_untuk_tabel.clone(),
-                        satker_kode: satker_kode.clone(),
-                        refresh,
-                        pesan,
-                        sibuk,
-                    },
-                );
                 view! {
                     <ExcelPengisian
                         pengajuan_id=id_untuk_tabel.clone()
@@ -533,8 +533,23 @@ fn halaman(
                         dapat_diubah=dapat_diubah
                         refresh=refresh
                         hasil=hasil_impor
+                        tertahan=Signal::from(ada_tertunda)
                     />
-                    {tabel}
+                    {daftar_pegawai(
+                        data.pegawai.clone(),
+                        pakaian.clone(),
+                        dapat_diubah,
+                        daftar_ukuran,
+                        AksiRoster {
+                            pengajuan_id: id_untuk_tabel.clone(),
+                            satker_kode: satker_kode.clone(),
+                            refresh,
+                            pesan,
+                            sibuk,
+                            tertunda,
+                        },
+                        terisi_peta,
+                    )}
                 }
                     .into_any()
             }}
@@ -544,7 +559,7 @@ fn halaman(
 }
 
 /// What every roster row action needs: which campaign and satker it writes to,
-/// plus the three page signals (refresh counter, message, busy flag).
+/// plus the page signals (refresh counter, message, busy flag, rows not yet saved).
 #[derive(Clone)]
 struct AksiRoster {
     pengajuan_id: String,
@@ -552,6 +567,8 @@ struct AksiRoster {
     refresh: RwSignal<i32>,
     pesan: RwSignal<Option<String>>,
     sibuk: RwSignal<bool>,
+    /// NIP baris yang belum tersimpan di server: `false` = sedang dikirim, `true` = gagal.
+    tertunda: RwSignal<HashMap<String, bool>>,
 }
 
 /// The employee list plus the people the operator excluded. Excluded people
@@ -562,8 +579,9 @@ fn daftar_pegawai(
     pegawai: Vec<RosterPegawai>,
     pakaian: Vec<PengajuanPakaianItem>,
     dapat_diubah: bool,
-    sedang_diisi: RwSignal<Option<RosterPegawai>>,
+    daftar_ukuran: DaftarUkuran,
     aksi: AksiRoster,
+    terisi: RwSignal<HashMap<String, bool>>,
 ) -> AnyView {
     let (aktif, dikeluarkan): (Vec<_>, Vec<_>) = pegawai.into_iter().partition(|p| !p.dikeluarkan);
     let jumlah_dikeluarkan = dikeluarkan.len();
@@ -571,9 +589,9 @@ fn daftar_pegawai(
         aktif,
         pakaian,
         dapat_diubah,
-        sedang_diisi,
-        aksi.satker_kode.clone(),
-        aksi.refresh,
+        daftar_ukuran,
+        aksi.clone(),
+        terisi,
     );
     view! {
         <div class="space-y-4">
@@ -608,8 +626,9 @@ fn daftar_pegawai(
 fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
     let nip = p.nip.clone();
     let sibuk = aksi.sibuk;
+    let tertunda = aksi.tertunda;
     let on_click = move |_| {
-        if aksi.sibuk.get() {
+        if aksi.sibuk.get() || tertunda.with_untracked(|t| !t.is_empty()) {
             return;
         }
         aksi.sibuk.set(true);
@@ -631,13 +650,13 @@ fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
         <li class="flex items-center justify-between gap-3 py-2">
             <div>
                 <p class="text-sm text-slate-200">{p.nama.clone()}</p>
-                <p class="text-xs text-slate-500">{p.nip.clone()}</p>
+                <p class="text-xs tabular-nums text-slate-500">{p.nip.clone()}</p>
             </div>
             <button
                 type="button"
                 data-testid="masukkan-kembali"
                 class="rounded-lg border border-white/10 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-white/[0.04] disabled:opacity-50"
-                prop:disabled=move || sibuk.get()
+                prop:disabled=move || sibuk.get() || tertunda.with(|t| !t.is_empty())
                 on:click=on_click
                 title="Kembalikan pegawai ini ke daftar yang harus diisi"
             >
@@ -648,16 +667,73 @@ fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
     .into_any()
 }
 
+const KEPALA: &str = "px-3 py-3 text-left align-bottom text-xs font-medium text-slate-400";
+/// Kepala kolom nama: menempel di kiri saat tabel digulir ke samping di layar sempit, supaya orang
+/// yang sedang diisi tetap terlihat.
+const KEPALA_NAMA: &str = "px-3 py-3 text-left align-bottom text-xs font-medium text-slate-400 \
+                           max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-surface-panel";
+/// Kolom jabatan disembunyikan di layar sempit: lebarnya dibutuhkan kolom isian.
+const KEPALA_JABATAN: &str = "hidden px-3 py-3 text-left align-bottom text-xs font-medium \
+                              text-slate-400 md:table-cell";
+
+/// Kepala satu kolom ukuran: gambar rujukannya, judul, dan cara mengukur (petunjuk grup) bila ada.
+/// Cara mengukur berlaku untuk seluruh kolom, jadi ditulis sekali di sini, bukan di tiap baris.
+fn kepala_kolom(item: &PengajuanPakaianItem, daftar: &DaftarUkuran) -> AnyView {
+    let judul = item.judul();
+    let petunjuk = daftar
+        .petunjuk_grup(&item.spesifikasi_ukuran_group)
+        .map(str::to_string);
+    let alt = format!("Gambar {judul}");
+    view! {
+        <th class=KEPALA>
+            <div class="flex items-center gap-2">
+                <GambarReferensi
+                    pemilik=PemilikGambar::Spesifikasi
+                    id=item.spesifikasi_id.clone()
+                    versi=item.gambar_versi.clone()
+                    alt=alt
+                    ukuran="h-10 w-10"
+                />
+                <div class="min-w-0">
+                    <p class="text-slate-200">{judul}</p>
+                    {petunjuk
+                        .map(|d| {
+                            let utuh = d.clone();
+                            view! {
+                                <p
+                                    data-testid="ukuran-petunjuk-grup"
+                                    class="mt-1 max-w-[14rem] font-normal line-clamp-2"
+                                    title=utuh
+                                >
+                                    {d}
+                                </p>
+                            }
+                        })}
+                </div>
+            </div>
+        </th>
+    }
+    .into_any()
+}
+
 fn tabel(
     pegawai: Vec<RosterPegawai>,
     pakaian: Vec<PengajuanPakaianItem>,
     dapat_diubah: bool,
-    sedang_diisi: RwSignal<Option<RosterPegawai>>,
-    satker_kode: String,
-    refresh: RwSignal<i32>,
+    daftar_ukuran: DaftarUkuran,
+    aksi: AksiRoster,
+    terisi: RwSignal<HashMap<String, bool>>,
 ) -> AnyView {
-    let _ = (satker_kode, refresh);
-    let kolom = pakaian.clone();
+    // Pilihan hijab hanya ada untuk perempuan, dan hanya untuk yang mengisi: bagi pembaca kolom itu
+    // hanya akan menampilkan saran profil seolah-olah sudah dipilih.
+    let kolom_hijab = dapat_diubah
+        && pegawai
+            .iter()
+            .any(|p| p.jenis_kelamin.eq_ignore_ascii_case("P"));
+    let kepala = pakaian
+        .iter()
+        .map(|item| kepala_kolom(item, &daftar_ukuran))
+        .collect_view();
     view! {
         <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
             <div class="overflow-x-auto">
@@ -667,31 +743,28 @@ fn tabel(
                 >
                     <thead class="bg-white/[0.02]">
                         <tr>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                "Nama / NIP"
-                            </th>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                "Jabatan / Pangkat"
-                            </th>
-                            {kolom
-                                .iter()
-                                .map(|p| {
-                                    view! {
-                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                            {p.judul()}
-                                        </th>
-                                    }
-                                })
-                                .collect_view()}
-                            <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                "Aksi"
-                            </th>
+                            <th class=KEPALA_NAMA>"Nama / NIP"</th>
+                            <th class=KEPALA_JABATAN>"Jabatan / Pangkat"</th>
+                            {kepala}
+                            {kolom_hijab.then(|| view! { <th class=KEPALA>"Berhijab"</th> })}
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-white/[0.04]">
                         {pegawai
                             .into_iter()
-                            .map(|p| baris(p, pakaian.clone(), dapat_diubah, sedang_diisi))
+                            .map(|p| {
+                                view! {
+                                    <BarisPegawai
+                                        p=p
+                                        pakaian=pakaian.clone()
+                                        daftar=daftar_ukuran.clone()
+                                        dapat_diubah=dapat_diubah
+                                        kolom_hijab=kolom_hijab
+                                        aksi=aksi.clone()
+                                        terisi=terisi
+                                    />
+                                }
+                            })
                             .collect_view()}
                     </tbody>
                 </table>
@@ -701,30 +774,595 @@ fn tabel(
     .into_any()
 }
 
-fn baris(
+/// Keadaan penyimpanan otomatis satu baris.
+#[derive(Clone, Debug, PartialEq)]
+enum StatusSimpan {
+    Diam,
+    Menyimpan,
+    Tersimpan,
+    Gagal(String),
+}
+
+/// Antrean penyimpanan satu baris: paling banyak SATU permintaan berjalan. Penyimpanan menimpa
+/// seluruh isi baris, jadi dua permintaan yang berlomba bisa tiba terbalik di server dan yang LAMA
+/// menang. Perubahan yang datang selagi sebuah permintaan berjalan hanya menandai bahwa keadaan
+/// TERBARU harus dikirim sesudahnya.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Antrean {
+    berjalan: bool,
+    ulang: bool,
+}
+
+impl Antrean {
+    /// Ada perubahan baru. `true` bila permintaan harus dimulai sekarang.
+    fn minta(&mut self) -> bool {
+        if self.berjalan {
+            self.ulang = true;
+            false
+        } else {
+            self.berjalan = true;
+            true
+        }
+    }
+
+    /// Satu permintaan berhasil. `true` bila ada perubahan yang datang selagi ia berjalan, dan
+    /// keadaan terbaru perlu dikirim lagi (antrean tetap berjalan).
+    fn selesai(&mut self) -> bool {
+        if std::mem::take(&mut self.ulang) {
+            true
+        } else {
+            self.berjalan = false;
+            false
+        }
+    }
+
+    /// Satu permintaan gagal: berhenti. Suntingan yang menunggu tak hilang, karena keadaan baris
+    /// tetap di layar dan "Coba lagi" (atau suntingan berikutnya) mengirim semuanya.
+    fn gagal(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Isi permintaan simpan untuk keadaan satu baris: hanya kolom yang berlaku bagi gender pegawai
+/// itu dan yang berisi (isian kosong tidak dikirim, dan karena penyimpanan mengganti seluruh isi
+/// baris, itulah yang menghapus ukuran yang dikosongkan). Murni, supaya aturannya teruji.
+fn bangun_permintaan(
+    nilai: &HashMap<String, String>,
+    hijab: bool,
+    pakaian: &[PengajuanPakaianItem],
+    jenis_kelamin: &str,
+) -> SimpanUkuranPegawaiRequest {
+    SimpanUkuranPegawaiRequest {
+        // Pilihan hijab hanya ada untuk perempuan.
+        with_hijab: hijab && jenis_kelamin.eq_ignore_ascii_case("P"),
+        ukuran: pakaian
+            .iter()
+            .filter(|p| p.berlaku_untuk(jenis_kelamin))
+            .filter_map(|p| {
+                let v = nilai.get(&p.id)?.trim();
+                (!v.is_empty()).then(|| UkuranPegawaiItem {
+                    pakaian_id: p.id.clone(),
+                    ukuran: v.to_string(),
+                })
+            })
+            .collect(),
+    }
+}
+
+/// Ukuran di profil pegawai yang bisa mengisi kolom yang masih kosong: hanya kolom yang berlaku
+/// baginya, dan hanya yang memang ditawarkan kolom itu (nilai profil yang tak lagi ada di master
+/// dibiarkan untuk dipilih operator). Dipakai satu klik per BARIS, bukan per sel: memakai ulang
+/// ukuran lama adalah kasus yang paling sering, dan tiga klik per orang lebih lambat daripada
+/// dialog yang digantikan.
+fn usulan_untuk_kolom_kosong(
+    p: &RosterPegawai,
+    pakaian: &[PengajuanPakaianItem],
+    daftar: &DaftarUkuran,
+    sekarang: &HashMap<String, String>,
+) -> Vec<(String, String)> {
+    pakaian
+        .iter()
+        .filter(|item| item.berlaku_untuk(&p.jenis_kelamin))
+        .filter(|item| sekarang.get(&item.id).is_none_or(|v| v.trim().is_empty()))
+        .filter_map(|item| {
+            let saran = p.saran_untuk(&item.id)?;
+            let grup = &item.spesifikasi_ukuran_group;
+            (daftar.is_teks(grup) || daftar.opsi(grup).iter().any(|o| o == saran))
+                .then(|| (item.id.clone(), saran.to_string()))
+        })
+        .collect()
+}
+
+/// Pilihan sebuah kolom. Ukuran yang tersimpan tetapi sudah tak ada di master tetap ditawarkan
+/// (di depan): tanpa itu kotak pilihan tampak kosong padahal isinya ada, dan operator mengira
+/// kolomnya belum diisi.
+fn pilihan_kolom(mut opsi: Vec<String>, tersimpan: Option<&str>) -> Vec<String> {
+    if let Some(t) = tersimpan.map(str::trim).filter(|t| !t.is_empty())
+        && !opsi.iter().any(|o| o == t)
+    {
+        opsi.insert(0, t.to_string());
+    }
+    opsi
+}
+
+/// Sel yang tak berlaku bagi gender pegawai ini: ditandai jelas, bukan dibiarkan kosong seperti
+/// ukuran yang belum diisi — dua keadaan yang berbeda.
+fn sel_tak_berlaku() -> AnyView {
+    view! {
+        <td class="px-3 py-2 align-top">
+            <span class="text-xs text-slate-600" title="Tidak berlaku untuk pegawai ini">
+                "—"
+            </span>
+        </td>
+    }
+    .into_any()
+}
+
+/// Sel ukuran yang hanya dibaca (pembaca, atau pengajuan yang sudah diajukan): teks apa adanya.
+fn sel_dibaca(nilai: Option<String>) -> AnyView {
+    match nilai {
+        Some(v) => {
+            // Isian teks (nama dada) bisa sampai 100 karakter: dipotong di sel, utuhnya di tooltip.
+            let utuh = v.clone();
+            view! {
+                <td class="px-3 py-2 align-top text-sm">
+                    <span class="block max-w-[14rem] truncate text-slate-100" title=utuh>
+                        {v}
+                    </span>
+                </td>
+            }
+            .into_any()
+        }
+        None => view! {
+            <td class="px-3 py-2 align-top text-sm">
+                <span class="text-xs text-slate-500">"belum diisi"</span>
+            </td>
+        }
+        .into_any(),
+    }
+}
+
+/// Satu sel ukuran yang bisa diisi: kotak teks untuk grup bertipe TEKS (mis. nama dada), kotak
+/// pilihan untuk yang lain, dan arti ukuran yang sedang dipilih di bawahnya.
+///
+/// Fungsi tersendiri, bukan isi `.map(|item| …)` di dalam `view!`: komentar `//` tak boleh berada
+/// di dalam atau tepat sesudah blok kode di dalam `view!` (lihat `antarmuka/AGENTS.md`).
+fn sel_isian(
+    item: &PengajuanPakaianItem,
+    p: &RosterPegawai,
+    daftar: &DaftarUkuran,
+    nilai: RwSignal<HashMap<String, String>>,
+    simpan: Callback<()>,
+) -> AnyView {
+    let id = item.id.clone();
+    let grup = item.spesifikasi_ukuran_group.clone();
+    let teks = daftar.is_teks(&grup);
+    let opsi = pilihan_kolom(daftar.opsi(&grup), p.ukuran_untuk(&item.id));
+    let arti = daftar.petunjuk_pilihan(&grup);
+    let aria = format!("{} — {}", item.judul(), p.nama);
+    let id_arti = id.clone();
+    let kosong = {
+        let id = id.clone();
+        move || nilai.with(|m| m.get(&id).is_none_or(|v| v.trim().is_empty()))
+    };
+    let kontrol = if teks {
+        view! {
+            <input
+                type="text"
+                data-testid="ukuran-teks"
+                aria-label=aria
+                class=SEL
+                maxlength="100"
+                placeholder="Tulis isiannya"
+                prop:value={
+                    let id = id.clone();
+                    move || nilai.with(|m| m.get(&id).cloned().unwrap_or_default())
+                }
+                on:input={
+                    let id = id.clone();
+                    move |ev| {
+                        let v = event_target_value(&ev);
+                        nilai
+                            .update(|m| {
+                                m.insert(id.clone(), v);
+                            });
+                    }
+                }
+                on:change=move |_| simpan.run(())
+            />
+        }
+        .into_any()
+    } else {
+        view! {
+            <select
+                data-testid="ukuran-pilihan"
+                aria-label=aria
+                class=move || if kosong() { SEL_KOSONG } else { SEL }
+                prop:value={
+                    let id = id.clone();
+                    move || nilai.with(|m| m.get(&id).cloned().unwrap_or_default())
+                }
+                on:change={
+                    let id = id.clone();
+                    move |ev| {
+                        let v = event_target_value(&ev);
+                        nilai
+                            .update(|m| {
+                                if v.is_empty() {
+                                    m.remove(&id);
+                                } else {
+                                    m.insert(id.clone(), v);
+                                }
+                            });
+                        simpan.run(());
+                    }
+                }
+            >
+                <option value="">"Pilih"</option>
+                {opsi
+                    .into_iter()
+                    .map(|u| {
+                        let keterangan = arti.get(&u).cloned().unwrap_or_default();
+                        view! {
+                            <option value=u.clone() title=keterangan>
+                                {u.clone()}
+                            </option>
+                        }
+                    })
+                    .collect_view()}
+            </select>
+        }
+        .into_any()
+    };
+    let petunjuk_dipilih = daftar.petunjuk_pilihan(&grup);
+    view! {
+        <td class="px-3 py-2 align-top">
+            {kontrol}
+            {move || {
+                let dipilih = nilai.with(|m| m.get(&id_arti).cloned()).unwrap_or_default();
+                petunjuk_dipilih
+                    .get(&dipilih)
+                    .cloned()
+                    .map(|d| {
+                        let utuh = d.clone();
+                        view! {
+                            <p
+                                data-testid="ukuran-petunjuk-ukuran"
+                                class="mt-1 max-w-[12rem] truncate text-xs text-slate-400"
+                                title=utuh
+                            >
+                                {d}
+                            </p>
+                        }
+                    })
+            }}
+        </td>
+    }
+    .into_any()
+}
+
+/// Satu baris pegawai dengan isian langsung di selnya. Tiap perubahan menyimpan sendiri; tak ada
+/// kolom aksi.
+///
+/// Baris menyimpan keadaannya sendiri (`nilai`, `hijab`) dan TIDAK ikut dimuat ulang saat
+/// penyimpanan berhasil: memuat ulang seluruh daftar setelah tiap pilihan membuang fokus dan
+/// posisi gulir orang yang sedang mengisi ratusan baris. Yang dibaca dari jawaban server hanya
+/// "sudah diisi atau belum" untuk hitungan di kepala halaman.
+#[component]
+fn BarisPegawai(
     p: RosterPegawai,
     pakaian: Vec<PengajuanPakaianItem>,
+    daftar: DaftarUkuran,
     dapat_diubah: bool,
-    sedang_diisi: RwSignal<Option<RosterPegawai>>,
-) -> AnyView {
-    let untuk_dialog = p.clone();
+    kolom_hijab: bool,
+    aksi: AksiRoster,
+    terisi: RwSignal<HashMap<String, bool>>,
+) -> impl IntoView {
+    let perempuan = p.jenis_kelamin.eq_ignore_ascii_case("P");
+    let nilai = RwSignal::new(
+        p.ukuran
+            .iter()
+            .map(|u| (u.pakaian_id.clone(), u.ukuran.clone()))
+            .collect::<HashMap<String, String>>(),
+    );
+    let hijab = RwSignal::new(p.with_hijab);
+    let status = RwSignal::new(StatusSimpan::Diam);
+    let antrean = RwSignal::new(Antrean::default());
+    let konfirmasi_keluar = RwSignal::new(false);
+    let tertunda = aksi.tertunda;
+
+    let simpan = Callback::new({
+        let nip = p.nip.clone();
+        let jk = p.jenis_kelamin.clone();
+        let pengajuan_id = aksi.pengajuan_id.clone();
+        let satker_kode = aksi.satker_kode.clone();
+        let kolom = pakaian.clone();
+        move |_: ()| {
+            if !antrean.try_update(Antrean::minta).unwrap_or(false) {
+                return;
+            }
+            status.set(StatusSimpan::Menyimpan);
+            tertunda.update(|t| {
+                t.insert(nip.clone(), false);
+            });
+            let (nip, jk, pengajuan_id, satker_kode, kolom) = (
+                nip.clone(),
+                jk.clone(),
+                pengajuan_id.clone(),
+                satker_kode.clone(),
+                kolom.clone(),
+            );
+            spawn_local(async move {
+                // Sinyal bisa sudah dibuang bila orangnya meninggalkan halaman selagi menunggu
+                // jawaban: semua akses sesudah `await` memakai `try_*`.
+                loop {
+                    let (Some(n), Some(h)) = (nilai.try_get_untracked(), hijab.try_get_untracked())
+                    else {
+                        return;
+                    };
+                    let permintaan = bangun_permintaan(&n, h, &kolom, &jk);
+                    let hasil = simpan_ukuran_pegawai(
+                        pengajuan_id.clone(),
+                        satker_kode.clone(),
+                        nip.clone(),
+                        permintaan,
+                    )
+                    .await;
+                    match hasil {
+                        Ok(roster) => {
+                            if let Some(baris) = roster.pegawai.iter().find(|r| r.nip == nip) {
+                                let diisi = baris.sudah_diisi;
+                                let _ = terisi.try_update(|m| {
+                                    m.insert(nip.clone(), diisi);
+                                });
+                            }
+                            if antrean.try_update(Antrean::selesai).unwrap_or(false) {
+                                continue;
+                            }
+                            let _ = status.try_set(StatusSimpan::Tersimpan);
+                            let _ = tertunda.try_update(|t| {
+                                t.remove(&nip);
+                            });
+                            return;
+                        }
+                        Err(e) => {
+                            let _ = antrean.try_update(Antrean::gagal);
+                            let _ = status.try_set(StatusSimpan::Gagal(e.user_message()));
+                            let _ = tertunda.try_update(|t| {
+                                t.insert(nip.clone(), true);
+                            });
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    let keluarkan = Callback::new({
+        let nip = p.nip.clone();
+        let aksi = aksi.clone();
+        move |_: ()| {
+            if !konfirmasi_keluar.get_untracked() {
+                konfirmasi_keluar.set(true);
+                return;
+            }
+            konfirmasi_keluar.set(false);
+            aksi.sibuk.set(true);
+            aksi.pesan.set(None);
+            let (pid, kode, nip, aksi) = (
+                aksi.pengajuan_id.clone(),
+                aksi.satker_kode.clone(),
+                nip.clone(),
+                aksi.clone(),
+            );
+            spawn_local(async move {
+                match keluarkan_pegawai_dari_pengajuan(pid, kode, nip).await {
+                    Ok(_) => aksi.refresh.update(|v| *v += 1),
+                    Err(e) => aksi.pesan.set(Some(e.user_message())),
+                }
+                aksi.sibuk.set(false);
+            });
+        }
+    });
+
+    // Ukuran profil yang bisa mengisi kolom kosong baris ini, dalam SATU klik.
+    let pakai_usulan = Callback::new({
+        let (p, kolom, daftar) = (p.clone(), pakaian.clone(), daftar.clone());
+        move |_: ()| {
+            let usulan =
+                nilai.with_untracked(|m| usulan_untuk_kolom_kosong(&p, &kolom, &daftar, m));
+            if usulan.is_empty() {
+                return;
+            }
+            nilai.update(|m| {
+                for (id, ukuran) in usulan {
+                    m.insert(id, ukuran);
+                }
+            });
+            simpan.run(());
+        }
+    });
+    let ada_usulan = {
+        let (p, kolom, daftar) = (p.clone(), pakaian.clone(), daftar.clone());
+        Memo::new(move |_| {
+            dapat_diubah
+                && nilai.with(|m| !usulan_untuk_kolom_kosong(&p, &kolom, &daftar, m).is_empty())
+        })
+    };
+
+    let sel_ukuran = pakaian
+        .iter()
+        .map(|item| {
+            if !item.berlaku_untuk(&p.jenis_kelamin) {
+                sel_tak_berlaku()
+            } else if dapat_diubah {
+                sel_isian(item, &p, &daftar, nilai, simpan)
+            } else {
+                sel_dibaca(p.ukuran_untuk(&item.id).map(str::to_string))
+            }
+        })
+        .collect_view();
+
+    let sudah = {
+        let nip = p.nip.clone();
+        move || terisi.with(|m| m.get(&nip).copied().unwrap_or(false))
+    };
+    let menunggu = Memo::new(move |_| tertunda.with(|t| !t.is_empty()));
+    let aria_hijab = format!("Berhijab — {}", p.nama);
+    let aria_keluarkan = format!("Keluarkan {} dari pengajuan", p.nama);
+    // Di layar sempit kolom jabatan disembunyikan (lebarnya dibutuhkan kolom isian); isinya pindah
+    // ke bawah NIP.
+    let jabatan_pangkat = [p.jabatan.clone(), p.pangkat.clone()]
+        .into_iter()
+        .flatten()
+        .filter(|x| !x.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+
     view! {
-        <tr class="transition hover:bg-white/[0.02]">
-            <td class="px-4 py-3">
-                <p class="flex items-center gap-2 text-sm font-medium text-slate-100">
-                    {p
-                        .sudah_diisi
+        <tr
+            class="transition-colors hover:bg-white/[0.02]"
+            data-testid="pengisian-baris"
+            data-nip=p.nip.clone()
+        >
+            <td class="px-3 py-2 align-top max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-surface-panel">
+                <div class="max-w-[14rem] max-md:max-w-[9rem]">
+                    <div class="flex items-start justify-between gap-2">
+                        <p class="flex items-center gap-2 text-sm font-medium text-slate-100">
+                            {move || {
+                                sudah()
+                                    .then(|| {
+                                        view! {
+                                            <span class="text-success-400" title="Sudah diisi">
+                                                <AppIcon icon=CHECK_CIRCLE size=14 />
+                                            </span>
+                                        }
+                                    })
+                            }} {p.nama.clone()}
+                        </p>
+                        {dapat_diubah
+                            .then(|| {
+                                view! {
+                                    <Show when=move || !konfirmasi_keluar.get()>
+                                        <button
+                                            type="button"
+                                            data-testid="keluarkan-pegawai"
+                                            aria-label=aria_keluarkan.clone()
+                                            class="focus-ring shrink-0 rounded-md p-1 text-slate-500 transition-colors hover:text-danger-300 disabled:opacity-50"
+                                            title=move || {
+                                                if menunggu.get() {
+                                                    "Tunggu sampai semua perubahan tersimpan"
+                                                } else {
+                                                    "Keluarkan dari pengajuan: untuk pegawai yang tidak memerlukan pakaian dinas"
+                                                }
+                                            }
+                                            prop:disabled=move || menunggu.get()
+                                            on:click=move |_| keluarkan.run(())
+                                        >
+                                            <AppIcon icon=USER_MINUS size=16 />
+                                        </button>
+                                    </Show>
+                                }
+                            })}
+                    </div>
+                    <p class="mt-1 text-xs tabular-nums text-slate-500">{p.nip.clone()}</p>
+                    {dapat_diubah
                         .then(|| {
                             view! {
-                                <span class="text-success-400" title="Sudah diisi">
-                                    <AppIcon icon=CHECK_CIRCLE size=14 />
-                                </span>
+                                <p
+                                    class="mt-1 flex min-h-[1rem] flex-wrap items-baseline gap-x-3 gap-y-1 text-xs"
+                                    aria-live="polite"
+                                >
+                                    {move || match status.get() {
+                                        StatusSimpan::Diam => ().into_any(),
+                                        StatusSimpan::Menyimpan => {
+                                            view! {
+                                                <span
+                                                    class="text-slate-400"
+                                                    data-testid="status-baris"
+                                                >
+                                                    "Menyimpan…"
+                                                </span>
+                                            }
+                                                .into_any()
+                                        }
+                                        StatusSimpan::Tersimpan => {
+                                            view! {
+                                                <span
+                                                    class="text-success-400"
+                                                    data-testid="status-baris"
+                                                    data-status="tersimpan"
+                                                >
+                                                    "Tersimpan"
+                                                </span>
+                                            }
+                                                .into_any()
+                                        }
+                                        StatusSimpan::Gagal(alasan) => {
+                                            view! {
+                                                <span
+                                                    class="text-danger-300"
+                                                    data-testid="status-baris"
+                                                    data-status="gagal"
+                                                >
+                                                    {alasan} " "
+                                                    <button
+                                                        type="button"
+                                                        data-testid="coba-lagi"
+                                                        class="focus-ring rounded-sm underline"
+                                                        on:click=move |_| simpan.run(())
+                                                    >
+                                                        "Coba lagi"
+                                                    </button>
+                                                </span>
+                                            }
+                                                .into_any()
+                                        }
+                                    }}
+                                    <Show when=move || ada_usulan.get()>
+                                        <button
+                                            type="button"
+                                            data-testid="pakai-usulan"
+                                            class="focus-ring rounded-sm text-slate-300 underline decoration-dotted hover:text-slate-100"
+                                            title="Isi kolom yang masih kosong dengan ukuran yang sudah tercatat di profil pegawai ini"
+                                            on:click=move |_| pakai_usulan.run(())
+                                        >
+                                            "Pakai ukuran tercatat"
+                                        </button>
+                                    </Show>
+                                </p>
                             }
-                        })} {p.nama.clone()}
-                </p>
-                <p class="text-xs text-slate-500">{p.nip.clone()}</p>
+                        })}
+                    {(!jabatan_pangkat.is_empty())
+                        .then(|| {
+                            view! {
+                                <p class="mt-1 text-xs text-slate-500 md:hidden">{jabatan_pangkat}</p>
+                            }
+                        })}
+                    <Show when=move || konfirmasi_keluar.get()>
+                        <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                            <span class="text-danger-300">"Keluarkan pegawai ini?"</span>
+                            <button
+                                type="button"
+                                data-testid="keluarkan-yakin"
+                                class="focus-ring rounded-sm font-medium text-danger-300 underline"
+                                on:click=move |_| keluarkan.run(())
+                            >
+                                "Ya, keluarkan"
+                            </button>
+                            <button
+                                type="button"
+                                class="focus-ring rounded-sm text-slate-400 underline"
+                                on:click=move |_| konfirmasi_keluar.set(false)
+                            >
+                                "Batal"
+                            </button>
+                        </p>
+                    </Show>
+                </div>
             </td>
-            <td class="px-4 py-3">
+            <td class="hidden px-3 py-2 align-top md:table-cell">
                 <p class="text-sm text-slate-300">
                     {p.jabatan.clone().unwrap_or_else(|| "-".to_string())}
                 </p>
@@ -732,429 +1370,33 @@ fn baris(
                     {p.pangkat.clone().unwrap_or_else(|| "-".to_string())}
                 </p>
             </td>
-            {pakaian
-                .iter()
-                .map(|item| {
-                    let berlaku = item.berlaku_untuk(&p.jenis_kelamin);
-                    let nilai = p.ukuran_untuk(&item.id).map(|s| s.to_string());
-                    // Kolom yang tidak berlaku bagi gender pegawai ini ditandai
-                    // jelas, bukan dibiarkan kosong seperti ukuran yang belum
-                    // diisi — dua keadaan yang berbeda.
+            {sel_ukuran}
+            {kolom_hijab
+                .then(|| {
                     view! {
-                        <td class="px-4 py-3 text-sm">
-                            {if !berlaku {
+                        <td class="px-3 py-2 align-top">
+                            {if perempuan {
                                 view! {
-                                    <span
-                                        class="text-xs text-slate-600"
-                                        title="Tidak berlaku untuk pegawai ini"
-                                    >
-                                        "—"
-                                    </span>
+                                    <input
+                                        type="checkbox"
+                                        data-testid="ukuran-hijab"
+                                        aria-label=aria_hijab
+                                        class="focus-ring h-4 w-4"
+                                        prop:checked=move || hijab.get()
+                                        on:change=move |ev| {
+                                            hijab.set(event_target_checked(&ev));
+                                            simpan.run(());
+                                        }
+                                    />
                                 }
                                     .into_any()
                             } else {
-                                match nilai {
-                                    Some(v) => {
-                                        // Isian teks (nama dada) bisa sampai 100 karakter:
-                                        // dipotong di sel, utuhnya ada di tooltip.
-                                        let utuh = v.clone();
-                                        view! {
-                                            <span
-                                                class="block max-w-[14rem] truncate text-slate-100"
-                                                title=utuh
-                                            >
-                                                {v}
-                                            </span>
-                                        }
-                                            .into_any()
-                                    }
-                                    None => {
-                                        view! {
-                                            <span class="text-xs text-slate-500 italic">
-                                                "belum diisi"
-                                            </span>
-                                        }
-                                            .into_any()
-                                    }
-                                }
+                                view! { <span class="text-xs text-slate-600">"—"</span> }.into_any()
                             }}
                         </td>
                     }
-                })
-                .collect_view()}
-            <td class="px-4 py-3 text-right">
-                <button
-                    type="button"
-                    aria-label=format!("Isi ukuran {}", p.nama)
-                    class="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-40"
-                    prop:disabled=!dapat_diubah
-                    on:click=move |_| sedang_diisi.set(Some(untuk_dialog.clone()))
-                >
-                    <AppIcon icon=PENCIL_SIMPLE size=14 />
-                    {if p.sudah_diisi { "Ubah Ukuran" } else { "Isi Ukuran" }}
-                </button>
-            </td>
-        </tr>
-    }
-    .into_any()
-}
-
-/// Satu kolom isian ukuran di dialog: gambar dan judul pakaiannya, cara mengukur (petunjuk grup),
-/// kotak isian (teks bebas atau pilihan), dan arti ukuran yang sedang dipilih.
-///
-/// * grup bertipe TEKS (mis. nama dada) berisi isian bebas, tanpa daftar;
-/// * daftar ukuran dan petunjuknya datang dari master `ms_ukuran` dan referensi, jadi tidak ada
-///   panduan yang ditulis mati untuk ikut basi;
-/// * cara mengukur (grup) dan arti tiap pilihan (ukuran) hanya petunjuk: nilai yang dikirim tetap
-///   labelnya, dan arti ukuran terpilih dipasang di bawah kotaknya karena menu pilihan bawaan
-///   browser tak menampilkan petunjuk.
-///
-/// Fungsi tersendiri, bukan isi `.map(|item| …)` di dalam `view!`: komentar `//` tak boleh berada
-/// di dalam atau tepat sesudah blok kode di dalam `view!` (lihat `antarmuka/AGENTS.md`).
-fn kolom_ukuran(
-    item: PengajuanPakaianItem,
-    grup: &DaftarUkuran,
-    pilihan: RwSignal<HashMap<String, String>>,
-) -> AnyView {
-    let id_select = format!("ukuran-{}", item.id);
-    let pakaian_id = item.id.clone();
-    let teks = grup.is_teks(&item.spesifikasi_ukuran_group);
-    let opsi = grup.opsi(&item.spesifikasi_ukuran_group);
-    let judul = item.judul();
-    let petunjuk_grup = grup
-        .petunjuk_grup(&item.spesifikasi_ukuran_group)
-        .map(str::to_string);
-    let petunjuk_pilihan = grup.petunjuk_pilihan(&item.spesifikasi_ukuran_group);
-    let petunjuk_pilihan_dipilih = petunjuk_pilihan.clone();
-    let pakaian_id_petunjuk = item.id.clone();
-    let id_gambar = item.spesifikasi_id.clone();
-    let versi_gambar = item.gambar_versi.clone();
-    let alt_gambar = format!("Gambar {judul}");
-    view! {
-        <div class="flex flex-col gap-1.5">
-            <div class="flex items-center gap-3">
-                <GambarReferensi
-                    pemilik=PemilikGambar::Spesifikasi
-                    id=id_gambar
-                    versi=versi_gambar
-                    alt=alt_gambar
-                    ukuran="h-16 w-16"
-                />
-                <label
-                    class="text-xs font-semibold uppercase tracking-wide text-slate-300"
-                    for=id_select.clone()
-                >
-                    {judul}
-                </label>
-            </div>
-            {petunjuk_grup
-                .map(|d| {
-                    view! {
-                        <p
-                            data-testid="ukuran-petunjuk-grup"
-                            class="text-xs text-slate-400"
-                        >
-                            {d}
-                        </p>
-                    }
                 })}
-            {if teks {
-                view! {
-                    <input
-                        id=id_select
-                        type="text"
-                        data-testid="ukuran-teks"
-                        class=FIELD
-                        maxlength="100"
-                        placeholder="Tulis isiannya"
-                        prop:value={
-                            let pakaian_id = pakaian_id.clone();
-                            move || {
-                                pilihan.get().get(&pakaian_id).cloned().unwrap_or_default()
-                            }
-                        }
-                        on:input={
-                            let pakaian_id = pakaian_id.clone();
-                            move |ev| {
-                                let v = event_target_value(&ev);
-                                pilihan
-                                    .update(|m| {
-                                        m.insert(pakaian_id.clone(), v);
-                                    });
-                            }
-                        }
-                    />
-                }
-                    .into_any()
-            } else {
-                view! {
-                    <select
-                        id=id_select
-                        class=FIELD
-                        prop:value={
-                            let pakaian_id = pakaian_id.clone();
-                            move || {
-                                pilihan.get().get(&pakaian_id).cloned().unwrap_or_default()
-                            }
-                        }
-                        on:change={
-                            let pakaian_id = pakaian_id.clone();
-                            move |ev| {
-                                let v = event_target_value(&ev);
-                                pilihan
-                                    .update(|m| {
-                                        m.insert(pakaian_id.clone(), v);
-                                    });
-                            }
-                        }
-                    >
-                        <option value="">"— Pilih Ukuran —"</option>
-                        {opsi
-                            .into_iter()
-                            .map(|u| {
-                                let arti = petunjuk_pilihan
-                                    .get(&u)
-                                    .cloned()
-                                    .unwrap_or_default();
-                                view! {
-                                    <option value=u.clone() title=arti>
-                                        {u.clone()}
-                                    </option>
-                                }
-                            })
-                            .collect_view()}
-                    </select>
-                }
-                    .into_any()
-            }}
-            {move || {
-                let dipilih = pilihan
-                    .get()
-                    .get(&pakaian_id_petunjuk)
-                    .cloned()
-                    .unwrap_or_default();
-                petunjuk_pilihan_dipilih
-                    .get(&dipilih)
-                    .cloned()
-                    .map(|d| {
-                        view! {
-                            <p
-                                data-testid="ukuran-petunjuk-ukuran"
-                                class="text-xs text-gold-300"
-                            >
-                                {d}
-                            </p>
-                        }
-                    })
-            }}
-        </div>
-    }
-    .into_any()
-}
-
-/// Jendela kecil pengisian ukuran satu pegawai.
-#[component]
-fn DialogUkuran(
-    pegawai: RosterPegawai,
-    pakaian: Vec<PengajuanPakaianItem>,
-    grup: DaftarUkuran,
-    /// `pengajuan_pakaian_dinas_satker.id` — dipakai hanya untuk pembeda DOM.
-    pengajuan_id: String,
-    /// `pengajuan_pakaian_dinas.id` pada URL.
-    kode_pengajuan: String,
-    satker_code: String,
-    tutup: Callback<()>,
-    tersimpan: Callback<()>,
-) -> impl IntoView {
-    let _ = pengajuan_id;
-    let nip = StoredValue::new(pegawai.nip.clone());
-    let kode_pengajuan = StoredValue::new(kode_pengajuan);
-    let satker_code = StoredValue::new(satker_code);
-
-    // Kolom yang berlaku bagi pegawai ini saja — operator tidak diminta mengisi
-    // ukuran yang memang tidak berlaku baginya.
-    let berlaku: Vec<PengajuanPakaianItem> = pakaian
-        .into_iter()
-        .filter(|item| item.berlaku_untuk(&pegawai.jenis_kelamin))
-        .collect();
-
-    // The employee's own recorded size is the starting point where this pengajuan
-    // has none yet, so the operator checks instead of retyping what the system
-    // already holds. Only a size the column actually offers is taken (a profile
-    // value the master no longer lists is left for the operator to choose).
-    let mut terisi_otomatis = 0usize;
-    let awal: HashMap<String, String> = berlaku
-        .iter()
-        .map(|item| {
-            let tersimpan = pegawai.ukuran_untuk(&item.id).map(str::to_string);
-            let saran = pegawai
-                .saran_untuk(&item.id)
-                .filter(|s| {
-                    grup.is_teks(&item.spesifikasi_ukuran_group)
-                        || grup
-                            .opsi(&item.spesifikasi_ukuran_group)
-                            .iter()
-                            .any(|o| o == s)
-                })
-                .map(str::to_string);
-            let (nilai, otomatis) = match (tersimpan, saran) {
-                (Some(t), _) => (t, false),
-                (None, Some(s)) => (s, true),
-                (None, None) => (String::new(), false),
-            };
-            if otomatis {
-                terisi_otomatis += 1;
-            }
-            (item.id.clone(), nilai)
-        })
-        .collect();
-    let pilihan = RwSignal::new(awal);
-    let hijab = RwSignal::new(pegawai.with_hijab);
-    let sibuk = RwSignal::new(false);
-    let error = RwSignal::new(Option::<String>::None);
-
-    let simpan = move |_| {
-        sibuk.set(true);
-        error.set(None);
-        let request = SimpanUkuranPegawaiRequest {
-            with_hijab: hijab.get(),
-            ukuran: pilihan
-                .get()
-                .into_iter()
-                .filter(|(_, v)| !v.trim().is_empty())
-                .map(|(pakaian_id, ukuran)| UkuranPegawaiItem { pakaian_id, ukuran })
-                .collect(),
-        };
-        spawn_local(async move {
-            match simpan_ukuran_pegawai(
-                kode_pengajuan.get_value(),
-                satker_code.get_value(),
-                nip.get_value(),
-                request,
-            )
-            .await
-            {
-                Ok(_) => tersimpan.run(()),
-                Err(e) => error.set(Some(e.user_message())),
-            }
-            sibuk.set(false);
-        });
-    };
-
-    let keluarkan = move |_| {
-        sibuk.set(true);
-        error.set(None);
-        spawn_local(async move {
-            match keluarkan_pegawai_dari_pengajuan(
-                kode_pengajuan.get_value(),
-                satker_code.get_value(),
-                nip.get_value(),
-            )
-            .await
-            {
-                Ok(_) => tersimpan.run(()),
-                Err(e) => error.set(Some(e.user_message())),
-            }
-            sibuk.set(false);
-        });
-    };
-
-    let nama = pegawai.nama.clone();
-    let nip_tampil = pegawai.nip.clone();
-    let jabatan = pegawai.jabatan.clone().unwrap_or_else(|| "-".to_string());
-    let pangkat = pegawai.pangkat.clone().unwrap_or_else(|| "-".to_string());
-    let perempuan = pegawai.jenis_kelamin.eq_ignore_ascii_case("P");
-    view! {
-        <div
-            data-testid="dialog-ukuran"
-            class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-            role="dialog"
-            aria-modal="true"
-        >
-            <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-surface-panel p-6 shadow-xl">
-                <div class="flex items-start justify-between gap-4">
-                    <div>
-                        <h3 class="text-lg font-semibold text-slate-100">{nama}</h3>
-                        <p data-testid="dialog-nip" class="text-xs text-slate-500">
-                            {nip_tampil}
-                        </p>
-                        <p class="mt-1 text-sm text-slate-400">{jabatan} " · " {pangkat}</p>
-                    </div>
-                    <button
-                        type="button"
-                        aria-label="Tutup"
-                        class="text-slate-400 transition hover:text-slate-200"
-                        on:click=move |_| tutup.run(())
-                    >
-                        <AppIcon icon=X />
-                    </button>
-                </div>
-
-                <Show when=move || { terisi_otomatis > 0 }>
-                    <p
-                        data-testid="ukuran-diisi-otomatis"
-                        class="mt-4 rounded-lg border border-info-500/20 bg-info-500/10 px-3 py-2 text-xs text-info-300"
-                    >
-                        "Ukuran terisi dari yang sudah tercatat untuk pegawai ini. Periksa, ubah bila perlu, lalu simpan."
-                    </p>
-                </Show>
-
-                <div class="mt-5 flex flex-col gap-4">
-                    {berlaku
-                        .into_iter()
-                        .map(|item| kolom_ukuran(item, &grup, pilihan))
-                        .collect_view()}
-                    <Show when=move || perempuan>
-                        <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
-                            <input
-                                type="checkbox"
-                                class="h-4 w-4"
-                                prop:checked=move || hijab.get()
-                                on:change=move |ev| hijab.set(event_target_checked(&ev))
-                            />
-                            "Pakaian muslimah (berhijab)"
-                        </label>
-                    </Show>
-                </div>
-
-                <Show when=move || error.get().is_some()>
-                    <p class="mt-4 rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-2 text-sm text-danger-300">
-                        {move || error.get()}
-                    </p>
-                </Show>
-
-                <div class="mt-6 flex items-center justify-between gap-3 border-t border-white/[0.06] pt-4">
-                    <button
-                        type="button"
-                        data-testid="keluarkan-pegawai"
-                        class="rounded-lg border border-danger-500/30 px-4 py-2 text-sm text-danger-300 transition hover:bg-danger-500/10 disabled:opacity-50"
-                        prop:disabled=move || sibuk.get()
-                        on:click=keluarkan
-                        title="Untuk pegawai yang tidak memerlukan pakaian dinas"
-                    >
-                        "Keluarkan dari Pengajuan"
-                    </button>
-                    <div class="ml-auto flex gap-3">
-                        <button
-                            type="button"
-                            class="rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-white/[0.08]"
-                            on:click=move |_| tutup.run(())
-                        >
-                            "Batal"
-                        </button>
-                        <button
-                            type="button"
-                            data-testid="simpan-ukuran"
-                            class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2 text-sm font-bold text-navy-950 transition hover:opacity-90 disabled:opacity-50"
-                            prop:disabled=move || sibuk.get()
-                            on:click=simpan
-                        >
-                            {move || if sibuk.get() { "Menyimpan…" } else { "Simpan" }}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
+        </tr>
     }
 }
 
@@ -1217,5 +1459,222 @@ mod boleh_mengisi_tests {
             "SKR001"
         ));
         assert!(!boleh_mengisi(None, "SKR001"));
+    }
+}
+
+#[cfg(test)]
+mod isian_langsung_tests {
+    use std::collections::HashMap;
+
+    use super::{
+        Antrean, DaftarUkuran, bangun_permintaan, pilihan_kolom, usulan_untuk_kolom_kosong,
+    };
+    use crate::api::pakaian_dinas::{PengajuanPakaianItem, RosterPegawai, UkuranPegawaiItem};
+
+    fn item(id: &str, grup: &str, gender: Option<&str>) -> PengajuanPakaianItem {
+        PengajuanPakaianItem {
+            id: id.to_string(),
+            jenis_pakaian_nama: "PDH".to_string(),
+            spesifikasi_id: format!("spek-{id}"),
+            spesifikasi_nama: format!("Kolom {id}"),
+            spesifikasi_ukuran_group: grup.to_string(),
+            subspesifikasi_id: None,
+            subspesifikasi_nama: None,
+            subspesifikasi_gender: gender.map(str::to_string),
+            gambar_versi: None,
+        }
+    }
+
+    fn peta(pasangan: &[(&str, &str)]) -> HashMap<String, String> {
+        pasangan
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    fn pegawai(jk: &str, saran: &[(&str, &str)]) -> RosterPegawai {
+        RosterPegawai {
+            nip: "1".to_string(),
+            nama: "Pegawai".to_string(),
+            jabatan: None,
+            pangkat: None,
+            gol_kd: None,
+            eselon: None,
+            jenis_kelamin: jk.to_string(),
+            jenis: None,
+            foto: None,
+            with_hijab: false,
+            sudah_diisi: false,
+            dikeluarkan: false,
+            ukuran: Vec::new(),
+            saran: saran
+                .iter()
+                .map(|(id, u)| UkuranPegawaiItem {
+                    pakaian_id: id.to_string(),
+                    ukuran: u.to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    fn daftar() -> DaftarUkuran {
+        DaftarUkuran {
+            per_grup: HashMap::from([
+                ("BAJU".to_string(), vec!["M".to_string(), "L".to_string()]),
+                (
+                    "CELANA".to_string(),
+                    vec!["30".to_string(), "32".to_string()],
+                ),
+            ]),
+            teks: ["NAMA".to_string()].into_iter().collect(),
+            ..DaftarUkuran::default()
+        }
+    }
+
+    #[test]
+    fn only_filled_columns_are_sent_and_blank_ones_are_dropped() {
+        let kolom = [
+            item("a", "BAJU", None),
+            item("b", "BAJU", None),
+            item("c", "BAJU", None),
+        ];
+        let r = bangun_permintaan(
+            &peta(&[("a", "L"), ("b", "  "), ("c", " XL ")]),
+            false,
+            &kolom,
+            "L",
+        );
+        let kirim: Vec<_> = r
+            .ukuran
+            .iter()
+            .map(|u| (u.pakaian_id.as_str(), u.ukuran.as_str()))
+            .collect();
+        assert_eq!(
+            kirim,
+            [("a", "L"), ("c", "XL")],
+            "kosong tak dikirim; spasi dipangkas"
+        );
+    }
+
+    #[test]
+    fn a_column_that_does_not_apply_to_the_gender_is_never_sent() {
+        let kolom = [item("a", "BAJU", None), item("muslimah", "BAJU", Some("P"))];
+        let nilai = peta(&[("a", "M"), ("muslimah", "M")]);
+        let laki = bangun_permintaan(&nilai, false, &kolom, "L");
+        assert_eq!(
+            laki.ukuran.len(),
+            1,
+            "kolom khusus perempuan tak ikut untuk laki-laki"
+        );
+        let perempuan = bangun_permintaan(&nilai, false, &kolom, "P");
+        assert_eq!(perempuan.ukuran.len(), 2);
+    }
+
+    #[test]
+    fn the_hijab_choice_only_exists_for_women() {
+        let kolom = [item("a", "BAJU", None)];
+        let nilai = peta(&[("a", "M")]);
+        assert!(bangun_permintaan(&nilai, true, &kolom, "P").with_hijab);
+        assert!(!bangun_permintaan(&nilai, true, &kolom, "L").with_hijab);
+        assert!(!bangun_permintaan(&nilai, false, &kolom, "p").with_hijab);
+    }
+
+    #[test]
+    fn an_empty_row_is_a_valid_save_that_clears_everything() {
+        let r = bangun_permintaan(&HashMap::new(), false, &[item("a", "BAJU", None)], "L");
+        assert!(r.ukuran.is_empty());
+    }
+
+    #[test]
+    fn a_change_made_while_a_save_runs_is_sent_once_afterwards_with_the_newest_state() {
+        let mut a = Antrean::default();
+        assert!(a.minta(), "tak ada yang berjalan: mulai sekarang");
+        assert!(!a.minta(), "yang kedua menunggu");
+        assert!(!a.minta(), "yang ketiga menunggu bersama yang kedua");
+        assert!(
+            a.selesai(),
+            "satu pengiriman ulang menutup semua yang menunggu"
+        );
+        assert!(!a.selesai(), "tak ada lagi yang menunggu: selesai");
+        assert!(a.minta(), "dan baris bisa disimpan lagi");
+    }
+
+    #[test]
+    fn a_save_with_nothing_waiting_ends_the_queue() {
+        let mut a = Antrean::default();
+        assert!(a.minta());
+        assert!(!a.selesai());
+        assert_eq!(a, Antrean::default());
+    }
+
+    #[test]
+    fn a_failed_save_stops_the_queue_and_the_next_edit_starts_a_new_one() {
+        let mut a = Antrean::default();
+        assert!(a.minta());
+        assert!(!a.minta(), "perubahan kedua menunggu");
+        a.gagal();
+        assert_eq!(
+            a,
+            Antrean::default(),
+            "gagal membersihkan antrean, tak ada yang tertinggal"
+        );
+        assert!(
+            a.minta(),
+            "suntingan berikutnya (atau Coba lagi) memulai permintaan baru"
+        );
+    }
+
+    #[test]
+    fn the_profile_fills_only_empty_columns_that_apply_and_that_the_column_offers() {
+        let kolom = [
+            item("baju", "BAJU", None),
+            item("celana", "CELANA", None),
+            item("muslimah", "BAJU", Some("P")),
+            item("nama", "NAMA", None),
+        ];
+        let p = pegawai(
+            "L",
+            &[
+                ("baju", "L"),
+                ("celana", "99"),
+                ("muslimah", "M"),
+                ("nama", "BUDI"),
+            ],
+        );
+        let usulan = usulan_untuk_kolom_kosong(&p, &kolom, &daftar(), &HashMap::new());
+        assert_eq!(
+            usulan,
+            [
+                ("baju".to_string(), "L".to_string()),
+                ("nama".to_string(), "BUDI".to_string()),
+            ],
+            "celana: 99 tak ditawarkan kolom itu; muslimah: tak berlaku bagi laki-laki; nama: teks bebas",
+        );
+    }
+
+    #[test]
+    fn a_column_the_operator_already_filled_is_not_overwritten_by_the_profile() {
+        let kolom = [item("baju", "BAJU", None), item("celana", "CELANA", None)];
+        let p = pegawai("L", &[("baju", "L"), ("celana", "32")]);
+        let sekarang = peta(&[("baju", "M")]);
+        let usulan = usulan_untuk_kolom_kosong(&p, &kolom, &daftar(), &sekarang);
+        assert_eq!(usulan, [("celana".to_string(), "32".to_string())]);
+        let penuh = peta(&[("baju", "M"), ("celana", "30")]);
+        assert!(usulan_untuk_kolom_kosong(&p, &kolom, &daftar(), &penuh).is_empty());
+        let spasi = peta(&[("baju", "  ")]);
+        assert_eq!(
+            usulan_untuk_kolom_kosong(&p, &kolom, &daftar(), &spasi).len(),
+            2,
+            "isian berisi spasi dianggap kosong"
+        );
+    }
+
+    #[test]
+    fn a_stored_size_the_master_no_longer_lists_is_still_offered() {
+        let ada = vec!["M".to_string(), "L".to_string()];
+        assert_eq!(pilihan_kolom(ada.clone(), Some("XXL")), ["XXL", "M", "L"]);
+        assert_eq!(pilihan_kolom(ada.clone(), Some("L")), ada, "tak digandakan");
+        assert_eq!(pilihan_kolom(ada.clone(), None), ada);
+        assert_eq!(pilihan_kolom(ada.clone(), Some("  ")), ada);
     }
 }
