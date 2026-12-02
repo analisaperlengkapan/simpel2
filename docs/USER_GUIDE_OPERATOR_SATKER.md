@@ -130,6 +130,16 @@ Jika pengajuan dikembalikan untuk revisi:
      yang tercetak di header ekspor PDF/Excel. Pegawai yang pindah masuk atau keluar
      *setelah* tanggal itu tidak mengubah daftar periode tersebut — supaya semua
      pihak melihat daftar orang yang sama sepanjang periode berjalan.
+   - Untuk mencari seseorang, ketik di kotak **"Cari nama, NIP, atau jabatan"**
+     di atas tabel. Daftar langsung menyaring, tanpa tombol. Semua kata yang
+     diketik harus ada (mis. `budi santoso` menemukan "Santoso Budi"), huruf
+     besar atau kecil sama saja, dan NIP boleh diketik sebagian atau berspasi.
+     Di sebelah kotak tertulis berapa yang cocok. Tekan **Esc** atau
+     **"Hapus pencarian"** untuk kembali ke seluruh daftar. Pegawai yang sudah
+     dikeluarkan ikut dicari supaya mudah dimasukkan kembali. Menyaring hanya
+     menyembunyikan baris: ukuran yang sedang disimpan atau gagal disimpan di
+     baris yang tersembunyi tidak hilang, dan hitungan "x dari y sudah diisi"
+     tetap menghitung seluruh pegawai. Kolom ukuran tidak ikut dicari.
    - Pilih ukuran **langsung di kolom pada baris pegawai**; tidak ada tombol
      aksi per baris. Kolom yang tampil mengikuti pakaian yang diminta pada
      periode itu, bukan tiga isian tetap: misalnya baju, celana, sepatu, kaos,

@@ -1612,6 +1612,87 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     await expect(page.getByText("Masih ada perubahan yang belum tersimpan")).toBeVisible();
     expect(diajukan, "the submission was not sent").toEqual([]);
   });
+
+  // ── Pencarian ──────────────────────────────────────────────────────────────
+  // Satker besar berisi ratusan orang. Kotak pencarian (komponen bersama lib_ui `TableSearch`) menyaring
+  // di browser, karena seluruh roster sudah dimuat; barisnya DISEMBUNYIKAN, tidak dibuat ulang.
+  test("the search box finds an employee by name, NIP or job title, and by several words", async ({
+    page,
+    request,
+  }) => {
+    const { baris } = await buka(page, request);
+    const kotak = page.getByTestId("pengisian-cari");
+    await expect(kotak).toBeVisible();
+    await expect(page.getByTestId("pengisian-cari-hasil"), "no count while nothing is searched").toHaveCount(0);
+    // name (any case), part of the NIP, the whole NIP, job title, and words from different columns
+    for (const kueri of ["jakpus", "JAKPUS", "00000001", "200000000000000001", "operator satker", "jakpus penata muda"]) {
+      await kotak.fill(kueri);
+      await expect(baris, `"${kueri}" finds the employee`).toBeVisible();
+      await expect(page.getByTestId("pengisian-cari-hasil")).toHaveText("1 cocok");
+    }
+
+    // Every word has to be there: one that is missing drops the row.
+    await kotak.fill("jakpus zzzz");
+    await expect(baris).toBeHidden();
+    await expect(page.getByTestId("pengisian-cari-hasil")).toHaveText("0 cocok");
+    await expect(page.getByTestId("pengisian-cari-kosong")).toContainText("jakpus zzzz");
+    await expect(page.getByTestId("pengisian-tabel"), "the empty table is hidden with its rows").toBeHidden();
+
+    await page.getByRole("button", { name: "Hapus pencarian" }).click();
+    await expect(kotak).toHaveValue("");
+    await expect(baris).toBeVisible();
+    await kotak.fill("jakpus");
+    await kotak.press("Escape");
+    await expect(kotak, "Esc clears the box").toHaveValue("");
+  });
+
+  test("searching hides a row without rebuilding it: a save in flight and its status survive", async ({
+    page,
+    request,
+  }) => {
+    const { baris, pilihan, opsi, tersimpan } = await buka(page, request);
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, async (route) => {
+      if (route.request().method() === "PUT") await new Promise((r) => setTimeout(r, 1200));
+      await route.continue();
+    });
+    const kotak = page.getByTestId("pengisian-cari");
+    await pilihan.selectOption(opsi[0]);
+    await kotak.fill("zzzz");
+    await expect(baris).toBeHidden();
+    await expect
+      .poll(async () => (await tersimpan()).ukuran.map((u) => u.ukuran), {
+        timeout: 15000,
+        message: "the save finished although its row was hidden by the search",
+      })
+      .toEqual([opsi[0]]);
+
+    await kotak.fill("");
+    await expect(pilihan, "the same row, still holding the choice").toHaveValue(opsi[0]);
+    // A rebuilt row would start from "no status": this one still says what happened to its save.
+    await expect(baris.getByTestId("status-baris")).toHaveText("Tersimpan");
+  });
+
+  test("an excluded employee is found by the search too, so they can be put back", async ({ page, request }) => {
+    const { baris } = await buka(page, request);
+    await baris.getByTestId("keluarkan-pegawai").click();
+    await baris.getByTestId("keluarkan-yakin").click();
+    await expect(barisPegawai(page, NIP_OPERATOR_A)).toHaveCount(0, { timeout: 15000 });
+    const dikeluarkan = page.getByTestId("pengisian-dikeluarkan");
+    await expect(dikeluarkan).toBeVisible();
+
+    const kotak = page.getByTestId("pengisian-cari");
+    await kotak.fill("jakpus");
+    await expect(dikeluarkan.getByTestId("masukkan-kembali")).toBeVisible();
+    await expect(page.getByTestId("pengisian-cari-hasil")).toHaveText("1 cocok");
+    await kotak.fill("zzzz");
+    await expect(dikeluarkan, "nothing matches: the excluded list steps aside too").toBeHidden();
+    await expect(page.getByTestId("pengisian-cari-kosong")).toBeVisible();
+
+    await kotak.fill("jakpus");
+    await dikeluarkan.getByTestId("masukkan-kembali").click();
+    await expect(barisPegawai(page, NIP_OPERATOR_A)).toHaveCount(1, { timeout: 15000 });
+    await expect(kotak, "the query survives the list being reloaded").toHaveValue("jakpus");
+  });
 });
 
 // ── Failures that used to be silent ─────────────────────────────────────────

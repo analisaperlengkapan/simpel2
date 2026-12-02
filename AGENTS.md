@@ -128,5 +128,6 @@ flowchart TB
 2. **Auth-related?** → Gunakan Portal + `use_auth()` hook. Flow: MFE → REST → gRPC.
 3. **Needs secrets?** → Gunakan Secreton client di backend dengan **Kubernetes Auth Backend** (BUKAN `SECRETON_TOKEN` env). Pod project SA token → exchange ke Secreton token → fetch dari `kv/<service>/...`.env` ke emptyDir saat pod start.
 4. **Reusable UI?** → Masukkan ke `lib/ui/`, lalu impor.
+   **Menambah atau menyentuh tabel/daftar?** → wajib kotak pencarian + tombol ekspor Excel, CSV, PDF di atasnya (`antarmuka/AGENTS.md` → "Tabel dan daftar: pencarian dan ekspor"; inventaris di `docs/FE_TABEL_INVENTARIS.md`).
    **Mengubah tampilan?** → Skill `unslop` (audit sebelum menulis, screenshot sebelum/sesudah, centang daftar periksanya sebelum menyatakan selesai).
 5. **New dependency?** → Tambahkan ke root `Cargo.toml` `[workspace.dependencies]` terlebih dahulu.

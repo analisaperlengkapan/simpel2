@@ -50,6 +50,7 @@ use crate::features::pakaian_dinas::api::{
 };
 use crate::features::pakaian_dinas::excel_ukuran::ExcelPengisian;
 use crate::features::pakaian_dinas::gambar_referensi::{GambarReferensi, PemilikGambar};
+use lib_ui::components::data_table::{SearchBox, SearchEmpty, TableSearch, search_haystack};
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::use_toast::use_toast;
 use lib_ui::utils::formatters::{format_iso_local, format_iso_wib};
@@ -304,6 +305,9 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
     let pesan = RwSignal::new(Option::<String>::None);
     let gerbang = Gerbang::baru();
     let sibuk = gerbang.sibuk;
+    // Di tingkat halaman, bukan di daftar: daftar dimuat ulang (impor, keluarkan, masukkan kembali) dan
+    // kueri yang sedang diketik tak boleh ikut hilang.
+    let pencarian = TableSearch::new();
     peringatkan_saat_tutup(gerbang.tertunda);
     // Hasil unggah Excel terakhir. Di tingkat halaman, bukan di panelnya: unggahan yang berhasil
     // memuat ulang daftar, dan hasil yang tinggal di dalam daftar ikut terhapus bersamanya.
@@ -367,6 +371,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                         daftar_ukuran,
                         pesan,
                         gerbang,
+                        pencarian,
                         refresh,
                         konfirmasi,
                         hasil_impor,
@@ -502,6 +507,7 @@ fn halaman(
     daftar_ukuran: DaftarUkuran,
     pesan: RwSignal<Option<String>>,
     gerbang: Gerbang,
+    pencarian: TableSearch,
     refresh: RwSignal<i32>,
     konfirmasi: RwSignal<Option<AjukanPending>>,
     hasil_impor: RwSignal<Option<HasilImporUkuran>>,
@@ -704,6 +710,7 @@ fn halaman(
                             refresh,
                             pesan,
                             gerbang,
+                            pencarian,
                         },
                         terisi_peta,
                     )}
@@ -724,6 +731,18 @@ struct AksiRoster {
     refresh: RwSignal<i32>,
     pesan: RwSignal<Option<String>>,
     gerbang: Gerbang,
+    pencarian: TableSearch,
+}
+
+/// Bahan pencarian satu pegawai: nama, NIP, jabatan, pangkat. Ukuran tidak ikut, lihat
+/// `search_haystack`: baris tak boleh lenyap dari bawah tangan operator tepat saat ukurannya diubah.
+fn bahan_pegawai(p: &RosterPegawai) -> String {
+    search_haystack([
+        Some(p.nama.as_str()),
+        Some(p.nip.as_str()),
+        p.jabatan.as_deref(),
+        p.pangkat.as_deref(),
+    ])
 }
 
 /// The employee list plus the people the operator excluded. Excluded people
@@ -740,6 +759,17 @@ fn daftar_pegawai(
 ) -> AnyView {
     let (aktif, dikeluarkan): (Vec<_>, Vec<_>) = pegawai.into_iter().partition(|p| !p.dikeluarkan);
     let jumlah_dikeluarkan = dikeluarkan.len();
+    // Pencarian menyembunyikan baris, tidak membuatnya ulang: baris memegang suntingan dan status
+    // simpan yang tak boleh dibuang. Yang dihitung dan yang ditampilkan berasal dari penyaring yang sama.
+    let pencarian = aksi.pencarian;
+    let bahan_aktif: Vec<String> = aktif.iter().map(bahan_pegawai).collect();
+    let bahan_keluar: Vec<String> = dikeluarkan.iter().map(bahan_pegawai).collect();
+    let cocok_aktif = Memo::new(move |_| pencarian.count_matching(&bahan_aktif));
+    let cocok_keluar = Memo::new(move |_| pencarian.count_matching(&bahan_keluar));
+    let total_cocok = Signal::derive(move || cocok_aktif.get() + cocok_keluar.get());
+    let tidak_ada = Memo::new(move |_| pencarian.is_active() && total_cocok.get() == 0);
+    let tabel_tersembunyi = Memo::new(move |_| pencarian.is_active() && cocok_aktif.get() == 0);
+    let keluar_tersembunyi = Memo::new(move |_| pencarian.is_active() && cocok_keluar.get() == 0);
     let tabel_aktif = tabel(
         aktif,
         pakaian,
@@ -750,13 +780,23 @@ fn daftar_pegawai(
     );
     view! {
         <div class="space-y-4">
-            {tabel_aktif}
+            <SearchBox
+                search=pencarian
+                placeholder="Cari nama, NIP, atau jabatan"
+                count=total_cocok
+                testid="pengisian-cari"
+            />
+            <Show when=move || tidak_ada.get()>
+                <SearchEmpty search=pencarian noun="pegawai" testid="pengisian-cari" />
+            </Show>
+            <div class:hidden=move || tabel_tersembunyi.get()>{tabel_aktif}</div>
             {(jumlah_dikeluarkan > 0 && dapat_diubah)
                 .then(|| {
                     view! {
                         <div
                             data-testid="pengisian-dikeluarkan"
                             class="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3"
+                            class:hidden=move || keluar_tersembunyi.get()
                         >
                             <p class="text-sm font-medium text-slate-200">
                                 "Dikeluarkan dari pengajuan (" {jumlah_dikeluarkan} ")"
@@ -781,6 +821,7 @@ fn daftar_pegawai(
 fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
     let nip = p.nip.clone();
     let gerbang = aksi.gerbang;
+    let cocok = aksi.pencarian.row_matches(bahan_pegawai(&p));
     let diblok = Memo::new(move |_| !gerbang.aksi_daftar_boleh_mulai());
     let on_click = move |_| {
         if !gerbang.aksi_daftar_boleh_mulai_sekarang() {
@@ -802,7 +843,10 @@ fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
         });
     };
     view! {
-        <li class="flex items-center justify-between gap-3 py-2">
+        <li
+            class="flex items-center justify-between gap-3 py-2"
+            class:hidden=move || !cocok.get()
+        >
             <div>
                 <p class="text-sm text-slate-200">{p.nama.clone()}</p>
                 <p class="text-xs tabular-nums text-slate-500">{p.nip.clone()}</p>
@@ -1270,6 +1314,7 @@ fn BarisPegawai(
     let gerbang = aksi.gerbang;
     let tertunda = gerbang.tertunda;
     let boleh = Memo::new(move |_| gerbang.baris_boleh_menulis());
+    let cocok = aksi.pencarian.row_matches(bahan_pegawai(&p));
     let aksi_ok = Memo::new(move |_| gerbang.aksi_daftar_boleh_mulai());
     let toast = use_toast();
 
@@ -1456,6 +1501,7 @@ fn BarisPegawai(
     view! {
         <tr
             class="transition-colors hover:bg-white/[0.02]"
+            class:hidden=move || !cocok.get()
             data-testid="pengisian-baris"
             data-nip=p.nip.clone()
         >
