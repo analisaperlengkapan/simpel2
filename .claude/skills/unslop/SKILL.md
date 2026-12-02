@@ -99,6 +99,7 @@ If a screen is already good, say so and stop; never change a good screen just to
 ## 6. Layout
 
 - Keep sections and their order unless asked. Real app proportions: the shell fills the viewport, a 250–280 sidebar, fluid content (cap ~1440–1600), page as long as its content.
+- **Every table or list of data rows has a search box and Excel / CSV / PDF export buttons directly above it** (rules, client vs server mode, and the inventory: `antarmuka/AGENTS.md` → "Tabel dan daftar: pencarian dan ekspor"). A paginated list searches and exports on the server; filtering one page in the browser hides matches on the other pages. Filtering hides rows (`class:hidden`), it never rebuilds them.
 - Tables are the main surface for many screens: header row distinct, row hover and selection states readable apart, numeric columns right-aligned, long text truncated with a title, the action column narrow.
 - Forms: one column of labelled fields, label above the field, required marked, error text under the field it belongs to, the primary action once.
 - At 390px everything stacks in reading order; tables scroll inside their own container; nothing is cut off and the page never scrolls sideways.
@@ -142,6 +143,7 @@ SIMPEL is a tool, not a landing page. Decorative filler (blobs, orbs, glowing gr
 - [ ] Dates DD/MM/YYYY, numbers in one Indonesian format with tabular figures
 - [ ] Menus/popovers open beside their trigger, inside the viewport, close on Esc and outside click
 - [ ] The active sidebar entry is marked and its group is open
+- [ ] Every table or list has its search box and Excel / CSV / PDF export above it (client filter only when ALL rows are loaded; paginated data searches and exports on the server; export follows the same filter as the screen)
 - [ ] Empty, loading and error states are present and truthful; an error says where and what to do
 - [ ] Keyboard path works (Tab order, visible focus, Enter/Esc)
 - [ ] Phone width: nothing clipped, no sideways page scroll

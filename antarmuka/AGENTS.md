@@ -3,6 +3,8 @@
 > **Notice to Agents**: File ini adalah pedoman (Level 2 Archetype) untuk SELURUH Frontend Microfrontends (`antarmuka/`) di monorepo SIMPEL. Baca file ini sebelum memodifikasi kode frontend.
 >
 > **WAJIB — Skill `unslop` untuk SETIAP perubahan frontend** (`antarmuka/*`, `lib/ui`, `styles/`): halaman baru, restyle, dan juga perbaikan bug kecil yang mengubah apa yang digambar (dropdown, menu, kolom tanggal, kolom tabel). Skill ini (`.claude/skills/unslop/`, diadaptasi dari [heydamir/unslop](https://github.com/heydamir/unslop), CC BY 4.0) memuat arah desain SIMPEL, daftar tanda "slop", token, dan daftar cacat yang pernah lolos ke produksi. Pakai **sebelum** menulis (audit layar yang disentuh) dan **sebelum** menyatakan selesai (daftar periksa + screenshot sebelum/sesudah yang dibaca). Ia melengkapi `leptos-expert` (cara menulis Leptos yang benar), tidak menggantikannya.
+>
+> **WAJIB — Setiap tabel atau daftar baris data punya kotak pencarian DAN tombol ekspor Excel, CSV, PDF tepat di atasnya** (aturan, mode klien/server, dan inventaris: bagian "Tabel dan daftar: pencarian dan ekspor" di bawah). Berlaku untuk tabel baru dan tabel yang disentuh perubahan.
 
 ## 📑 Daftar Isi (Table of Contents)
 
@@ -35,6 +37,23 @@ Frontend SIMPEL menggunakan arsitektur **Microfrontend** berbasis WebAssembly (W
 > Untuk **apa yang dilihat orang** (spasi, warna, ikon, teks, kontrol bawaan browser, menu/popover,
 > navigasi aktif, keadaan kosong/muat/galat) pakai Skill **`unslop`** — wajib pada setiap perubahan
 > frontend (lihat catatan di puncak berkas ini).
+
+### Tabel dan daftar: pencarian dan ekspor (WAJIB)
+
+Setiap **tabel atau daftar baris data** (bukan menu navigasi, pilihan dropdown, atau kartu detail satu rekaman) punya dua hal **tepat di atasnya**:
+
+1. **Kotak pencarian** ("Cari …", ikon kaca pembesar, `type="search"`). Mencari di semua kolom yang **mengenali** baris (nama, kode, NIP, nomor, jabatan, status, …) tanpa membedakan huruf besar/kecil. Setiap kata yang diketik harus ada (`budi santoso` menemukan `Santoso, Budi`; NIP yang ditulis berspasi tetap ketemu). Menampilkan jumlah yang cocok; bila nihil, menyebut kata kuncinya dan menawarkan "Hapus pencarian"; Esc mengosongkan.
+2. **Tombol ekspor Excel, CSV, dan PDF** atas isi yang sedang tampil: hasil pencarian dan filter ikut terbawa, judul kolomnya sama dengan layar.
+
+Aturan yang tak boleh dilanggar (tiap butir adalah cacat yang nyata atau nyaris terjadi):
+
+- **Mode pencarian mengikuti cara data dimuat.** Seluruh data sudah di memori → saring di klien. Data **berhalaman dari server** → pencarian dan ekspor dilakukan di **server** dengan parameter yang sama (`q`); menyaring satu halaman di klien menyembunyikan hasil yang ada di halaman lain, dan **dilarang**. Ekspor tabel berhalaman memuat **semua** hasil, bukan halaman yang tampil.
+- **Sembunyikan baris, jangan membuatnya ulang.** Baris yang punya keadaan (suntingan, status simpan, fokus) tak boleh dibuang oleh penyaringan: pakai `class:hidden`, bukan `.filter()` ke dalam daftar yang dirender. Membuatnya ulang menghapus suntingan yang gagal atau sedang disimpan tanpa kabar.
+- **Kolom yang diedit orang di tempat tidak ikut dicari** (mis. ukuran di halaman pengisian): baris yang lenyap dari bawah tangan operator tepat saat nilainya diubah membuat pengisian tak karuan.
+- **Satu sumber kebenaran:** yang tampil, yang diekspor, dan yang dihitung ("12 cocok") berasal dari penyaringan yang sama.
+- **Satu tabel standar di `lib/ui`: `lib_ui::components::data_table`** (`DataTable<T>` untuk tabel baca, dan bagian-bagiannya yang bisa dipasang sendiri untuk baris yang punya keadaan: `TableSearch`, `SearchBox`, `ExportBar`). Jangan menulis tabel baru dengan `<table>` mentah dan jangan menulis ulang pencarian per halaman. Hingga hari ini semua tabel ditulis tangan: `components::display::Table` dan `components::data_table_v2` lama tak berpengguna dan akan digantikan oleh komponen standar ini. Status: bagian pencarian dibuat di PR pengisian ukuran (#1180); `DataTable` dan ekspor menyusul (lihat inventaris).
+- **Tabel baru, atau tabel yang disentuh perubahan, memenuhi aturan ini di PR yang sama.** Bila tak bisa, tulis alasannya di PR dan catat di [`docs/FE_TABEL_INVENTARIS.md`](../docs/FE_TABEL_INVENTARIS.md). Tabel lama dibawa memenuhi aturan ini bertahap (satu modul per PR), bukan sekaligus.
+- Matriks konfigurasi (mis. matriks peran) dan panel dasbor yang bukan daftar rekaman boleh dikecualikan; tulis pengecualiannya di inventaris.
 
 ### Struktur feature-first (F0-B)
 

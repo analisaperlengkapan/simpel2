@@ -1,0 +1,61 @@
+# Inventaris tabel dan daftar: pencarian dan ekspor
+
+Aturan: `antarmuka/AGENTS.md` → "Tabel dan daftar: pencarian dan ekspor". Setiap tabel atau daftar baris data
+punya kotak pencarian dan tombol ekspor Excel, CSV, PDF di atasnya. Tabel lama dibawa memenuhi aturan ini
+bertahap, satu modul per PR; tabel baru atau yang disentuh perubahan memenuhinya di PR yang sama.
+
+Komponen standar: `lib_ui::components::data_table`. Komponen tabel lama (`components::display::Table`,
+`components::data_table_v2`) tak punya pengguna dan akan digantikan.
+
+Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarmuka/portal/src lib/ui/src`
+(42 tag; nomor baris bisa bergeser). Kolom **Jenis** dan **Mode** diisi saat modul itu diaudit:
+
+- **Mode** `klien` = seluruh data sudah dimuat (pencarian disaring di browser); `server` = data berhalaman
+  (pencarian dan ekspor di server dengan parameter `q` yang sama; **jangan** menyaring satu halaman di browser).
+- **Jenis** `data` = daftar rekaman (wajib); `matriks`/`panel` = bukan daftar rekaman (boleh dikecualikan, tulis
+  alasannya di kolom Catatan).
+
+| Tabel | Jenis | Mode | Pencarian | Ekspor (Excel/CSV/PDF) |
+|---|---|---|---|---|
+| `perlengkapan: components/pakaian_dinas_pengisian.rs` (pengisian ukuran) | data | klien | **ya** (PR #1180) | Excel (templat unduh/unggah, #1179); CSV dan PDF belum |
+| `perlengkapan: components/analisis_list.rs:66` | ? | ? | belum | belum |
+| `perlengkapan: components/helpdesk.rs:318` | ? | ? | belum | belum |
+| `perlengkapan: components/kebutuhan_bmn_detail.rs:356` | ? | ? | belum | belum |
+| `perlengkapan: components/kebutuhan_bmn_list.rs:243` | ? | ? | belum | belum |
+| `perlengkapan: components/kebutuhan_bmn_satker.rs:1086` | ? | ? | belum | belum |
+| `perlengkapan: components/kebutuhan_bmn_satker.rs:1250` | ? | ? | belum | belum |
+| `perlengkapan: components/kebutuhan_bmn_satker.rs:1291` | ? | ? | belum | belum |
+| `perlengkapan: components/kebutuhan_bmn_satker.rs:842` | ? | ? | belum | belum |
+| `perlengkapan: components/laporan_kebutuhan_bmn.rs:262` | ? | ? | belum | belum |
+| `perlengkapan: components/pakaian_dinas_jenis_list.rs:225` | ? | ? | belum | belum |
+| `perlengkapan: components/pakaian_dinas_laporan.rs:1089` | ? | ? | belum | belum |
+| `perlengkapan: components/pakaian_dinas_laporan.rs:901` | ? | ? | belum | belum |
+| `perlengkapan: components/pakaian_dinas_progres.rs:213` | ? | ? | belum | belum |
+| `perlengkapan: components/pemakaian_bmn_monitoring.rs:233` | ? | ? | belum | belum |
+| `perlengkapan: components/pemakaian_bmn_monitoring.rs:418` | ? | ? | belum | belum |
+| `perlengkapan: components/pemakaian_bmn_monitoring.rs:578` | ? | ? | belum | belum |
+| `perlengkapan: components/pemakaian_bmn_monitoring.rs:661` | ? | ? | belum | belum |
+| `perlengkapan: pages/admin/audit_page.rs:333` | ? | ? | belum | belum |
+| `perlengkapan: pages/admin/master_data_page.rs:431` | ? | ? | belum | belum |
+| `perlengkapan: pages/admin/sync_status_page.rs:232` | ? | ? | belum | belum |
+| `perlengkapan: pages/bank_aset/dashboard_page.rs:316` | ? | ? | belum | belum |
+| `perlengkapan: pages/bank_aset/list_page.rs:531` | ? | ? | belum | belum |
+| `perlengkapan: pages/bank_aset/sebaran_page.rs:172` | ? | ? | belum | belum |
+| `perlengkapan: pages/bank_aset/sebaran_page.rs:343` | ? | ? | belum | belum |
+| `perlengkapan: pages/dashboard_panels.rs:176` | ? | ? | belum | belum |
+| `perlengkapan: pages/pakaian_dinas/spesifikasi_page.rs:298` | ? | ? | belum | belum |
+| `perlengkapan: pages/pemakaian_bmn/detail_page.rs:375` | ? | ? | belum | belum |
+| `perlengkapan: pages/pemakaian_bmn/list_page.rs:438` | ? | ? | belum | belum |
+| `perlengkapan: pages/penghapusan_bmn/detail_page.rs:307` | ? | ? | belum | belum |
+| `perlengkapan: pages/penghapusan_bmn/list_page.rs:462` | ? | ? | belum | belum |
+| `perlengkapan: pages/workflow/config_management.rs:244` | ? | ? | belum | belum |
+| `perlengkapan: pages/workflow/config/role_matrix.rs:81` | ? | ? | belum | belum |
+| `perlengkapan: pages/workflow/config/transition_matrix.rs:92` | ? | ? | belum | belum |
+| `perlengkapan: pages/workflow/monitoring.rs:189` | ? | ? | belum | belum |
+| `portal: features/admin/audit.rs:262` | ? | ? | belum | belum |
+| `portal: features/admin/clients.rs:61` | ? | ? | belum | belum |
+| `portal: features/admin/users.rs:302` | ? | ? | belum | belum |
+| `lib/ui: components/dashboard.rs:551` | ? | ? | belum | belum |
+| `lib/ui: components/display.rs:33` | ? | ? | belum | belum |
+| `lib/ui: components/display.rs:644` | ? | ? | belum | belum |
+| `lib/ui: components/monitoring_dashboard.rs:270` | ? | ? | belum | belum |

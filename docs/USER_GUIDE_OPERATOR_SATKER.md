@@ -130,20 +130,79 @@ Jika pengajuan dikembalikan untuk revisi:
      yang tercetak di header ekspor PDF/Excel. Pegawai yang pindah masuk atau keluar
      *setelah* tanggal itu tidak mengubah daftar periode tersebut — supaya semua
      pihak melihat daftar orang yang sama sepanjang periode berjalan.
-   - Klik **"Isi Ukuran"** pada baris pegawai. Kolom yang tampil mengikuti
-     pakaian yang diminta pada periode itu, bukan tiga isian tetap: misalnya
-     baju, celana, sepatu, kaos, atau topi. Daftar pilihannya (mis. XS, S, M, L,
-     XL, 2XL, 3XL sampai 8XL untuk baju) diatur admin di **Pakaian Dinas →
-     Referensi Ukuran**.
+   - Untuk mencari seseorang, ketik di kotak **"Cari nama, NIP, atau jabatan"**
+     di atas tabel. Daftar langsung menyaring, tanpa tombol. Semua kata yang
+     diketik harus ada (mis. `budi santoso` menemukan "Santoso Budi"), huruf
+     besar atau kecil sama saja, dan NIP boleh diketik sebagian atau berspasi.
+     Di sebelah kotak tertulis berapa yang cocok. Tekan **Esc** atau
+     **"Hapus pencarian"** untuk kembali ke seluruh daftar. Pegawai yang sudah
+     dikeluarkan ikut dicari supaya mudah dimasukkan kembali. Menyaring hanya
+     menyembunyikan baris: ukuran yang sedang disimpan atau gagal disimpan di
+     baris yang tersembunyi tidak hilang, dan hitungan "x dari y sudah diisi"
+     tetap menghitung seluruh pegawai. Kolom ukuran tidak ikut dicari.
+   - Pilih ukuran **langsung di kolom pada baris pegawai**; tidak ada tombol
+     aksi per baris. Kolom yang tampil mengikuti pakaian yang diminta pada
+     periode itu, bukan tiga isian tetap: misalnya baju, celana, sepatu, kaos,
+     atau topi. Daftar pilihannya (mis. XS, S, M, L, XL, 2XL, 3XL sampai 8XL
+     untuk baju) diatur admin atau validator pusat di **Pakaian Dinas →
+     Referensi Ukuran**. Di kepala kolom ada gambar contoh dan cara mengukur
+     bila sudah diisi; arti ukuran yang dipilih tampil di bawah pilihannya.
    - Beberapa kolom berupa **isian teks**, bukan pilihan, misalnya **Nama Dada**
-     (paling banyak 100 karakter). Tulis persis seperti yang akan dicetak.
+     (paling banyak 100 karakter). Tulis persis seperti yang akan dicetak, lalu
+     pindah ke kolom lain atau tekan Enter.
    - Bila pegawai sudah mengisi ukurannya sendiri di **Pakaian Dinas → Ukuran**,
-     kolom terisi otomatis dari situ; periksa lalu simpan.
-   - Untuk pegawai perempuan, centang **"Dengan Hijab"** jika diperlukan
+     di bawah namanya muncul **"Pakai ukuran tercatat"**. Satu klik mengisi
+     semua kolom yang masih kosong pada baris itu dari ukuran tersebut. Ukuran
+     tidak terisi sendiri: yang tersimpan hanya yang Anda pilih atau klik.
+   - Untuk pegawai perempuan, centang **"Berhijab"** jika diperlukan
 
-3. **Simpan Data**
-   - Klik **"Simpan"** setelah semua ukuran diinput
-   - Data akan tersimpan otomatis
+3. **Penyimpanan Otomatis**
+   - Setiap perubahan **tersimpan sendiri** begitu dipilih; tidak ada tombol
+     "Simpan". Di bawah nama pegawai tertulis **"Menyimpan…"**, lalu
+     **"Tersimpan"**. Ukuran tetap ada saat halaman dimuat ulang.
+   - Bila gagal (mis. koneksi putus atau periode sudah ditutup), baris itu
+     menyebut alasannya dan menawarkan **"Coba lagi"**; pilihan Anda tetap di
+     layar. Selama ada baris yang belum tersimpan, tombol **"Ajukan"**, unggah
+     Excel, dan pengeluaran pegawai menunggu, supaya yang diajukan sama dengan
+     yang tampil. Konfirmasi yang sudah terbuka pun diperiksa ulang saat
+     ditekan.
+   - Berpindah ke halaman lain di aplikasi tidak menghilangkan perubahan: yang
+     sedang dikirim diselesaikan sendiri, termasuk perubahan kedua yang
+     mengantre. Bila itu gagal, pemberitahuannya muncul di pojok layar. Bila
+     Anda membuka daftar yang sama lagi selagi perubahan tadi masih disimpan,
+     halaman menulis bahwa perubahan sebelumnya masih disimpan dan membuka
+     tabel setelah semuanya selesai, supaya yang Anda ubah berikutnya tidak
+     tertimpa. Server yang tidak menjawab dalam 30 detik dianggap gagal dan
+     baris itu menawarkan **"Coba lagi"**; perubahan itu **mungkin** sudah
+     tersimpan di server, hanya balasannya yang lambat. Bila Anda sudah
+     meninggalkan halaman saat itu terjadi, perubahan terakhir yang belum
+     sempat dikirim tidak dibuang: begitu daftar dibuka lagi, baris itu
+     menampilkannya sebagai draf bertanda gagal dengan **"Coba lagi"**, dan
+     tombol **"Ajukan"** menunggu sampai Anda menyelesaikannya. Hal yang sama
+     berlaku untuk baris yang sudah tampil gagal lalu Anda tinggalkan:
+     isinya dikembalikan saat daftar dibuka lagi, sampai berhasil disimpan.
+     Yang dikembalikan hanya kolom yang Anda ubah, di atas isi terbaru dari
+     server: ukuran yang sementara itu disimpan dari tab atau perangkat lain
+     tidak terhapus. Bila kolom yang sama juga diubah di tempat lain, nilai
+     yang sudah tersimpan dipertahankan dan baris menyebutkan kolom mana yang
+     pilihan Anda tidak dipakai. (Menutup atau memuat ulang tab membuangnya;
+     peramban memperingatkan lebih dulu, juga saat Anda sudah kembali ke
+     daftar satker.)
+   - Menutup atau memuat ulang tab memunculkan peringatan dari peramban selagi
+     ada baris yang belum tersimpan, atau selagi ada ketikan di kotak teks
+     (mis. Nama Dada) yang belum Anda tinggalkan. Kotak teks tersimpan saat
+     fokus pindah atau Enter, bukan tiap huruf; mengetik lalu menghapusnya
+     kembali seperti semula tidak dihitung sebagai perubahan.
+   - Selama unggahan Excel diproses, kotak-kotak di tabel terkunci. Setelah
+     selesai, tabel dimuat ulang dan menampilkan hasil impor.
+
+   **Satker besar: isi lewat Excel.** Di atas daftar ada **"Unduh Excel"** dan
+   **"Unggah Excel"**. Unduh daftar pegawai, isi ukurannya di Excel, lalu
+   unggah kembali berkas yang sama (format `.xlsx`, paling besar 2 MB). Seluruh
+   berkas diperiksa lebih dulu: diterapkan seluruhnya atau tidak sama sekali.
+   Bila ada kesalahan, layar menampilkan daftar **baris, NIP, kolom, dan
+   masalahnya**; perbaiki lalu unggah ulang. Berkas dari periode atau satker
+   lain, atau buatan sendiri tanpa penanda bawaan, ditolak.
 
 4. **Submit Pengajuan**
    - Setelah semua pegawai diinput, klik **"Submit"**
@@ -165,8 +224,8 @@ Beberapa pegawai kadang tidak memerlukan pakaian dinas pada periode berjalan
 (mis. tugas belajar, akan pensiun, atau bukan penerima). Untuk mereka:
 
 1. Buka daftar pegawai satker pada periode tersebut.
-2. Klik **"Isi Ukuran"** pada baris pegawai, lalu **"Keluarkan dari
-   Pengajuan"**.
+2. Klik ikon **"Keluarkan dari pengajuan"** (gambar orang bertanda minus) di
+   sebelah nama pegawai, lalu **"Ya, keluarkan"** untuk memastikan.
 
 Pegawai tersebut pindah ke bagian **"Dikeluarkan dari pengajuan"** di bawah
 daftar pegawai dan **tidak lagi dihitung** sebagai "belum mengisi" — baik pada
@@ -177,9 +236,10 @@ Bila ternyata ia tetap memerlukan pakaian dinas, buka bagian "Dikeluarkan dari
 pengajuan" dan klik **"Masukkan kembali"**. Ia kembali muncul di daftar utama
 sebagai "belum mengisi" sampai ukurannya diisi.
 
-> Catatan: menyimpan formulir ukuran **tanpa memilih ukuran apa pun** tidak
-> dihitung sebagai "sudah mengisi". Pilih minimal satu ukuran, atau gunakan
-> "Keluarkan dari Pengajuan" bila pegawai memang tidak memerlukan.
+> Catatan: baris **tanpa satu pun ukuran** tidak dihitung sebagai "sudah
+> mengisi" (begitu juga bila semua ukurannya dikosongkan kembali). Pilih
+> minimal satu ukuran, atau gunakan "Keluarkan dari pengajuan" bila pegawai
+> memang tidak memerlukan.
 
 **Tips:**
 

@@ -1473,11 +1473,27 @@ pub async fn simpan_ukuran_pegawai(
     let roster = service
         .repository
         .get_roster_pengisian(pengajuan_id, &satker_code, &scope)
-        .await?;
+        .await
+        .map_err(gagal_setelah_commit)?;
     Ok(Json(ApiResponse::success(
         roster,
         "Ukuran pegawai berhasil disimpan".to_string(),
     )))
+}
+
+/// Pembacaan roster SESUDAH commit gagal: ukurannya sudah tersimpan.
+///
+/// Kontrak endpoint simpan ukuran pegawai, yang dipegang layar pengisian: **respons 4xx berarti
+/// permintaan ditolak sebelum commit dan tidak ada yang tertulis**; hasil lain (5xx, terputus, tak
+/// menjawab) tak pasti dan harus dianggap bisa sudah tersimpan. Pembacaan roster memetakan galat
+/// basis datanya ke `bad_request` (400), status yang sama dengan penolakan validasi, jadi tanpa
+/// pemetaan ini sebuah penyimpanan yang SUDAH ter-commit bisa tampak "ditolak" di layar, dan layar
+/// akan menimpanya tanpa peringatan saat operator mencoba lagi.
+fn gagal_setelah_commit(e: AppError) -> AppError {
+    tracing::error!(error = ?e, "ukuran pegawai tersimpan, tetapi daftar tak bisa dibaca kembali");
+    AppError::Internal(format!(
+        "ukuran pegawai tersimpan, tetapi daftar tak bisa dibaca kembali: {e}"
+    ))
 }
 
 /// Keluarkan satu pegawai dari pengajuan.
@@ -1532,6 +1548,25 @@ pub async fn masukkan_kembali_pegawai(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::response::IntoResponse;
+
+    #[test]
+    fn a_failure_after_the_commit_is_never_a_4xx() {
+        // Layar pengisian membaca 4xx pada simpan ukuran pegawai sebagai "tak ada yang tertulis".
+        // Pembacaan roster sesudah commit memetakan galat basis datanya ke 400; jangan sampai itu bocor.
+        for e in [
+            bad_request("koneksi basis data habis"),
+            AppError::NotFound("pengajuan satker tidak ditemukan".to_string()),
+            AppError::Authorization("bukan satker Anda".to_string()),
+            AppError::Conflict("berubah".to_string()),
+        ] {
+            let status = gagal_setelah_commit(e).into_response().status();
+            assert!(
+                status.is_server_error(),
+                "setelah commit, hasilnya tak pasti (5xx), bukan {status}"
+            );
+        }
+    }
 
     #[test]
     fn parse_terpilih_reads_a_comma_list_and_ignores_blanks() {
