@@ -3,7 +3,6 @@
 > **Notice to Agents**: File ini adalah pedoman (Level 2 Archetype) untuk SELURUH Frontend Microfrontends (`antarmuka/`) di monorepo SIMPEL. Baca file ini sebelum memodifikasi kode frontend.
 >
 > **WAJIB — Skill `unslop` untuk SETIAP perubahan frontend** (`antarmuka/*`, `lib/ui`, `styles/`): halaman baru, restyle, dan juga perbaikan bug kecil yang mengubah apa yang digambar (dropdown, menu, kolom tanggal, kolom tabel). Skill ini (`.claude/skills/unslop/`, diadaptasi dari [heydamir/unslop](https://github.com/heydamir/unslop), CC BY 4.0) memuat arah desain SIMPEL, daftar tanda "slop", token, dan daftar cacat yang pernah lolos ke produksi. Pakai **sebelum** menulis (audit layar yang disentuh) dan **sebelum** menyatakan selesai (daftar periksa + screenshot sebelum/sesudah yang dibaca). Ia melengkapi `leptos-expert` (cara menulis Leptos yang benar), tidak menggantikannya.
-
 >
 > **WAJIB — Setiap tabel atau daftar baris data punya kotak pencarian DAN tombol ekspor Excel, CSV, PDF tepat di atasnya** (aturan, mode klien/server, dan inventaris: bagian "Tabel dan daftar: pencarian dan ekspor" di bawah). Berlaku untuk tabel baru dan tabel yang disentuh perubahan.
 
