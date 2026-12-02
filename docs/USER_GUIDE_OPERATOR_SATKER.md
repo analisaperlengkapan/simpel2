@@ -181,8 +181,13 @@ Jika pengajuan dikembalikan untuk revisi:
      tombol **"Ajukan"** menunggu sampai Anda menyelesaikannya. Hal yang sama
      berlaku untuk baris yang sudah tampil gagal lalu Anda tinggalkan:
      isinya dikembalikan saat daftar dibuka lagi, sampai berhasil disimpan.
-     (Menutup atau memuat ulang tab membuangnya; peramban memperingatkan
-     lebih dulu.)
+     Yang dikembalikan hanya kolom yang Anda ubah, di atas isi terbaru dari
+     server: ukuran yang sementara itu disimpan dari tab atau perangkat lain
+     tidak terhapus. Bila kolom yang sama juga diubah di tempat lain, nilai
+     yang sudah tersimpan dipertahankan dan baris menyebutkan kolom mana yang
+     pilihan Anda tidak dipakai. (Menutup atau memuat ulang tab membuangnya;
+     peramban memperingatkan lebih dulu, juga saat Anda sudah kembali ke
+     daftar satker.)
    - Menutup atau memuat ulang tab memunculkan peringatan dari peramban selagi
      ada baris yang belum tersimpan, atau selagi ada ketikan di kotak teks
      (mis. Nama Dada) yang belum Anda tinggalkan. Kotak teks tersimpan saat

@@ -1906,6 +1906,218 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     await expect(kembali.locator("[data-status=gagal]"), "saved: nothing left to hand back").toHaveCount(0);
   });
 
+  /** Kampanye PDL dengan dua kolom: Kaos (pilihan) dan Nama Dada (teks), untuk satker revisi. */
+  async function kampanyeKaosDanNamaDada(request: APIRequestContext) {
+    const operator = await tokenFor(request, "operator_a");
+    const pusat = await tokenFor(request, "validator_pusat");
+    const kolomProfil = await fetchRows<{ spesifikasi_id: string; jenis_pakaian_nama: string; spesifikasi_nama: string }>(
+      request,
+      `${PD_API}/ukuran-profil`,
+      operator,
+      "profile columns",
+    );
+    const kaos = kolomProfil.find((k) => k.jenis_pakaian_nama === "PDL" && k.spesifikasi_nama === "Kaos");
+    const namaDada = kolomProfil.find((k) => k.jenis_pakaian_nama === "PDL" && k.spesifikasi_nama === "Nama Dada");
+    expect(kaos && namaDada, "V019 seeds PDL / Kaos and PDL / Nama Dada").toBeTruthy();
+    const jenis = await fetchRows<{ id: string; nama: string }>(request, `${PD_API}/jenis?page=1&per_page=100`, pusat, "jenis list");
+    const pdl = jenis.find((j) => j.nama.trim().toUpperCase() === "PDL");
+    const dibuat = await request.post(`${PD_API}/pengajuan`, {
+      headers: { Authorization: `Bearer ${pusat}` },
+      data: {
+        nama: `E2E draf tab lain ${Date.now()}`,
+        tahun: 2026,
+        tgl_mulai: hari(-60),
+        tgl_selesai: hari(300),
+        is_reguler: true,
+        pilihan_satker: "sebagian",
+        jenis_pakaian_dinas_id: pdl!.id,
+        spesifikasi_ids: [kaos!.spesifikasi_id, namaDada!.spesifikasi_id],
+        satker_ids: [SATKER_REVISI],
+      },
+    });
+    expect(dibuat.status(), await dibuat.text()).toBe(201);
+    const pengajuanId = (await dibuat.json()).data.id as string;
+    const bacaRoster = async () =>
+      (
+        await (
+          await request.get(`${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai`, {
+            headers: { Authorization: `Bearer ${pusat}` },
+          })
+        ).json()
+      ).data as {
+        pakaian: Array<{ id: string; spesifikasi_nama: string }>;
+        pegawai: Array<{ nip: string; ukuran: Array<{ pakaian_id: string; ukuran: string }> }>;
+      };
+    /** "Tab lain": menyimpan satu kolom langsung lewat API, tanpa melewati halaman ini. */
+    const simpanDiTabLain = async (namaKolom: string, ukuran: string) => {
+      const kolom = (await bacaRoster()).pakaian.find((p) => p.spesifikasi_nama === namaKolom);
+      expect(kolom, `column ${namaKolom} is on the campaign`).toBeTruthy();
+      const res = await request.put(
+        `${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai/${NIP_OPERATOR_A}`,
+        {
+          headers: { Authorization: `Bearer ${operator}` },
+          data: { with_hijab: false, ukuran: [{ pakaian_id: kolom!.id, ukuran }] },
+        },
+      );
+      expect(res.ok(), await res.text()).toBeTruthy();
+    };
+    const tersimpanSekarang = async () =>
+      (await bacaRoster()).pegawai.find((p) => p.nip === NIP_OPERATOR_A)!.ukuran.map((u) => u.ukuran).sort();
+    return { pengajuanId, simpanDiTabLain, tersimpanSekarang };
+  }
+
+  test("a draft handed back is applied on top of what another tab saved, so the retry keeps both", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    const { pengajuanId, simpanDiTabLain, tersimpanSekarang } = await kampanyeKaosDanNamaDada(request);
+    await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+    const baris = barisPegawai(page, NIP_OPERATOR_A);
+    const kaos = baris.getByTestId("ukuran-pilihan").first();
+    const opsi = await kaos.locator("option").evaluateAll((os) =>
+      (os as HTMLOptionElement[]).map((o) => o.value).filter((v) => v !== ""),
+    );
+    expect(opsi.length).toBeGreaterThan(1);
+
+    let gagal = true;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, (route) =>
+      route.request().method() === "PUT" && gagal ? route.abort("failed") : route.continue(),
+    );
+    await kaos.selectOption(opsi[0]);
+    await expect(baris.locator("[data-status=gagal]")).toBeVisible({ timeout: 15000 });
+    gagal = false;
+    await page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+
+    // Another tab saves a DIFFERENT column while this tab is on the satker list.
+    await simpanDiTabLain("Nama Dada", "RINA");
+
+    await page.goBack();
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+    const kembali = barisPegawai(page, NIP_OPERATOR_A);
+    await expect(kembali.getByTestId("ukuran-pilihan").first(), "the unsaved choice is handed back").toHaveValue(opsi[0]);
+    await expect(kembali.getByTestId("ukuran-teks"), "what the other tab saved is not blanked out").toHaveValue("RINA");
+    await expect(kembali.locator("[data-status=gagal]")).toBeVisible();
+
+    await kembali.getByTestId("coba-lagi").click();
+    await expect(kembali.getByTestId("status-baris")).toHaveText("Tersimpan", { timeout: 15000 });
+    expect(await tersimpanSekarang(), "the retry saved the draft AND kept the other tab's column").toEqual(
+      [opsi[0], "RINA"].sort(),
+    );
+  });
+
+  test("a column changed in both tabs keeps the saved value and says so, instead of choosing silently", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    const { pengajuanId, simpanDiTabLain, tersimpanSekarang } = await kampanyeKaosDanNamaDada(request);
+    await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+    const baris = barisPegawai(page, NIP_OPERATOR_A);
+    const kaos = baris.getByTestId("ukuran-pilihan").first();
+    const opsi = await kaos.locator("option").evaluateAll((os) =>
+      (os as HTMLOptionElement[]).map((o) => o.value).filter((v) => v !== ""),
+    );
+    expect(opsi.length).toBeGreaterThan(1);
+
+    let gagal = true;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, (route) =>
+      route.request().method() === "PUT" && gagal ? route.abort("failed") : route.continue(),
+    );
+    await kaos.selectOption(opsi[0]);
+    await expect(baris.locator("[data-status=gagal]")).toBeVisible({ timeout: 15000 });
+    gagal = false;
+    await page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+    await simpanDiTabLain("Kaos", opsi[1]);
+
+    const put: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "PUT" && r.url().includes("/pegawai/")) put.push(r.url());
+    });
+    await page.goBack();
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+    const kembali = barisPegawai(page, NIP_OPERATOR_A);
+    await expect(kembali.getByTestId("ukuran-pilihan").first(), "the saved value wins").toHaveValue(opsi[1]);
+    await expect(kembali.locator("[data-status=bentrok]"), "and the operator is told").toContainText("dari tempat lain");
+    await expect(kembali.locator("[data-status=gagal]"), "nothing is left to retry").toHaveCount(0);
+    await page.waitForTimeout(1500);
+    expect(put, "nothing was sent over the other tab's value").toEqual([]);
+    expect(await tersimpanSekarang()).toEqual([opsi[1]]);
+  });
+
+  test("the tab-close guard outlives the roster page: parked drafts and still-running saves are protected on the satker list", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150_000);
+    const { pilihan, opsi } = await buka(page, request);
+    const dialog: string[] = [];
+    page.on("dialog", (d) => {
+      dialog.push(d.type());
+      void d.dismiss();
+    });
+    // Closing for real only happens when nothing stops it, so it can only be the LAST step; before that a
+    // synthetic `beforeunload` says whether the page asked to be stopped.
+    const diminta = () =>
+      page.evaluate(() => {
+        const e = new Event("beforeunload", { cancelable: true });
+        window.dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+    const keDaftar = () => page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+    const kembaliKeRoster = async () => {
+      await page.goBack();
+      await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 30000 });
+    };
+    let gagal = false;
+    let tahanMs = 0;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      if (gagal) return route.abort("failed");
+      if (tahanMs) await new Promise((r) => setTimeout(r, tahanMs));
+      return route.continue();
+    });
+    expect(await diminta(), "nothing parked or running: no prompt").toBe(false);
+
+    // (1) A failed row, then the roster page is left: the draft is parked, and the satker list must guard it.
+    gagal = true;
+    await pilihan.selectOption(opsi[0]);
+    await expect(barisPegawai(page, NIP_OPERATOR_A).locator("[data-status=gagal]")).toBeVisible({ timeout: 15000 });
+    await keDaftar();
+    expect(await diminta(), "a parked draft asks to be protected on the satker list").toBe(true);
+    gagal = false;
+    await kembaliKeRoster();
+    const baris = barisPegawai(page, NIP_OPERATOR_A);
+    await baris.getByTestId("coba-lagi").click();
+    await expect(baris.getByTestId("status-baris")).toHaveText("Tersimpan", { timeout: 15000 });
+    await keDaftar();
+    expect(await diminta(), "the draft was saved: nothing left to protect").toBe(false);
+
+    // (2) A save still running for the roster that was just left.
+    await kembaliKeRoster();
+    tahanMs = 6000;
+    await barisPegawai(page, NIP_OPERATOR_A).getByTestId("ukuran-pilihan").first().selectOption(opsi[1]);
+    await keDaftar();
+    expect(await diminta(), "a save still running asks to be protected too").toBe(true);
+    await expect.poll(diminta, { timeout: 30000 }).toBe(false);
+    tahanMs = 0;
+
+    // (3) Closing for real from the satker list over a parked draft raises the browser's own prompt.
+    await kembaliKeRoster();
+    gagal = true;
+    await barisPegawai(page, NIP_OPERATOR_A).getByTestId("ukuran-pilihan").first().selectOption(opsi[0]);
+    await expect(barisPegawai(page, NIP_OPERATOR_A).locator("[data-status=gagal]")).toBeVisible({ timeout: 15000 });
+    await keDaftar();
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => dialog, { timeout: 5000 }).toContain("beforeunload");
+  });
+
   test("a read-only roster counts only the employees it can show", async ({ browser, request }) => {
     const { pengajuanId } = await kampanyeBaru(request);
     const operator = await tokenFor(request, "operator_a");
