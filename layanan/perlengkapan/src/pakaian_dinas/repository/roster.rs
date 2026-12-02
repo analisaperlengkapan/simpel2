@@ -40,12 +40,14 @@ impl PakaianDinasRepository {
         let rows = client
             .query(
                 r#"
-                SELECT id, jenis_pakaian_nama, spesifikasi_id, spesifikasi_nama,
-                       spesifikasi_ukuran_group, subspesifikasi_id, subspesifikasi_nama,
-                       subspesifikasi_gender
-                FROM perlengkapan.pengajuan_pakaian_dinas_pakaian
-                WHERE pengajuan_id = $1
-                ORDER BY jenis_pakaian_nama, spesifikasi_nama, subspesifikasi_nama NULLS FIRST
+                SELECT pk.id, pk.jenis_pakaian_nama, pk.spesifikasi_id, pk.spesifikasi_nama,
+                       pk.spesifikasi_ukuran_group, pk.subspesifikasi_id, pk.subspesifikasi_nama,
+                       pk.subspesifikasi_gender,
+                       (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g
+                        WHERE g.spesifikasi_id = pk.spesifikasi_id) AS gambar_versi
+                FROM perlengkapan.pengajuan_pakaian_dinas_pakaian pk
+                WHERE pk.pengajuan_id = $1
+                ORDER BY pk.jenis_pakaian_nama, pk.spesifikasi_nama, pk.subspesifikasi_nama NULLS FIRST
                 "#,
                 &[&pengajuan_id],
             )

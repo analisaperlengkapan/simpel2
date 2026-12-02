@@ -17,6 +17,10 @@ pub struct JenisPakaianDinas {
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Ada gambar untuk jenis ini bila terisi; nilainya berganti tiap gambar diganti (pemecah cache).
+    /// Gambarnya sendiri di `GET /pakaian-dinas/jenis/{id}/gambar`.
+    #[serde(default)]
+    pub gambar_versi: Option<String>,
 }
 impl JenisPakaianDinas {
     pub fn from_row(row: &Row) -> Self {
@@ -27,6 +31,7 @@ impl JenisPakaianDinas {
             is_active: row.try_get("is_active").unwrap_or(true),
             created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
+            gambar_versi: row.try_get("gambar_versi").ok().flatten(),
         }
     }
 }
@@ -45,6 +50,9 @@ pub struct SpesifikasiPakaianDinas {
     pub updated_at: DateTime<Utc>,
     // Joined fields
     pub jenis_pakaian_nama: Option<String>,
+    /// Ada gambar untuk spesifikasi ini bila terisi (lihat `JenisPakaianDinas::gambar_versi`).
+    #[serde(default)]
+    pub gambar_versi: Option<String>,
 }
 impl SpesifikasiPakaianDinas {
     pub fn from_row(row: &Row) -> Self {
@@ -59,6 +67,7 @@ impl SpesifikasiPakaianDinas {
             created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
             jenis_pakaian_nama: row.try_get("jenis_pakaian_nama").ok(),
+            gambar_versi: row.try_get("gambar_versi").ok().flatten(),
         }
     }
 }
@@ -116,6 +125,10 @@ pub struct Ukuran {
     pub ukuran: String,
     pub group: String,
     pub urutan: i32,
+    /// Arti ukuran ini ("lingkar dada 98-102 cm"), ditulis admin atau validator pusat. Tampil
+    /// sebagai petunjuk saat operator memilih.
+    #[serde(default)]
+    pub deskripsi: Option<String>,
 }
 impl Ukuran {
     pub fn from_row(row: &Row) -> Self {
@@ -123,6 +136,7 @@ impl Ukuran {
             ukuran: row.get("ukuran"),
             group: row.get("group"),
             urutan: row.try_get("urutan").unwrap_or(0),
+            deskripsi: row.try_get("deskripsi").ok().flatten(),
         }
     }
 }
@@ -139,6 +153,9 @@ pub struct UkuranGrup {
     pub tipe: String,
     pub urutan: i32,
     pub is_active: bool,
+    /// Penjelasan grup ("ukur lingkar dada, dalam cm"), ditulis admin atau validator pusat.
+    #[serde(default)]
+    pub deskripsi: Option<String>,
 }
 impl UkuranGrup {
     pub const TIPE_PILIHAN: &'static str = "PILIHAN";
@@ -151,6 +168,7 @@ impl UkuranGrup {
             tipe: row.get("tipe"),
             urutan: row.try_get("urutan").unwrap_or(0),
             is_active: row.try_get("is_active").unwrap_or(true),
+            deskripsi: row.try_get("deskripsi").ok().flatten(),
         }
     }
 
@@ -671,6 +689,9 @@ pub struct PengajuanPakaianItem {
     /// pegawai yang cocok, supaya operator tidak diminta mengisi ukuran yang
     /// memang tidak berlaku.
     pub subspesifikasi_gender: Option<String>,
+    /// Ada gambar untuk spesifikasinya bila terisi: operator melihat apa yang dimaksud kolom ini.
+    #[serde(default)]
+    pub gambar_versi: Option<String>,
 }
 impl PengajuanPakaianItem {
     pub fn from_row(row: &Row) -> Self {
@@ -683,6 +704,7 @@ impl PengajuanPakaianItem {
             subspesifikasi_id: row.try_get("subspesifikasi_id").ok().flatten(),
             subspesifikasi_nama: row.try_get("subspesifikasi_nama").ok().flatten(),
             subspesifikasi_gender: row.try_get("subspesifikasi_gender").ok().flatten(),
+            gambar_versi: row.try_get("gambar_versi").ok().flatten(),
         }
     }
 }

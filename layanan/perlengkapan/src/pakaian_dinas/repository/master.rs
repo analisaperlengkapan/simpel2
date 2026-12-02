@@ -28,9 +28,10 @@ impl PakaianDinasRepository {
         let rows = client
             .query(
                 r#"
-                SELECT id, nama, deskripsi, is_active, created_at, updated_at
-                FROM perlengkapan.ms_jenis_pakaian_dinas
-                ORDER BY nama ASC
+                SELECT j.id, j.nama, j.deskripsi, j.is_active, j.created_at, j.updated_at,
+                       (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.jenis_id = j.id) AS gambar_versi
+                FROM perlengkapan.ms_jenis_pakaian_dinas j
+                ORDER BY j.nama ASC
                 LIMIT $1 OFFSET $2
                 "#,
                 &[&(per_page as i64), &(offset as i64)],
@@ -51,7 +52,7 @@ impl PakaianDinasRepository {
 
         let row = client
             .query_opt(
-                "SELECT id, nama, deskripsi, is_active, created_at, updated_at FROM perlengkapan.ms_jenis_pakaian_dinas WHERE id = $1",
+                "SELECT j.id, j.nama, j.deskripsi, j.is_active, j.created_at, j.updated_at, (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.jenis_id = j.id) AS gambar_versi FROM perlengkapan.ms_jenis_pakaian_dinas j WHERE j.id = $1",
                 &[&id],
             )
             .await
@@ -190,7 +191,8 @@ impl PakaianDinasRepository {
                     r#"
                     SELECT s.id, s.jenis_pakaian_dinas_id, s.nama, s.gender, s.ukuran_group,
                            s.deskripsi, s.is_active, s.created_at, s.updated_at,
-                           j.nama as jenis_pakaian_nama
+                           j.nama as jenis_pakaian_nama,
+                           (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.spesifikasi_id = s.id) AS gambar_versi
                     FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                     LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                     WHERE s.jenis_pakaian_dinas_id = $1
@@ -205,7 +207,8 @@ impl PakaianDinasRepository {
                 r#"
                     SELECT s.id, s.jenis_pakaian_dinas_id, s.nama, s.gender, s.ukuran_group,
                            s.deskripsi, s.is_active, s.created_at, s.updated_at,
-                           j.nama as jenis_pakaian_nama
+                           j.nama as jenis_pakaian_nama,
+                           (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.spesifikasi_id = s.id) AS gambar_versi
                     FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                     LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                     ORDER BY j.nama ASC, s.nama ASC
@@ -246,7 +249,8 @@ impl PakaianDinasRepository {
                 r#"
                 SELECT s.id, s.jenis_pakaian_dinas_id, s.nama, s.gender, s.ukuran_group,
                        s.deskripsi, s.is_active, s.created_at, s.updated_at,
-                       j.nama as jenis_pakaian_nama
+                       j.nama as jenis_pakaian_nama,
+                       (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.spesifikasi_id = s.id) AS gambar_versi
                 FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                 LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                 WHERE s.id = $1
@@ -537,14 +541,14 @@ impl PakaianDinasRepository {
         let rows = if let Some(g) = group {
             client
                 .query(
-                    r#"SELECT ukuran, "group", urutan FROM perlengkapan.ms_ukuran WHERE "group" = $1 ORDER BY urutan ASC"#,
+                    r#"SELECT ukuran, "group", urutan, deskripsi FROM perlengkapan.ms_ukuran WHERE "group" = $1 ORDER BY urutan ASC"#,
                     &[&g],
                 )
                 .await
         } else {
             client
                 .query(
-                    r#"SELECT ukuran, "group", urutan FROM perlengkapan.ms_ukuran ORDER BY "group", urutan ASC"#,
+                    r#"SELECT ukuran, "group", urutan, deskripsi FROM perlengkapan.ms_ukuran ORDER BY "group", urutan ASC"#,
                     &[],
                 )
                 .await
@@ -627,7 +631,7 @@ impl PakaianDinasRepository {
             .map_err(|e| bad_request(&e.to_string()))?;
         let rows = client
             .query(
-                "SELECT kode, nama, tipe, urutan, is_active
+                "SELECT kode, nama, tipe, urutan, is_active, deskripsi
                  FROM perlengkapan.ms_ukuran_group
                  WHERE ($1::boolean = false OR is_active)
                  ORDER BY urutan, kode",
@@ -646,7 +650,7 @@ impl PakaianDinasRepository {
             .map_err(|e| bad_request(&e.to_string()))?;
         let row = client
             .query_opt(
-                "SELECT kode, nama, tipe, urutan, is_active
+                "SELECT kode, nama, tipe, urutan, is_active, deskripsi
                  FROM perlengkapan.ms_ukuran_group WHERE kode = $1",
                 &[&kode],
             )
@@ -661,6 +665,7 @@ impl PakaianDinasRepository {
         nama: &str,
         tipe: &str,
         urutan: Option<i32>,
+        deskripsi: Option<&str>,
     ) -> AppResult<UkuranGrup> {
         let client = self
             .pool
@@ -672,12 +677,13 @@ impl PakaianDinasRepository {
         // constraint mentah.
         let row = client
             .query_opt(
-                "INSERT INTO perlengkapan.ms_ukuran_group (kode, nama, tipe, urutan)
+                "INSERT INTO perlengkapan.ms_ukuran_group (kode, nama, tipe, urutan, deskripsi)
                  VALUES ($1, $2, $3,
-                         COALESCE($4, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM perlengkapan.ms_ukuran_group)))
+                         COALESCE($4, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM perlengkapan.ms_ukuran_group)),
+                         $5)
                  ON CONFLICT (kode) DO NOTHING
-                 RETURNING kode, nama, tipe, urutan, is_active",
-                &[&kode, &nama, &tipe, &urutan],
+                 RETURNING kode, nama, tipe, urutan, is_active, deskripsi",
+                &[&kode, &nama, &tipe, &urutan, &deskripsi],
             )
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
@@ -692,6 +698,8 @@ impl PakaianDinasRepository {
         nama: &str,
         urutan: Option<i32>,
         is_active: bool,
+        // `None` = leave the stored description alone; `Some(None)` = clear it.
+        deskripsi: Option<Option<&str>>,
     ) -> AppResult<UkuranGrup> {
         let client = self
             .pool
@@ -701,10 +709,19 @@ impl PakaianDinasRepository {
         let row = client
             .query_opt(
                 "UPDATE perlengkapan.ms_ukuran_group
-                 SET nama = $2, urutan = COALESCE($3, urutan), is_active = $4, updated_at = now()
+                 SET nama = $2, urutan = COALESCE($3, urutan), is_active = $4,
+                     deskripsi = CASE WHEN $6::boolean THEN $5::text ELSE deskripsi END,
+                     updated_at = now()
                  WHERE kode = $1
-                 RETURNING kode, nama, tipe, urutan, is_active",
-                &[&kode, &nama, &urutan, &is_active],
+                 RETURNING kode, nama, tipe, urutan, is_active, deskripsi",
+                &[
+                    &kode,
+                    &nama,
+                    &urutan,
+                    &is_active,
+                    &deskripsi.flatten(),
+                    &deskripsi.is_some(),
+                ],
             )
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
@@ -778,6 +795,7 @@ impl PakaianDinasRepository {
         group: &str,
         ukuran: &str,
         urutan: Option<i32>,
+        deskripsi: Option<&str>,
     ) -> AppResult<Ukuran> {
         let client = self
             .pool
@@ -788,12 +806,13 @@ impl PakaianDinasRepository {
             .query_opt(
                 // Casts eksplisit: `$2` dipakai dua kali, dan tanpa tipe Postgres menyimpulkannya
                 // berbeda di VALUES dan di subkueri ("inconsistent types deduced for parameter $2").
-                "INSERT INTO perlengkapan.ms_ukuran (ukuran, \"group\", urutan)
+                "INSERT INTO perlengkapan.ms_ukuran (ukuran, \"group\", urutan, deskripsi)
                  VALUES ($1::varchar, $2::varchar,
-                         COALESCE($3::int4, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM perlengkapan.ms_ukuran WHERE \"group\" = $2::varchar)))
+                         COALESCE($3::int4, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM perlengkapan.ms_ukuran WHERE \"group\" = $2::varchar)),
+                         $4::text)
                  ON CONFLICT (ukuran, \"group\") DO NOTHING
-                 RETURNING ukuran, \"group\", urutan",
-                &[&ukuran, &group, &urutan],
+                 RETURNING ukuran, \"group\", urutan, deskripsi",
+                &[&ukuran, &group, &urutan, &deskripsi],
             )
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
@@ -817,8 +836,35 @@ impl PakaianDinasRepository {
             .query_opt(
                 "UPDATE perlengkapan.ms_ukuran SET urutan = $3
                  WHERE \"group\" = $1 AND ukuran = $2
-                 RETURNING ukuran, \"group\", urutan",
+                 RETURNING ukuran, \"group\", urutan, deskripsi",
                 &[&group, &ukuran, &urutan],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        row.as_ref()
+            .map(Ukuran::from_row)
+            .ok_or_else(|| AppError::NotFound("Ukuran tidak ditemukan".to_string()))
+    }
+
+    /// Ganti (atau hapus, bila `None`) keterangan sebuah ukuran. Nilai ukurannya sendiri tidak
+    /// berubah, jadi isian yang sudah tersimpan tak terpengaruh.
+    pub async fn update_ukuran_deskripsi(
+        &self,
+        group: &str,
+        ukuran: &str,
+        deskripsi: Option<&str>,
+    ) -> AppResult<Ukuran> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let row = client
+            .query_opt(
+                "UPDATE perlengkapan.ms_ukuran SET deskripsi = $3
+                 WHERE \"group\" = $1 AND ukuran = $2
+                 RETURNING ukuran, \"group\", urutan, deskripsi",
+                &[&group, &ukuran, &deskripsi],
             )
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
@@ -883,7 +929,7 @@ impl PakaianDinasRepository {
         .map_err(|e| bad_request(&e.to_string()))?;
         let rows = tx
             .query(
-                "SELECT ukuran, \"group\", urutan FROM perlengkapan.ms_ukuran
+                "SELECT ukuran, \"group\", urutan, deskripsi FROM perlengkapan.ms_ukuran
                  WHERE \"group\" = $1 ORDER BY urutan, ukuran",
                 &[&group],
             )

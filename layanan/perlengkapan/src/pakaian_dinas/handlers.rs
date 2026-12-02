@@ -386,6 +386,12 @@ pub async fn delete_subspesifikasi_handler(
 
 // ============ Master: Ukuran ============
 
+/// Peran yang boleh mengubah referensi pakaian dinas yang terbuka bagi pusat selain admin (admin
+/// selalu boleh): daftar ukuran beserta keterangannya, dan gambar jenis dan spesifikasi. Validator
+/// pusat membuat kampanye dan memilih apa yang ditawarkan di dalamnya, jadi itu dalam
+/// kewenangannya; peran lain hanya membaca. Jenis dan spesifikasinya sendiri tetap admin saja.
+pub(crate) const REFERENSI_UKURAN_EDITOR: &[&str] = &["validator_pusat"];
+
 pub async fn get_all_ukuran(
     State(service): State<PakaianDinasService>,
     Query(query): Query<UkuranFilterQuery>,
@@ -427,8 +433,9 @@ pub async fn create_ukuran_grup(
     claims: Claims,
     Json(request): Json<CreateUkuranGrupRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<UkuranGrup>>), AppError> {
-    // RBAC: referensi hanya boleh diubah admin, sama seperti jenis dan spesifikasi.
-    claims.require_admin()?;
+    // RBAC: referensi ukuran diubah admin dan validator pusat (yang menetapkan ukuran apa yang
+    // ditawarkan pada kampanye). Jenis dan spesifikasi tetap admin saja.
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let item = service.create_ukuran_grup(request).await?;
 
     Ok((
@@ -446,7 +453,7 @@ pub async fn update_ukuran_grup(
     claims: Claims,
     Json(request): Json<UpdateUkuranGrupRequest>,
 ) -> Result<Json<ApiResponse<UkuranGrup>>, AppError> {
-    claims.require_admin()?;
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let item = service.update_ukuran_grup(&kode, request).await?;
 
     Ok(Json(ApiResponse::success(
@@ -460,7 +467,7 @@ pub async fn delete_ukuran_grup(
     Path(kode): Path<String>,
     claims: Claims,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
-    claims.require_admin()?;
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     service.delete_ukuran_grup(&kode).await?;
 
     Ok(Json(ApiResponse::success(
@@ -476,7 +483,7 @@ pub async fn create_ukuran(
     claims: Claims,
     Json(request): Json<CreateUkuranRequest>,
 ) -> Result<(StatusCode, Json<ApiResponse<Ukuran>>), AppError> {
-    claims.require_admin()?;
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let item = service.create_ukuran(request).await?;
 
     Ok((
@@ -494,7 +501,7 @@ pub async fn update_ukuran_urutan(
     claims: Claims,
     Json(request): Json<UpdateUkuranUrutanRequest>,
 ) -> Result<Json<ApiResponse<Ukuran>>, AppError> {
-    claims.require_admin()?;
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let item = service
         .update_ukuran_urutan(&group, &ukuran, request)
         .await?;
@@ -502,6 +509,25 @@ pub async fn update_ukuran_urutan(
     Ok(Json(ApiResponse::success(
         item,
         "Urutan ukuran berhasil diubah".to_string(),
+    )))
+}
+
+/// PUT /pakaian-dinas/ukuran/{group}/{ukuran}/deskripsi
+/// Ganti atau hapus keterangan sebuah ukuran (admin dan validator pusat).
+pub async fn update_ukuran_deskripsi(
+    State(service): State<PakaianDinasService>,
+    Path((group, ukuran)): Path<(String, String)>,
+    claims: Claims,
+    Json(request): Json<UpdateUkuranDeskripsiRequest>,
+) -> Result<Json<ApiResponse<Ukuran>>, AppError> {
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
+    let item = service
+        .update_ukuran_deskripsi(&group, &ukuran, request)
+        .await?;
+
+    Ok(Json(ApiResponse::success(
+        item,
+        "Keterangan ukuran berhasil disimpan".to_string(),
     )))
 }
 
@@ -513,7 +539,7 @@ pub async fn urutkan_ukuran(
     claims: Claims,
     Json(request): Json<UrutkanUkuranRequest>,
 ) -> Result<Json<ApiResponse<Vec<Ukuran>>>, AppError> {
-    claims.require_admin()?;
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let items = service.urutkan_ukuran(&kode, request).await?;
 
     Ok(Json(ApiResponse::success(
@@ -527,7 +553,7 @@ pub async fn delete_ukuran(
     Path((group, ukuran)): Path<(String, String)>,
     claims: Claims,
 ) -> Result<Json<ApiResponse<()>>, AppError> {
-    claims.require_admin()?;
+    claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     service.delete_ukuran(&group, &ukuran).await?;
 
     Ok(Json(ApiResponse::success(

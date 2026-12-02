@@ -171,6 +171,19 @@ pub fn create_routes(state: AppState) -> Router {
                 .put(pakaian_dinas::update_jenis_pakaian)
                 .delete(pakaian_dinas::delete_jenis_pakaian),
         )
+        // Gambar jenis dan spesifikasi (V022): dibaca semua peran, dipasang admin dan validator pusat.
+        .route(
+            "/pakaian-dinas/jenis/{id}/gambar",
+            get(pakaian_dinas::get_gambar_jenis)
+                .put(pakaian_dinas::pasang_gambar_jenis)
+                .delete(pakaian_dinas::hapus_gambar_jenis),
+        )
+        .route(
+            "/pakaian-dinas/spesifikasi/{id}/gambar",
+            get(pakaian_dinas::get_gambar_spesifikasi)
+                .put(pakaian_dinas::pasang_gambar_spesifikasi)
+                .delete(pakaian_dinas::hapus_gambar_spesifikasi),
+        )
         // Master: Spesifikasi Pakaian Dinas
         .route(
             "/pakaian-dinas/spesifikasi",
@@ -192,8 +205,8 @@ pub fn create_routes(state: AppState) -> Router {
             get(pakaian_dinas::get_subspesifikasi_by_id)
                 .delete(pakaian_dinas::delete_subspesifikasi_handler),
         )
-        // Master: Grup Ukuran + daftar ukuran per grup (V019). Dibaca semua peran,
-        // diubah admin saja (dijaga di handler, seperti jenis dan spesifikasi).
+        // Master: Grup Ukuran + daftar ukuran per grup (V019). Dibaca semua peran, diubah admin dan
+        // validator pusat (dijaga di handler; jenis dan spesifikasi tetap admin saja).
         .route(
             "/pakaian-dinas/ukuran-grup",
             get(pakaian_dinas::get_all_ukuran_grup).post(pakaian_dinas::create_ukuran_grup),
@@ -217,6 +230,10 @@ pub fn create_routes(state: AppState) -> Router {
         .route(
             "/pakaian-dinas/ukuran/{group}/{ukuran}",
             put(pakaian_dinas::update_ukuran_urutan).delete(pakaian_dinas::delete_ukuran),
+        )
+        .route(
+            "/pakaian-dinas/ukuran/{group}/{ukuran}/deskripsi",
+            put(pakaian_dinas::update_ukuran_deskripsi),
         )
         // Pengajuan Pakaian Dinas
         .route(

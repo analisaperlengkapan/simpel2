@@ -345,6 +345,15 @@ sendiri bila dipasang tanpa middleware (tes).
 - **Unggahan** (`shared::upload`): allowlist ekstensi (pdf/png/jpg/jpeg/docx/xlsx), magic bytes
   wajib cocok, `Content-Type` diturunkan server, ≤ 10 MiB & ≤ 20 file/permintaan. Tautan dokumen
   yang dikirim klien hanya `http(s)://` atau path situs (`validate_document_url`).
+  **Gambar referensi pakaian dinas** (`pakaian_dinas/gambar/`) memakai kebijakan yang sama,
+  dibatasi ke PNG/JPEG, dan ditambah: harus BISA DIDEKODE (berkas terpotong tak menimpa gambar
+  yang berfungsi; JPEG dibaca ruas demi ruas sampai EOI-nya, data kamera sesudahnya dibuang),
+  ≤ 1 MB, ≤ 4000 piksel per sisi, **≤ 4 juta piksel seluruhnya**, anggaran memori pendekode kecil
+  (kepala 4 MiB; satu anggaran 64 MiB per dekode untuk semua format — PNG lewat batas alokasi
+  pendekode, JPEG diperkirakan dari kepalanya karena pendekodenya tak punya batas; PNG didekode
+  langsung dengan crate `png`, `iCCP`/teks dilewati), dan paling
+  banyak SATU dekode berjalan sekaligus (izin dipegang
+  sampai utas pemblokirnya selesai, bukan sampai pemanggilnya pergi).
 - **CORS deny-by-default** di luar dev (`CORS_ALLOWED_ORIGINS` tak diset ⇒ same-origin saja);
   `SKIP_AUTHENC=true` hanya bila `APP_ENVIRONMENT` ∈ dev/development/local/test.
 - **IP klien** (`ClientIp`) dari `lib_backend::client_ip`: header `X-Forwarded-For`/`X-Real-IP`

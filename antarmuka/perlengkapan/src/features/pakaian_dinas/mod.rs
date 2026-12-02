@@ -4,6 +4,7 @@
 //! tinggal di sini, bukan di `pages/` dan `api/` lama yang sedang dimigrasi.
 
 pub mod api;
+pub mod gambar_referensi;
 pub mod referensi_ukuran_page;
 
 pub use referensi_ukuran_page::ReferensiUkuranPage;

@@ -355,6 +355,23 @@ handlebars = "6.4.1"
 # `pdf::tests::jpeg_dan_png_benar_benar_ter_decode` is the tripwire.
 printpdf = { version = "0.12", features = ["jpeg", "png"] }
 
+# Decodes an uploaded reference picture to prove it can be shown: a truncated or corrupt file is
+# refused before it replaces a working one. Already in the lockfile through printpdf; only the two
+# formats the upload policy allows are enabled here.
+image = { version = "0.25", default-features = false, features = [
+  "png",
+  "jpeg",
+] }
+# The decoder behind `image`'s JPEG support (same version the lockfile already holds, so no second
+# copy). Used directly for its STRICT mode: `image`'s own decode accepts a JPEG cut off inside its
+# scan data and returns the rest as grey, which is what a truncated upload looks like.
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
+# The PNG decoder behind `image` (the version the lockfile already holds). Used directly: through
+# `image` its colour profile (iCCP) is expanded with a budget of its own and the error for
+# exceeding it is swallowed, so a profile could sit in memory next to the pixel buffer and carry one
+# upload past the decode budget. Directly, the chunk is skipped and the buffer is sized first.
+png = "0.18.1"
+
 # Additional utilities
 captcha = "1.0.0"
 ring = "0.17.14"
@@ -474,6 +491,10 @@ web-sys = { version = "0.3.99", features = [
   "AuthenticatorTransport",
   "UserVerificationRequirement",
   "PublicKeyCredentialHints",
+  # Unggah gambar referensi dan berkas Excel (multipart) dan pembacaan pilihan berkas.
+  "FormData",
+  "File",
+  "FileList",
 ] }
 gloo-storage = "0.4.0"
 gloo = { version = "0.12.0", features = [

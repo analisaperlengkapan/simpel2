@@ -11,7 +11,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::api::client::{api_delete, api_delete_empty, api_get, api_post, api_put};
+use crate::api::client::{
+    api_delete, api_delete_empty, api_get, api_get_binary, api_post, api_put, api_put_file,
+};
 use crate::api::error::AppResult;
 use crate::api::pakaian_dinas::{RosterPegawai, RosterPengisian, Ukuran};
 
@@ -28,6 +30,9 @@ pub struct UkuranGrup {
     pub tipe: String,
     pub urutan: i32,
     pub is_active: bool,
+    /// Penjelasan grup, ditulis admin atau validator pusat.
+    #[serde(default)]
+    pub deskripsi: Option<String>,
 }
 
 impl UkuranGrup {
@@ -63,6 +68,7 @@ pub struct CreateUkuranGrupRequest {
     pub nama: String,
     pub tipe: Option<String>,
     pub urutan: Option<i32>,
+    pub deskripsi: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -70,6 +76,8 @@ pub struct UpdateUkuranGrupRequest {
     pub nama: String,
     pub urutan: Option<i32>,
     pub is_active: bool,
+    /// Kosong = hapus keterangan.
+    pub deskripsi: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -77,6 +85,13 @@ pub struct CreateUkuranRequest {
     pub ukuran: String,
     pub group: String,
     pub urutan: Option<i32>,
+    pub deskripsi: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UbahUkuranDeskripsiRequest {
+    /// Kosong = hapus keterangan.
+    pub deskripsi: Option<String>,
 }
 
 /// Seluruh daftar ukuran sebuah grup dalam urutan baru: satu permintaan, satu transaksi di server.
@@ -143,8 +158,46 @@ pub async fn urutkan_ukuran_grup(grup: &str, ukuran: Vec<String>) -> AppResult<(
     Ok(())
 }
 
+/// Ganti atau hapus keterangan sebuah ukuran. `ukuran` harus sudah di-encode sebagai segmen URL.
+pub async fn ubah_ukuran_deskripsi(
+    group: &str,
+    ukuran: &str,
+    deskripsi: Option<String>,
+) -> AppResult<()> {
+    let _: Abaikan = api_put(
+        &format!("/pakaian-dinas/ukuran/{group}/{ukuran}/deskripsi"),
+        &UbahUkuranDeskripsiRequest { deskripsi },
+    )
+    .await?;
+    Ok(())
+}
+
 pub async fn hapus_ukuran(group: &str, ukuran: &str) -> AppResult<()> {
     api_delete_empty(&format!("/pakaian-dinas/ukuran/{group}/{ukuran}")).await
+}
+
+/// Jawaban pemasangan gambar referensi: versi barunya.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct GambarDipasang {
+    pub gambar_versi: String,
+}
+
+/// Gambar jenis (`"jenis"`) atau spesifikasi (`"spesifikasi"`) sebagai byte. 404 bila belum
+/// dipasang. Lewat `fetch` karena `<img src>` tak bisa membawa `Authorization`.
+pub async fn fetch_gambar(segmen: &str, id: &str) -> AppResult<Vec<u8>> {
+    api_get_binary(&format!("/pakaian-dinas/{segmen}/{id}/gambar")).await
+}
+
+/// Pasang atau ganti gambar. Server memeriksa isinya (PNG/JPEG/WebP, paling besar 1 MB) dan
+/// hanya menerima admin dan validator pusat.
+pub async fn unggah_gambar(segmen: &str, id: &str, berkas: &web_sys::File) -> AppResult<String> {
+    let r: Bungkus<GambarDipasang> =
+        api_put_file(&format!("/pakaian-dinas/{segmen}/{id}/gambar"), berkas).await?;
+    Ok(r.data.gambar_versi)
+}
+
+pub async fn hapus_gambar(segmen: &str, id: &str) -> AppResult<()> {
+    api_delete_empty(&format!("/pakaian-dinas/{segmen}/{id}/gambar")).await
 }
 
 /// Profil ukuran milik pemanggil (NIP dari klaim): satu entri per kolom pakaian aktif.
@@ -176,6 +229,28 @@ pub fn kelompokkan_ukuran(ukuran: &[Ukuran]) -> HashMap<String, Vec<String>> {
         .map(|(k, mut v)| {
             v.sort_by_key(|(urutan, _)| *urutan);
             (k, v.into_iter().map(|(_, u)| u).collect())
+        })
+        .collect()
+}
+
+/// Keterangan tiap ukuran, kunci `(KODE_GRUP_HURUF_BESAR, ukuran)`. Hanya yang punya isi: ukuran
+/// tanpa keterangan tidak ada di peta, jadi tak ada petunjuk kosong di layar.
+pub fn keterangan_ukuran(ukuran: &[Ukuran]) -> HashMap<(String, String), String> {
+    ukuran
+        .iter()
+        .filter_map(|u| {
+            let d = u.deskripsi.as_deref()?.trim();
+            (!d.is_empty()).then(|| ((u.group.to_uppercase(), u.ukuran.clone()), d.to_string()))
+        })
+        .collect()
+}
+
+/// Keterangan tiap grup, kunci kode grup huruf besar. Hanya yang punya isi.
+pub fn keterangan_grup(grup: &[UkuranGrup]) -> HashMap<String, String> {
+    grup.iter()
+        .filter_map(|g| {
+            let d = g.deskripsi.as_deref()?.trim();
+            (!d.is_empty()).then(|| (g.kode.to_uppercase(), d.to_string()))
         })
         .collect()
 }
@@ -645,5 +720,59 @@ mod hitung_pengisian_tests {
     #[test]
     fn an_empty_roster_owes_nothing() {
         assert_eq!(hitung_pengisian(&[]).belum(), 0);
+    }
+}
+
+#[cfg(test)]
+mod keterangan_tests {
+    use super::*;
+
+    fn ukuran(grup: &str, nilai: &str, deskripsi: Option<&str>) -> Ukuran {
+        Ukuran {
+            ukuran: nilai.to_string(),
+            group: grup.to_string(),
+            urutan: 1,
+            deskripsi: deskripsi.map(str::to_string),
+        }
+    }
+
+    fn grup(kode: &str, deskripsi: Option<&str>) -> UkuranGrup {
+        UkuranGrup {
+            kode: kode.to_string(),
+            nama: kode.to_string(),
+            tipe: "PILIHAN".to_string(),
+            urutan: 1,
+            is_active: true,
+            deskripsi: deskripsi.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn only_sizes_with_a_description_are_in_the_map_keyed_by_upper_case_group() {
+        let m = keterangan_ukuran(&[
+            ukuran("baju", "M", Some("  lingkar dada 98-102 cm ")),
+            ukuran("BAJU", "L", None),
+            ukuran("BAJU", "XL", Some("   ")),
+        ]);
+        assert_eq!(m.len(), 1);
+        assert_eq!(
+            m.get(&("BAJU".to_string(), "M".to_string()))
+                .map(String::as_str),
+            Some("lingkar dada 98-102 cm")
+        );
+    }
+
+    #[test]
+    fn only_groups_with_a_description_are_in_the_map() {
+        let m = keterangan_grup(&[
+            grup("baju", Some("Ukur bagian dada yang terlebar")),
+            grup("CELANA", None),
+            grup("TOPI", Some("")),
+        ]);
+        assert_eq!(m.len(), 1);
+        assert_eq!(
+            m.get("BAJU").map(String::as_str),
+            Some("Ukur bagian dada yang terlebar")
+        );
     }
 }

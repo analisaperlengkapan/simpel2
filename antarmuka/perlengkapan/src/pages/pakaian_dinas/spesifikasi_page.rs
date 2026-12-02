@@ -28,6 +28,9 @@ use crate::components::layout::{
 };
 use crate::features::auth::AuthService;
 use crate::features::pakaian_dinas::api::{UkuranGrup, fetch_ukuran_grup};
+use crate::features::pakaian_dinas::gambar_referensi::{
+    GambarReferensi, PemilikGambar, PengelolaGambar, PetunjukGambar,
+};
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::{CARET_DOWN, CARET_RIGHT, LIST, PLUS, TRASH, WARNING_CIRCLE};
 
@@ -75,6 +78,11 @@ pub fn SpesifikasiPage() -> impl IntoView {
 
     let is_admin = AuthService::load_session()
         .map(|s| s.is_admin())
+        .unwrap_or(false);
+    // Admin dan validator pusat mengatur gambar referensi (jenis dan spesifikasinya sendiri tetap
+    // admin saja); server menegakkan hal yang sama.
+    let boleh_gambar = AuthService::load_session()
+        .map(|s| s.is_admin() || s.has_role("validator_pusat"))
         .unwrap_or(false);
     let refresh = RwSignal::new(0);
     let (show_form, set_show_form) = signal(false);
@@ -284,6 +292,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                         } else {
                             view! {
                                 <SectionCard title="Daftar Spesifikasi">
+                                    {boleh_gambar.then(|| view! { <PetunjukGambar /> })}
                                     <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
                                         <div class="overflow-x-auto">
                                             <table
@@ -294,6 +303,9 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                                     <tr>
                                                         <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
                                                             "Nama"
+                                                        </th>
+                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                            "Gambar"
                                                         </th>
                                                         <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
                                                             "Grup Ukuran"
@@ -324,7 +336,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                                                 .get(&item.ukuran_group)
                                                                 .cloned()
                                                                 .unwrap_or_else(|| item.ukuran_group.clone());
-                                                            baris_spesifikasi(item, grup, is_admin, terbuka, refresh)
+                                                            baris_spesifikasi(item, grup, is_admin, boleh_gambar, terbuka, refresh)
                                                         })
                                                         .collect_view()}
                                                 </tbody>
@@ -347,6 +359,7 @@ fn baris_spesifikasi(
     item: SpesifikasiPakaianDinas,
     grup_label: String,
     is_admin: bool,
+    boleh_gambar: bool,
     terbuka: RwSignal<Option<String>>,
     refresh: RwSignal<i32>,
 ) -> AnyView {
@@ -358,6 +371,11 @@ fn baris_spesifikasi(
     // the first of them.
     let id_sv = StoredValue::new(id.clone());
     let nama = item.nama.clone();
+    let alt_gambar = format!("Gambar {}", item.nama);
+    let id_gambar = item.id.clone();
+    let versi_gambar = item.gambar_versi.clone();
+    let id_pengelola = item.id.clone();
+    let ada_gambar = item.gambar_versi.is_some();
     let is_open =
         move || terbuka.with(|v| id_sv.with_value(|id| v.as_deref() == Some(id.as_str())));
 
@@ -389,6 +407,27 @@ fn baris_spesifikasi(
                     </span>
                     {nama}
                 </button>
+            </td>
+            <td class="px-4 py-3">
+                <div class="flex flex-col items-start gap-1.5">
+                    <GambarReferensi
+                        pemilik=PemilikGambar::Spesifikasi
+                        id=id_gambar
+                        versi=versi_gambar
+                        alt=alt_gambar
+                    />
+                    {boleh_gambar
+                        .then(|| {
+                            view! {
+                                <PengelolaGambar
+                                    pemilik=PemilikGambar::Spesifikasi
+                                    id=id_pengelola
+                                    ada=ada_gambar
+                                    on_ubah=Callback::new(move |_: ()| refresh.update(|v| *v += 1))
+                                />
+                            }
+                        })}
+                </div>
             </td>
             <td class="px-4 py-3 text-sm text-slate-300">
                 {grup_label}
@@ -422,7 +461,7 @@ fn baris_spesifikasi(
         </tr>
         <Show when=is_open>
             <tr>
-                <td colspan=move || if is_admin { "5" } else { "4" } class="bg-white/[0.015] px-4 py-4">
+                <td colspan=move || if is_admin { "6" } else { "5" } class="bg-white/[0.015] px-4 py-4">
                     <SubSpesifikasiPanel spesifikasi_id=id.clone() is_admin=is_admin />
                 </td>
             </tr>

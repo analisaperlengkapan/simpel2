@@ -19,6 +19,7 @@
  */
 import { readFileSync } from "node:fs";
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import * as zlib from "zlib";
 import { tokenFor, storageStatePath, PERLENGKAPAN_API_URL } from "./helpers/real-auth";
 import { reachable } from "./helpers/page-load";
 
@@ -1762,15 +1763,381 @@ test.describe("Referensi Ukuran — everyone else may look, not change", () => {
     await expect(page.getByTestId("tambah-grup")).toHaveCount(0);
     await expect(page.getByTestId("hapus-grup")).toHaveCount(0);
     await expect(page.getByTestId("tambah-ukuran")).toHaveCount(0);
-    await expect(page.getByText("Hanya administrator yang dapat mengubah referensi ini.")).toBeVisible();
+    await expect(page.getByText("Hanya administrator dan validator pusat yang dapat mengubah referensi ini.")).toBeVisible();
 
     // Hidden is not enough: the server refuses the write.
     const token = await tokenFor(request, "operator_a");
     const auth = { Authorization: `Bearer ${token}` };
     const grup = await request.post(GRUP_API, { headers: auth, data: { kode: "E2E_TERLARANG", nama: "x" } });
-    expect(grup.status(), "creating a group is admin-only").toBe(403);
+    expect(grup.status(), "creating a group is for admin and validator pusat only").toBe(403);
     const ukuran = await request.post(`${PD_API}/ukuran`, { headers: auth, data: { group: "TOPI", ukuran: "99" } });
-    expect(ukuran.status(), "adding a size is admin-only").toBe(403);
+    expect(ukuran.status(), "adding a size is for admin and validator pusat only").toBe(403);
+  });
+});
+
+test.describe("Referensi Ukuran — validator pusat may change it too, and describe it", () => {
+  test.use({ storageState: storageStatePath("validator_pusat") });
+
+  test("pusat creates a group with a description, adds a described size, edits it, and removes both", async ({
+    page,
+    request,
+  }) => {
+    const stamp = Date.now();
+    const kode = `E2E_PUSAT_${stamp}`;
+    const namaGrup = `E2E Pusat ${stamp}`;
+    try {
+      await page.goto(`${BASE}/pakaian-dinas/referensi-ukuran`, { waitUntil: "domcontentloaded" });
+      // The controls are there for this role (they were admin-only).
+      await expect(page.getByTestId("tambah-grup")).toBeVisible({ timeout: 20000 });
+      await page.getByTestId("tambah-grup").click();
+      await page.locator("#grup-kode").fill(kode);
+      await page.locator("#grup-nama").fill(namaGrup);
+      await page.getByTestId("grup-deskripsi").fill("Ukur lingkar kepala, dalam cm");
+      await page.getByTestId("simpan-grup").click();
+      await expect(page.getByTestId("referensi-sukses")).toContainText(namaGrup, { timeout: 15000 });
+      await expect(page.getByTestId("grup-deskripsi-ubah")).toHaveValue("Ukur lingkar kepala, dalam cm");
+
+      await page.getByTestId("ukuran-baru").fill("56");
+      await page.getByTestId("ukuran-baru-deskripsi").fill("lingkar 55-56 cm");
+      await page.getByTestId("tambah-ukuran").click();
+      const baris = page.locator('[data-testid="ukuran-baris"][data-ukuran="56"]');
+      await expect(baris).toHaveCount(1, { timeout: 15000 });
+      await expect(baris.getByTestId("ukuran-keterangan")).toHaveText("lingkar 55-56 cm");
+
+      // Edit the size's description in place.
+      await page.getByTestId("ubah-keterangan-56").click();
+      await page.getByTestId("keterangan-56").fill("lingkar 56-57 cm");
+      await page.getByTestId("simpan-keterangan-56").click();
+      await expect(baris.getByTestId("ukuran-keterangan")).toHaveText("lingkar 56-57 cm", { timeout: 15000 });
+
+      // What the screen shows is what the server holds, and any role reads it as a hint.
+      const operator = await tokenFor(request, "operator_a");
+      const dibaca = await request.get(`${PD_API}/ukuran?group=${kode}`, {
+        headers: { Authorization: `Bearer ${operator}` },
+      });
+      expect((await dibaca.json()).data[0].deskripsi).toBe("lingkar 56-57 cm");
+
+      // Deleting is also theirs, and through the page: the size first (two clicks: the first asks
+      // "Yakin?"), then the now-empty group. Cleanup below runs as admin only if this did not.
+      await page.getByTestId("hapus-56").click();
+      await page.getByTestId("hapus-56").click();
+      await expect(page.locator('[data-testid="ukuran-baris"][data-ukuran="56"]')).toHaveCount(0, {
+        timeout: 15000,
+      });
+      await page.getByTestId("hapus-grup").click();
+      await page.getByTestId("hapus-grup").click();
+      await expect(page.getByTestId("referensi-sukses")).toContainText("Grup dihapus", {
+        timeout: 15000,
+      });
+      await expect(page.getByTestId(`grup-${kode}`)).toHaveCount(0);
+      const sisa = await request.get(GRUP_API, { headers: { Authorization: `Bearer ${operator}` } });
+      const kodeGrup = ((await sisa.json()).data as Array<{ kode: string }>).map((g) => g.kode);
+      expect(kodeGrup, "the server no longer has it").not.toContain(kode);
+    } finally {
+      await bersihkanGrup(request, kode);
+    }
+  });
+});
+
+test.describe("Referensi Ukuran — the descriptions reach whoever fills in the sizes", () => {
+  test.use({ storageState: storageStatePath("operator_a") });
+
+  test("group guidance and a size's meaning show in the fill-in dialog; the submitted size is unchanged", async ({
+    page,
+    request,
+  }) => {
+    const pusat = await tokenFor(request, "validator_pusat");
+    const authPusat = { Authorization: `Bearer ${pusat}` };
+    const { pengajuanId } = await kampanyeBaru(request);
+    await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+
+    // The first column that is a list (not free text) tells which group and which size to describe.
+    const operator = await tokenFor(request, "operator_a");
+    const roster = await request.get(`${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai`, {
+      headers: { Authorization: `Bearer ${operator}` },
+    });
+    const kolom = ((await roster.json()).data.pakaian as Array<{ spesifikasi_ukuran_group: string }>)[0];
+    const kode = kolom.spesifikasi_ukuran_group.toUpperCase();
+    const semuaGrup = (await (await request.get(GRUP_API, { headers: authPusat })).json()).data as Array<{
+      kode: string;
+      nama: string;
+      urutan: number;
+      is_active: boolean;
+      tipe: string;
+      deskripsi: string | null;
+    }>;
+    const grup = semuaGrup.find((g) => g.kode === kode)!;
+    test.skip(grup.tipe === "TEKS", "the first column of this campaign is free text: no sizes to describe");
+    const ukuran = (await (await request.get(`${PD_API}/ukuran?group=${kode}`, { headers: authPusat })).json())
+      .data as Array<{ ukuran: string; deskripsi: string | null }>;
+    const awalUkuran = ukuran[0];
+
+    try {
+      let r = await request.put(`${GRUP_API}/${kode}`, {
+        headers: authPusat,
+        data: { nama: grup.nama, urutan: grup.urutan, is_active: grup.is_active, deskripsi: "Ukur pada bagian yang terlebar" },
+      });
+      expect(r.ok(), await r.text()).toBeTruthy();
+      r = await request.put(`${PD_API}/ukuran/${kode}/${encodeURIComponent(awalUkuran.ukuran)}/deskripsi`, {
+        headers: authPusat,
+        data: { deskripsi: "lingkar 98-102 cm" },
+      });
+      expect(r.ok(), await r.text()).toBeTruthy();
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+      await page.getByRole("button", { name: /^(Isi|Ubah) ukuran /i }).first().click();
+      const dialog = page.getByTestId("dialog-ukuran");
+      await expect(dialog.getByTestId("ukuran-petunjuk-grup").first()).toHaveText("Ukur pada bagian yang terlebar");
+
+      const pilihan = dialog.locator("select").first();
+      await pilihan.selectOption(awalUkuran.ukuran);
+      await expect(dialog.getByTestId("ukuran-petunjuk-ukuran").first()).toHaveText("lingkar 98-102 cm");
+      // The hint is not part of the value: what is submitted is the size's label.
+      await expect(pilihan).toHaveValue(awalUkuran.ukuran);
+
+      // And SAVE it: the request the dialog sends carries the label, not the hint, and the server
+      // holds it afterwards. A regression in the save request would pass everything above.
+      const nip = (await dialog.getByTestId("dialog-nip").innerText()).trim();
+      await page.getByTestId("simpan-ukuran").click();
+      await expect(dialog).toBeHidden({ timeout: 15000 });
+      const sesudah = await request.get(
+        `${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai`,
+        { headers: { Authorization: `Bearer ${operator}` } },
+      );
+      const orang = ((await sesudah.json()).data.pegawai as Array<{
+        nip: string;
+        ukuran: Array<{ pakaian_id: string; ukuran: string }>;
+      }>).find((p) => p.nip === nip);
+      expect(orang, `employee ${nip} is on the roster`).toBeTruthy();
+      expect(
+        orang!.ukuran.map((u) => u.ukuran),
+        "the stored size is the label that was picked, not the hint text",
+      ).toContain(awalUkuran.ukuran);
+    } finally {
+      await request.put(`${GRUP_API}/${kode}`, {
+        headers: authPusat,
+        data: { nama: grup.nama, urutan: grup.urutan, is_active: grup.is_active, deskripsi: grup.deskripsi },
+      });
+      await request.put(`${PD_API}/ukuran/${kode}/${encodeURIComponent(awalUkuran.ukuran)}/deskripsi`, {
+        headers: authPusat,
+        data: { deskripsi: awalUkuran.deskripsi },
+      });
+    }
+  });
+});
+
+// ── Gambar referensi pakaian dinas (V022) ────────────────────────────────────────────────────
+// Two real PNGs (every chunk checksum correct, so any decoder — the browser's and the server's —
+// accepts them) in different colours, for "install" and "replace". Built here rather than pasted
+// as base64: a pasted blob with one wrong checksum is rejected before the test reaches what it
+// tests.
+function crc32(buf: Buffer): number {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+function pngBerwarna(w: number, h: number, rgb: [number, number, number]): Buffer {
+  const potong = (tipe: string, isi: Buffer) => {
+    const panjang = Buffer.alloc(4);
+    panjang.writeUInt32BE(isi.length);
+    const badan = Buffer.concat([Buffer.from(tipe), isi]);
+    const cek = Buffer.alloc(4);
+    cek.writeUInt32BE(crc32(badan));
+    return Buffer.concat([panjang, badan, cek]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const baris = Buffer.alloc(w * 3 + 1); // filter byte 0, then pixels
+  for (let x = 0; x < w; x++) rgb.forEach((v, i) => (baris[1 + x * 3 + i] = v));
+  const mentah = Buffer.concat(Array.from({ length: h }, () => baris));
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    potong("IHDR", ihdr),
+    potong("IDAT", zlib.deflateSync(mentah)),
+    potong("IEND", Buffer.alloc(0)),
+  ]);
+}
+const PNG_A = pngBerwarna(32, 32, [60, 120, 90]);
+const PNG_B = pngBerwarna(32, 32, [200, 120, 40]);
+
+async function gambarBerukuran(img: import("@playwright/test").Locator): Promise<number> {
+  return img.evaluate((el: HTMLImageElement) => el.naturalWidth);
+}
+
+// `<img>` yang sudah ada di halaman belum tentu sudah dimuat (kotaknya terlihat sejak dipasang),
+// dan yang ditolak CSP juga "terlihat": hanya `naturalWidth` yang membedakan. Gambar referensi
+// disajikan dari URL blob:, jadi `img-src` harus memuat `blob:` — ini menunggu dekodenya, dan
+// bila tak kunjung terdekode pesannya menunjuk ke sana.
+async function tungguTerdekode(img: import("@playwright/test").Locator): Promise<void> {
+  await expect
+    .poll(() => gambarBerukuran(img), {
+      message: "the browser decoded the picture (a blob: image refused by the CSP stays at 0)",
+      timeout: 15000,
+    })
+    .toBeGreaterThan(0);
+}
+
+test.describe("Gambar referensi — validator pusat mengatur, semua peran melihat", () => {
+  test.use({ storageState: storageStatePath("validator_pusat") });
+
+  test("jenis: pasang, ganti, tolak yang bukan gambar, hapus — dan operator melihatnya tanpa kendali", async ({
+    page,
+    request,
+    browser,
+  }) => {
+    const pusat = await tokenFor(request, "validator_pusat");
+    const auth = { Authorization: `Bearer ${pusat}` };
+    const daftar = (await (await request.get(`${PD_API}/jenis?page=1&per_page=20`, { headers: auth })).json())
+      .data as Array<{ id: string; nama: string; gambar_versi: string | null }>;
+    const jenis = daftar.find((j) => j.gambar_versi === null);
+    test.skip(!jenis, "every jenis on the first page already has an image");
+    const jalan = `${PD_API}/jenis/${jenis!.id}/gambar`;
+    try {
+      await page.goto(`${BASE}/pakaian-dinas/jenis`, { waitUntil: "domcontentloaded" });
+      const baris = page
+        .locator("tbody tr")
+        .filter({ has: page.getByRole("cell", { name: jenis!.nama, exact: true }) })
+        .first();
+      await expect(baris.getByTestId("gambar-kosong")).toBeVisible({ timeout: 20000 });
+
+      // Pasang.
+      await baris.getByTestId("gambar-berkas").setInputFiles({ name: "pdh.png", mimeType: "image/png", buffer: PNG_A });
+      const img = baris.getByTestId("gambar-referensi");
+      await expect(img).toBeVisible({ timeout: 20000 });
+      await tungguTerdekode(img);
+      const tersimpan = await request.get(jalan, { headers: auth });
+      expect(tersimpan.status()).toBe(200);
+      expect(tersimpan.headers()["content-type"]).toBe("image/png");
+      const etagA = tersimpan.headers()["etag"];
+
+      // Yang bukan gambar raster ditolak di layar, dengan alasan, dan tak mengubah apa pun.
+      await baris.getByTestId("gambar-berkas").setInputFiles({
+        name: "x.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"),
+      });
+      await expect(baris.getByTestId("gambar-galat")).toContainText("PNG atau JPEG");
+      expect((await request.get(jalan, { headers: auth })).headers()["etag"], "unchanged").toBe(etagA);
+      // Ekstensi benar tetapi isi bukan gambar: server yang menolak, dan pesannya sampai ke layar.
+      await baris.getByTestId("gambar-berkas").setInputFiles({
+        name: "palsu.png",
+        mimeType: "image/png",
+        buffer: Buffer.from("ini bukan gambar sama sekali"),
+      });
+      await expect(baris.getByTestId("gambar-galat")).toContainText("tidak sesuai dengan ekstensi", { timeout: 15000 });
+      // Tanda tangan PNG utuh tetapi isinya terpotong: tak boleh menimpa gambar yang berfungsi.
+      await baris.getByTestId("gambar-berkas").setInputFiles({
+        name: "terpotong.png",
+        mimeType: "image/png",
+        buffer: PNG_B.subarray(0, Math.floor(PNG_B.length / 2)),
+      });
+      await expect(baris.getByTestId("gambar-galat")).toContainText("rusak atau terpotong", { timeout: 15000 });
+      const sesudahGagal = await request.get(jalan, { headers: auth });
+      expect(sesudahGagal.headers()["etag"], "the working picture is untouched").toBe(etagA);
+      expect(Buffer.from(await sesudahGagal.body()).equals(PNG_A)).toBe(true);
+
+      // Ganti.
+      await baris.getByTestId("gambar-berkas").setInputFiles({ name: "baru.png", mimeType: "image/png", buffer: PNG_B });
+      await expect
+        .poll(async () => (await request.get(jalan, { headers: auth })).headers()["etag"], { timeout: 15000 })
+        .not.toBe(etagA);
+      await expect(baris.getByTestId("gambar-referensi")).toBeVisible({ timeout: 20000 });
+
+      // Operator: melihat gambarnya, tanpa satu pun kendali untuk mengubahnya.
+      const ctx = await browser.newContext({ storageState: storageStatePath("operator_a") });
+      const halamanOperator = await ctx.newPage();
+      try {
+        await halamanOperator.goto(`${BASE}/pakaian-dinas/jenis`, { waitUntil: "domcontentloaded" });
+        const barisOperator = halamanOperator
+          .locator("tbody tr")
+          .filter({ has: halamanOperator.getByRole("cell", { name: jenis!.nama, exact: true }) })
+          .first();
+        const imgOperator = barisOperator.getByTestId("gambar-referensi");
+        await expect(imgOperator).toBeVisible({ timeout: 20000 });
+        await tungguTerdekode(imgOperator);
+        await expect(barisOperator.getByTestId("gambar-pilih")).toHaveCount(0);
+        await expect(barisOperator.getByTestId("gambar-hapus")).toHaveCount(0);
+      } finally {
+        await ctx.close();
+      }
+
+      // Hapus lewat halaman (dua klik).
+      await baris.getByTestId("gambar-hapus").click();
+      await baris.getByTestId("gambar-hapus").click();
+      await expect(baris.getByTestId("gambar-kosong")).toBeVisible({ timeout: 20000 });
+      expect((await request.get(jalan, { headers: auth })).status(), "gone on the server").toBe(404);
+    } finally {
+      await request.delete(jalan, { headers: auth });
+    }
+  });
+
+  test("spesifikasi: dipasang dari halaman spesifikasi dan tampil di dialog pengisian operator", async ({
+    page,
+    request,
+    browser,
+  }) => {
+    const pusat = await tokenFor(request, "validator_pusat");
+    const auth = { Authorization: `Bearer ${pusat}` };
+    // `kampanyeBaru` memilih spesifikasi PERTAMA dari PDH: gambar dipasang pada yang sama, sehingga
+    // satu-satunya kolom di dialog pengisian itulah yang harus menampilkannya.
+    const jenis = await fetchRows<{ id: string; nama: string }>(
+      request,
+      `${PD_API}/jenis?page=1&per_page=100`,
+      pusat,
+      "jenis list",
+    );
+    const pdh = jenis.find((j) => j.nama.trim().toUpperCase() === "PDH");
+    expect(pdh, "V011 seeds PDH").toBeTruthy();
+    const spesifikasi = await fetchRows<{ id: string; nama: string }>(
+      request,
+      `${PD_API}/spesifikasi?page=1&per_page=100&jenis_pakaian_dinas_id=${pdh!.id}`,
+      pusat,
+      "spesifikasi list",
+    );
+    const kolom = spesifikasi[0];
+    const jalan = `${PD_API}/spesifikasi/${kolom.id}/gambar`;
+    try {
+      // Dipasang oleh validator pusat dari halaman spesifikasi jenisnya.
+      await page.goto(`${BASE}/pakaian-dinas/jenis/${pdh!.id}/spesifikasi`, { waitUntil: "domcontentloaded" });
+      const baris = page
+        .getByTestId("spesifikasi-tabel")
+        .locator("tbody tr")
+        .filter({ has: page.getByRole("button", { name: kolom.nama, exact: true }) })
+        .first();
+      await expect(baris.getByTestId("gambar-kosong")).toBeVisible({ timeout: 20000 });
+      await baris.getByTestId("gambar-berkas").setInputFiles({ name: "kemeja.png", mimeType: "image/png", buffer: PNG_A });
+      await expect(baris.getByTestId("gambar-referensi")).toBeVisible({ timeout: 20000 });
+      expect((await request.get(jalan, { headers: auth })).status()).toBe(200);
+
+      const { pengajuanId } = await kampanyeBaru(request);
+      // Operator yang mengisi ukuran melihat apa yang dimaksud kolomnya, di dialog pengisian.
+      const ctx = await browser.newContext({ storageState: storageStatePath("operator_a") });
+      const halaman = await ctx.newPage();
+      try {
+        await halaman.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`, {
+          waitUntil: "domcontentloaded",
+        });
+        await expect(halaman.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+        await halaman.getByRole("button", { name: /^(Isi|Ubah) ukuran /i }).first().click();
+        const img = halaman.getByTestId("dialog-ukuran").getByTestId("gambar-referensi").first();
+        await expect(img).toBeVisible({ timeout: 20000 });
+        await tungguTerdekode(img);
+      } finally {
+        await ctx.close();
+      }
+    } finally {
+      await request.delete(jalan, { headers: auth });
+    }
   });
 });
 

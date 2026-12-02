@@ -21,6 +21,9 @@ pub struct JenisPakaianDinas {
     pub is_active: bool,
     pub created_at: String,
     pub updated_at: String,
+    /// Ada gambar untuk jenis ini bila terisi; berganti tiap gambar diganti (pemecah cache).
+    #[serde(default)]
+    pub gambar_versi: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -57,6 +60,9 @@ pub struct SpesifikasiPakaianDinas {
     pub jenis_pakaian_nama: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Ada gambar untuk spesifikasi ini bila terisi (lihat `JenisPakaianDinas::gambar_versi`).
+    #[serde(default)]
+    pub gambar_versi: Option<String>,
 }
 
 /// Master Ukuran (Size master data).
@@ -74,6 +80,9 @@ pub struct Ukuran {
     /// BAJU | CELANA | SEPATU.
     pub group: String,
     pub urutan: i32,
+    /// Arti ukuran ini ("lingkar dada 98-102 cm"), ditulis admin atau validator pusat.
+    #[serde(default)]
+    pub deskripsi: Option<String>,
 }
 
 /// Pengajuan Pakaian Dinas (Uniform request/application) — mirrors backend
@@ -1519,6 +1528,9 @@ pub struct PengajuanPakaianItem {
     pub subspesifikasi_nama: Option<String>,
     #[serde(default)]
     pub subspesifikasi_gender: Option<String>,
+    /// Ada gambar untuk spesifikasi kolom ini bila terisi (lihat `GambarReferensi`).
+    #[serde(default)]
+    pub gambar_versi: Option<String>,
 }
 
 impl PengajuanPakaianItem {

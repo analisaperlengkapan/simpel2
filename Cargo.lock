@@ -4783,12 +4783,14 @@ dependencies = [
  "deadpool-postgres",
  "docx-rs",
  "dotenvy",
+ "flate2",
  "futures",
  "handlebars",
  "hex",
  "http",
  "http-body",
  "http-body-util",
+ "image",
  "jsonwebtoken",
  "layanan-integrasi",
  "lettre",
@@ -4797,6 +4799,7 @@ dependencies = [
  "lib-perlengkapan",
  "mime",
  "mockall",
+ "png",
  "printpdf",
  "prometheus",
  "proptest",
@@ -4825,6 +4828,7 @@ dependencies = [
  "uuid",
  "validator",
  "zip",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -2,11 +2,12 @@
 //!
 //! Dulu grup ukuran hanya boleh BAJU, CELANA, atau SEPATU (dua `CHECK` di basis data) dan
 //! daftarnya ada di migrasi, jadi sebuah jenis pakaian baru (kaos, topi, sepatu PDL, nama dada)
-//! berarti migrasi dan rilis. Kini keduanya data: admin menambah grup (daftar pilihan atau isian
-//! teks), menambah ukuran ke daftarnya, lalu memakai grup itu pada sebuah spesifikasi.
+//! berarti migrasi dan rilis. Kini keduanya data: admin atau validator pusat menambah grup (daftar
+//! pilihan atau isian teks), menambah ukuran ke daftarnya, menulis keterangan untuk grup dan tiap
+//! ukuran, lalu memakai grup itu pada sebuah spesifikasi.
 //!
 //! Peran lain boleh MELIHAT (daftar ukuran dipakai semua layar pengisian); kendali ubah hanya
-//! tampil bagi admin dan server menolak yang lain (`require_admin`). Grup atau ukuran yang masih
+//! tampil bagi admin dan validator pusat, dan server menolak yang lain. Grup atau ukuran yang masih
 //! dipakai isian tersimpan ditolak server dengan jumlahnya, dan pesan itu ditampilkan apa adanya.
 
 use leptos::prelude::*;
@@ -20,11 +21,13 @@ use crate::components::layout::{
 use crate::features::auth::AuthService;
 use crate::features::pakaian_dinas::api::{
     CreateUkuranGrupRequest, CreateUkuranRequest, UkuranGrup, UpdateUkuranGrupRequest, buat_ukuran,
-    buat_ukuran_grup, fetch_ukuran_grup, hapus_ukuran, hapus_ukuran_grup, ubah_ukuran_grup,
-    urutkan_ukuran_grup,
+    buat_ukuran_grup, fetch_ukuran_grup, hapus_ukuran, hapus_ukuran_grup, ubah_ukuran_deskripsi,
+    ubah_ukuran_grup, urutkan_ukuran_grup,
 };
 use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::{ARROW_DOWN, ARROW_UP, CHECK_CIRCLE, PLUS, TRASH, WARNING_CIRCLE};
+use phosphor_leptos::{
+    ARROW_DOWN, ARROW_UP, CHECK_CIRCLE, PENCIL_SIMPLE, PLUS, TRASH, WARNING_CIRCLE,
+};
 
 const FIELD: &str = "focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] \
                      px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500";
@@ -58,6 +61,12 @@ async fn query_referensi(_muat: i32) -> Result<Referensi, AppError> {
 /// Kode yang dikirim server mengikuti aturan ini; dipakai agar grup yang baru dibuat langsung terpilih.
 fn normalkan_kode(kode: &str) -> String {
     kode.trim().to_uppercase().replace([' ', '-'], "_")
+}
+
+/// Keterangan yang dikirim: kosong (atau spasi) berarti "tanpa keterangan", bukan string kosong.
+fn keterangan(teks: &str) -> Option<String> {
+    let t = teks.trim();
+    (!t.is_empty()).then(|| t.to_string())
 }
 
 /// Segmen URL: ukuran seperti "L/XL" atau "2 XL" tak boleh memecah rute.
@@ -99,8 +108,9 @@ fn jalankan<F>(
 
 #[component]
 pub fn ReferensiUkuranPage() -> impl IntoView {
-    let is_admin = AuthService::load_session()
-        .map(|s| s.is_admin())
+    // Admin dan validator pusat; server menegakkan hal yang sama, tombolnya hanya mengikuti.
+    let boleh_ubah = AuthService::load_session()
+        .map(|s| s.is_admin() || s.has_role("validator_pusat"))
         .unwrap_or(false);
     let muat = RwSignal::new(0);
     let terpilih = RwSignal::new(Option::<String>::None);
@@ -164,7 +174,7 @@ pub fn ReferensiUkuranPage() -> impl IntoView {
                                     .filter(|u| u.group.eq_ignore_ascii_case(&g.kode))
                                     .cloned()
                                     .collect();
-                                detail_grup(g, ukuran_grup, is_admin, sibuk, galat, info, muat)
+                                detail_grup(g, ukuran_grup, boleh_ubah, sibuk, galat, info, muat)
                             }
                             None => view! {
                                 <EmptyState
@@ -183,10 +193,10 @@ pub fn ReferensiUkuranPage() -> impl IntoView {
                                         ref_data.ukuran.clone(),
                                         kode_terpilih,
                                         terpilih,
-                                        is_admin,
+                                        boleh_ubah,
                                         form_grup_terbuka,
                                     )}
-                                    <Show when=move || is_admin && form_grup_terbuka.get()>
+                                    <Show when=move || boleh_ubah && form_grup_terbuka.get()>
                                         {form_tambah_grup(sibuk, galat, info, muat, terpilih, form_grup_terbuka)}
                                     </Show>
                                 </div>
@@ -206,7 +216,7 @@ fn daftar_grup(
     ukuran: Vec<Ukuran>,
     kode_terpilih: String,
     terpilih: RwSignal<Option<String>>,
-    is_admin: bool,
+    boleh_ubah: bool,
     form_terbuka: RwSignal<bool>,
 ) -> AnyView {
     view! {
@@ -214,7 +224,7 @@ fn daftar_grup(
             title="Grup Ukuran"
             actions=Box::new(move || {
                 view! {
-                    <Show when=move || is_admin>
+                    <Show when=move || boleh_ubah>
                         <button
                             type="button"
                             data-testid="tambah-grup"
@@ -314,6 +324,7 @@ fn form_tambah_grup(
     let kode = RwSignal::new(String::new());
     let nama = RwSignal::new(String::new());
     let tipe = RwSignal::new("PILIHAN".to_string());
+    let deskripsi = RwSignal::new(String::new());
 
     let kirim = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -323,6 +334,7 @@ fn form_tambah_grup(
             nama: nama.get(),
             tipe: Some(tipe.get()),
             urutan: None,
+            deskripsi: keterangan(&deskripsi.get()),
         };
         let nama_grup = nama.get();
         jalankan(
@@ -336,6 +348,7 @@ fn form_tambah_grup(
                 terpilih.set(Some(kode_baru));
                 kode.set(String::new());
                 nama.set(String::new());
+                deskripsi.set(String::new());
                 form_terbuka.set(false);
                 Ok(())
             },
@@ -391,6 +404,21 @@ fn form_tambah_grup(
                             <option value="TEKS">"Teks bebas (mis. nama dada)"</option>
                         </select>
                     </FormField>
+                    <FormField
+                        label="Keterangan"
+                        for_id="grup-deskripsi"
+                        helper="Opsional. Penjelasan untuk operator, misalnya cara mengukur."
+                    >
+                        <textarea
+                            id="grup-deskripsi"
+                            data-testid="grup-deskripsi"
+                            class=FIELD
+                            rows="2"
+                            maxlength="500"
+                            prop:value=move || deskripsi.get()
+                            on:input=move |ev| deskripsi.set(event_target_value(&ev))
+                        ></textarea>
+                    </FormField>
                     <div class="flex gap-3 border-t border-white/[0.04] pt-4">
                         <button
                             type="submit"
@@ -414,7 +442,7 @@ fn form_tambah_grup(
 fn detail_grup(
     grup: UkuranGrup,
     ukuran: Vec<Ukuran>,
-    is_admin: bool,
+    boleh_ubah: bool,
     sibuk: RwSignal<bool>,
     galat: RwSignal<Option<String>>,
     info: RwSignal<Option<String>>,
@@ -424,6 +452,7 @@ fn detail_grup(
     let kode = StoredValue::new(grup.kode.clone());
     let nama = RwSignal::new(grup.nama.clone());
     let aktif = RwSignal::new(grup.is_active);
+    let deskripsi = RwSignal::new(grup.deskripsi.clone().unwrap_or_default());
     let konfirmasi_hapus = RwSignal::new(false);
 
     let simpan = move |ev: leptos::ev::SubmitEvent| {
@@ -432,6 +461,7 @@ fn detail_grup(
             nama: nama.get(),
             urutan: None,
             is_active: aktif.get(),
+            deskripsi: keterangan(&deskripsi.get()),
         };
         let k = kode.get_value();
         jalankan(
@@ -464,11 +494,20 @@ fn detail_grup(
         <div class="flex flex-col gap-5" data-testid="grup-detail" data-grup=grup.kode.clone()>
             <SectionCard title=grup.nama.clone() description=format!("Kode {}", grup.kode)>
                 <Show
-                    when=move || is_admin
+                    when=move || boleh_ubah
                     fallback=move || {
+                        let keterangan_grup = deskripsi.get_untracked();
                         view! {
+                            {(!keterangan_grup.is_empty())
+                                .then(|| {
+                                    view! {
+                                        <p data-testid="grup-keterangan" class="mb-3 text-sm text-slate-200">
+                                            {keterangan_grup.clone()}
+                                        </p>
+                                    }
+                                })}
                             <p class="text-sm text-slate-400">
-                                "Hanya administrator yang dapat mengubah referensi ini."
+                                "Hanya administrator dan validator pusat yang dapat mengubah referensi ini."
                             </p>
                         }
                     }
@@ -502,6 +541,21 @@ fn detail_grup(
                                 </label>
                             </FormField>
                         </div>
+                        <FormField
+                            label="Keterangan"
+                            for_id="grup-deskripsi-ubah"
+                            helper="Opsional. Dikosongkan = tanpa keterangan."
+                        >
+                            <textarea
+                                id="grup-deskripsi-ubah"
+                                data-testid="grup-deskripsi-ubah"
+                                class=FIELD
+                                rows="2"
+                                maxlength="500"
+                                prop:value=move || deskripsi.get()
+                                on:input=move |ev| deskripsi.set(event_target_value(&ev))
+                            ></textarea>
+                        </FormField>
                         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.04] pt-4">
                             <button
                                 type="button"
@@ -543,7 +597,7 @@ fn detail_grup(
                 }
                     .into_any()
             } else {
-                daftar_ukuran(grup.kode.clone(), ukuran, is_admin, sibuk, galat, info, muat)
+                daftar_ukuran(grup.kode.clone(), ukuran, boleh_ubah, sibuk, galat, info, muat)
             }}
         </div>
     }
@@ -553,7 +607,7 @@ fn detail_grup(
 fn daftar_ukuran(
     grup: String,
     ukuran: Vec<Ukuran>,
-    is_admin: bool,
+    boleh_ubah: bool,
     sibuk: RwSignal<bool>,
     galat: RwSignal<Option<String>>,
     info: RwSignal<Option<String>>,
@@ -562,6 +616,10 @@ fn daftar_ukuran(
     let mut urut = ukuran;
     urut.sort_by_key(|u| u.urutan);
     let baru = RwSignal::new(String::new());
+    let baru_deskripsi = RwSignal::new(String::new());
+    // Ukuran yang keterangannya sedang disunting (satu pada satu waktu) dan teks suntingannya.
+    let disunting = RwSignal::new(Option::<String>::None);
+    let teks_suntingan = RwSignal::new(String::new());
     let grup_simpan = StoredValue::new(grup.clone());
     let jumlah = urut.len();
     let hapus_terminta = RwSignal::new(Option::<String>::None);
@@ -577,6 +635,7 @@ fn daftar_ukuran(
             ukuran: nilai.clone(),
             group: grup_simpan.get_value(),
             urutan: None,
+            deskripsi: keterangan(&baru_deskripsi.get()),
         };
         jalankan(
             sibuk,
@@ -587,6 +646,7 @@ fn daftar_ukuran(
             async move {
                 buat_ukuran(&request).await?;
                 baru.set(String::new());
+                baru_deskripsi.set(String::new());
                 Ok(())
             },
         );
@@ -612,14 +672,32 @@ fn daftar_ukuran(
         }
     };
 
+    // Simpan keterangan satu ukuran. Teks kosong menghapusnya.
+    let simpan_keterangan = {
+        let grup = grup.clone();
+        move |ukuran: String| {
+            let teks = teks_suntingan.get();
+            let g = grup.clone();
+            disunting.set(None);
+            jalankan(
+                sibuk,
+                galat,
+                info,
+                muat,
+                format!("Keterangan ukuran \"{ukuran}\" disimpan."),
+                async move { ubah_ukuran_deskripsi(&g, &segmen(&ukuran), keterangan(&teks)).await },
+            );
+        }
+    };
+
     view! {
         <SectionCard
             title="Daftar Ukuran"
             description="Urutan di sini menjadi urutan pilihan di layar pengisian."
         >
-            <Show when=move || is_admin>
-                <form on:submit=tambah class="mb-5 flex items-end gap-3">
-                    <div class="flex-1">
+            <Show when=move || boleh_ubah>
+                <form on:submit=tambah class="mb-5 flex flex-wrap items-end gap-3">
+                    <div class="w-40">
                         <FormField label="Ukuran baru" for_id="ukuran-baru">
                             <input
                                 id="ukuran-baru"
@@ -630,6 +708,20 @@ fn daftar_ukuran(
                                 placeholder="Contoh: 4XL, 44, 58"
                                 prop:value=move || baru.get()
                                 on:input=move |ev| baru.set(event_target_value(&ev))
+                            />
+                        </FormField>
+                    </div>
+                    <div class="min-w-[14rem] flex-1">
+                        <FormField label="Keterangan (opsional)" for_id="ukuran-baru-deskripsi">
+                            <input
+                                id="ukuran-baru-deskripsi"
+                                type="text"
+                                data-testid="ukuran-baru-deskripsi"
+                                class=FIELD
+                                maxlength="300"
+                                placeholder="Contoh: lingkar dada 98-102 cm"
+                                prop:value=move || baru_deskripsi.get()
+                                on:input=move |ev| baru_deskripsi.set(event_target_value(&ev))
                             />
                         </FormField>
                     </div>
@@ -666,6 +758,11 @@ fn daftar_ukuran(
                                 let nilai = u.ukuran.clone();
                                 let nilai_hapus = u.ukuran.clone();
                                 let nilai_tampil = u.ukuran.clone();
+                                let nilai_sunting = u.ukuran.clone();
+                                let nilai_label = u.ukuran.clone();
+                                let deskripsi_baris = u.deskripsi.clone().unwrap_or_default();
+                                let deskripsi_baris_awal = deskripsi_baris.clone();
+                                let simpan_keterangan = simpan_keterangan.clone();
                                 let geser_naik = geser.clone();
                                 let geser_turun = geser.clone();
                                 let g = grup.clone();
@@ -673,12 +770,85 @@ fn daftar_ukuran(
                                     <li
                                         data-testid="ukuran-baris"
                                         data-ukuran=u.ukuran.clone()
-                                        class="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2"
+                                        class="flex items-start justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2"
                                     >
-                                        <span class="text-sm font-medium text-slate-100">{u.ukuran.clone()}</span>
-                                        {is_admin.then(|| {
+                                        <div class="min-w-0 flex-1">
+                                            <span class="text-sm font-medium text-slate-100">{u.ukuran.clone()}</span>
+                                            {move || {
+                                                let sedang = disunting.get().as_deref()
+                                                    == Some(nilai_sunting.as_str());
+                                                if sedang {
+                                                    let simpan = simpan_keterangan.clone();
+                                                    let untuk = nilai_sunting.clone();
+                                                    let untuk_simpan = nilai_sunting.clone();
+                                                    view! {
+                                                        <div class="mt-1.5 flex flex-col gap-2">
+                                                            <input
+                                                                type="text"
+                                                                data-testid=format!("keterangan-{untuk}")
+                                                                aria-label=format!("Keterangan ukuran {untuk}")
+                                                                class=FIELD
+                                                                maxlength="300"
+                                                                placeholder="Contoh: lingkar dada 98-102 cm"
+                                                                prop:value=move || teks_suntingan.get()
+                                                                on:input=move |ev| teks_suntingan.set(event_target_value(&ev))
+                                                            />
+                                                            <div class="flex gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    data-testid=format!("simpan-keterangan-{untuk}")
+                                                                    class=TOMBOL_EMAS
+                                                                    prop:disabled=move || sibuk.get()
+                                                                    on:click=move |_| simpan(untuk_simpan.clone())
+                                                                >
+                                                                    "Simpan"
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    class=TOMBOL_NETRAL
+                                                                    on:click=move |_| disunting.set(None)
+                                                                >
+                                                                    "Batal"
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                        .into_any()
+                                                } else if deskripsi_baris.is_empty() {
+                                                    ().into_any()
+                                                } else {
+                                                    view! {
+                                                        <p
+                                                            data-testid="ukuran-keterangan"
+                                                            class="mt-0.5 text-xs text-slate-400"
+                                                        >
+                                                            {deskripsi_baris.clone()}
+                                                        </p>
+                                                    }
+                                                        .into_any()
+                                                }
+                                            }}
+                                        </div>
+                                        {boleh_ubah.then(|| {
                                             view! {
                                             <span class="flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    aria-label=format!("Ubah keterangan {nilai_label}")
+                                                    data-testid=format!("ubah-keterangan-{nilai_label}")
+                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-white/[0.08] hover:text-slate-100 disabled:opacity-30"
+                                                    prop:disabled=move || sibuk.get()
+                                                    on:click={
+                                                        let sunting = nilai_label.clone();
+                                                        let awal = deskripsi_baris_awal.clone();
+                                                        move |_| {
+                                                            teks_suntingan.set(awal.clone());
+                                                            disunting.set(Some(sunting.clone()));
+                                                        }
+                                                    }
+                                                >
+                                                    <AppIcon icon=PENCIL_SIMPLE size=14 />
+                                                </button>
                                                 <button
                                                     type="button"
                                                     aria-label=format!("Naikkan {nilai}")
@@ -757,4 +927,23 @@ fn daftar_ukuran(
         </SectionCard>
     }
     .into_any()
+}
+
+#[cfg(test)]
+mod keterangan_tests {
+    use super::keterangan;
+
+    #[test]
+    fn a_description_is_trimmed_before_it_is_sent() {
+        assert_eq!(
+            keterangan("  lingkar dada  "),
+            Some("lingkar dada".to_string())
+        );
+    }
+
+    #[test]
+    fn blank_means_no_description_not_an_empty_one() {
+        assert_eq!(keterangan(""), None);
+        assert_eq!(keterangan("   \t "), None);
+    }
 }

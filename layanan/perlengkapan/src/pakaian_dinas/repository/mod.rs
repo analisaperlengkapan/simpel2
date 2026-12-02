@@ -19,6 +19,7 @@ impl PakaianDinasRepository {
     // ============ Master: Jenis Pakaian Dinas ============
 }
 
+pub(crate) mod gambar;
 mod impor;
 mod kesiapan;
 pub(crate) mod laporan;

@@ -69,6 +69,51 @@ pub async fn api_get<T: DeserializeOwned>(path: &str) -> AppResult<T> {
     parse_response(resp).await
 }
 
+/// GET a file (an image, a spreadsheet) as raw bytes, with the JWT attached. A plain `<img src>` or
+/// link cannot carry the `Authorization` header, so such files go through here and a blob URL.
+pub async fn api_get_binary(path: &str) -> AppResult<Vec<u8>> {
+    let token = require_auth_token()?;
+    let url = full_url(path);
+
+    let resp = Request::get(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send()
+        .await
+        .map_err(AppError::from)?;
+
+    let status = resp.status();
+    if !(200..300).contains(&status) {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(AppError::from_status(status, &body));
+    }
+
+    resp.binary().await.map_err(AppError::from)
+}
+
+/// PUT one file as `multipart/form-data` (field `file`) and parse the JSON answer.
+///
+/// No `Content-Type` is set by hand: the browser writes it with the multipart boundary, and a
+/// hand-written one without the boundary makes the server reject the body.
+pub async fn api_put_file<T: DeserializeOwned>(path: &str, file: &web_sys::File) -> AppResult<T> {
+    let token = require_auth_token()?;
+    let url = full_url(path);
+    let form = web_sys::FormData::new()
+        .map_err(|_| AppError::Network("Peramban tidak dapat menyiapkan berkas".to_string()))?;
+    form.append_with_blob_and_filename("file", file, &file.name())
+        .map_err(|_| AppError::Network("Peramban tidak dapat menyiapkan berkas".to_string()))?;
+
+    let resp = Request::put(&url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .header("Accept", "application/json")
+        .body(form)
+        .map_err(AppError::from)?
+        .send()
+        .await
+        .map_err(AppError::from)?;
+
+    parse_response(resp).await
+}
+
 /// POST a JSON body and consume the response as raw bytes. Used by the
 /// `/admin/templates/{id}/preview` flow where the response is a rendered
 /// PDF/DOCX/XLSX blob the caller drops into a blob URL + `<iframe>`.
