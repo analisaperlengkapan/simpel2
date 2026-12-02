@@ -391,6 +391,10 @@ pub fn periksa_impor(
             .map(|u| (u.pakaian_id, u.ukuran.clone()))
             .collect();
         let mut hijab_baru = pegawai.with_hijab;
+        // Berkas ini menyatakan pilihan hijab secara EKSPLISIT (sel Y/T yang sah) untuk pegawai
+        // perempuan. `with_hijab` pada roster bisa berasal dari saran profil (belum ada pilihan
+        // tersimpan pada kampanye ini), jadi pilihan yang sama dengan saran itu tetap harus dicatat.
+        let mut hijab_eksplisit = false;
         let galat_sebelum = cat.total;
 
         if let Some(c) = kol_hijab {
@@ -413,7 +417,12 @@ pub fn periksa_impor(
                     KOLOM_HIJAB,
                     "Pilihan berhijab hanya untuk pegawai perempuan.".to_string(),
                 ),
-                Ok(Some(v)) => hijab_baru = v,
+                Ok(Some(v)) => {
+                    hijab_baru = v;
+                    // Kolom hijab bukan untuk laki-laki (templat mengosongkannya): "T" yang
+                    // diketik di sana tak membuat baris partisipasi tanpa isi.
+                    hijab_eksplisit = jk == "P";
+                }
                 Err(()) => cat.tambah(
                     baris.nomor,
                     Some(&nip),
@@ -487,7 +496,11 @@ pub fn periksa_impor(
             .map(|u| (u.pakaian_id, u.ukuran.clone()))
             .collect();
         lama.sort_by_key(|(id, _)| *id);
-        if baru == lama && hijab_baru == pegawai.with_hijab {
+        // Pilihan eksplisit yang belum tersimpan adalah perubahan walau nilainya sama dengan saran
+        // profil: tanpa itu berkas "berhasil", tak ada baris partisipasi yang dibuat, dan templat
+        // berikutnya masih mengosongkan selnya. Setelah tersimpan, mengunggah yang sama lagi no-op.
+        let hijab_perlu_dicatat = hijab_eksplisit && !pegawai.hijab_tersimpan;
+        if baru == lama && hijab_baru == pegawai.with_hijab && !hijab_perlu_dicatat {
             hasil.tetap += 1;
         } else {
             diubah.push(PegawaiImpor {
@@ -809,6 +822,79 @@ mod tests {
         let h = periksa_impor(&lembar, baca_penanda(&bytes).as_ref(), &d.roster, &d.aturan);
         assert_eq!(h.galat_total, 0, "{:?}", h.galat);
         assert_eq!(h.diubah.len(), 0, "tak diubah, tak ada yang ditulis");
+    }
+
+    #[test]
+    fn an_explicit_hijab_choice_equal_to_the_profile_default_is_still_recorded() {
+        // Profil menyarankan Y, tetapi kampanye ini belum punya pilihan tersimpan (templat
+        // mengosongkan selnya). Operator mengisi Y dan membiarkan ukuran untuk nanti: pilihan itu
+        // harus tercatat walau sama dengan saran, kalau tidak berkas "berhasil" tanpa menyimpan
+        // apa pun dan templat berikutnya masih kosong.
+        let mut d = dunia();
+        let atur = |d: &mut Dunia, tersimpan: bool| {
+            let sari = d
+                .roster
+                .pegawai
+                .iter_mut()
+                .find(|p| p.nip == NIP_B)
+                .unwrap();
+            sari.with_hijab = true;
+            sari.hijab_tersimpan = tersimpan;
+        };
+        atur(&mut d, false);
+
+        // Sel kosong: tak ada yang diusulkan, tak ada yang berubah.
+        let h = periksa(&d, vec![baris(2, &[NIP_B, "", "", "", "", "", ""])]);
+        assert_eq!(
+            (h.galat_total, h.diubah.len(), h.tetap),
+            (0, 0, 1),
+            "{:?}",
+            h.galat
+        );
+
+        // Y eksplisit, sama dengan saran profil: DICATAT (baris partisipasi dibuat, tanpa ukuran).
+        let h = periksa(&d, vec![baris(2, &[NIP_B, "", "", "Y", "", "", ""])]);
+        assert_eq!(h.galat_total, 0, "{:?}", h.galat);
+        assert_eq!(
+            h.diubah.len(),
+            1,
+            "pilihan eksplisit yang sama dengan saran tetap dicatat"
+        );
+        assert_eq!(h.tetap, 0);
+        let p = &h.diubah[0];
+        assert_eq!(p.nip, NIP_B);
+        assert!(
+            p.with_hijab && p.ukuran.is_empty(),
+            "hanya pilihan hijab, tanpa ukuran: {p:?}"
+        );
+        // T eksplisit, beda dari saran: tentu dicatat.
+        let h = periksa(&d, vec![baris(2, &[NIP_B, "", "", "T", "", "", ""])]);
+        assert_eq!(h.diubah.len(), 1);
+        assert!(!h.diubah[0].with_hijab);
+
+        // Sesudah tersimpan, mengunggah pilihan yang SAMA lagi adalah no-op; yang berbeda tidak.
+        atur(&mut d, true);
+        let h = periksa(&d, vec![baris(2, &[NIP_B, "", "", "Y", "", "", ""])]);
+        assert_eq!(
+            (h.diubah.len(), h.tetap),
+            (0, 1),
+            "ulang unggah tak mengubah apa pun"
+        );
+        let h = periksa(&d, vec![baris(2, &[NIP_B, "", "", "T", "", "", ""])]);
+        assert_eq!(
+            h.diubah.len(),
+            1,
+            "mengganti pilihan tersimpan tetap perubahan"
+        );
+
+        // Pilihan hijab hanya bermakna bagi perempuan: "T" pada laki-laki tak membuat baris apa pun.
+        let h = periksa(&d, vec![baris(2, &[NIP_A, "", "", "T", "", "", ""])]);
+        assert_eq!(
+            (h.galat_total, h.diubah.len(), h.tetap),
+            (0, 0, 1),
+            "{:?}",
+            h.galat
+        );
     }
 
     #[test]

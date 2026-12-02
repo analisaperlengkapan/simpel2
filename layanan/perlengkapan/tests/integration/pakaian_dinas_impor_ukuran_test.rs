@@ -393,6 +393,107 @@ async fn satu_kesalahan_berarti_tak_ada_yang_disimpan_dan_semua_kesalahan_disebu
     teardown_test_db(&db_name).await;
 }
 
+/// `templat` dengan sel hijab (kolom D) pegawai `nip` diisi `nilai`.
+fn isi_hijab(templat: &[BarisLembar], nip: &str, nilai: &str) -> Vec<Vec<String>> {
+    templat
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let mut sel = b.sel.clone();
+            if i > 0 && sel.first().map(String::as_str) == Some(nip) {
+                sel.resize(4, String::new());
+                sel[3] = nilai.to_string();
+            }
+            sel
+        })
+        .collect()
+}
+
+fn hijab_di_templat(templat: &[BarisLembar], nip: &str) -> String {
+    templat
+        .iter()
+        .skip(1)
+        .find(|b| b.sel.first().map(String::as_str) == Some(nip))
+        .map(|b| b.sel.get(3).cloned().unwrap_or_default())
+        .unwrap_or_else(|| panic!("{nip} tak ada di templat: {:?}", templat))
+}
+
+#[tokio::test]
+async fn pilihan_hijab_eksplisit_yang_sama_dengan_saran_profil_tetap_tersimpan() {
+    // Profil menyarankan Y untuk Z, tetapi kampanye ini belum punya pilihan tersimpan baginya, jadi
+    // templat mengosongkan selnya. Operator mengisi Y (sama dengan saran) dan membiarkan ukuran.
+    // Dulu perbandingan hanya melihat boolean dan ukuran: "0 pegawai diperbarui", dan unduhan
+    // berikutnya masih kosong.
+    let (app, db, db_name) = setup_test_app().await;
+    tambah_pegawai_satker_a(&db).await;
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO perlengkapan.pegawai_pakaian_dinas (nip, with_hijab) VALUES ($1, true)",
+            &[&NIP_Z],
+        )
+        .await
+        .unwrap();
+    let server = TestServer::new(app);
+    let (pengajuan_id, _pakaian) = buat_kampanye(&server).await;
+
+    let templat = unduh(&server, &pengajuan_id).await;
+    assert_eq!(
+        hijab_di_templat(&templat, NIP_Z),
+        "",
+        "saran profil bukan pilihan tersimpan: selnya kosong"
+    );
+
+    let unggah_hijab =
+        |templat: &Templat, nilai: &str| berkas(templat, &isi_hijab(templat, NIP_Z, nilai));
+    let r = unggah(
+        &server,
+        &pengajuan_id,
+        SATKER_A,
+        "operator_satker",
+        OPERATOR,
+        &unggah_hijab(&templat, "Y"),
+        "file",
+    )
+    .await;
+    let hasil = r.json::<Value>()["data"].clone();
+    assert_eq!(hasil["diterapkan"], true, "{hasil}");
+    assert_eq!(
+        hasil["pegawai_diperbarui"], 1,
+        "pilihan eksplisit yang sama dengan saran tetap dicatat: {hasil}"
+    );
+
+    // Unduhan berikutnya menampilkan pilihan yang kini TERSIMPAN.
+    let sesudah = unduh(&server, &pengajuan_id).await;
+    assert_eq!(hijab_di_templat(&sesudah, NIP_Z), "Y");
+
+    // Mengunggah pilihan yang sama lagi tak mengubah apa pun.
+    let r = unggah(
+        &server,
+        &pengajuan_id,
+        SATKER_A,
+        "operator_satker",
+        OPERATOR,
+        &unggah_hijab(&sesudah, "Y"),
+        "file",
+    )
+    .await;
+    let hasil = r.json::<Value>()["data"].clone();
+    assert_eq!(hasil["diterapkan"], true, "{hasil}");
+    assert_eq!(
+        hasil["pegawai_diperbarui"], 0,
+        "unggah ulang adalah no-op: {hasil}"
+    );
+    assert!(hasil["pegawai_tetap"].as_u64().unwrap() >= 1, "{hasil}");
+
+    // Hanya pilihan hijab yang tersimpan: tak ada ukuran, jadi belum dihitung sudah mengisi.
+    assert_eq!(ukuran_tersimpan(&server, &pengajuan_id, NIP_Z).await, None);
+
+    teardown_test_db(&db_name).await;
+}
+
 #[tokio::test]
 async fn berkas_dibatasi_2_mib_tepat_di_batas_masih_dibaca_dan_satu_byte_lebih_ditolak() {
     // Batas tidak boleh bergantung pada bawaan kerangka: layar menolak berkas > 2 MiB sebelum
