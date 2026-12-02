@@ -1827,6 +1827,110 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     expect(dialog, "closing for real after the save: no dialog").toEqual([]);
     expect(simpan.length, "one save, from the commit").toBe(1);
   });
+
+  test("a save that outlives its deadline after the page was left hands the queued edit back as a retryable draft", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    const { pilihan, opsi, tersimpan } = await buka(page, request);
+    expect(opsi.length).toBeGreaterThan(1);
+    // The server commits the FIRST save at once (like the handler, which commits and only then reads the
+    // roster for its answer); the answer reaches the page after the 30 s deadline.
+    let tahan = true;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      const asli = await route.fetch();
+      if (tahan) {
+        tahan = false;
+        await new Promise((r) => setTimeout(r, 33_000));
+      }
+      await route.fulfill({ response: asli }).catch(() => {});
+    });
+
+    await pilihan.selectOption(opsi[0]);
+    await pilihan.selectOption(opsi[1]);
+    await page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+    await page.waitForTimeout(32_000);
+    expect(
+      (await tersimpan()).ukuran.map((u) => u.ukuran),
+      "the first save committed; the queued edit was never sent",
+    ).toEqual([opsi[0]]);
+
+    await page.goBack();
+    const kembali = barisPegawai(page, NIP_OPERATOR_A);
+    await expect(kembali.getByTestId("ukuran-pilihan").first(), "the lost edit is handed back").toHaveValue(opsi[1], {
+      timeout: 40_000,
+    });
+    await expect(kembali.locator("[data-status=gagal]")).toContainText("belum tersimpan");
+    await expect(page.getByTestId("ajukan-pengisian"), "nothing is submitted over an unsaved draft").toBeDisabled();
+
+    await kembali.getByTestId("coba-lagi").click();
+    await expect(kembali.getByTestId("status-baris")).toHaveText("Tersimpan", { timeout: 20_000 });
+    expect((await tersimpan()).ukuran.map((u) => u.ukuran)).toEqual([opsi[1]]);
+  });
+
+  test("a row that already failed is not lost when the page is left: it comes back as a retryable draft", async ({
+    page,
+    request,
+  }) => {
+    const { pilihan, opsi, tersimpan } = await buka(page, request);
+    let gagal = true;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, (route) =>
+      route.request().method() === "PUT" && gagal ? route.abort("failed") : route.continue(),
+    );
+    await pilihan.selectOption(opsi[0]);
+    await expect(barisPegawai(page, NIP_OPERATOR_A).locator("[data-status=gagal]")).toBeVisible({ timeout: 15000 });
+    gagal = false;
+
+    const keluarMasuk = async () => {
+      await page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+      await page.goBack();
+      await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
+    };
+    await keluarMasuk();
+    const kembali = barisPegawai(page, NIP_OPERATOR_A);
+    await expect(kembali.getByTestId("ukuran-pilihan").first(), "the unsaved choice is handed back").toHaveValue(opsi[0]);
+    await expect(kembali.locator("[data-status=gagal]")).toBeVisible();
+    await expect(page.getByTestId("ajukan-pengisian")).toBeDisabled();
+
+    // Left again without finishing it: still not lost.
+    await keluarMasuk();
+    await expect(kembali.getByTestId("ukuran-pilihan").first()).toHaveValue(opsi[0]);
+    await expect(kembali.locator("[data-status=gagal]")).toBeVisible();
+
+    await kembali.getByTestId("coba-lagi").click();
+    await expect(kembali.getByTestId("status-baris")).toHaveText("Tersimpan", { timeout: 15000 });
+    expect((await tersimpan()).ukuran.map((u) => u.ukuran)).toEqual([opsi[0]]);
+    await keluarMasuk();
+    await expect(kembali.locator("[data-status=gagal]"), "saved: nothing left to hand back").toHaveCount(0);
+  });
+
+  test("a read-only roster counts only the employees it can show", async ({ browser, request }) => {
+    const { pengajuanId } = await kampanyeBaru(request);
+    const operator = await tokenFor(request, "operator_a");
+    // The only employee is excluded: the read-only page does not list excluded people at all.
+    const dikeluarkan = await request.delete(
+      `${PD_API}/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/pegawai/${NIP_OPERATOR_A}`,
+      { headers: { Authorization: `Bearer ${operator}` } },
+    );
+    expect(dikeluarkan.ok(), await dikeluarkan.text()).toBeTruthy();
+
+    const ctx = await browser.newContext({ storageState: storageStatePath("validator_wilayah") });
+    try {
+      const pw = await ctx.newPage();
+      await pw.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker/${SATKER_REVISI}/isi`, {
+        waitUntil: "domcontentloaded",
+      });
+      await expect(pw.getByTestId("pengisian-pemantau")).toBeVisible({ timeout: 20000 });
+      await expect(pw.getByTestId("pengisian-dikeluarkan")).toHaveCount(0);
+      await pw.getByTestId("pengisian-cari").fill("jakpus");
+      await expect(pw.getByTestId("pengisian-cari-hasil"), "nothing it can show matches").toHaveText("0 cocok");
+      await expect(pw.getByTestId("pengisian-cari-kosong"), "and it says so").toBeVisible();
+    } finally {
+      await ctx.close();
+    }
+  });
 });
 
 // ── Failures that used to be silent ─────────────────────────────────────────

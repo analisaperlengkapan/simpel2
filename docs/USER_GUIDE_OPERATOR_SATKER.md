@@ -173,7 +173,16 @@ Jika pengajuan dikembalikan untuk revisi:
      halaman menulis bahwa perubahan sebelumnya masih disimpan dan membuka
      tabel setelah semuanya selesai, supaya yang Anda ubah berikutnya tidak
      tertimpa. Server yang tidak menjawab dalam 30 detik dianggap gagal dan
-     baris itu menawarkan **"Coba lagi"**.
+     baris itu menawarkan **"Coba lagi"**; perubahan itu **mungkin** sudah
+     tersimpan di server, hanya balasannya yang lambat. Bila Anda sudah
+     meninggalkan halaman saat itu terjadi, perubahan terakhir yang belum
+     sempat dikirim tidak dibuang: begitu daftar dibuka lagi, baris itu
+     menampilkannya sebagai draf bertanda gagal dengan **"Coba lagi"**, dan
+     tombol **"Ajukan"** menunggu sampai Anda menyelesaikannya. Hal yang sama
+     berlaku untuk baris yang sudah tampil gagal lalu Anda tinggalkan:
+     isinya dikembalikan saat daftar dibuka lagi, sampai berhasil disimpan.
+     (Menutup atau memuat ulang tab membuangnya; peramban memperingatkan
+     lebih dulu.)
    - Menutup atau memuat ulang tab memunculkan peringatan dari peramban selagi
      ada baris yang belum tersimpan, atau selagi ada ketikan di kotak teks
      (mis. Nama Dada) yang belum Anda tinggalkan. Kotak teks tersimpan saat

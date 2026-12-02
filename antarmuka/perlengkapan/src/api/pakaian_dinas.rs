@@ -1707,7 +1707,8 @@ pub async fn simpan_ukuran_pegawai(
     });
     let lewat_batas = || {
         crate::api::AppError::Unknown(
-            "Server tidak menjawab dalam 30 detik, jadi perubahan ini belum tersimpan.".to_string(),
+            "Server tidak menjawab dalam 30 detik, jadi perubahan ini mungkin belum tersimpan."
+                .to_string(),
         )
     };
     let resp = Request::put(&format!(

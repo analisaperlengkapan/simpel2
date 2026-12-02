@@ -26,6 +26,7 @@
 //!   menunggu.** Yang pertama akan mengajukan data yang tak sama dengan layar; dua lainnya memuat
 //!   ulang daftar dan membuang suntingan yang gagal tanpa kabar.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -122,6 +123,37 @@ impl Drop for Penerbangan {
     fn drop(&mut self) {
         TERBANG.with(|s| s.update(|m| kurangi_terbang(m, &self.kunci)));
     }
+}
+
+/// Suntingan baris yang tak sempat terkirim karena penyimpanan sebelumnya gagal, padahal halamannya
+/// sudah ditinggalkan. Penyimpanan yang timeout BELUM tentu gagal (handler meng-commit lalu membaca
+/// roster, jadi balasan yang lambat tak membuktikan tulisannya gagal), jadi suntingan yang mengantre
+/// tak boleh dibuang bersama antreannya: ia dititipkan di sini, di luar halaman, dan roster yang dibuka
+/// lagi mengembalikannya sebagai draf yang bisa dicoba ulang. Tidak dikirim otomatis: hasil tulis yang
+/// pertama belum diketahui, dan mengirim ulang sebelum roster dibaca segar bisa ditimpa olehnya.
+#[derive(Clone, Debug, PartialEq)]
+struct Titipan {
+    /// Keadaan baris yang TERBARU (kumulatif: tiap snapshot memuat seluruh baris).
+    isi: IsiBaris,
+    /// Alasan penyimpanan terakhir gagal, untuk ditampilkan di baris saat dikembalikan.
+    alasan: String,
+}
+
+thread_local! {
+    static TITIPAN: RefCell<HashMap<(KunciRoster, String), Titipan>> = RefCell::new(HashMap::new());
+}
+
+/// Titipkan suntingan sebuah baris. Yang lebih baru menggantikan yang lama untuk baris yang sama.
+fn titip(roster: &KunciRoster, nip: &str, titipan: Titipan) {
+    TITIPAN.with(|m| {
+        m.borrow_mut()
+            .insert((roster.clone(), nip.to_string()), titipan);
+    });
+}
+
+/// Ambil (dan hapus) titipan sebuah baris: dikembalikan sekali saja, ke barisnya yang pertama dibuat.
+fn ambil_titipan(roster: &KunciRoster, nip: &str) -> Option<Titipan> {
+    TITIPAN.with(|m| m.borrow_mut().remove(&(roster.clone(), nip.to_string())))
 }
 
 /// Masih ada penyimpanan yang terbang untuk roster ini? Dibaca secara reaktif (untuk pesan menunggu).
@@ -904,7 +936,15 @@ fn daftar_pegawai(
     let bahan_aktif: Vec<String> = aktif.iter().map(bahan_pegawai).collect();
     let bahan_keluar: Vec<String> = dikeluarkan.iter().map(bahan_pegawai).collect();
     let cocok_aktif = Memo::new(move |_| pencarian.count_matching(&bahan_aktif));
-    let cocok_keluar = Memo::new(move |_| pencarian.count_matching(&bahan_keluar));
+    // Daftar dikeluarkan hanya dirender untuk yang bisa menyunting: yang tak dirender tak boleh ikut
+    // dihitung, kalau tidak pembaca melihat "1 cocok" tanpa hasil dan tanpa pesan.
+    let cocok_keluar = Memo::new(move |_| {
+        if dapat_diubah {
+            pencarian.count_matching(&bahan_keluar)
+        } else {
+            0
+        }
+    });
     let total_cocok = Signal::derive(move || cocok_aktif.get() + cocok_keluar.get());
     let tidak_ada = Memo::new(move |_| pencarian.is_active() && total_cocok.get() == 0);
     let tabel_tersembunyi = Memo::new(move |_| pencarian.is_active() && cocok_aktif.get() == 0);
@@ -1177,11 +1217,16 @@ struct IsiBaris {
 struct KirimBaris {
     antrean: Antrean,
     terbaru: IsiBaris,
+    /// Alasan penyimpanan terakhir gagal, bila baris ini kini dalam keadaan gagal. Dipegang di sini
+    /// (bukan di sinyal) supaya masih terbaca saat halaman dibongkar dan sinyal barisnya dibuang.
+    gagal_karena: Option<String>,
 }
 
 impl KirimBaris {
-    /// Catat keadaan TERBARU. `true` bila permintaan harus dimulai sekarang.
+    /// Catat keadaan TERBARU. `true` bila permintaan harus dimulai sekarang. Suntingan baru berarti
+    /// baris itu tak lagi "gagal": ia akan dicoba lagi.
     fn ubah(&mut self, isi: IsiBaris) -> bool {
+        self.gagal_karena = None;
         self.terbaru = isi;
         self.antrean.minta()
     }
@@ -1191,8 +1236,18 @@ impl KirimBaris {
         self.antrean.selesai()
     }
 
-    fn gagal(&mut self) {
+    fn gagal(&mut self, alasan: String) {
         self.antrean.gagal();
+        self.gagal_karena = Some(alasan);
+    }
+
+    /// Suntingan yang belum tersimpan dan harus dititipkan bila halamannya dibongkar: keadaan terbaru
+    /// beserta alasan gagalnya; `None` bila barisnya tak sedang gagal.
+    fn untuk_dititipkan(&self) -> Option<Titipan> {
+        self.gagal_karena.as_ref().map(|alasan| Titipan {
+            isi: self.terbaru.clone(),
+            alasan: alasan.clone(),
+        })
     }
 }
 
@@ -1441,22 +1496,70 @@ fn BarisPegawai(
     terisi: RwSignal<HashMap<String, bool>>,
 ) -> impl IntoView {
     let perempuan = p.jenis_kelamin.eq_ignore_ascii_case("P");
+    let nilai_server = p
+        .ukuran
+        .iter()
+        .map(|u| (u.pakaian_id.clone(), u.ukuran.clone()))
+        .collect::<HashMap<String, String>>();
+    // Suntingan yang gagal terkirim sesudah halaman ini ditinggalkan kembali sebagai draf yang bisa
+    // dicoba ulang (hanya bila baris ini memang bisa disunting).
+    let titipan = if dapat_diubah {
+        ambil_titipan(
+            &(aksi.pengajuan_id.clone(), aksi.satker_kode.clone()),
+            &p.nip,
+        )
+    } else {
+        None
+    };
     let nilai = RwSignal::new(
-        p.ukuran
-            .iter()
-            .map(|u| (u.pakaian_id.clone(), u.ukuran.clone()))
-            .collect::<HashMap<String, String>>(),
+        titipan
+            .as_ref()
+            .map_or_else(|| nilai_server.clone(), |t| t.isi.nilai.clone()),
     );
-    let hijab = RwSignal::new(p.with_hijab);
-    let status = RwSignal::new(StatusSimpan::Diam);
+    let hijab = RwSignal::new(titipan.as_ref().map_or(p.with_hijab, |t| t.isi.hijab));
+    let status = RwSignal::new(match &titipan {
+        Some(t) => StatusSimpan::Gagal(format!(
+            "Perubahan terakhir sebelum Anda meninggalkan halaman belum tersimpan: {}",
+            t.alasan
+        )),
+        None => StatusSimpan::Diam,
+    });
     // Antrean dan keadaan terbaru hidup di luar sinyal (lihat `KirimBaris`).
-    let kirim = Arc::new(Mutex::new(KirimBaris::default()));
+    // Baris yang dikembalikan dari titipan tetap dalam keadaan gagal (dengan isinya): ditinggalkan lagi
+    // sebelum diselesaikan, ia dititipkan lagi.
+    let kirim = Arc::new(Mutex::new(match &titipan {
+        Some(t) => KirimBaris {
+            terbaru: t.isi.clone(),
+            gagal_karena: Some(t.alasan.clone()),
+            ..KirimBaris::default()
+        },
+        None => KirimBaris::default(),
+    }));
+    {
+        // Baris yang tampil gagal lalu ditinggalkan (halaman dibongkar) tak boleh membuang suntingannya:
+        // sinyalnya ikut dibuang, tetapi `kirim` tidak.
+        let kirim = Arc::clone(&kirim);
+        let roster = (aksi.pengajuan_id.clone(), aksi.satker_kode.clone());
+        let nip = p.nip.clone();
+        on_cleanup(move || {
+            if let Some(t) = kunci(&kirim).untuk_dititipkan() {
+                titip(&roster, &nip, t);
+            }
+        });
+    }
     let konfirmasi_keluar = RwSignal::new(false);
     let gerbang = aksi.gerbang;
     let tertunda = gerbang.tertunda;
     let boleh = Memo::new(move |_| gerbang.baris_boleh_menulis());
     let cocok = aksi.pencarian.row_matches(bahan_pegawai(&p));
-    let draf = DrafBaris::baru(p.nip.clone(), nilai.get_untracked(), gerbang.draf);
+    // Pembanding draf adalah yang tersimpan di server, bukan titipan yang dikembalikan.
+    let draf = DrafBaris::baru(p.nip.clone(), nilai_server, gerbang.draf);
+    if titipan.is_some() {
+        // Seperti baris yang gagal disimpan: Ajukan, unggah, dan keluarkan menunggu sampai diselesaikan.
+        tertunda.update(|t| {
+            t.insert(p.nip.clone(), true);
+        });
+    }
     let aksi_ok = Memo::new(move |_| gerbang.aksi_daftar_boleh_mulai());
     let toast = use_toast();
 
@@ -1536,8 +1639,9 @@ fn BarisPegawai(
                             return;
                         }
                         Err(e) => {
-                            kunci(&kirim).gagal();
                             let alasan = e.user_message();
+                            let terbaru = kunci(&kirim).terbaru.clone();
+                            kunci(&kirim).gagal(alasan.clone());
                             let _ = tertunda.try_update(|t| {
                                 t.insert(nip.clone(), true);
                             });
@@ -1545,9 +1649,21 @@ fn BarisPegawai(
                                 .try_set(StatusSimpan::Gagal(alasan.clone()))
                                 .is_some()
                             {
-                                // Halaman sudah ditinggalkan: tak ada baris yang bisa menampilkan
-                                // galat, jadi sampaikan di tempat yang masih ada.
-                                toast.error(format!("Ukuran {nama} tidak tersimpan: {alasan}"));
+                                // Halaman sudah ditinggalkan: tak ada baris yang bisa menampilkan galat,
+                                // dan antrean berhenti di sini. Suntingan terbaru (yang mungkin belum
+                                // pernah dikirim) dititipkan supaya roster yang dibuka lagi bisa
+                                // mengembalikannya, dan galatnya disampaikan di tempat yang masih ada.
+                                titip(
+                                    &(pengajuan_id.clone(), satker_kode.clone()),
+                                    &nip,
+                                    Titipan {
+                                        isi: terbaru,
+                                        alasan: alasan.clone(),
+                                    },
+                                );
+                                toast.error(format!(
+                                    "Ukuran {nama} tidak tersimpan: {alasan} Buka daftar pegawai lagi dan pilih \"Coba lagi\" pada barisnya."
+                                ));
                             }
                             return;
                         }
@@ -1897,9 +2013,9 @@ mod isian_langsung_tests {
     use std::collections::HashMap;
 
     use super::{
-        Antrean, DaftarUkuran, IsiBaris, JejakDraf, KirimBaris, KunciRoster, Penerbangan,
-        aksi_daftar_boleh_mulai, bangun_permintaan, baris_boleh_menulis, pilihan_kolom,
-        roster_masih_menyimpan_sekarang, usulan_untuk_kolom_kosong,
+        Antrean, DaftarUkuran, IsiBaris, JejakDraf, KirimBaris, KunciRoster, Penerbangan, Titipan,
+        aksi_daftar_boleh_mulai, ambil_titipan, bangun_permintaan, baris_boleh_menulis,
+        pilihan_kolom, roster_masih_menyimpan_sekarang, titip, usulan_untuk_kolom_kosong,
     };
     use crate::api::pakaian_dinas::{PengajuanPakaianItem, RosterPegawai, UkuranPegawaiItem};
 
@@ -2131,7 +2247,7 @@ mod isian_langsung_tests {
         assert!(k.ubah(isi(&[("baju", "S")])));
         let terbaru = isi(&[("baju", "S"), ("celana", "32")]);
         assert!(!k.ubah(terbaru.clone()));
-        k.gagal();
+        k.gagal("server lambat".to_string());
         assert_eq!(
             k.terbaru, terbaru,
             "gagal tak membuang suntingan yang menunggu"
@@ -2139,6 +2255,35 @@ mod isian_langsung_tests {
         assert!(
             k.ubah(terbaru),
             "Coba lagi atau suntingan berikutnya memulai permintaan baru"
+        );
+    }
+
+    #[test]
+    fn a_failed_row_is_parked_with_its_newest_state_and_a_new_edit_clears_the_failure() {
+        let mut k = KirimBaris::default();
+        assert_eq!(
+            k.untuk_dititipkan(),
+            None,
+            "baris yang tak gagal tak dititipkan"
+        );
+        assert!(k.ubah(isi(&[("baju", "S")])));
+        assert!(!k.ubah(isi(&[("baju", "S"), ("celana", "32")])));
+        k.gagal("tidak menjawab".to_string());
+        let t = k.untuk_dititipkan().expect("baris gagal dititipkan");
+        assert_eq!(
+            t.isi.nilai.len(),
+            2,
+            "keadaan TERBARU, termasuk suntingan yang mengantre"
+        );
+        assert_eq!(t.alasan, "tidak menjawab");
+        assert!(
+            k.ubah(isi(&[("baju", "M")])),
+            "suntingan baru memulai permintaan baru"
+        );
+        assert_eq!(
+            k.untuk_dititipkan(),
+            None,
+            "...dan baris itu tak lagi dianggap gagal"
         );
     }
 
@@ -2166,6 +2311,46 @@ mod isian_langsung_tests {
                 }
             }
         }
+    }
+
+    fn titipan(alasan: &str, ukuran: &[(&str, &str)]) -> Titipan {
+        Titipan {
+            isi: isi(ukuran),
+            alasan: alasan.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_parked_edit_comes_back_once_to_the_row_it_belongs_to() {
+        let (a, b) = (roster("0200010"), roster("0200020"));
+        titip(&a, "111", titipan("server lambat", &[("baju", "L")]));
+        assert_eq!(ambil_titipan(&b, "111"), None, "roster lain tak melihatnya");
+        assert_eq!(
+            ambil_titipan(&a, "222"),
+            None,
+            "pegawai lain tak melihatnya"
+        );
+        let kembali = ambil_titipan(&a, "111").expect("dititipkan untuk roster dan pegawai ini");
+        assert_eq!(kembali.isi.nilai, peta(&[("baju", "L")]));
+        assert_eq!(kembali.alasan, "server lambat");
+        assert_eq!(ambil_titipan(&a, "111"), None, "dikembalikan sekali saja");
+    }
+
+    #[test]
+    fn a_newer_parked_edit_replaces_the_older_one_for_the_same_row() {
+        let a = roster("0200010");
+        titip(&a, "111", titipan("pertama", &[("baju", "S")]));
+        titip(
+            &a,
+            "111",
+            titipan("kedua", &[("baju", "S"), ("celana", "32")]),
+        );
+        let kembali = ambil_titipan(&a, "111").expect("ada");
+        assert_eq!(
+            kembali.alasan, "kedua",
+            "yang terbaru menang: snapshotnya kumulatif"
+        );
+        assert_eq!(kembali.isi.nilai.len(), 2);
     }
 
     fn roster(satker: &str) -> KunciRoster {
