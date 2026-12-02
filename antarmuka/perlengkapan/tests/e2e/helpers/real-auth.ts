@@ -16,6 +16,7 @@
  *
  * Stack: brought up via `docker-compose.e2e.yml` (authenc REST on :18088).
  */
+import * as fs from "node:fs";
 import type { APIRequestContext, BrowserContext } from "@playwright/test";
 
 /** authenc REST base — the e2e overlay publishes it on host :18088. */
@@ -166,6 +167,67 @@ export async function seedRealAuth(context: BrowserContext, creds: SeedCredentia
   );
   await page.close();
   return tokens;
+}
+
+/**
+ * Every storageState file `auth.setup.ts` writes, with the account that owns it.
+ */
+export function sessionFiles(): Array<{ path: string; creds: SeedCredentials }> {
+  return [
+    { path: "results/.auth/perlengkapan.json", creds: SEED_USER },
+    { path: storageStatePath("admin"), creds: SEED_USER },
+    ...TEST_USERS.map((u) => ({ path: storageStatePath(u.key), creds: credsFor(u) })),
+  ];
+}
+
+/**
+ * The storageState `state` with its access and refresh token replaced. Pure, so the one rule that
+ * matters (only the two token entries change) is easy to see.
+ */
+export function withTokens(
+  state: { origins?: Array<{ localStorage?: Array<{ name: string; value: string }> }> },
+  tokens: LoginTokens,
+): void {
+  for (const origin of state.origins ?? []) {
+    for (const item of origin.localStorage ?? []) {
+      if (item.name === AUTH_TOKEN_KEY) item.value = tokens.accessToken;
+      else if (item.name === REFRESH_TOKEN_KEY && tokens.refreshToken) item.value = tokens.refreshToken;
+    }
+  }
+}
+
+/**
+ * Log every saved browser session in again and rewrite its token in place; returns how many files
+ * were rewritten.
+ *
+ * `auth.setup.ts` logs each account in ONCE, at the start of the run, and every browser test reads
+ * that token when its context is created. authenc tokens live 900 s, so a suite longer than 15
+ * minutes ends with tests that start already signed out: the page lands on /login and the test
+ * fails on the first click. That is exactly what happened to `v0.1.1-rc2` on staging: every
+ * admin-bantuan test that started before minute 15.0 passed (#269-#286) and every one that started
+ * after minute 15.06 failed (#287-#294), while the release itself was fine. The suite had been
+ * passing only because it finished in 14.9 minutes.
+ *
+ * A file is replaced atomically (write, then rename): a worker creating a context at that moment
+ * reads either the old complete file or the new complete file, never half of one.
+ */
+export async function refreshSavedSessions(request: APIRequestContext): Promise<number> {
+  const logins = new Map<string, LoginTokens>();
+  let rewritten = 0;
+  for (const { path, creds } of sessionFiles()) {
+    if (!fs.existsSync(path)) continue;
+    let tokens = logins.get(creds.username);
+    if (!tokens) {
+      tokens = await apiLoginUncached(request, creds);
+      logins.set(creds.username, tokens);
+    }
+    const state = JSON.parse(fs.readFileSync(path, "utf8"));
+    withTokens(state, tokens);
+    fs.writeFileSync(`${path}.tmp`, JSON.stringify(state));
+    fs.renameSync(`${path}.tmp`, path);
+    rewritten++;
+  }
+  return rewritten;
 }
 
 // ───────────────────────────────────────────────────────────────────────────
