@@ -140,6 +140,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/repos/"):
             return self._github()
         broken = os.path.exists(os.path.join(self.server.fake_dir, "broken"))
+        pin = os.path.join(self.server.fake_dir, "pin-host")
+        if os.path.exists(pin) and self.headers.get("Host") != Path(pin).read_text().strip():
+            # A host-pinned gateway (production's): any other Host is a 404, whatever the path.
+            self.send_response(404)
+            self.end_headers()
+            return
         code = {"/health": 200, "/perlengkapan/simpel/": 200, "/portal/": 200,
                 "/api/v1/perlengkapan/pakaian-dinas/jenis": 401, "/api/v1/iam/users": 401,
                 "/api/v1/auth/login": 422}.get(self.path, 404)
@@ -442,6 +448,44 @@ def run(script: Path) -> int:
     check(p.returncode == 2 and "not guessing" in p.stdout, "refused, not guessed, when GitHub cannot be read")
     p, _ = guard("v0.1.0", deployments=[{"id": 12, "sha": "ffff0000ffff0000", "ref": "v0.1.0-rc52"}, {"id": 11, "sha": SHA, "ref": "v0.1.0-rc51"}])
     check(p.returncode == 2, "refused: a newer rc has been deployed to staging since")
+
+    print("S11 the smoke checks reach a host-pinned ingress by naming the host")
+    host = "simpel.kejaksaan.go.id"
+    (e.tmp / "pin-host").write_text(host)
+    problems = pl.smoke(e.base_url, attempts=1, pause=0)
+    check(bool(problems) and all("HTTP 404" in x for x in problems), "without a Host header the pinned ingress answers every check with a 404", str(problems))
+    check(pl.smoke(e.base_url, attempts=1, pause=0, host_header=host) == [], "with the Host header every check gets the answer it expects")
+    check(pl.smoke(e.base_url, attempts=1, pause=0, host_header="other.example") != [], "a wrong Host header is still caught")
+    p, _ = e.run(["smoke", "--base-url", e.base_url, "--host-header", host, "--attempts", "1", "--pause", "0"], base_scenario())
+    check(p.returncode == 0 and "smoke ok" in p.stdout, "the smoke subcommand exits 0 when every check passes", p.stdout[-300:])
+    p, _ = e.run(["smoke", "--base-url", e.base_url, "--attempts", "1", "--pause", "0"], base_scenario())
+    check(p.returncode == 1 and "HTTP 404" in p.stdout, "...and exits 1 naming the failed checks when they do not", p.stdout[-300:])
+    p, _ = e.run(["smoke", "--base-url", e.base_url, "--attempts", "1", "--pause", "0"], base_scenario(), extra_env={"SMOKE_HOST": host})
+    check(p.returncode == 0, "SMOKE_HOST in the environment does the same as the flag", p.stdout[-300:])
+    p, _ = e.run_env("staging", "v0.1.0-rc52", base_scenario(), "--host-header", host)
+    check(p.returncode == 0, "a deploy verifies through the Host header", p.stdout[-400:])
+    p, _ = e.run_env("staging", "v0.1.0-rc52", base_scenario())
+    check(p.returncode == 3 and "did not verify" in p.stdout, "without it the same healthy deploy fails and so does the rollback: the failure v0.1.1 hit", p.stdout[-400:])
+    (e.tmp / "pin-host").unlink()
+
+    print("S11b a smoke address that cannot work is refused before anything changes")
+    bad_urls = ["istio-ingressgateway.istio-system.svc.cluster.local", "127.0.0.1:8080", "ftp://10.1.7.121", "http://", "", "http://10.1.7.121:notaport"]
+    for bad in bad_urls:
+        p, calls = e.run(["run", "--env", "staging", "--tag", "v0.1.0-rc52", "--base-url", bad, "--chart-dir", str(e.chart), "--smoke-pause", "0", "--wait", "1"], base_scenario())
+        check(p.returncode == 2 and "REFUSED" in p.stdout and "Traceback" not in p.stdout + p.stderr, f"run refuses the address {bad!r} (exit 2, no traceback)", (p.stdout + p.stderr)[-300:])
+        check("helm upgrade" not in calls and "pg_dump" not in calls and "helm rollback" not in calls, f"...and touched nothing for {bad!r}: no dump, no upgrade, no rollback", calls[-300:])
+    for bad_host in ["bad host", "a\r\nX-Evil: 1", "http://x", "-leading.example", "x/y"]:
+        p, calls = e.run(["run", "--env", "staging", "--tag", "v0.1.0-rc52", "--base-url", e.base_url, "--host-header", bad_host, "--chart-dir", str(e.chart), "--smoke-pause", "0", "--wait", "1"], base_scenario())
+        check(p.returncode == 2 and "helm upgrade" not in calls, f"run refuses the Host header {bad_host!r} before the upgrade")
+    p, _ = e.run(["smoke", "--base-url", "istio-ingressgateway.istio-system.svc.cluster.local", "--attempts", "1", "--pause", "0"], base_scenario())
+    check(p.returncode == 2 and "Traceback" not in p.stdout + p.stderr, "the smoke subcommand refuses an address without a scheme (exit 2, no traceback)", p.stdout[-300:] + p.stderr[-300:])
+    try:
+        got = pl.smoke("istio-ingressgateway.istio-system.svc.cluster.local", attempts=1, pause=0)
+        check(bool(got) and all("ValueError" in x for x in got), "smoke() itself reports a scheme-less address as failed checks instead of raising", str(got))
+    except Exception as exc:  # noqa: BLE001
+        check(False, "smoke() itself reports a scheme-less address as failed checks instead of raising", repr(exc))
+    check(pl.check_smoke_target("http://10.1.7.121") is None and pl.check_smoke_target("https://simpel.kejaksaan.go.id", "simpel.kejaksaan.go.id") is None
+          and pl.check_smoke_target("http://istio-ingressgateway.istio-system.svc.cluster.local", "simpel.kejaksaan.go.id:8080") is None, "the addresses and hosts this project uses are accepted")
 
     e.httpd.shutdown()
     if FAILS:

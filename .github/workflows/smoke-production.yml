@@ -1,0 +1,44 @@
+# Smoke production: are the production smoke checks answering, as seen from a runner inside the cluster?
+#
+# Manual, read-only, and not tied to the `production` environment (so it does not wait for an approval): it
+# only sends the same requests as the deploy's verification (pipeline.py smoke). Its first use is to show that
+# the address the production deploy checks is reachable from the runner BEFORE a release depends on it.
+#
+# The public name (https://simpel.kejaksaan.go.id) is not that address: from inside the cluster it times out
+# (the device in front of the cluster has no hairpin) and the cluster's own ingress presents a certificate the
+# runner does not trust. The default is the ingress service by its in-cluster name, with the Host header the
+# gateway is pinned to. See infra/AGENTS.md, "Pemeriksaan asap produksi".
+
+name: Smoke production
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Address the checks go to, as the runner sees it"
+        required: true
+        default: "http://istio-ingressgateway.istio-system.svc.cluster.local"
+      host:
+        description: "Host header (the gateway is pinned to one host)"
+        required: true
+        default: "simpel.kejaksaan.go.id"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Production answers every smoke check
+    runs-on: arc-simpel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Smoke checks
+        shell: bash
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          SMOKE_HOST: ${{ inputs.host }}
+        run: |
+          set -euo pipefail
+          python3 -I infra/scripts/deploy/pipeline.py smoke --base-url "$BASE_URL" --host-header "$SMOKE_HOST"

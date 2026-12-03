@@ -8,7 +8,11 @@ anybody having to be awake.
 
     pipeline.py run        --env staging    --tag v0.1.0-rc52 --base-url http://10.1.7.121 \
                            --reseed --e2e-cmd '<command that runs the suite>'
-    pipeline.py run        --env production --tag v0.1.0 --base-url https://simpel.kejaksaan.go.id
+    pipeline.py run        --env production --tag v0.1.1 \
+                           --base-url http://istio-ingressgateway.istio-system.svc.cluster.local \
+                           --host-header simpel.kejaksaan.go.id
+    pipeline.py smoke      --base-url http://istio-ingressgateway.istio-system.svc.cluster.local \
+                           --host-header simpel.kejaksaan.go.id
     pipeline.py promote-guard --tag v0.1.0 --repo owner/repo
     pipeline.py --self-test
 
@@ -22,6 +26,15 @@ Steps of `run` (each is also a subcommand):
     e2e        (optional) the command given with --e2e-cmd, staging only
     logscan    every simpel pod's log: no panic, no FATAL, no credential-shaped token
     rollback   helm rollback to the revision noted by preflight, then verify again
+
+Where the smoke checks go is the one thing the runner has to be able to REACH. Staging answers on an
+address of its own (http://10.1.7.121). Production's public name resolves to a device in front of the
+cluster: from inside the cluster that connection times out (there is no hairpin), and the cluster's own
+ingress presents a certificate that is not the public one. A deploy that checks `https://<public name>`
+therefore reports `URLError` for every check and condemns a healthy release, and then the rollback cannot
+be verified either (this is exactly how v0.1.1 failed its first production deploy: upgrade ok, rollouts
+ok, six timeouts). So the checks can go to the ingress by the address the runner sees, with `--host-header`
+naming the host the gateway is pinned to (or `SMOKE_HOST` in the environment).
 
 Exit codes: 0 deployed and verified; 1 verification failed AND the previous revision was
 restored and verified; 2 refused before anything changed; 3 failed and the rollback did not
@@ -46,6 +59,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -400,18 +414,50 @@ def image_problems(ns: str, tag: str) -> list[str]:
     return out
 
 
-def smoke(base_url: str, attempts: int = 6, pause: float = 10.0) -> list[str]:
+HOST_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?")
+
+
+def check_smoke_target(base_url: str, host_header: str | None = None) -> None:
+    """Where the smoke checks will go, checked BEFORE anything is changed.
+
+    `run` upgrades the release and only then verifies it. An address that cannot work (no scheme, no host name, a
+    stray port) would otherwise surface after the upgrade, as a failed check or, for some malformed values, as an
+    exception, and a production release would be left upgraded and unverified. A configuration mistake is a refusal,
+    with nothing touched.
+    """
+    parts = urllib.parse.urlsplit(base_url or "")
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise Refused(
+            f"the smoke address {base_url!r} must be an http:// or https:// URL with a host name "
+            f"(for example http://10.1.7.121 or http://istio-ingressgateway.istio-system.svc.cluster.local)"
+        )
+    try:
+        parts.port  # noqa: B018 — a non-numeric or out-of-range port raises ValueError
+    except ValueError:
+        raise Refused(f"the smoke address {base_url!r} has an invalid port") from None
+    if host_header and not HOST_RE.fullmatch(host_header):
+        raise Refused(f"the Host header {host_header!r} must be a host name, optionally with a port")
+
+
+def smoke(base_url: str, attempts: int = 6, pause: float = 10.0, host_header: str | None = None) -> list[str]:
     last: list[str] = []
     for i in range(attempts):
         last = []
         for method, path, ok in SMOKE:
-            req = urllib.request.Request(
-                base_url.rstrip("/") + path,
-                method=method,
-                data=b"{}" if method == "POST" else None,
-                headers={"content-type": "application/json"} if method == "POST" else {},
-            )
+            headers = {"content-type": "application/json"} if method == "POST" else {}
+            if host_header:
+                # The gateway is pinned to one host; without its name every check is a 404.
+                headers["Host"] = host_header
             try:
+                # Built INSIDE the try: an address `urllib` cannot even parse (no scheme) raises ValueError here, and
+                # outside it that escaped the deploy handler, after the upgrade, with no rollback. check_smoke_target()
+                # refuses such an address before anything changes; this keeps whatever else slips through a failed check.
+                req = urllib.request.Request(
+                    base_url.rstrip("/") + path,
+                    method=method,
+                    data=b"{}" if method == "POST" else None,
+                    headers=headers,
+                )
                 with urllib.request.urlopen(req, timeout=15) as r:
                     code = r.status
             except urllib.error.HTTPError as e:
@@ -428,13 +474,13 @@ def smoke(base_url: str, attempts: int = 6, pause: float = 10.0) -> list[str]:
     return last
 
 
-def verify(env: str, tag: str, base_url: str, *, wait: int, max_restarts: int, pause: float = 10.0, state: dict | None = None) -> list[str]:
+def verify(env: str, tag: str, base_url: str, *, wait: int, max_restarts: int, pause: float = 10.0, state: dict | None = None, host_header: str | None = None) -> list[str]:
     ns = ENVS[env]["namespace"]
     problems = []
     problems += wait_rollouts(ns, wait)
     problems += pod_problems(ns, max_restarts, (state or {}).get("baseline"), (state or {}).get("deploy_started"))
     problems += image_problems(ns, tag)
-    problems += smoke(base_url, pause=pause)
+    problems += smoke(base_url, pause=pause, host_header=host_header)
     return problems
 
 
@@ -522,7 +568,7 @@ def reseed(env: str, fixtures: Path) -> None:
     log(f"reseed ok: {len(seeds)} fixture file(s)")
 
 
-def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: int, pause: float) -> bool:
+def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: int, pause: float, host_header: str | None = None) -> bool:
     ns = ENVS[env]["namespace"]
     rev = state.get("previous_revision")
     if not rev:
@@ -533,7 +579,7 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         if sh(["helm", "rollback", RELEASE, str(rev), "-n", ns, "--timeout", "20m"], check=False, timeout=1800).returncode != 0:
             return False
         prev = state.get("previous_tag") or ""
-        problems = verify(env, prev, base_url, wait=wait, max_restarts=max_restarts, pause=pause, state=state) if prev else wait_rollouts(ns, wait)
+        problems = verify(env, prev, base_url, wait=wait, max_restarts=max_restarts, pause=pause, state=state, host_header=host_header) if prev else wait_rollouts(ns, wait)
     except Failed as e:
         # Reading the cluster failed while checking the restored release: that is NOT a verified recovery,
         # and the caller must reach the exit-3 branch that names the dump, not die with a traceback.
@@ -563,6 +609,13 @@ def cmd_run(a) -> int:
     if env == "production" and (a.reseed or a.e2e_cmd):
         log("REFUSED: --reseed and --e2e-cmd are staging only; production gets the non-destructive smoke")
         return EXIT_REFUSED
+    try:
+        check_smoke_target(a.base_url, a.host_header)
+        done("smoke address", "ok")
+    except Refused as e:
+        done("smoke address", f"REFUSED: {e}")
+        log(f"REFUSED: {e}")
+        return finish(EXIT_REFUSED, f"{env} {tag}: refused, nothing changed")
     try:
         preflight(env, tag, state, chart=chart, allow_downgrade=a.allow_downgrade)
         done("preflight")
@@ -600,7 +653,7 @@ def cmd_run(a) -> int:
     try:
         upgrade(env, tag, chart=chart, timeout=a.helm_timeout, revision=state.get("previous_revision"))
         done("upgrade")
-        problems = verify(env, tag, a.base_url, wait=a.wait, max_restarts=a.max_restarts, pause=a.smoke_pause, state=state)
+        problems = verify(env, tag, a.base_url, wait=a.wait, max_restarts=a.max_restarts, pause=a.smoke_pause, state=state, host_header=a.host_header)
         if problems:
             raise Failed("verification failed:\n  " + "\n  ".join(problems))
         done("verify", "rollouts, pods, images, smoke")
@@ -629,7 +682,7 @@ def cmd_run(a) -> int:
 
     if a.no_rollback:
         return finish(EXIT_MANUAL, f"{env} {tag}: failed, rollback disabled by --no-rollback")
-    if rollback(env, state, a.base_url, wait=a.wait, max_restarts=a.max_restarts, pause=a.smoke_pause):
+    if rollback(env, state, a.base_url, wait=a.wait, max_restarts=a.max_restarts, pause=a.smoke_pause, host_header=a.host_header):
         done("rollback", f"restored {state.get('previous_tag')} (revision {state['previous_revision']}) and verified")
         return finish(EXIT_ROLLED_BACK, f"{env} {tag}: FAILED and rolled back to {state.get('previous_tag')}")
     done("rollback", "FAILED: needs a person")
@@ -652,6 +705,23 @@ def github_get(path: str):
         raise Failed(f"GitHub API {path.split('?')[0]}: HTTP {e.code}") from e
     except (urllib.error.URLError, TimeoutError) as e:
         raise Failed(f"GitHub API {path.split('?')[0]}: {e}") from e
+
+
+def cmd_smoke(a) -> int:
+    """Only the smoke checks, against an address the caller can reach: is this environment answering?"""
+    try:
+        check_smoke_target(a.base_url, a.host_header)
+    except Refused as e:
+        log(f"REFUSED: {e}")
+        return EXIT_REFUSED
+    problems = smoke(a.base_url, attempts=a.attempts, pause=a.pause, host_header=a.host_header)
+    if problems:
+        log(f"smoke FAILED against {a.base_url}" + (f" (Host: {a.host_header})" if a.host_header else ""))
+        for p in problems:
+            log(f"  {p}")
+        return EXIT_ROLLED_BACK
+    log(f"smoke ok: every check answered as expected ({a.base_url}" + (f", Host: {a.host_header}" if a.host_header else "") + ")")
+    return EXIT_OK
 
 
 def cmd_promote_guard(a) -> int:
@@ -710,6 +780,8 @@ def main(argv=None) -> int:
     r.add_argument("--env", choices=ENVS, required=True)
     r.add_argument("--tag", required=True)
     r.add_argument("--base-url", required=True, help="where the smoke checks go, e.g. http://10.1.7.121")
+    r.add_argument("--host-header", default=os.environ.get("SMOKE_HOST") or None,
+                   help="Host header for the smoke checks (the gateway is pinned to one host); defaults to $SMOKE_HOST")
     r.add_argument("--chart-dir", default=str(CHART))
     r.add_argument("--fixtures", default=str(REPO / "tests" / "fixtures" / "e2e"))
     r.add_argument("--reseed", action="store_true", help="staging only: reapply the e2e fixtures after the upgrade")
@@ -724,11 +796,16 @@ def main(argv=None) -> int:
     r.add_argument("--allow-downgrade", action="store_true")
     r.add_argument("--no-rollback", action="store_true")
     r.add_argument("--dry-run", action="store_true", help="stop after preflight")
+    m = sub.add_parser("smoke", help="only the smoke checks, against an address the caller can reach")
+    m.add_argument("--base-url", required=True)
+    m.add_argument("--host-header", default=os.environ.get("SMOKE_HOST") or None)
+    m.add_argument("--attempts", type=int, default=3)
+    m.add_argument("--pause", type=float, default=5.0)
     g = sub.add_parser("promote-guard", help="may this final tag deploy to production?")
     g.add_argument("--tag", required=True)
     g.add_argument("--repo", required=True)
     a = ap.parse_args(argv)
-    return cmd_run(a) if a.cmd == "run" else cmd_promote_guard(a)
+    return {"run": cmd_run, "smoke": cmd_smoke, "promote-guard": cmd_promote_guard}[a.cmd](a)
 
 
 if __name__ == "__main__":
