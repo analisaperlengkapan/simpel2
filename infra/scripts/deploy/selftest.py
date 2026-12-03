@@ -140,6 +140,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/repos/"):
             return self._github()
         broken = os.path.exists(os.path.join(self.server.fake_dir, "broken"))
+        pin = os.path.join(self.server.fake_dir, "pin-host")
+        if os.path.exists(pin) and self.headers.get("Host") != Path(pin).read_text().strip():
+            # A host-pinned gateway (production's): any other Host is a 404, whatever the path.
+            self.send_response(404)
+            self.end_headers()
+            return
         code = {"/health": 200, "/perlengkapan/simpel/": 200, "/portal/": 200,
                 "/api/v1/perlengkapan/pakaian-dinas/jenis": 401, "/api/v1/iam/users": 401,
                 "/api/v1/auth/login": 422}.get(self.path, 404)
@@ -442,6 +448,25 @@ def run(script: Path) -> int:
     check(p.returncode == 2 and "not guessing" in p.stdout, "refused, not guessed, when GitHub cannot be read")
     p, _ = guard("v0.1.0", deployments=[{"id": 12, "sha": "ffff0000ffff0000", "ref": "v0.1.0-rc52"}, {"id": 11, "sha": SHA, "ref": "v0.1.0-rc51"}])
     check(p.returncode == 2, "refused: a newer rc has been deployed to staging since")
+
+    print("S11 the smoke checks reach a host-pinned ingress by naming the host")
+    host = "simpel.kejaksaan.go.id"
+    (e.tmp / "pin-host").write_text(host)
+    problems = pl.smoke(e.base_url, attempts=1, pause=0)
+    check(bool(problems) and all("HTTP 404" in x for x in problems), "without a Host header the pinned ingress answers every check with a 404", str(problems))
+    check(pl.smoke(e.base_url, attempts=1, pause=0, host_header=host) == [], "with the Host header every check gets the answer it expects")
+    check(pl.smoke(e.base_url, attempts=1, pause=0, host_header="other.example") != [], "a wrong Host header is still caught")
+    p, _ = e.run(["smoke", "--base-url", e.base_url, "--host-header", host, "--attempts", "1", "--pause", "0"], base_scenario())
+    check(p.returncode == 0 and "smoke ok" in p.stdout, "the smoke subcommand exits 0 when every check passes", p.stdout[-300:])
+    p, _ = e.run(["smoke", "--base-url", e.base_url, "--attempts", "1", "--pause", "0"], base_scenario())
+    check(p.returncode == 1 and "HTTP 404" in p.stdout, "...and exits 1 naming the failed checks when they do not", p.stdout[-300:])
+    p, _ = e.run(["smoke", "--base-url", e.base_url, "--attempts", "1", "--pause", "0"], base_scenario(), extra_env={"SMOKE_HOST": host})
+    check(p.returncode == 0, "SMOKE_HOST in the environment does the same as the flag", p.stdout[-300:])
+    p, _ = e.run_env("staging", "v0.1.0-rc52", base_scenario(), "--host-header", host)
+    check(p.returncode == 0, "a deploy verifies through the Host header", p.stdout[-400:])
+    p, _ = e.run_env("staging", "v0.1.0-rc52", base_scenario())
+    check(p.returncode == 3 and "did not verify" in p.stdout, "without it the same healthy deploy fails and so does the rollback: the failure v0.1.1 hit", p.stdout[-400:])
+    (e.tmp / "pin-host").unlink()
 
     e.httpd.shutdown()
     if FAILS:

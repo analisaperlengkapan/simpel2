@@ -55,6 +55,18 @@ Urutan baku:
 4. **Deploy PRODUCTION** berjalan di GitHub Environment `production`, yang **menunggu persetujuan pemilik** sebelum job dimulai, lalu pipeline yang sama dengan staging (tanpa fixture dan tanpa e2e berautentikasi): upgrade, verifikasi, rollback otomatis. **Hanya upgrade**: instalasi PERTAMA production tetap bootstrap manual (RUNBOOK §1), dan pipeline menolak bila rilis Helm-nya belum ada. GitHub Release baru terbit setelah production terverifikasi.
 5. Kredensial deploy (token ber-umur milik ServiceAccount `release-deployer`, chart `infra/helm/deploy-access`) disimpan sebagai secret **environment**, hanya terbaca job bertag; runner pull request tetap tanpa token. Dipasang/diperbarui dengan `infra/scripts/buat-kredensial-deploy.sh`; `deploy-check.yml` membuktikan sambungannya tanpa deploy apa pun.
 
+**Pemeriksaan asap produksi harus menuju alamat yang TERJANGKAU runner.** `BASE_URL` produksi
+(`https://simpel.kejaksaan.go.id`) hanyalah nama publik: ia ter-resolve ke perangkat di depan klaster, dari dalam klaster
+koneksinya timeout (tak ada hairpin), dan ingress klaster menyajikan sertifikat self-signed. Deploy yang memeriksa nama itu
+melaporkan `URLError` untuk SEMUA pemeriksaan, menghukum rilis yang sehat, dan rollback-nya pun tak bisa diverifikasi
+(`v0.1.1`, 2026-12-03: upgrade, rollout, dan pod lulus; hanya enam pemeriksaan asap yang timeout). Maka variabel
+**environment `production` `SMOKE_URL`** (nilainya `http://istio-ingressgateway.istio-system.svc.cluster.local`, port 80 plain
+HTTP, tanpa NetworkPolicy yang menghalangi) dipakai `promote.yml` sebagai tujuan pemeriksaan, dengan header `Host` = nama di
+`BASE_URL` karena gateway dipaku ke satu host (tanpa header itu semua jawabannya 404). Tanpa `SMOKE_URL` pipeline kembali ke
+`BASE_URL`. Bila suatu hari klaster sendiri yang menghentikan TLS (`httpsRedirect: true`, sertifikat DigiCert di
+`istio-system`), `SMOKE_URL` harus diubah ke alamat https yang dipercaya runner. Periksa kapan saja dari runner dengan workflow
+manual **Smoke production** atau `pipeline.py smoke --base-url … --host-header …`.
+
 Jalur manual (darurat, atau saat pipeline sendiri rusak) tetap ada di RUNBOOK §0 dan Skill `deploy-to-environment`; langkahnya sama dengan yang diotomatisasi.
 
 > **Skill:** prosedur lengkap + guardrail + perintah ada di Skill

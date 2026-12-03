@@ -171,9 +171,23 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           BASE_URL: ${{ vars.BASE_URL }}
+          SMOKE_URL: ${{ vars.SMOKE_URL }}
         run: |
           set -euo pipefail
-          python3 -I infra/scripts/deploy/pipeline.py run --env production --tag "$TAG" --base-url "$BASE_URL"
+          # The smoke checks have to go somewhere THIS RUNNER can reach. BASE_URL is the public name: it resolves to
+          # the device in front of the cluster, which a pod inside the cluster cannot reach (no hairpin), and the
+          # cluster's own ingress presents a certificate the runner does not trust. v0.1.1 failed its first production
+          # deploy exactly there: upgrade, rollouts and pods fine, then six URLErrors, and a rollback that could not be
+          # verified either. SMOKE_URL, when set, is the ingress as the runner sees it (plain HTTP, in-cluster); the Host
+          # header keeps the host-pinned gateway answering. Without SMOKE_URL it is the old behaviour.
+          if [ -n "${SMOKE_URL:-}" ]; then
+            host="${BASE_URL#*://}"
+            host="${host%%/*}"
+            python3 -I infra/scripts/deploy/pipeline.py run --env production --tag "$TAG" \
+              --base-url "$SMOKE_URL" --host-header "$host"
+          else
+            python3 -I infra/scripts/deploy/pipeline.py run --env production --tag "$TAG" --base-url "$BASE_URL"
+          fi
 
   publish-release:
     name: Publish GitHub Release
