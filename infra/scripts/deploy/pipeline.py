@@ -8,11 +8,9 @@ anybody having to be awake.
 
     pipeline.py run        --env staging    --tag v0.1.0-rc52 --base-url http://10.1.7.121 \
                            --reseed --e2e-cmd '<command that runs the suite>'
-    pipeline.py run        --env production --tag v0.1.1 \
-                           --base-url http://istio-ingressgateway.istio-system.svc.cluster.local \
+    pipeline.py run        --env production --tag v0.1.1 --base-url http://10.152.183.240 \
                            --host-header simpel.kejaksaan.go.id
-    pipeline.py smoke      --base-url http://istio-ingressgateway.istio-system.svc.cluster.local \
-                           --host-header simpel.kejaksaan.go.id
+    pipeline.py smoke      --base-url http://10.152.183.240 --host-header simpel.kejaksaan.go.id
     pipeline.py promote-guard --tag v0.1.0 --repo owner/repo
     pipeline.py --self-test
 
@@ -33,8 +31,11 @@ cluster: from inside the cluster that connection times out (there is no hairpin)
 ingress presents a certificate that is not the public one. A deploy that checks `https://<public name>`
 therefore reports `URLError` for every check and condemns a healthy release, and then the rollback cannot
 be verified either (this is exactly how v0.1.1 failed its first production deploy: upgrade ok, rollouts
-ok, six timeouts). So the checks can go to the ingress by the address the runner sees, with `--host-header`
-naming the host the gateway is pinned to (or `SMOKE_HOST` in the environment).
+ok, six timeouts). So the checks can go to the ingress by an address the runner can reach, with `--host-header`
+naming the host the gateway is pinned to (or `SMOKE_HOST` in the environment). The address is an IP: the runner pods
+use `dnsPolicy: None` with public resolvers (infra/helm/arc/values-runner-set.yaml), so a cluster name such as
+`istio-ingressgateway.istio-system.svc.cluster.local` does not resolve there (the first Smoke production run from a
+runner failed on exactly that); the ingress ClusterIP `10.152.183.240` answered every check from a real runner.
 
 Exit codes: 0 deployed and verified; 1 verification failed AND the previous revision was
 restored and verified; 2 refused before anything changed; 3 failed and the rollback did not
@@ -429,7 +430,7 @@ def check_smoke_target(base_url: str, host_header: str | None = None) -> None:
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise Refused(
             f"the smoke address {base_url!r} must be an http:// or https:// URL with a host name "
-            f"(for example http://10.1.7.121 or http://istio-ingressgateway.istio-system.svc.cluster.local)"
+            f"(for example http://10.1.7.121; an IP, because the runners cannot resolve cluster names)"
         )
     try:
         parts.port  # noqa: B018 — a non-numeric or out-of-range port raises ValueError
@@ -463,7 +464,11 @@ def smoke(base_url: str, attempts: int = 6, pause: float = 10.0, host_header: st
             except urllib.error.HTTPError as e:
                 code = e.code
             except Exception as e:  # noqa: BLE001 — any transport failure is a failed smoke check
-                last.append(f"{method} {path}: {type(e).__name__}")
+                # The REASON matters: a bare `URLError` for all six checks cost a diagnosis (it was a name that does not
+                # resolve on the runner, then a timeout to a device the cluster cannot reach). `reason` is the OSError
+                # urllib wraps ("[Errno -2] Name or service not known", "timed out", "Connection refused").
+                why = str(getattr(e, "reason", None) or e)[:160]
+                last.append(f"{method} {path}: {type(e).__name__}: {why}")
                 continue
             if code not in ok:
                 last.append(f"{method} {path}: HTTP {code}, expected {sorted(ok)}")

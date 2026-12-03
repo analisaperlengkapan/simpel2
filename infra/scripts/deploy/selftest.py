@@ -484,6 +484,10 @@ def run(script: Path) -> int:
         check(bool(got) and all("ValueError" in x for x in got), "smoke() itself reports a scheme-less address as failed checks instead of raising", str(got))
     except Exception as exc:  # noqa: BLE001
         check(False, "smoke() itself reports a scheme-less address as failed checks instead of raising", repr(exc))
+    refused = pl.smoke("http://127.0.0.1:1", attempts=1, pause=0)
+    check(bool(refused) and all("URLError" in x and "refused" in x.lower() for x in refused), "a failed check names its REASON, not just the exception type", str(refused[:1]))
+    unresolved = pl.smoke("http://no-such-host.invalid", attempts=1, pause=0)
+    check(bool(unresolved) and all("URLError" in x and ("not known" in x or "resolution" in x.lower() or "nodename" in x.lower() or "Errno" in x) for x in unresolved), "...a name that does not resolve says so", str(unresolved[:1]))
     check(pl.check_smoke_target("http://10.1.7.121") is None and pl.check_smoke_target("https://simpel.kejaksaan.go.id", "simpel.kejaksaan.go.id") is None
           and pl.check_smoke_target("http://istio-ingressgateway.istio-system.svc.cluster.local", "simpel.kejaksaan.go.id:8080") is None, "the addresses and hosts this project uses are accepted")
 
