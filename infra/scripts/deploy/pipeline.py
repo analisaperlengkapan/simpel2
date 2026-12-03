@@ -59,6 +59,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -413,6 +414,31 @@ def image_problems(ns: str, tag: str) -> list[str]:
     return out
 
 
+HOST_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?")
+
+
+def check_smoke_target(base_url: str, host_header: str | None = None) -> None:
+    """Where the smoke checks will go, checked BEFORE anything is changed.
+
+    `run` upgrades the release and only then verifies it. An address that cannot work (no scheme, no host name, a
+    stray port) would otherwise surface after the upgrade, as a failed check or, for some malformed values, as an
+    exception, and a production release would be left upgraded and unverified. A configuration mistake is a refusal,
+    with nothing touched.
+    """
+    parts = urllib.parse.urlsplit(base_url or "")
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise Refused(
+            f"the smoke address {base_url!r} must be an http:// or https:// URL with a host name "
+            f"(for example http://10.1.7.121 or http://istio-ingressgateway.istio-system.svc.cluster.local)"
+        )
+    try:
+        parts.port  # noqa: B018 — a non-numeric or out-of-range port raises ValueError
+    except ValueError:
+        raise Refused(f"the smoke address {base_url!r} has an invalid port") from None
+    if host_header and not HOST_RE.fullmatch(host_header):
+        raise Refused(f"the Host header {host_header!r} must be a host name, optionally with a port")
+
+
 def smoke(base_url: str, attempts: int = 6, pause: float = 10.0, host_header: str | None = None) -> list[str]:
     last: list[str] = []
     for i in range(attempts):
@@ -422,13 +448,16 @@ def smoke(base_url: str, attempts: int = 6, pause: float = 10.0, host_header: st
             if host_header:
                 # The gateway is pinned to one host; without its name every check is a 404.
                 headers["Host"] = host_header
-            req = urllib.request.Request(
-                base_url.rstrip("/") + path,
-                method=method,
-                data=b"{}" if method == "POST" else None,
-                headers=headers,
-            )
             try:
+                # Built INSIDE the try: an address `urllib` cannot even parse (no scheme) raises ValueError here, and
+                # outside it that escaped the deploy handler, after the upgrade, with no rollback. check_smoke_target()
+                # refuses such an address before anything changes; this keeps whatever else slips through a failed check.
+                req = urllib.request.Request(
+                    base_url.rstrip("/") + path,
+                    method=method,
+                    data=b"{}" if method == "POST" else None,
+                    headers=headers,
+                )
                 with urllib.request.urlopen(req, timeout=15) as r:
                     code = r.status
             except urllib.error.HTTPError as e:
@@ -581,6 +610,13 @@ def cmd_run(a) -> int:
         log("REFUSED: --reseed and --e2e-cmd are staging only; production gets the non-destructive smoke")
         return EXIT_REFUSED
     try:
+        check_smoke_target(a.base_url, a.host_header)
+        done("smoke address", "ok")
+    except Refused as e:
+        done("smoke address", f"REFUSED: {e}")
+        log(f"REFUSED: {e}")
+        return finish(EXIT_REFUSED, f"{env} {tag}: refused, nothing changed")
+    try:
         preflight(env, tag, state, chart=chart, allow_downgrade=a.allow_downgrade)
         done("preflight")
     except Refused as e:
@@ -673,6 +709,11 @@ def github_get(path: str):
 
 def cmd_smoke(a) -> int:
     """Only the smoke checks, against an address the caller can reach: is this environment answering?"""
+    try:
+        check_smoke_target(a.base_url, a.host_header)
+    except Refused as e:
+        log(f"REFUSED: {e}")
+        return EXIT_REFUSED
     problems = smoke(a.base_url, attempts=a.attempts, pause=a.pause, host_header=a.host_header)
     if problems:
         log(f"smoke FAILED against {a.base_url}" + (f" (Host: {a.host_header})" if a.host_header else ""))

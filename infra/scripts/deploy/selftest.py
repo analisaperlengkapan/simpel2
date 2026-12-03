@@ -468,6 +468,25 @@ def run(script: Path) -> int:
     check(p.returncode == 3 and "did not verify" in p.stdout, "without it the same healthy deploy fails and so does the rollback: the failure v0.1.1 hit", p.stdout[-400:])
     (e.tmp / "pin-host").unlink()
 
+    print("S11b a smoke address that cannot work is refused before anything changes")
+    bad_urls = ["istio-ingressgateway.istio-system.svc.cluster.local", "127.0.0.1:8080", "ftp://10.1.7.121", "http://", "", "http://10.1.7.121:notaport"]
+    for bad in bad_urls:
+        p, calls = e.run(["run", "--env", "staging", "--tag", "v0.1.0-rc52", "--base-url", bad, "--chart-dir", str(e.chart), "--smoke-pause", "0", "--wait", "1"], base_scenario())
+        check(p.returncode == 2 and "REFUSED" in p.stdout and "Traceback" not in p.stdout + p.stderr, f"run refuses the address {bad!r} (exit 2, no traceback)", (p.stdout + p.stderr)[-300:])
+        check("helm upgrade" not in calls and "pg_dump" not in calls and "helm rollback" not in calls, f"...and touched nothing for {bad!r}: no dump, no upgrade, no rollback", calls[-300:])
+    for bad_host in ["bad host", "a\r\nX-Evil: 1", "http://x", "-leading.example", "x/y"]:
+        p, calls = e.run(["run", "--env", "staging", "--tag", "v0.1.0-rc52", "--base-url", e.base_url, "--host-header", bad_host, "--chart-dir", str(e.chart), "--smoke-pause", "0", "--wait", "1"], base_scenario())
+        check(p.returncode == 2 and "helm upgrade" not in calls, f"run refuses the Host header {bad_host!r} before the upgrade")
+    p, _ = e.run(["smoke", "--base-url", "istio-ingressgateway.istio-system.svc.cluster.local", "--attempts", "1", "--pause", "0"], base_scenario())
+    check(p.returncode == 2 and "Traceback" not in p.stdout + p.stderr, "the smoke subcommand refuses an address without a scheme (exit 2, no traceback)", p.stdout[-300:] + p.stderr[-300:])
+    try:
+        got = pl.smoke("istio-ingressgateway.istio-system.svc.cluster.local", attempts=1, pause=0)
+        check(bool(got) and all("ValueError" in x for x in got), "smoke() itself reports a scheme-less address as failed checks instead of raising", str(got))
+    except Exception as exc:  # noqa: BLE001
+        check(False, "smoke() itself reports a scheme-less address as failed checks instead of raising", repr(exc))
+    check(pl.check_smoke_target("http://10.1.7.121") is None and pl.check_smoke_target("https://simpel.kejaksaan.go.id", "simpel.kejaksaan.go.id") is None
+          and pl.check_smoke_target("http://istio-ingressgateway.istio-system.svc.cluster.local", "simpel.kejaksaan.go.id:8080") is None, "the addresses and hosts this project uses are accepted")
+
     e.httpd.shutdown()
     if FAILS:
         print(f"\n{len(FAILS)} check(s) failed:")

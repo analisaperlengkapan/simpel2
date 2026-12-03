@@ -183,6 +183,10 @@ jobs:
           if [ -n "${SMOKE_URL:-}" ]; then
             host="${BASE_URL#*://}"
             host="${host%%/*}"
+            if [ -z "$host" ]; then
+              echo "REFUSED: BASE_URL ($BASE_URL) has no host name to send as the Host header"
+              exit 2
+            fi
             python3 -I infra/scripts/deploy/pipeline.py run --env production --tag "$TAG" \
               --base-url "$SMOKE_URL" --host-header "$host"
           else
