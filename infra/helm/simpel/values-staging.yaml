@@ -620,7 +620,21 @@ global:
   # v0.1.1-rc2 = rc1 + perbaikan itu, hanya spesifikasi e2e: kedua pencarian seed (Kebutuhan dan Pakaian Dinas)
   # kini menelusuri semua halaman dan mencari dari yang terlama. Isi, migrasi, dan chart sama dengan rc1,
   # jadi catatan rollback di atas berlaku: `helm rollback` ke rc61 aman tanpa restore database.
-  imageTag: v0.1.1-rc2
+  #
+  # v0.1.1-rc2 TIDAK PERNAH menetap di staging juga: di-deploy dua kali (percobaan kedua hanya menjalankan ulang
+  # job deploy, tanpa membangun ulang image) dan dua kali di-rollback otomatis ke rc61 (revisi Helm 63 dan 65).
+  # Tiga kegagalan RBAC rc1 sudah hilang. Yang gagal kini 8, lalu 10, dari 294 tes e2e, SEMUANYA di proyek
+  # terakhir `perlengkapan-admin-bantuan`, SEMUANYA dialihkan ke /login. Penyebabnya umur token: proyek `setup`
+  # login sekali di awal run, token authenc berumur 900 detik, dan tes peramban membaca token itu saat mulai.
+  # Pada percobaan pertama setiap tes admin-bantuan yang mulai sebelum menit 15,00 lulus (#269-#286) dan setiap
+  # yang mulai sesudah menit 15,06 gagal (#287-#294). Suite kini berjalan 17,2 dan 18,4 menit; rc1 lolos
+  # semata karena selesai dalam 14,9 menit. Bukan cacat isi rilis. rc2 jangan dipromosikan.
+  #
+  # v0.1.1-rc3 = rc2 + `tests/e2e/global-setup.ts`: berkas sesi login disegarkan tiap 8 menit selama run (dan
+  # sekali di awal), sehingga umur suite tak lagi dibatasi 15 menit. Hanya infrastruktur uji; isi rilis,
+  # migrasi, dan chart sama dengan rc1 dan rc2. Dibuktikan terhadap staging: sesi kedaluwarsa tanpa
+  # penyegaran dialihkan ke /login, dengan penyegaran 8 sesi diperbarui dan tes lulus.
+  imageTag: v0.1.1-rc3
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`

@@ -14,6 +14,8 @@ const STORAGE_STATE = 'results/.auth/perlengkapan.json';
  */
 export default defineConfig({
   testDir: '.',
+  // Rewrites the saved browser sessions while the suite runs: their tokens live 900 s, the suite no longer does.
+  globalSetup: './global-setup.ts',
   testMatch: ['**/*.spec.ts'],
   testIgnore: [
     '**/node_modules/**',
