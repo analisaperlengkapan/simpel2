@@ -60,9 +60,14 @@ Urutan baku:
 koneksinya timeout (tak ada hairpin), dan ingress klaster menyajikan sertifikat self-signed. Deploy yang memeriksa nama itu
 melaporkan `URLError` untuk SEMUA pemeriksaan, menghukum rilis yang sehat, dan rollback-nya pun tak bisa diverifikasi
 (`v0.1.1`, 2026-12-03: upgrade, rollout, dan pod lulus; hanya enam pemeriksaan asap yang timeout). Maka variabel
-**environment `production` `SMOKE_URL`** (nilainya `http://istio-ingressgateway.istio-system.svc.cluster.local`, port 80 plain
+**environment `production` `SMOKE_URL`** (nilainya `http://10.152.183.240`, ClusterIP layanan `istio-ingressgateway`, port 80 plain
 HTTP, tanpa NetworkPolicy yang menghalangi) dipakai `promote.yml` sebagai tujuan pemeriksaan, dengan header `Host` = nama di
-`BASE_URL` karena gateway dipaku ke satu host (tanpa header itu semua jawabannya 404). Tanpa `SMOKE_URL` pipeline kembali ke
+`BASE_URL` karena gateway dipaku ke satu host (tanpa header itu semua jawabannya 404).
+**Harus berupa IP, bukan nama layanan**: pod runner memakai `dnsPolicy: None` dengan resolver publik
+(`infra/helm/arc/values-runner-set.yaml`), jadi `*.svc.cluster.local` tidak ter-resolve di runner. Uji pertama workflow
+**Smoke production** dengan nama layanan gagal dengan enam `URLError`; dengan `http://10.152.183.240` lulus dari runner
+sungguhan; IP LoadBalancer `http://172.15.10.200` juga lulus (cadangan bila ClusterIP berubah). ClusterIP berubah hanya bila Service `istio-ingressgateway` dibuat ulang; bila itu terjadi, jalankan Smoke
+production (ia gagal lebih dulu, sebelum rilis berikutnya) dan perbarui `SMOKE_URL`. Tanpa `SMOKE_URL` pipeline kembali ke
 `BASE_URL`. Bila suatu hari klaster sendiri yang menghentikan TLS (`httpsRedirect: true`, sertifikat DigiCert di
 `istio-system`), `SMOKE_URL` harus diubah ke alamat https yang dipercaya runner. Periksa kapan saja dari runner dengan workflow
 manual **Smoke production** atau `pipeline.py smoke --base-url … --host-header …`.

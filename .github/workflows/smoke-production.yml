@@ -6,8 +6,10 @@
 #
 # The public name (https://simpel.kejaksaan.go.id) is not that address: from inside the cluster it times out
 # (the device in front of the cluster has no hairpin) and the cluster's own ingress presents a certificate the
-# runner does not trust. The default is the ingress service by its in-cluster name, with the Host header the
-# gateway is pinned to. See infra/AGENTS.md, "Pemeriksaan asap produksi".
+# runner does not trust. Nor is a cluster name: the runner pods use `dnsPolicy: None` with public resolvers, so
+# `*.svc.cluster.local` does not resolve (the first run of this workflow failed on that). The default is the
+# ingress ClusterIP, which answered every check from a real runner, with the Host header the gateway is pinned
+# to. See infra/AGENTS.md, "Pemeriksaan asap produksi".
 
 name: Smoke production
 
@@ -17,7 +19,7 @@ on:
       base_url:
         description: "Address the checks go to, as the runner sees it"
         required: true
-        default: "http://istio-ingressgateway.istio-system.svc.cluster.local"
+        default: "http://10.152.183.240"
       host:
         description: "Host header (the gateway is pinned to one host)"
         required: true
