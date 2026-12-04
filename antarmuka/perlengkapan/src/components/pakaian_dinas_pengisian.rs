@@ -28,7 +28,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use leptos::prelude::*;
@@ -71,14 +71,52 @@ const SEL_KOSONG: &str = "focus-ring w-full min-w-[7rem] rounded-lg border borde
 async fn query_roster(
     key: (String, String, u32, i32),
 ) -> Result<RosterPengisian, crate::api::AppError> {
-    let (pengajuan_id, satker_code, _kemunculan, _muat_ulang) = key;
+    let (pengajuan_id, satker_code, kemunculan, muat_ulang) = key;
+    let kunci_penuh = (
+        pengajuan_id.clone(),
+        satker_code.clone(),
+        kemunculan,
+        muat_ulang,
+    );
     // Penyimpanan roster INI yang masih terbang dari kemunculan sebelumnya (halaman ditinggalkan
     // selagi permintaannya terbang) harus mendarat dulu. Menunggu TANPA batas: ia menulis seluruh isi
     // sebuah baris, jadi tabel yang dibuka selagi ia masih bisa mendarat akan ditimpa olehnya. Yang
     // menjamin penantian ini berakhir adalah tenggat tiap permintaan simpan, bukan angka di sini.
     let kunci: KunciRoster = (pengajuan_id.clone(), satker_code.clone());
     tunggu_penyimpanan_selesai(&kunci).await;
-    fetch_roster_pengisian(pengajuan_id, satker_code).await
+    // Pembacaan ini dimulai SESUDAH setiap percobaan kirim yang sudah lewat: tandai (lihat `URUTAN`).
+    let urutan = urutan_berikut();
+    let hasil = fetch_roster_pengisian(pengajuan_id, satker_code).await;
+    if hasil.is_ok() {
+        DIMUAT.with(|m| m.borrow_mut().insert(kunci_penuh, urutan));
+    }
+    hasil
+}
+
+/// Nomor urut monoton untuk membandingkan SEBELUM dan SESUDAH tanpa jam dinding: tiap pembacaan roster dan
+/// tiap percobaan kirim mengambil satu.
+///
+/// Halaman roster dibangun ulang sekali saat ditinggalkan (closure `Suspense` dievaluasi ulang ketika
+/// rute berganti; terukur, penyebabnya tak ditelusuri), dari data yang dibaca SEBELUM percobaan simpan
+/// terakhir. Pemulihan draf dari data semacam itu salah dua kali: ia menilai "tak ada yang tersisa" karena
+/// data lamanya kebetulan sama dengan pilihan akhir, dan titipannya habis terpakai sebelum halaman yang
+/// sungguhan dibuka dengan data yang segar.
+static URUTAN: AtomicU64 = AtomicU64::new(0);
+
+fn urutan_berikut() -> u64 {
+    URUTAN.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+thread_local! {
+    /// Nomor urut pembacaan tiap roster yang dimuat (kunci penuh `query_roster`): data itu dibaca SESUDAH
+    /// semua percobaan kirim bernomor lebih kecil.
+    static DIMUAT: RefCell<HashMap<(String, String, u32, i32), u64>> = RefCell::new(HashMap::new());
+}
+
+/// Nomor urut pembacaan data sebuah roster; 0 (paling lama) bila tak diketahui, yang berarti "jangan
+/// pulihkan dari data ini".
+fn dimuat_dari(kunci: &(String, String, u32, i32)) -> u64 {
+    DIMUAT.with(|m| m.borrow().get(kunci).copied().unwrap_or(0))
 }
 
 /// Pencacah kemunculan halaman pengisian, untuk kunci [`query_roster`].
@@ -147,6 +185,9 @@ struct Titipan {
     /// lalu membaca roster, jadi permintaan yang gagal (terutama timeout) bisa saja sudah mendarat di
     /// server. Tanpa ini, tulisan tab ini sendiri tak bisa dibedakan dari perubahan di tempat lain.
     dicoba: Vec<IsiBaris>,
+    /// Nomor urut percobaan kirim terakhir (`URUTAN`). Titipan hanya boleh dipulihkan dari data yang dibaca
+    /// SESUDAH nomor ini; data yang lebih lama tak tahu apa yang terjadi pada percobaan itu.
+    urutan: u64,
     /// Alasan penyimpanan terakhir gagal, untuk ditampilkan di baris saat dikembalikan.
     alasan: String,
 }
@@ -162,11 +203,6 @@ fn titip(roster: &KunciRoster, nip: &str, titipan: Titipan) {
         m.borrow_mut()
             .insert((roster.clone(), nip.to_string()), titipan);
     });
-}
-
-/// Ambil (dan hapus) titipan sebuah baris: dikembalikan sekali saja, ke barisnya yang pertama dibuat.
-fn ambil_titipan(roster: &KunciRoster, nip: &str) -> Option<Titipan> {
-    TITIPAN.with(|m| m.borrow_mut().remove(&(roster.clone(), nip.to_string())))
 }
 
 /// Ukuran sebuah kolom, dinormalkan: kolom yang tak ada dan yang berisi spasi sama dengan kosong.
@@ -312,6 +348,21 @@ fn pasang_penjaga_tertinggal() {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn pasang_penjaga_tertinggal() {}
+
+/// Ambil titipan HANYA bila data yang sedang dibangun dibaca sesudah percobaan kirim terakhirnya
+/// (`dimuat` = nomor urut pembacaan itu). Data yang lebih lama meninggalkan titipannya di tempat: ia akan
+/// dipakai pembukaan roster berikutnya, yang membaca data segar.
+fn ambil_titipan_jika_segar(roster: &KunciRoster, nip: &str, dimuat: u64) -> Option<Titipan> {
+    TITIPAN.with(|m| {
+        let mut m = m.borrow_mut();
+        let kunci = (roster.clone(), nip.to_string());
+        if m.get(&kunci).is_some_and(|t| t.urutan < dimuat) {
+            m.remove(&kunci)
+        } else {
+            None
+        }
+    })
+}
 
 /// Masih ada penyimpanan yang terbang untuk roster ini? Dibaca secara reaktif (untuk pesan menunggu).
 fn roster_masih_menyimpan(kunci: &KunciRoster) -> bool {
@@ -703,6 +754,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                         refresh,
                         konfirmasi,
                         hasil_impor,
+                        dimuat_dari(&(pengajuan_id(), satker_code(), kemunculan, refresh.get_untracked())),
                     )
                 }}
             </Suspense>
@@ -839,6 +891,7 @@ fn halaman(
     refresh: RwSignal<i32>,
     konfirmasi: RwSignal<Option<AjukanPending>>,
     hasil_impor: RwSignal<Option<HasilImporUkuran>>,
+    dimuat: u64,
 ) -> AnyView {
     // "Sudah diisi" per pegawai yang masih diikutkan, HIDUP: tiap penyimpanan otomatis pada sebuah
     // baris memperbaruinya, jadi hitungan di kepala halaman dan tombol "Ajukan" tak basi. Orang
@@ -1039,6 +1092,7 @@ fn halaman(
                             pesan,
                             gerbang,
                             pencarian,
+                            dimuat,
                         },
                         terisi_peta,
                     )}
@@ -1060,6 +1114,8 @@ struct AksiRoster {
     pesan: RwSignal<Option<String>>,
     gerbang: Gerbang,
     pencarian: TableSearch,
+    /// Nomor urut pembacaan data roster ini (`DIMUAT`); 0 bila tak diketahui.
+    dimuat: u64,
 }
 
 /// Bahan pencarian satu pegawai: nama, NIP, jabatan, pangkat. Ukuran tidak ikut, lihat
@@ -1382,6 +1438,8 @@ struct KirimBaris {
     /// Isi yang pernah dicoba dikirim sejak `dasar` dan belum dijawab berhasil: hasilnya tak pasti, karena
     /// server meng-commit sebelum menjawab. Dititipkan bersama suntingan terbaru (lihat `Titipan::dicoba`).
     dicoba: Vec<IsiBaris>,
+    /// Nomor urut percobaan kirim terakhir (`URUTAN`); 0 bila belum pernah mencoba.
+    urutan: u64,
     terbaru: IsiBaris,
     /// Alasan penyimpanan terakhir gagal, bila baris ini kini dalam keadaan gagal. Dipegang di sini
     /// (bukan di sinyal) supaya masih terbaca saat halaman dibongkar dan sinyal barisnya dibuang.
@@ -1412,6 +1470,7 @@ impl KirimBaris {
         // Tiap percobaan dicatat sendiri, juga bila isinya sama dengan yang sebelumnya: yang lama bisa
         // saja tak pasti sementara yang ini ditolak pasti, dan yang ditolak tak boleh menghapus yang lama.
         self.dicoba.push(isi.clone());
+        self.urutan = urutan_berikut();
         isi
     }
 
@@ -1443,6 +1502,7 @@ impl KirimBaris {
             isi: self.terbaru.clone(),
             dasar: self.dasar.clone(),
             dicoba: self.dicoba.clone(),
+            urutan: self.urutan,
             alasan: alasan.clone(),
         })
     }
@@ -1720,9 +1780,10 @@ fn BarisPegawai(
     // Suntingan yang gagal terkirim sesudah halaman ini ditinggalkan kembali sebagai draf yang bisa
     // dicoba ulang (hanya bila baris ini memang bisa disunting).
     let titipan = if dapat_diubah {
-        ambil_titipan(
+        ambil_titipan_jika_segar(
             &(aksi.pengajuan_id.clone(), aksi.satker_kode.clone()),
             &p.nip,
+            aksi.dimuat,
         )
     } else {
         None
@@ -2257,7 +2318,7 @@ mod isian_langsung_tests {
 
     use super::{
         Antrean, Bentrok, DaftarUkuran, IsiBaris, JejakDraf, KirimBaris, KunciRoster, Penerbangan,
-        Titipan, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai, ambil_titipan,
+        Titipan, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai, ambil_titipan_jika_segar,
         bangun_permintaan, baris_boleh_menulis, catatan_bentrok, ditolak_sebelum_commit,
         pilihan_kolom, pulihkan_draf, roster_masih_menyimpan_sekarang, titip,
         usulan_untuk_kolom_kosong,
@@ -2566,6 +2627,7 @@ mod isian_langsung_tests {
             isi: isi(ukuran),
             dasar: IsiBaris::default(),
             dicoba: Vec::new(),
+            urutan: 0,
             alasan: alasan.to_string(),
         }
     }
@@ -2601,6 +2663,84 @@ mod isian_langsung_tests {
             "yang terbaru menang: snapshotnya kumulatif"
         );
         assert_eq!(kembali.isi.nilai.len(), 2);
+    }
+
+    /// Seperti pembukaan roster yang membaca data segar: titipan apa pun lebih tua dari pembacaan itu.
+    fn ambil_titipan(roster: &KunciRoster, nip: &str) -> Option<Titipan> {
+        ambil_titipan_jika_segar(roster, nip, u64::MAX)
+    }
+
+    // ---- Pemulihan hanya dari data yang dibaca SESUDAH percobaan kirim terakhir.
+
+    #[test]
+    fn a_rebuild_from_data_older_than_the_last_attempt_leaves_the_parked_draft_alone() {
+        let a = roster("0200010");
+        let mut t = titipan("tidak menjawab", &[("baju", "M")]);
+        t.urutan = 10;
+        titip(&a, "111", t);
+        assert_eq!(
+            ambil_titipan_jika_segar(&a, "111", 5),
+            None,
+            "data dibaca sebelum percobaan terakhir: bangun ulang saat halaman ditinggalkan"
+        );
+        assert_eq!(
+            ambil_titipan_jika_segar(&a, "111", 10),
+            None,
+            "pembacaan yang bernomor sama bukan SESUDAH percobaan"
+        );
+        assert_eq!(
+            ambil_titipan_jika_segar(&a, "111", 0),
+            None,
+            "nomor pembacaan yang tak diketahui (0) tak pernah memulihkan"
+        );
+        assert!(
+            ambil_titipan_jika_segar(&a, "111", 11).is_some(),
+            "...titipannya masih ada untuk pembukaan roster yang membaca data segar"
+        );
+        assert_eq!(ambil_titipan(&a, "111"), None, "dan habis sekali dipakai");
+    }
+
+    #[test]
+    fn each_attempt_takes_a_later_number_and_the_parked_row_carries_the_last_one() {
+        let mut k = KirimBaris::baru(isi(&[]));
+        assert!(k.ubah(isi(&[("baju", "S")])));
+        k.mulai_kirim();
+        let pertama = k.urutan;
+        assert!(pertama > 0);
+        k.gagal("tidak menjawab".to_string(), &isi(&[]), false);
+        assert!(k.ubah(isi(&[("baju", "M")])));
+        k.mulai_kirim();
+        assert!(k.urutan > pertama, "tiap percobaan bernomor lebih besar");
+        k.gagal("tidak menjawab".to_string(), &isi(&[]), false);
+        assert_eq!(
+            k.untuk_dititipkan().expect("gagal").urutan,
+            k.urutan,
+            "titipan membawa nomor percobaan TERAKHIR"
+        );
+    }
+
+    #[test]
+    fn a_stale_rebuild_does_not_cost_the_attempt_record_a_later_fresh_restore_needs() {
+        // Simpan pertama ter-commit (S) tetapi balasannya hilang; pilihan akhir M. Halaman dibangun ulang
+        // sekali dari data LAMA (kosong) saat ditinggalkan, lalu dibuka lagi dengan data segar (S).
+        let a = roster("0200010");
+        let t = gagal_tanpa_jawaban(isi(&[]), isi(&[("baju", "S")]), isi(&[("baju", "M")]));
+        let urutan = t.urutan;
+        titip(&a, "111", t);
+        // Bangun ulang dari data lama (dibaca sebelum percobaan): titipan tak tersentuh.
+        assert!(ambil_titipan_jika_segar(&a, "111", urutan - 1).is_none());
+        // Pembukaan sungguhan: data segar memuat tulisan tab ini sendiri (S).
+        let t = ambil_titipan_jika_segar(&a, "111", urutan + 1).expect("titipan masih ada");
+        let p = pulihkan_draf(&isi(&[("baju", "S")]), &t.dasar, &t.dicoba, &t.isi);
+        assert_eq!(
+            p.isi.nilai,
+            peta(&[("baju", "M")]),
+            "pilihan akhir ditawarkan lagi"
+        );
+        assert!(
+            p.bentrok.is_empty(),
+            "tulisan sendiri bukan perubahan dari tempat lain"
+        );
     }
 
     // ---- Draf yang dikembalikan hanya boleh membawa kolom yang BENAR-BENAR disunting operator.
