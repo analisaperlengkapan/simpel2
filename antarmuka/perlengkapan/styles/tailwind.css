@@ -73,6 +73,67 @@
   }
 }
 
+/* Cetak tabel (`lib_ui::components::data_table`, tombol PDF). Tabel dicetak sebagai dokumen sendiri:
+ * `cetak_tabel` meletakkan salinannya di #area-cetak, anak langsung <body>, lalu membuka dialog cetak.
+ * Di layar area itu tersembunyi; di kertas SEMUA yang lain disembunyikan, jadi menu, sidebar, kotak
+ * isian, dan latar gelap tak ikut tercetak. Hanya kata kunci warna, bukan hex: kertas putih, tinta hitam. */
+#area-cetak {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: white !important;
+  }
+  body > *:not(#area-cetak) {
+    display: none !important;
+  }
+  #area-cetak {
+    display: block;
+    color: black;
+    background: white;
+    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    font-size: 9pt;
+    line-height: 1.35;
+  }
+  #area-cetak h1 {
+    margin: 0 0 2pt;
+    font-size: 13pt;
+    font-weight: 500;
+  }
+  #area-cetak p {
+    margin: 0 0 8pt;
+    font-size: 8pt;
+  }
+  #area-cetak table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  #area-cetak thead {
+    display: table-header-group;
+  }
+  #area-cetak tr {
+    break-inside: avoid;
+  }
+  #area-cetak th,
+  #area-cetak td {
+    border: 0.5pt solid black;
+    padding: 2pt 4pt;
+    text-align: left;
+    vertical-align: top;
+  }
+  #area-cetak th {
+    background: lightgray;
+    font-weight: 500;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 /* Toast countdown progress bar — driven by inline style="animation-duration"
  * and "animation-play-state" set per-toast in `lib_ui::hooks::use_toast`.
  * Pause/resume is handled by mouseenter/leave + focusin/out on the toast. */

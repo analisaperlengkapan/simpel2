@@ -1694,6 +1694,86 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     await expect(kotak, "the query survives the list being reloaded").toHaveValue("jakpus");
   });
 
+  // ── Ekspor ─────────────────────────────────────────────────────────────────
+  // Tombol Excel, CSV, PDF (komponen bersama lib_ui `ExportBar`) mengekspor yang TAMPIL: baris yang lolos
+  // pencarian, dengan pilihan yang sedang terpampang walau belum tersimpan.
+  // Excel dibuat di browser (WASM) oleh penulis xlsx kecil di lib_ui. Pustaka pertama yang dicoba,
+  // rust_xlsxwriter, PANIK di WASM ("time not implemented on this platform") dan menambah 530 KB; tes
+  // host tak menjalankan jalur WASM, jadi hanya unduhan sungguhan di browser yang membuktikan Excel jalan.
+  test("the export buttons give Excel, CSV and a print copy of exactly what the table shows", async ({
+    page,
+    request,
+  }) => {
+    const galatHalaman: string[] = [];
+    page.on("pageerror", (e) => galatHalaman.push(String(e)));
+    const { pilihan, opsi } = await buka(page, request);
+    const unduh = async (id: string) => {
+      const [berkas] = await Promise.all([page.waitForEvent("download"), page.getByTestId(id).click()]);
+      return { nama: berkas.suggestedFilename(), isi: readFileSync((await berkas.path())!) };
+    };
+
+    // A pick that has not been saved yet is already in the export: it is on the screen.
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, async (route) => {
+      if (route.request().method() === "PUT") await new Promise((r) => setTimeout(r, 4000));
+      await route.continue();
+    });
+    await pilihan.selectOption(opsi[0]);
+    const csv = await unduh("pengisian-ekspor-csv");
+    expect(csv.nama).toMatch(/^Ukuran-pakaian-dinas-.+_\d{4}-\d{2}-\d{2}\.csv$/);
+    const teks = csv.isi.toString("utf8");
+    expect(teks.charCodeAt(0), "UTF-8 BOM so Excel reads the names right").toBe(0xfeff);
+    const baris = teks.slice(1).split("\r\n").filter(Boolean).map((l) => l.split(";"));
+    expect(baris[0].slice(0, 4), "the columns of the screen, name and NIP split apart").toEqual([
+      "Nama",
+      "NIP",
+      "Jabatan",
+      "Pangkat",
+    ]);
+    const miliknya = baris.find((b) => b[1] === NIP_OPERATOR_A);
+    expect(miliknya, "the employee is in the export").toBeTruthy();
+    expect(miliknya!.slice(4), "the unsaved pick is exported").toContain(opsi[0]);
+
+    // Excel: a real .xlsx (a zip) came down. A panic inside the page would have given nothing at all.
+    const excel = await unduh("pengisian-ekspor-excel");
+    expect(excel.nama).toMatch(/\.xlsx$/);
+    expect(excel.isi.subarray(0, 2).toString("latin1"), "an xlsx is a zip").toBe("PK");
+    expect(excel.isi.length).toBeGreaterThan(1500);
+
+    // The search narrows the export the way it narrows the screen.
+    await page.getByTestId("pengisian-cari").fill("jakpus");
+    const sempit = (await unduh("pengisian-ekspor-csv")).isi.toString("utf8").slice(1).split("\r\n").filter(Boolean);
+    expect(sempit.length, "header + the one match").toBe(2);
+    expect(sempit[1]).toContain(NIP_OPERATOR_A);
+
+    // PDF = the print dialog on a print copy of the same table; window.print is replaced (headless has no dialog).
+    await page.evaluate(() => {
+      (window as unknown as { __cetak: unknown[] }).__cetak = [];
+      window.print = () => {
+        const a = document.getElementById("area-cetak");
+        (window as unknown as { __cetak: unknown[] }).__cetak.push({
+          baris: a ? a.querySelectorAll("tbody tr").length : -1,
+          kepala: a ? Array.from(a.querySelectorAll("th")).map((t) => t.textContent) : [],
+        });
+      };
+    });
+    await page.getByTestId("pengisian-ekspor-pdf").click();
+    const cetak = (await page.evaluate(() => (window as unknown as { __cetak: Array<{ baris: number; kepala: string[] }> }).__cetak))[0];
+    expect(cetak.baris, "the print copy has the one searched row").toBe(1);
+    expect(cetak.kepala.slice(0, 4)).toEqual(["Nama", "NIP", "Jabatan", "Pangkat"]);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator("#area-cetak"), "on paper only the print copy shows").toBeVisible();
+    await expect(page.getByTestId("pengisian-tabel"), "and the screen table does not").toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+    await expect(page.locator("#area-cetak"), "on screen the print copy stays out of sight").toBeHidden();
+
+    // Nothing to export: the buttons say so by being off.
+    await page.getByTestId("pengisian-cari").fill("zzzz");
+    for (const id of ["excel", "csv", "pdf"]) {
+      await expect(page.getByTestId(`pengisian-ekspor-${id}`)).toBeDisabled();
+    }
+    expect(galatHalaman, "no error thrown inside the page").toEqual([]);
+  });
+
   // ── Penyimpanan lama yang masih terbang, dan ketikan yang belum di-commit ───────
   test("reopening the roster waits for an old save still in flight, so it cannot overwrite what is done next", async ({
     page,
