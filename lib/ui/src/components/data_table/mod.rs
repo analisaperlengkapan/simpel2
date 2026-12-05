@@ -9,7 +9,8 @@
 //!
 //! - [`TableSearch`] + [`SearchBox`] + [`SearchEmpty`]: pencarian tanpa tabel. Dipasang sendiri pada
 //!   tabel mana pun; barisnya disembunyikan (`class:hidden`), tidak dibuat ulang.
-//! - (menyusul) `DataTable<T>` untuk tabel baca biasa dan `ExportBar` untuk ekspor.
+//! - [`ExportBar`] + [`TabelEkspor`]: tombol Excel, CSV, PDF; yang diekspor adalah isi yang tampil.
+//! - (menyusul) `DataTable<T>` untuk tabel baca biasa.
 //!
 //! Komponen tabel lama `components::display::Table` dan `components::data_table_v2` tak punya pengguna
 //! dan akan digantikan oleh modul ini.
@@ -20,8 +21,17 @@
 //! berhalaman dari server dicari dan diekspor di server (parameter `q` yang sama): menyaring satu halaman
 //! di browser menyembunyikan hasil yang ada di halaman lain.
 
+mod ekspor;
+mod export_bar;
 mod search;
+mod unduh;
 
+pub use ekspor::{PEMISAH_CSV, TabelEkspor, csv, nama_berkas, nama_lembar, netralkan_rumus, xlsx};
+pub use export_bar::ExportBar;
 pub use search::{
     SearchBox, SearchEmpty, TableSearch, TableTone, matches_all, search_haystack, search_terms,
+};
+pub use unduh::{
+    ID_AREA_CETAK, MIME_CSV, MIME_XLSX, cetak_tabel, tanggal_hari_ini, tanggal_iso, tanggal_tampil,
+    unduh_berkas,
 };
