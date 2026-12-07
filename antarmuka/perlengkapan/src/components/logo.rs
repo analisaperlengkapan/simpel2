@@ -10,13 +10,15 @@ use crate::{assets, routes};
 use leptos::prelude::*;
 use leptos_router::components::A;
 
-/// Logo aplikasi di header; menaut ke dashboard.
+/// Logo aplikasi di header; menaut ke dashboard. Tautannya (`logo-simpel`) adalah penanda "kerangka
+/// aplikasi sudah terpasang" bagi e2e: dulu penandanya kata "SIMPEL" di header, yang digantikan logo.
 #[component]
 pub fn LogoSimpel() -> impl IntoView {
     view! {
         <A
             href=routes::path::DASHBOARD
             attr:class="focus-ring inline-flex items-center rounded-md no-underline"
+            attr:data-testid="logo-simpel"
         >
             <img
                 src=assets::LOGO_TERANG

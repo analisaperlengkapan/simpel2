@@ -90,7 +90,7 @@ const N4 = "f1000000-0000-4f00-8f00-0000000c0004"; // operator_b, unread
  * timeout as the specs that already pass — nav-access.spec.ts:46 and
  * pengelolaan-workflow.spec.ts:54.
  */
-const shell = (page: Page) => page.locator("header").getByText("SIMPEL").first();
+const shell = (page: Page) => page.locator('header').getByTestId('logo-simpel');
 
 /** Real per-role JWT (apiLogin returns a token PAIR — the header needs .accessToken). */
 

@@ -19,7 +19,7 @@ function isBrokenStatus(status: number): boolean {
   return status === 400 || status === 401 || status === 422 || status >= 500;
 }
 
-const shell = (page: Page) => page.locator("header").getByText("SIMPEL").first();
+const shell = (page: Page) => page.locator('header').getByTestId('logo-simpel');
 
 /**
  * Navigate to `path` and assert the page is actually WORKING — not merely that
