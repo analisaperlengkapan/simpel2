@@ -145,9 +145,8 @@ Jika pengajuan dikembalikan untuk revisi:
      periode itu, bukan tiga isian tetap: misalnya baju, celana, sepatu, kaos,
      atau topi. Daftar pilihannya (mis. XS, S, M, L, XL, 2XL, 3XL sampai 8XL
      untuk baju) diatur admin atau validator pusat di **Pakaian Dinas →
-     Referensi Ukuran**. Di kepala kolom ada cara mengukur bila sudah diisi;
-     arti ukuran yang dipilih tampil di bawah pilihannya. Gambar contoh tidak
-     ditampilkan di kepala kolom.
+     Referensi Ukuran**. Kepala kolom hanya memuat nama kolom, tanpa gambar dan
+     tanpa uraian; arti ukuran yang dipilih tampil di bawah pilihannya.
    - Beberapa kolom berupa **isian teks**, bukan pilihan, misalnya **Nama Dada**
      (paling banyak 100 karakter). Tulis persis seperti yang akan dicetak, lalu
      pindah ke kolom lain atau tekan Enter.

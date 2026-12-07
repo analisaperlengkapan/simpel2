@@ -45,8 +45,8 @@ use crate::api::pakaian_dinas::{
 use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::components::workflow_ui::{ActionTone, ConfirmDialog};
 use crate::features::pakaian_dinas::api::{
-    HasilImporUkuran, fetch_ukuran_grup, hitung_pengisian, kelompokkan_ukuran, keterangan_grup,
-    keterangan_ukuran, masukkan_kembali_pegawai, peta_pengisian,
+    HasilImporUkuran, fetch_ukuran_grup, hitung_pengisian, kelompokkan_ukuran, keterangan_ukuran,
+    masukkan_kembali_pegawai, peta_pengisian,
 };
 use crate::features::pakaian_dinas::excel_ukuran::ExcelPengisian;
 use lib_ui::components::data_table::{SearchBox, SearchEmpty, TableSearch, search_haystack};
@@ -595,19 +595,11 @@ struct DaftarUkuran {
     per_grup: HashMap<String, Vec<String>>,
     /// Kode grup (huruf besar) bertipe `TEKS`: kolomnya berupa kotak teks, bukan pilihan.
     teks: HashSet<String>,
-    /// Petunjuk yang ditulis admin atau validator pusat di referensi: cara mengukur satu grup.
-    petunjuk_grup: HashMap<String, String>,
     /// Arti satu ukuran ("lingkar dada 98-102 cm"), kunci `(KODE_GRUP, ukuran)`.
     petunjuk_ukuran: HashMap<(String, String), String>,
 }
 
 impl DaftarUkuran {
-    fn petunjuk_grup(&self, grup: &str) -> Option<&str> {
-        self.petunjuk_grup
-            .get(&grup.to_uppercase())
-            .map(String::as_str)
-    }
-
     /// Keterangan tiap pilihan sebuah grup, untuk yang punya.
     fn petunjuk_pilihan(&self, grup: &str) -> HashMap<String, String> {
         let kode = grup.to_uppercase();
@@ -642,7 +634,6 @@ async fn query_ukuran(_key: ()) -> Result<DaftarUkuran, crate::api::AppError> {
     Ok(DaftarUkuran {
         per_grup: kelompokkan_ukuran(&ukuran),
         petunjuk_ukuran: keterangan_ukuran(&ukuran),
-        petunjuk_grup: keterangan_grup(&grup),
         teks: grup
             .into_iter()
             .filter(|g| g.is_teks())
@@ -1266,30 +1257,13 @@ const KEPALA_NAMA: &str = "px-3 py-3 text-left align-bottom text-xs font-medium 
 const KEPALA_JABATAN: &str = "hidden px-3 py-3 text-left align-bottom text-xs font-medium \
                               text-slate-400 md:table-cell";
 
-/// Kepala satu kolom ukuran: judul dan cara mengukur (petunjuk grup) bila ada. Tanpa gambar rujukan
-/// (permintaan pengguna): kotak gambar yang kosong di tiap kolom hanya memakan tempat. Cara mengukur
-/// berlaku untuk seluruh kolom, jadi ditulis sekali di sini, bukan di tiap baris.
-fn kepala_kolom(item: &PengajuanPakaianItem, daftar: &DaftarUkuran) -> AnyView {
-    let judul = item.judul();
-    let petunjuk = daftar
-        .petunjuk_grup(&item.spesifikasi_ukuran_group)
-        .map(str::to_string);
+/// Kepala satu kolom ukuran: hanya judulnya. Tanpa gambar rujukan dan tanpa uraian cara mengukur
+/// (permintaan pengguna, dua kali): keduanya memakan tempat di tiap kolom dan tak membantu pengisi
+/// yang sudah tahu pakaian apa yang diminta. Arti sebuah ukuran tetap tampil di bawah pilihannya.
+fn kepala_kolom(item: &PengajuanPakaianItem) -> AnyView {
     view! {
         <th class=KEPALA>
-            <p class="text-slate-200">{judul}</p>
-            {petunjuk
-                .map(|d| {
-                    let utuh = d.clone();
-                    view! {
-                        <p
-                            data-testid="ukuran-petunjuk-grup"
-                            class="mt-1 max-w-[14rem] font-normal line-clamp-2"
-                            title=utuh
-                        >
-                            {d}
-                        </p>
-                    }
-                })}
+            <p class="text-slate-200">{item.judul()}</p>
         </th>
     }
     .into_any()
@@ -1309,10 +1283,7 @@ fn tabel(
         && pegawai
             .iter()
             .any(|p| p.jenis_kelamin.eq_ignore_ascii_case("P"));
-    let kepala = pakaian
-        .iter()
-        .map(|item| kepala_kolom(item, &daftar_ukuran))
-        .collect_view();
+    let kepala = pakaian.iter().map(|item| kepala_kolom(item)).collect_view();
     view! {
         <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
             <div class="overflow-x-auto">
