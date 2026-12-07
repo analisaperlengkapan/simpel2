@@ -2986,7 +2986,7 @@ test.describe("Referensi Ukuran — validator pusat may change it too, and descr
 test.describe("Referensi Ukuran — the descriptions reach whoever fills in the sizes", () => {
   test.use({ storageState: storageStatePath("operator_a") });
 
-  test("group guidance and a size's meaning show in the table; the submitted size is unchanged", async ({
+  test("a size's meaning shows under the chosen size, the group description does not show in the header; the submitted size is unchanged", async ({
     page,
     request,
   }) => {
@@ -3033,8 +3033,13 @@ test.describe("Referensi Ukuran — the descriptions reach whoever fills in the 
 
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
-      // How to measure is written ONCE, in the column's header, not repeated on every row.
-      await expect(page.getByTestId("ukuran-petunjuk-grup").first()).toHaveText("Ukur pada bagian yang terlebar");
+      // The group description is set (above) but the column header carries the column name only: the
+      // operator asked for no description under a column name.
+      await expect(page.getByTestId("pengisian-tabel").locator("thead th").first()).toBeVisible();
+      await expect(
+        page.getByTestId("ukuran-petunjuk-grup"),
+        "no description under any column name",
+      ).toHaveCount(0);
 
       const baris = page.getByTestId("pengisian-baris").first();
       const pilihan = baris.getByTestId("ukuran-pilihan").first();
@@ -3224,7 +3229,7 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
     }
   });
 
-  test("spesifikasi: dipasang dari halaman spesifikasi dan tampil di kepala kolom tabel pengisian operator", async ({
+  test("spesifikasi: gambar dipasang dari halaman spesifikasi, dan kepala kolom tabel pengisian operator tidak menampilkannya", async ({
     page,
     request,
     browser,
@@ -3263,7 +3268,8 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
       expect((await request.get(jalan, { headers: auth })).status()).toBe(200);
 
       const { pengajuanId } = await kampanyeBaru(request);
-      // Operator yang mengisi ukuran melihat apa yang dimaksud kolomnya, di kepala kolom tabel.
+      // Gambar itu ada di halaman spesifikasi, tetapi kepala kolom tabel pengisian tak lagi memuat gambar
+      // (permintaan pengguna): kotak gambar tak membantu pengisi dan memakan tempat di tiap kolom.
       const ctx = await browser.newContext({ storageState: storageStatePath("operator_a") });
       const halaman = await ctx.newPage();
       try {
@@ -3271,9 +3277,12 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
           waitUntil: "domcontentloaded",
         });
         await expect(halaman.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
-        const img = halaman.getByTestId("pengisian-tabel").locator("thead").getByTestId("gambar-referensi").first();
-        await expect(img).toBeVisible({ timeout: 20000 });
-        await tungguTerdekode(img);
+        const kepala = halaman.getByTestId("pengisian-tabel").locator("thead");
+        await expect(kepala.locator("th").first()).toBeVisible({ timeout: 20000 });
+        await expect(
+          kepala.locator("img, [data-testid=gambar-referensi], [data-testid=gambar-kosong]"),
+          "the column header carries no reference image, set or not",
+        ).toHaveCount(0);
       } finally {
         await ctx.close();
       }

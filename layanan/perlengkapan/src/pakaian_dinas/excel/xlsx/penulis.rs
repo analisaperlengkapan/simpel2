@@ -1,18 +1,63 @@
 //! Penulis: daftar pegawai satu satker menjadi berkas `.xlsx` isian (lihat `super`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use rust_xlsxwriter::{DataValidation, Format, FormatAlign, Formula, Workbook, XlsxError};
+use rust_xlsxwriter::{
+    DataValidation, DataValidationErrorStyle, Format, FormatAlign, Formula, Workbook, Worksheet,
+    XlsxError,
+};
 
 use super::{
     JUMLAH_KOLOM_TETAP, KOLOM_HIJAB, KOLOM_JENIS_KELAMIN, KOLOM_NAMA, KOLOM_NIP, NAMA_LEMBAR,
     NAMA_LEMBAR_PENANDA, berlaku_untuk, col_huruf, judul_kolom_unik,
 };
 use crate::pakaian_dinas::models::{RosterPengisian, UkuranGrup};
+use crate::pakaian_dinas::validasi_ukuran::angka_ukuran;
 use crate::shared::error::{AppError, AppResult};
 
 fn xlsx_err(e: XlsxError) -> AppError {
     AppError::Internal(format!("Gagal membuat Excel: {e}"))
+}
+
+/// Tulis satu ukuran. Yang berupa angka (`39`, `42,5`) DAN yang menurut `aman` boleh jadi angka
+/// ditulis sebagai ANGKA Excel: yang diketik pengguna di Excel juga angka, dan daftar berisi teks
+/// `"39"` tak pernah cocok dengannya, sehingga pilihan Excel menolak ukuran yang benar. Selebihnya
+/// tetap teks: `XL`, `S/M`, `007`; isian teks bebas dan kolom tanpa aturan grup (`aman` kosong),
+/// yang harus kembali PERSIS sama (`12.50` tak boleh menjadi `12.5`); dan label yang bentrok.
+fn tulis_ukuran(
+    ws: &mut Worksheet,
+    baris: u32,
+    kolom: u16,
+    ukuran: &str,
+    aman: Option<&HashSet<&str>>,
+) -> Result<(), XlsxError> {
+    let angka = aman
+        .is_some_and(|a| a.contains(ukuran))
+        .then(|| angka_ukuran(ukuran))
+        .flatten()
+        .and_then(|k| k.parse::<f64>().ok());
+    match angka {
+        Some(n) => ws.write_number(baris, kolom, n).map(|_| ()),
+        None => ws.write_string(baris, kolom, ukuran).map(|_| ()),
+    }
+}
+
+/// Label sebuah grup berpilihan yang boleh ditulis sebagai angka: yang berupa angka DAN yang bentuk
+/// angkanya menunjuk tepat SATU label di grup itu. `39` dan `39.0` sama nilainya, jadi keduanya
+/// ditulis sebagai angka akan sama-sama menjadi `39` dan dua pilihan yang berbeda runtuh menjadi satu;
+/// keduanya tetap teks.
+fn label_angka_aman(daftar: &[String]) -> HashSet<&str> {
+    let mut hitung: HashMap<String, usize> = HashMap::new();
+    for u in daftar {
+        if let Some(k) = angka_ukuran(u) {
+            *hitung.entry(k).or_default() += 1;
+        }
+    }
+    daftar
+        .iter()
+        .filter(|u| angka_ukuran(u).is_some_and(|k| hitung.get(&k) == Some(&1)))
+        .map(String::as_str)
+        .collect()
 }
 
 /// Berkas isian untuk `roster`: pegawai yang masih diikutkan, dengan ukuran yang sudah tersimpan.
@@ -47,6 +92,15 @@ pub fn buat_template(
             grup_dipakai.push(kode);
         }
     }
+    // Hanya kolom berpilihan yang punya aturan grup yang boleh memuat angka; teks bebas dan kolom
+    // kampanye lama tak masuk peta ini, jadi tetap teks.
+    let angka_aman: HashMap<String, HashSet<&str>> = grup_dipakai
+        .iter()
+        .filter_map(|kode| {
+            let (_, daftar) = aturan.get(kode)?;
+            Some((kode.clone(), label_angka_aman(daftar)))
+        })
+        .collect();
     let rentang_grup: HashMap<String, String> = grup_dipakai
         .iter()
         .enumerate()
@@ -110,13 +164,16 @@ pub fn buat_template(
                     .find(|u| u.pakaian_id == item.id)
                     .map(|u| u.ukuran.as_str())
                 {
-                    ws.write_string(baris, kolom, ukuran).map_err(xlsx_err)?;
+                    let kode = item.spesifikasi_ukuran_group.to_uppercase();
+                    tulis_ukuran(ws, baris, kolom, ukuran, angka_aman.get(&kode))
+                        .map_err(xlsx_err)?;
                 }
             }
         }
 
         // Pilihan Excel: membantu mengisi, bukan penjaga — yang menjaga adalah pemeriksaan saat
-        // unggah (berkas bisa saja diubah di luar Excel).
+        // unggah (berkas bisa saja diubah di luar Excel). Karena itu daftar ukuran hanya MENGINGATKAN
+        // (jenis "warning": "Lanjutkan?"), tidak menolak: ukuran boleh diketik langsung.
         if terakhir > 0 {
             let hijab = DataValidation::new()
                 .allow_list_strings(&["Y", "T"])
@@ -126,7 +183,16 @@ pub fn buat_template(
             for (i, item) in roster.pakaian.iter().enumerate() {
                 let kode = item.spesifikasi_ukuran_group.to_uppercase();
                 if let Some(rumus) = rentang_grup.get(&kode) {
-                    let v = DataValidation::new().allow_list_formula(Formula::new(rumus));
+                    let v = DataValidation::new()
+                        .allow_list_formula(Formula::new(rumus))
+                        .set_error_style(DataValidationErrorStyle::Warning)
+                        .set_error_title("Ukuran tidak ada di daftar")
+                        .map_err(xlsx_err)?
+                        .set_error_message(
+                            "Ukuran ini tidak sama dengan salah satu pilihan di daftar. \
+                             Berkas akan ditolak saat diunggah bila ukurannya tidak ada di daftar. Lanjutkan?",
+                        )
+                        .map_err(xlsx_err)?;
                     let kolom = (JUMLAH_KOLOM_TETAP + i) as u16;
                     ws.add_data_validation(1, kolom, terakhir, kolom, &v)
                         .map_err(xlsx_err)?;
@@ -144,12 +210,15 @@ pub fn buat_template(
     {
         let ws = buku.add_worksheet();
         ws.set_name("Daftar Ukuran").map_err(xlsx_err)?;
+        // Bahan bagi pilihan Excel, bukan untuk dibaca: operator tak perlu melihatnya. Pilihan Excel
+        // tetap bekerja dari lembar tersembunyi; yang perlu melihatnya bisa menampilkannya.
+        ws.set_hidden(true);
         for (i, kode) in grup_dipakai.iter().enumerate() {
             if let Some((grup, daftar)) = aturan.get(kode) {
                 ws.write_string_with_format(0, i as u16, &grup.nama, &kepala)
                     .map_err(xlsx_err)?;
                 for (r, u) in daftar.iter().enumerate() {
-                    ws.write_string((r + 1) as u32, i as u16, u)
+                    tulis_ukuran(ws, (r + 1) as u32, i as u16, u, angka_aman.get(kode))
                         .map_err(xlsx_err)?;
                 }
                 ws.set_column_width(i as u16, 22).map_err(xlsx_err)?;
@@ -175,7 +244,7 @@ pub fn buat_template(
             &nama_pengajuan,
             &satker,
             "",
-            "1. Isi kolom ukuran pada lembar \"Ukuran\". Kolom berpilihan menyediakan daftar pilihan; ketik persis salah satunya (huruf besar/kecil tidak dibedakan).",
+            "1. Isi kolom ukuran pada lembar \"Ukuran\". Kolom berpilihan menyediakan daftar: pilih dari daftar atau ketik langsung (mis. 39). Ukurannya harus sama dengan salah satu pilihan (huruf besar/kecil tidak dibedakan; 39,0 sama dengan 39). Excel memberi peringatan bila tidak sama, dan berkas yang memuat ukuran di luar daftar ditolak saat diunggah. Daftar lengkapnya ada di lembar \"Daftar Ukuran\", yang disembunyikan (klik kanan pada tab lembar, lalu Unhide/Tampilkan).",
             "2. Jangan mengubah kolom NIP dan jangan mengubah judul kolom: keduanya dipakai untuk mencocokkan baris dan kolom saat diunggah.",
             "3. Kolom bertanda \"-\" tidak berlaku bagi pegawai itu (mis. pakaian khusus perempuan); biarkan.",
             "4. Berhijab: Y atau T, hanya untuk pegawai perempuan.",

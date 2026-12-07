@@ -250,16 +250,6 @@ pub fn keterangan_ukuran(ukuran: &[Ukuran]) -> HashMap<(String, String), String>
         .collect()
 }
 
-/// Keterangan tiap grup, kunci kode grup huruf besar. Hanya yang punya isi.
-pub fn keterangan_grup(grup: &[UkuranGrup]) -> HashMap<String, String> {
-    grup.iter()
-        .filter_map(|g| {
-            let d = g.deskripsi.as_deref()?.trim();
-            (!d.is_empty()).then(|| (g.kode.to_uppercase(), d.to_string()))
-        })
-        .collect()
-}
-
 /// Pre-flight readiness for a workflow move. Mirrors backend
 /// `pakaian_dinas::models::KesiapanPakaianDinas`; every count is advisory and the
 /// person may still proceed.
@@ -744,17 +734,6 @@ mod keterangan_tests {
         }
     }
 
-    fn grup(kode: &str, deskripsi: Option<&str>) -> UkuranGrup {
-        UkuranGrup {
-            kode: kode.to_string(),
-            nama: kode.to_string(),
-            tipe: "PILIHAN".to_string(),
-            urutan: 1,
-            is_active: true,
-            deskripsi: deskripsi.map(str::to_string),
-        }
-    }
-
     #[test]
     fn only_sizes_with_a_description_are_in_the_map_keyed_by_upper_case_group() {
         let m = keterangan_ukuran(&[
@@ -767,20 +746,6 @@ mod keterangan_tests {
             m.get(&("BAJU".to_string(), "M".to_string()))
                 .map(String::as_str),
             Some("lingkar dada 98-102 cm")
-        );
-    }
-
-    #[test]
-    fn only_groups_with_a_description_are_in_the_map() {
-        let m = keterangan_grup(&[
-            grup("baju", Some("Ukur bagian dada yang terlebar")),
-            grup("CELANA", None),
-            grup("TOPI", Some("")),
-        ]);
-        assert_eq!(m.len(), 1);
-        assert_eq!(
-            m.get("BAJU").map(String::as_str),
-            Some("Ukur bagian dada yang terlebar")
         );
     }
 }
