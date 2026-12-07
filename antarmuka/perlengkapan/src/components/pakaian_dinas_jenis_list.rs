@@ -5,7 +5,7 @@
 use crate::api::{
     AppError, CreateJenisPakaianDinasRequest, JenisPakaianDinas, PaginatedResponse,
     create_jenis_pakaian_dinas, delete_jenis_pakaian_dinas, fetch_jenis_pakaian_dinas,
-    update_jenis_pakaian_dinas,
+    set_pilihan_hijab_jenis,
 };
 use crate::components::layout::{
     ActionError, EmptyState, ErrorState, FormField, LoadingState, PageLayout, SectionCard,
@@ -224,13 +224,13 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
 }
 
 /// Saklar "ada pilihan hijab" satu jenis. Admin mengubahnya langsung di daftar (tersimpan seketika);
-/// yang lain hanya membaca. Gagal menyimpan mengembalikan saklar ke keadaan semula dan menyebut
-/// alasannya di atas tabel, bukan membiarkan layar menampilkan sesuatu yang tak tersimpan.
+/// yang lain hanya membaca. Yang dikirim HANYA tandanya (endpoint tersendiri): PUT seluruh-catatan
+/// menulis `is_active` juga dan akan mengaktifkan kembali jenis yang dinonaktifkan di Master Data.
+/// Gagal menyimpan mengembalikan saklar ke keadaan semula dan menyebut alasannya di atas tabel,
+/// bukan membiarkan layar menampilkan sesuatu yang tak tersimpan.
 #[component]
 fn PilihanHijab(
     id: String,
-    nama: String,
-    keterangan: Option<String>,
     ada: bool,
     boleh_ubah: bool,
     galat: RwSignal<Option<String>>,
@@ -243,14 +243,9 @@ fn PilihanHijab(
         nilai.set(baru);
         sibuk.set(true);
         galat.set(None);
-        let (id, nama, keterangan) = (id.clone(), nama.clone(), keterangan.clone());
+        let id = id.clone();
         spawn_local(async move {
-            let request = CreateJenisPakaianDinasRequest {
-                nama,
-                deskripsi: keterangan,
-                ada_pilihan_hijab: Some(baru),
-            };
-            if let Err(e) = update_jenis_pakaian_dinas(id, request).await {
+            if let Err(e) = set_pilihan_hijab_jenis(id, baru).await {
                 nilai.set(lama);
                 galat.set(Some(e.user_message()));
             }
@@ -259,7 +254,7 @@ fn PilihanHijab(
     };
     if boleh_ubah {
         view! {
-            <label class="inline-flex items-center gap-2 text-sm text-slate-300">
+            <label class="inline-flex items-center gap-2 whitespace-nowrap text-sm text-slate-300">
                 <input
                     type="checkbox"
                     data-testid="jenis-hijab"
@@ -274,7 +269,7 @@ fn PilihanHijab(
         .into_any()
     } else {
         view! {
-            <span class="text-sm text-slate-300" data-testid="jenis-hijab">
+            <span class="whitespace-nowrap text-sm text-slate-300" data-testid="jenis-hijab">
                 {if ada { "Ada" } else { "Tidak ada" }}
             </span>
         }
@@ -346,8 +341,6 @@ fn render_jenis_table(
                                     let id_pengelola = item.id.clone();
                                     let ada_gambar = item.gambar_versi.is_some();
                                     let ada_hijab = item.ada_pilihan_hijab;
-                                    let nama_jenis = item.nama.clone();
-                                    let ket_jenis = item.deskripsi.clone();
                                     let id_hijab = item.id.clone();
                                     let ket = item.deskripsi.unwrap_or_else(|| "-".to_string());
                                     let date = item.created_at.chars().take(10).collect::<String>();
@@ -389,8 +382,6 @@ fn render_jenis_table(
                                             <td class="px-4 py-3">
                                                 <PilihanHijab
                                                     id=id_hijab
-                                                    nama=nama_jenis
-                                                    keterangan=ket_jenis
                                                     ada=ada_hijab
                                                     boleh_ubah=can_admin
                                                     galat=hapus_error

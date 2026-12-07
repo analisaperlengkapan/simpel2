@@ -313,3 +313,116 @@ async fn templat_excel_memuat_kolom_berhijab_hanya_bila_kampanye_menawarkannya()
 
     teardown_test_db(&db_name).await;
 }
+
+#[tokio::test]
+async fn saklar_hijab_hanya_menulis_tandanya_dan_tak_mengaktifkan_kembali_jenis_nonaktif() {
+    // Master Data memungkinkan admin menonaktifkan sebuah jenis. Saklar di daftar jenis dulu memakai
+    // PUT seluruh-catatan yang bawaan `is_active`-nya `true`, jadi menyalakan hijab pada jenis yang
+    // dinonaktifkan mengaktifkannya kembali diam-diam.
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let res = post(
+        &server,
+        "/pakaian-dinas/jenis",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"nama": "PDL", "deskripsi": "Pakaian Dinas Lapangan", "is_active": true}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Dinonaktifkan lewat kontrak PUT penuh yang ada (tak berubah).
+    let d = ubah_jenis(
+        &server,
+        &id,
+        json!({"nama": "PDL", "deskripsi": "Pakaian Dinas Lapangan", "is_active": false}),
+    )
+    .await;
+    assert_eq!(d["is_active"], json!(false));
+
+    let jalur = format!("/pakaian-dinas/jenis/{id}/pilihan-hijab");
+    let res = put(
+        &server,
+        &jalur,
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"ada_pilihan_hijab": false}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    let d = res.json::<Value>()["data"].clone();
+    assert_eq!(d["ada_pilihan_hijab"], json!(false));
+    assert_eq!(
+        d["is_active"],
+        json!(false),
+        "jenis nonaktif tetap nonaktif"
+    );
+    assert_eq!(d["nama"], json!("PDL"));
+    assert_eq!(d["deskripsi"], json!("Pakaian Dinas Lapangan"));
+
+    // Yang tersimpan, bukan hanya jawabannya.
+    let res = get(
+        &server,
+        &format!("/pakaian-dinas/jenis/{id}"),
+        "admin",
+        ADMIN,
+        SATKER_A,
+    )
+    .await;
+    let d = res.json::<Value>()["data"].clone();
+    assert_eq!(
+        (d["is_active"].clone(), d["ada_pilihan_hijab"].clone()),
+        (json!(false), json!(false))
+    );
+
+    // Menyalakan lagi pun tak menyentuh status aktifnya.
+    let res = put(
+        &server,
+        &jalur,
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"ada_pilihan_hijab": true}),
+    )
+    .await;
+    let d = res.json::<Value>()["data"].clone();
+    assert_eq!(
+        (d["is_active"].clone(), d["ada_pilihan_hijab"].clone()),
+        (json!(false), json!(true))
+    );
+
+    // Hanya admin; jenis yang tak ada = 404; badan tanpa tanda ditolak.
+    let res = put(
+        &server,
+        &jalur,
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({"ada_pilihan_hijab": false}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 403, "{:?}", res.text());
+    let res = put(
+        &server,
+        "/pakaian-dinas/jenis/00000000-0000-4000-8000-000000000999/pilihan-hijab",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"ada_pilihan_hijab": false}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 404, "{:?}", res.text());
+    let res = put(&server, &jalur, "admin", ADMIN, SATKER_A, json!({})).await;
+    assert!(
+        res.status_code().is_client_error(),
+        "badan tanpa tanda ditolak: {:?}",
+        res.text()
+    );
+
+    teardown_test_db(&db_name).await;
+}

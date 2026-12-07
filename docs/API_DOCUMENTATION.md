@@ -240,6 +240,10 @@ menawarkannya; tandanya dibekukan ke pakaian pengajuan saat pengajuan dibuat. Pa
 menyebutnya tidak mengubah tandanya. `GET .../pegawai` mengembalikan `jenis_ada_pilihan_hijab` pada
 tiap kolom `pakaian`.
 
+Saklar di daftar jenis memakai endpoint tersendiri, `PUT /pakaian-dinas/jenis/{id}/pilihan-hijab` (admin),
+dengan badan `{"ada_pilihan_hijab": true}`: ia menulis **hanya** tanda itu. `PUT /pakaian-dinas/jenis/{id}`
+seluruh-catatan tak berubah kontraknya, dan `is_active` yang tak disebut di sana bernilai `true`.
+
 ### Create Pengajuan Pakaian Dinas
 
 **Endpoint:** `POST /pakaian-dinas/pengajuan`

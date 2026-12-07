@@ -21,6 +21,14 @@ pub struct CreateJenisPakaianDinasRequest {
     #[serde(default)]
     pub ada_pilihan_hijab: Option<bool>,
 }
+/// Request DTO untuk saklar "pilihan hijab" di daftar jenis: HANYA tanda itu, tanpa nama, keterangan,
+/// atau status aktif. Dulu saklar memakai PUT seluruh-catatan, yang bawaan `is_active`-nya `true`:
+/// menyalakan hijab pada jenis yang dinonaktifkan di Master Data mengaktifkannya kembali diam-diam.
+#[derive(Debug, Deserialize)]
+pub struct SetPilihanHijabJenisRequest {
+    pub ada_pilihan_hijab: bool,
+}
+
 /// Request DTO for creating/updating Spesifikasi
 #[derive(Debug, Deserialize, Validate)]
 pub struct CreateSpesifikasiRequest {

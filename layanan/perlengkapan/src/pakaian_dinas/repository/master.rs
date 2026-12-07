@@ -134,6 +134,37 @@ impl PakaianDinasRepository {
         Ok(JenisPakaianDinas::from_row(&row))
     }
 
+    /// Tulis HANYA `ada_pilihan_hijab` (dan `updated_at`): nama, keterangan, dan `is_active` tak
+    /// disentuh, jadi jenis yang dinonaktifkan tetap nonaktif.
+    pub async fn set_jenis_ada_pilihan_hijab(
+        &self,
+        id: Uuid,
+        ada_pilihan_hijab: bool,
+    ) -> AppResult<JenisPakaianDinas> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let now = chrono::Utc::now();
+
+        let row = client
+            .query_opt(
+                r#"
+                UPDATE perlengkapan.ms_jenis_pakaian_dinas
+                SET ada_pilihan_hijab = $2, updated_at = $3
+                WHERE id = $1
+                RETURNING id, nama, deskripsi, is_active, created_at, updated_at, ada_pilihan_hijab
+                "#,
+                &[&id, &ada_pilihan_hijab, &now],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?
+            .ok_or_else(|| AppError::NotFound("Jenis pakaian dinas tidak ditemukan".to_string()))?;
+
+        Ok(JenisPakaianDinas::from_row(&row))
+    }
+
     pub async fn delete_jenis(&self, id: Uuid) -> AppResult<()> {
         let client = self
             .pool

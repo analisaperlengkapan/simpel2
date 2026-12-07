@@ -171,6 +171,11 @@ pub fn create_routes(state: AppState) -> Router {
                 .put(pakaian_dinas::update_jenis_pakaian)
                 .delete(pakaian_dinas::delete_jenis_pakaian),
         )
+        // Saklar pilihan hijab di daftar jenis: hanya tandanya (V023), admin.
+        .route(
+            "/pakaian-dinas/jenis/{id}/pilihan-hijab",
+            put(pakaian_dinas::set_pilihan_hijab_jenis),
+        )
         // Gambar jenis dan spesifikasi (V022): dibaca semua peran, dipasang admin dan validator pusat.
         .route(
             "/pakaian-dinas/jenis/{id}/gambar",
