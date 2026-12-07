@@ -93,7 +93,7 @@ pub fn AdminTemplatesPage() -> impl IntoView {
 
             <div class="grid grid-cols-12 gap-4">
                 // ── Left: template list ─────────────────────────────────
-                <div class="col-span-12 md:col-span-4 rounded-lg border border-white/[0.06] bg-surface-panel p-3">
+                <div class="col-span-12 md:col-span-4 rounded-lg border border-tinta/[0.06] bg-surface-panel p-3">
                     <h2 class="font-semibold text-slate-200 mb-2">"Daftar Template"</h2>
                     <Show when=move || loading_list.get()>
                         <p class="text-xs text-slate-500">"Memuat..."</p>
@@ -118,7 +118,7 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                                             type="button"
                                             class:bg-slate-800=is_selected.clone()
                                             class:text-gold-200=is_selected
-                                            class="w-full text-left px-3 py-2 rounded hover:bg-white/[0.04] text-sm"
+                                            class="w-full text-left px-3 py-2 rounded hover:bg-tinta/[0.04] text-sm"
                                             on:click=move |_| {
                                                 set_selected_id.set(Some(id_for_select.clone()));
                                             }
@@ -137,11 +137,11 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                 </div>
 
                 // ── Right: preview pane ─────────────────────────────────
-                <div class="col-span-12 md:col-span-8 rounded-lg border border-white/[0.06] bg-surface-panel p-3">
+                <div class="col-span-12 md:col-span-8 rounded-lg border border-tinta/[0.06] bg-surface-panel p-3">
                     <div class="flex items-center gap-3 mb-3">
                         <label class="text-sm text-slate-400">"Format:"</label>
                         <select
-                            class="px-2 py-1 text-sm rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                            class="px-2 py-1 text-sm rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
                             prop:value=move || format.get()
                             on:change=move |ev| set_format.set(event_target_value(&ev))
                         >

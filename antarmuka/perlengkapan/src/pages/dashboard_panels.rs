@@ -43,7 +43,7 @@ pub fn Panel(
     children: Children,
 ) -> impl IntoView {
     view! {
-        <section class="rounded-2xl border border-white/10 bg-slate-900/50 p-5 backdrop-blur">
+        <section class="rounded-2xl border border-tinta/10 bg-slate-900/50 p-5 backdrop-blur">
             <header class="mb-4">
                 <h3 class="text-sm font-bold uppercase tracking-[0.08em] text-slate-200">
                     {title}
@@ -175,7 +175,7 @@ pub fn KesenjanganKebutuhan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
             <div class="-mx-2 overflow-x-auto">
                 <table class="w-full min-w-[540px] text-sm">
                     <thead>
-                        <tr class="border-b border-white/10 text-left text-xs uppercase tracking-wider text-slate-500">
+                        <tr class="border-b border-tinta/10 text-left text-xs uppercase tracking-wider text-slate-500">
                             <th class="px-2 pb-2 font-semibold">"Nama Barang"</th>
                             <th class="px-2 pb-2 text-right font-semibold">"Diminta"</th>
                             <th class="px-2 pb-2 text-right font-semibold">"Dimiliki"</th>
@@ -198,7 +198,7 @@ pub fn KesenjanganKebutuhan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
                                     "px-2 py-2 text-right font-semibold text-amber-300"
                                 };
                                 view! {
-                                    <tr class="border-b border-white/5 last:border-0">
+                                    <tr class="border-b border-tinta/5 last:border-0">
                                         <td class="px-2 py-2">
                                             <span class="text-slate-200">{r.nama_barang}</span>
                                             <span class="ml-2 text-xs text-slate-600">
@@ -293,7 +293,7 @@ pub fn Hambatan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
                     .into_iter()
                     .map(|x| {
                         view! {
-                            <li class="flex items-baseline justify-between gap-3 border-b border-white/5 pb-2 last:border-0 last:pb-0">
+                            <li class="flex items-baseline justify-between gap-3 border-b border-tinta/5 pb-2 last:border-0 last:pb-0">
                                 <span class="min-w-0 truncate text-sm text-slate-300">
                                     {x.state}
                                 </span>
@@ -478,8 +478,8 @@ pub fn FilterBar(
     // `w-full max-w-full` here and `min-w-0` on each wrapper: a flex item will not shrink below
     // its content, and a select's content is its longest option (a satker name). On a phone that
     // made the row 154px wider than its card, clipped on the right with no scrollbar.
-    let sel = "w-full max-w-full rounded-lg border border-white/10 bg-slate-900/70 px-3 py-2 text-sm \
-               text-slate-100 outline-none transition-colors hover:border-white/20 \
+    let sel = "w-full max-w-full rounded-lg border border-tinta/10 bg-slate-900/70 px-3 py-2 text-sm \
+               text-slate-100 outline-none transition-colors hover:border-tinta/20 \
                focus:border-gold-400/50";
     let lab = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500";
 
@@ -559,7 +559,7 @@ pub fn FilterBar(
     };
 
     view! {
-        <section class="rounded-2xl border border-white/10 bg-slate-900/40 p-4 backdrop-blur">
+        <section class="rounded-2xl border border-tinta/10 bg-slate-900/40 p-4 backdrop-blur">
             <p
                 data-testid="filter-ringkasan"
                 class="mb-3 text-xs text-slate-400 sm:text-sm"
@@ -746,7 +746,7 @@ pub fn FilterBar(
                     <button
                         type="button"
                         data-testid="filter-bersihkan"
-                        class="rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-slate-300 transition-colors hover:border-white/25 hover:text-white"
+                        class="rounded-lg border border-tinta/10 px-3 py-2 text-sm font-semibold text-slate-300 transition-colors hover:border-tinta/25 hover:text-slate-50"
                         on:click=move |_| {
                             wilayah.set(None);
                             satker.set(None);

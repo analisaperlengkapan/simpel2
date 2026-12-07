@@ -7,8 +7,14 @@ rendered, but `--text-dim` on `--surface-raised` is a fixed pair.
 
 Checked pairs (WCAG 2.2 SC 1.4.3 text >= 4.5:1, SC 1.4.11 UI components >= 3:1):
 
-  * perlengkapan (dark surfaces): every `--text-*`, `--state-*` and `--brand-gold`
-    variable against every `--surface-*` variable, >= 4.5:1;
+  * perlengkapan, in EACH of its two themes (dark and light): every `--text-*`,
+    `--state-*` and `--brand-gold` variable against every `--surface-*` and
+    `--halaman-*` (page background) variable, >= 4.5:1;
+  * perlengkapan light theme: every text-capable colour token (the neutral scale
+    `slate-50`..`slate-600`, and the 200-400 shades of gold, the status colours and
+    the accent families) against every light surface, >= 4.5:1; and both themes
+    declare exactly the same set of tokens (a token only the dark theme defines
+    silently keeps its dark value in the light theme);
   * both apps: white on `primary-600` and on `navy-800` (button text), >= 4.5:1;
     `gold-400` on `navy-800` / `navy-900` (accent on the sidebar), >= 4.5:1;
   * both apps: the focus indicator against the surface it is drawn on, >= 3:1.
@@ -83,6 +89,48 @@ def css_vars(css_src: str) -> dict[str, str]:
     }
 
 
+THEME_BLOCK = re.compile(r"\[data-theme=\"(dark|light)\"\]\s*\{")
+
+
+def theme_blocks(css_src: str) -> dict[str, str]:
+    """The body of the `[data-theme="dark"]` and `[data-theme="light"]` rules."""
+    out: dict[str, str] = {}
+    for m in THEME_BLOCK.finditer(css_src):
+        depth, i = 0, m.end() - 1
+        while i < len(css_src):
+            if css_src[i] == "{":
+                depth += 1
+            elif css_src[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        out[m.group(1)] = css_src[m.end() : i]
+    return out
+
+
+def rgb_tokens(block: str) -> dict[str, str]:
+    """`--slate-300: 203 213 225;` -> {"--slate-300": "#cbd5e1"}."""
+    return {
+        name: "#{:02x}{:02x}{:02x}".format(int(r), int(g), int(b))
+        for name, r, g, b in re.findall(
+            r"(--[\w-]+)\s*:\s*(\d+)\s+(\d+)\s+(\d+)\s*;", block
+        )
+    }
+
+
+# Text-capable RGB tokens: the neutral scale up to 600 (700+ are fills and lines), and the
+# 200-400 shades of gold / status / accent families (used as coloured text and borders).
+def is_text_token(name: str) -> bool:
+    m = re.fullmatch(r"--([a-z]+)-(\d+)", name)
+    if not m:
+        return False
+    family, shade = m.group(1), int(m.group(2))
+    if family == "slate":
+        return shade <= 600
+    return 200 <= shade <= 500
+
+
 def focus_outline(css_src: str) -> str | None:
     """The colour of `*:focus-visible { outline: 2px solid #… }`."""
     m = re.search(r"\*:focus-visible\s*\{[^}]*?outline:[^;#]*?(" + HEX + ")", css_src)
@@ -110,6 +158,20 @@ def check_app(app: str, root: Path) -> tuple[list[str], int]:
         if not sc:
             raise LookupError(f"{app}: tailwind.config.js defines no `{name}` scale")
 
+    if app == "perlengkapan":
+        # gold 200-500 follow the theme (CSS variables, not hex); the places they are checked on
+        # below (header, sidebar) are always dark, so the dark values are the ones that apply.
+        dark = theme_blocks((base / "styles" / "tailwind.css").read_text(encoding="utf-8")).get("dark")
+        if dark:
+            gold = {
+                **gold,
+                **{
+                    k.rsplit("-", 1)[1]: v
+                    for k, v in rgb_tokens(dark).items()
+                    if k.startswith("--gold-")
+                },
+            }
+
     # One brand palette: `primary` is navy, shade for shade.
     for shade, value in navy.items():
         pairs += 1
@@ -127,20 +189,44 @@ def check_app(app: str, root: Path) -> tuple[list[str], int]:
 
     if app == "perlengkapan":
         css = (base / "styles" / "tailwind.css").read_text(encoding="utf-8")
-        v = css_vars(css)
-        surfaces = {k: c for k, c in v.items() if k.startswith("--surface-")}
-        if not surfaces:
-            raise LookupError("perlengkapan: no --surface-* hex variables found")
-        fgs = {
-            k: c
-            for k, c in v.items()
-            if k.startswith(("--text-", "--state-")) or k == "--brand-gold"
-        }
-        if not fgs:
-            raise LookupError("perlengkapan: no --text-*/--state-* variables found")
-        for fk, fc in sorted(fgs.items()):
-            for sk, sc_ in sorted(surfaces.items()):
-                need(4.5, fc, sc_, f"{fk} on {sk}")
+        blocks = theme_blocks(css)
+        if set(blocks) != {"dark", "light"}:
+            raise LookupError(
+                "perlengkapan: need both a [data-theme=\"dark\"] and a "
+                f"[data-theme=\"light\"] block, found {sorted(blocks)}"
+            )
+        triplets = {t: rgb_tokens(b) for t, b in blocks.items()}
+        for theme, body in blocks.items():
+            v = css_vars(body)
+            surfaces = {
+                k: c for k, c in v.items() if k.startswith(("--surface-", "--halaman-"))
+            }
+            if not surfaces:
+                raise LookupError(f"perlengkapan {theme}: no --surface-* hex variables found")
+            fgs = {
+                k: c
+                for k, c in v.items()
+                if k.startswith(("--text-", "--state-")) or k == "--brand-gold"
+            }
+            if not fgs:
+                raise LookupError(f"perlengkapan {theme}: no --text-*/--state-* variables")
+            for fk, fc in sorted(fgs.items()):
+                for sk, sc_ in sorted(surfaces.items()):
+                    need(4.5, fc, sc_, f"[{theme}] {fk} on {sk}")
+            if theme == "light":
+                tokens = {k: c for k, c in triplets["light"].items() if is_text_token(k)}
+                if not tokens:
+                    raise LookupError("perlengkapan light: no RGB colour tokens found")
+                for fk, fc in sorted(tokens.items()):
+                    for sk, sc_ in sorted(surfaces.items()):
+                        need(4.5, fc, sc_, f"[light] {fk} on {sk}")
+        for only, other in (("dark", "light"), ("light", "dark")):
+            for name in sorted(set(triplets[only]) - set(triplets[other])):
+                pairs += 1
+                problems.append(
+                    f"  perlengkapan: {name} is declared in the {only} theme but not in "
+                    f"the {other} theme — it would keep the {only} value there"
+                )
     else:
         css = (base / "styles" / "main.css").read_text(encoding="utf-8")
         outline = focus_outline(css)
@@ -224,6 +310,26 @@ def self_test() -> int:
             encoding="utf-8",
         )
         expect("a text token equal to its surface goes red", run(tmp_root), 1)
+        restore(rel)
+
+        # The light theme is its own set of values: a neutral text token too pale for the light
+        # surfaces goes red, and a token only the dark theme declares goes red.
+        original = path.read_text(encoding="utf-8")
+        cut = original.index('[data-theme="light"] {')
+        assert "--slate-400: 71 85 105;" in original[cut:], "self-test fixture drifted"
+        path.write_text(
+            original[:cut]
+            + original[cut:].replace("--slate-400: 71 85 105;", "--slate-400: 203 213 225;", 1),
+            encoding="utf-8",
+        )
+        expect("a pale light-theme text token goes red", run(tmp_root), 1)
+        restore(rel)
+        assert "--tinta: 15 23 42;" in original[cut:], "self-test fixture drifted"
+        path.write_text(
+            original[:cut] + original[cut:].replace("--tinta: 15 23 42;", "", 1),
+            encoding="utf-8",
+        )
+        expect("a token missing from the light theme goes red", run(tmp_root), 1)
         restore(rel)
 
         rel = "antarmuka/portal/styles/main.css"

@@ -58,7 +58,7 @@ pub fn BankAsetDashboardPage() -> impl IntoView {
                 view! {
                     <A
                         href=path::BANK_ASET_DAFTAR
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]"
+                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
                     >
                         <span class="text-[0.7rem]">
                             <AppIcon icon=LIST />
@@ -67,7 +67,7 @@ pub fn BankAsetDashboardPage() -> impl IntoView {
                     </A>
                     <A
                         href=path::BANK_ASET_SEBARAN
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]"
+                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
                     >
                         <span class="text-[0.7rem]">
                             <AppIcon icon=MAP_PIN_AREA />
@@ -229,7 +229,7 @@ fn render_kondisi(data: &BankAsetDashboard) -> impl IntoView + use<> {
                         <span class="font-medium text-slate-200">{kondisi}</span>
                         <span class="text-slate-400">{count_label} " (" {pct_label} ")"</span>
                     </div>
-                    <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.05]">
+                    <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-tinta/[0.05]">
                         <div class="h-full rounded-full bg-gold-gradient" style=width></div>
                     </div>
                 </div>
@@ -273,7 +273,7 @@ fn render_kategori(data: &BankAsetDashboard) -> impl IntoView + use<> {
         let count = format_thousands(k.count);
         let nilai = format_rupiah(k.nilai);
         view! {
-            <li class="flex items-center justify-between gap-3 rounded-lg border border-white/[0.05] bg-white/[0.03] px-3 py-2">
+            <li class="flex items-center justify-between gap-3 rounded-lg border border-tinta/[0.05] bg-tinta/[0.03] px-3 py-2">
                 <div class="min-w-0">
                     <p class="truncate text-sm font-medium text-slate-100">{kategori}</p>
                     <p class="mt-0.5 text-xs text-slate-500">{nilai}</p>
@@ -302,7 +302,7 @@ fn render_top_satker(data: &BankAsetDashboard) -> impl IntoView + use<> {
             let count = format_thousands(s.count);
             let nilai = format_rupiah(s.nilai);
             view! {
-                <tr class="border-b border-white/[0.04] last:border-0">
+                <tr class="border-b border-tinta/[0.04] last:border-0">
                     <td class="py-3 pr-3 text-xs font-semibold text-gold-300">{rank}</td>
                     <td class="py-3 pr-3 text-sm text-slate-100">{satker}</td>
                     <td class="py-3 pr-3 text-right text-sm text-slate-300">{count}</td>
@@ -314,7 +314,7 @@ fn render_top_satker(data: &BankAsetDashboard) -> impl IntoView + use<> {
     view! {
         <div class="overflow-x-auto">
             <table class="w-full">
-                <thead class="border-b border-white/[0.08]">
+                <thead class="border-b border-tinta/[0.08]">
                     <tr class="text-xs uppercase tracking-wide text-slate-500">
                         <th class="py-2 pr-3 text-left font-medium">"#"</th>
                         <th class="py-2 pr-3 text-left font-medium">"Satker"</th>

@@ -47,6 +47,13 @@ TAILWIND_PALETTE = {
     "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue",
     "indigo", "violet", "purple", "fuchsia", "pink", "rose",
 }
+# The shades Tailwind's own palette ships for every family. A config that lists a few shades of a
+# Tailwind family UNDER `extend` overrides only those; the rest stay (Perlengkapan overrides the
+# 200-400 shades of `red`, `amber` ... with theme-aware variables and keeps 50, 500-950 as shipped).
+# Defined directly under `theme.colors` the same listing would REPLACE the family, so only the
+# `extend` form earns the merge.
+DEFAULT_SHADES = {"50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"}
+EXTEND_RE = re.compile(r"\bextend\s*:")
 # `bg-opacity-50`, `ring-offset-…` and friends share the shape but are not colours.
 NOT_A_COLOUR = {"opacity", "offset", "inset", "width", "current", "spacing"}
 
@@ -144,6 +151,8 @@ def main() -> int:
                         f"      e.g. {example.relative_to(ROOT)}"
                     )
                 continue
+            if token in TAILWIND_PALETTE and EXTEND_RE.search(src):
+                defined = defined | DEFAULT_SHADES
             for shade, example in sorted(shades.items()):
                 checked_pairs += 1
                 if shade not in defined:

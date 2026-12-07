@@ -40,7 +40,7 @@ pub fn ErrorState(
                     </span>
                 </span>
                 <div>
-                    <h3 class="text-sm font-semibold text-white">{headline}</h3>
+                    <h3 class="text-sm font-semibold text-slate-50">{headline}</h3>
                     <p class="mt-1 text-sm leading-relaxed text-slate-300">{message}</p>
                 </div>
             </div>

@@ -389,7 +389,7 @@ pub fn DateInput(
     };
 
     let field_class = format!(
-        "focus-ring w-full rounded-lg border bg-white/[0.04] py-2 pl-3 pr-10 text-slate-100 \
+        "focus-ring w-full rounded-lg border bg-tinta/[0.04] py-2 pl-3 pr-10 text-slate-100 \
          placeholder:text-slate-500 disabled:opacity-50 {}",
         class.unwrap_or_default()
     );
@@ -413,7 +413,7 @@ pub fn DateInput(
                 class=move || {
                     format!(
                         "{field_class} {}",
-                        if invalid() { "border-red-500/60" } else { "border-white/10" },
+                        if invalid() { "border-red-500/60" } else { "border-tinta/10" },
                     )
                 }
                 prop:value=move || text.get()

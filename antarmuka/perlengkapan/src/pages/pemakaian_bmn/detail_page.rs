@@ -163,7 +163,7 @@ pub fn PemakaianBmnDetailPage() -> impl IntoView {
                 view! {
                     <A
                         href=path::PENGELOLAAN_PEMAKAIAN
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]"
+                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
                     >
                         <span class="text-[0.7rem]">
                             <AppIcon icon=ARROW_LEFT />
@@ -324,7 +324,7 @@ fn DetailBody(
                             <button
                                 type="button"
                                 data-testid="unduh-sk-izin"
-                                class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]"
+                                class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
                                 on:click=move |_| unduh_sk_izin(id_sk.clone(), set_action_msg)
                             >
                                 <span class="text-[0.7rem] text-danger-300">
@@ -357,7 +357,7 @@ fn DetailBody(
                         </p>
                     }
                 })}
-            <div class="mt-4 rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+            <div class="mt-4 rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                 <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Keperluan"</p>
                 <p class="mt-1 text-sm text-slate-200">{keperluan}</p>
             </div>
@@ -374,7 +374,7 @@ fn DetailBody(
             <div class="overflow-x-auto">
                 <table data-testid="tabel-bmn-izin" class="w-full text-sm">
                     <thead>
-                        <tr class="border-b border-white/[0.06] text-left text-xs uppercase tracking-wide text-slate-500">
+                        <tr class="border-b border-tinta/[0.06] text-left text-xs uppercase tracking-wide text-slate-500">
                             <th class="px-3 py-2">"No"</th>
                             <th class="px-3 py-2">"BMN"</th>
                             <th class="px-3 py-2">"Jenis"</th>
@@ -389,7 +389,7 @@ fn DetailBody(
                             .map(|it| {
                                 let keterangan = keterangan_item(&it);
                                 view! {
-                                    <tr class="border-b border-white/[0.04] text-slate-200">
+                                    <tr class="border-b border-tinta/[0.04] text-slate-200">
                                         <td class="px-3 py-2 tabular-nums">{it.urutan}</td>
                                         <td class="px-3 py-2">
                                             <div>{it.bmn_nama_barang.clone()}</div>
@@ -507,7 +507,7 @@ fn SatkerApprovalActions(
                             let el = ev.target().unwrap().unchecked_into::<HtmlTextAreaElement>();
                             set_catatan.set(el.value());
                         }
-                        class="focus-ring mt-1 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+                        class="focus-ring mt-1 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
                     />
                 </div>
             </Show>
@@ -769,7 +769,7 @@ fn LifecycleSummary(
             })
         >
             <div class="grid gap-4 sm:grid-cols-3">
-                <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                     <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Status"</p>
                     <p class="mt-1">
                         <span class=format!(
@@ -778,11 +778,11 @@ fn LifecycleSummary(
                         )>{status_label}</span>
                     </p>
                 </div>
-                <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                     <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Periode"</p>
                     <p class="mt-1 text-sm text-slate-100">{periode}</p>
                 </div>
-                <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                     <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                         "Sisa Waktu"
                     </p>
@@ -797,7 +797,7 @@ fn LifecycleSummary(
 #[component]
 fn InfoField(#[prop(into)] label: String, #[prop(into)] value: String) -> impl IntoView {
     view! {
-        <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+        <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
             <dt class="text-[0.65rem] uppercase tracking-wide text-slate-500">{label}</dt>
             <dd class="mt-1 text-sm text-slate-100">{value}</dd>
         </div>
@@ -822,10 +822,10 @@ fn RevokeModal(
     };
     view! {
         <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-            <div class="w-[95vw] max-w-md rounded-2xl border border-white/[0.06] bg-surface-panel p-5 shadow-2xl">
+            <div class="w-[95vw] max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 shadow-2xl">
                 <header class="flex items-start justify-between gap-3">
                     <div>
-                        <h2 class="text-base font-semibold text-white">"Cabut Izin Pemakaian"</h2>
+                        <h2 class="text-base font-semibold text-slate-50">"Cabut Izin Pemakaian"</h2>
                         <p class="mt-1 text-xs text-slate-400">
                             "Berikan alasan pencabutan. Aksi ini mengubah status izin menjadi REVOKED."
                         </p>
@@ -833,13 +833,13 @@ fn RevokeModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-white/[0.08]"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
                     >
                         <AppIcon icon=X />
                     </button>
                 </header>
                 <textarea
-                    class="focus-ring mt-4 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                    class="focus-ring mt-4 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
                     rows="4"
                     placeholder="Tuliskan alasan pencabutan..."
                     on:input=on_reason
@@ -849,7 +849,7 @@ fn RevokeModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08]"
+                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
                     >
                         "Batal"
                     </button>
@@ -892,10 +892,10 @@ fn RenewModal(
     };
     view! {
         <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-            <div class="w-[95vw] max-w-md rounded-2xl border border-white/[0.06] bg-surface-panel p-5 shadow-2xl">
+            <div class="w-[95vw] max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 shadow-2xl">
                 <header class="flex items-start justify-between gap-3">
                     <div>
-                        <h2 class="text-base font-semibold text-white">"Perpanjang Izin"</h2>
+                        <h2 class="text-base font-semibold text-slate-50">"Perpanjang Izin"</h2>
                         <p class="mt-1 text-xs text-slate-400">
                             "Tentukan periode perpanjangan dan keperluan lanjutannya."
                         </p>
@@ -903,7 +903,7 @@ fn RenewModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-white/[0.08]"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
                     >
                         <AppIcon icon=X />
                     </button>
@@ -935,7 +935,7 @@ fn RenewModal(
                         "Keperluan"
                     </span>
                     <textarea
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
                         rows="3"
                         placeholder="Alasan perpanjangan izin..."
                         on:input=on_keperluan
@@ -946,7 +946,7 @@ fn RenewModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08]"
+                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
                     >
                         "Batal"
                     </button>

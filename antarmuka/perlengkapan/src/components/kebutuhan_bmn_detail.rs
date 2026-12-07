@@ -161,14 +161,14 @@ pub fn KebutuhanBmnDetail() -> impl IntoView {
             // Delete confirmation modal
             <Show when=move || show_delete_modal.get()>
                 <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                    <div class="mx-4 w-full max-w-md rounded-2xl border border-white/[0.06] bg-surface-panel p-6 shadow-xl">
+                    <div class="mx-4 w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
                         <h3 class="mb-4 text-lg font-bold text-slate-100">"Konfirmasi Hapus"</h3>
                         <p class="mb-6 text-sm text-slate-400">
                             "Apakah Anda yakin ingin menghapus pengajuan ini? Tindakan ini tidak dapat dibatalkan."
                         </p>
                         <div class="flex justify-end gap-3">
                             <button
-                                class="rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                                 on:click=move |_| set_show_delete_modal.set(false)
                             >
                                 "Batal"
@@ -229,7 +229,7 @@ fn render_detail(
                     <div class="flex gap-2">
                         <a
                             href=routes::url::kebutuhan_edit(&pengajuan_id)
-                            class="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08]"
+                            class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
                         >
                             <span class="text-2xs">
                                 <AppIcon icon=PENCIL_SIMPLE />
@@ -250,23 +250,23 @@ fn render_detail(
 
             // Info stat cards
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                     <div class="text-xs font-medium text-info-400">"Periode"</div>
                     <div class="mt-1 text-sm font-medium text-slate-200">
                         {pengajuan.tgl_mulai.clone()} " s.d. " {pengajuan.tgl_selesai.clone()}
                     </div>
                 </div>
-                <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                     <div class="text-xs font-medium text-purple-400">"Total Satker"</div>
                     <div class="mt-1 text-2xl font-bold text-slate-100">{satker_count}</div>
                 </div>
-                <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                     <div class="text-xs font-medium text-success-400">"Persetujuan DASKRIMTI"</div>
                     <div class="mt-1 text-sm font-medium text-slate-200">
                         {if pengajuan.is_appv_daskrimti { "Ya" } else { "Belum" }}
                     </div>
                 </div>
-                <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                     <div class="text-xs font-medium text-gold-400">"Versi"</div>
                     <div class="mt-1 text-2xl font-bold text-slate-100">{pengajuan.version}</div>
                 </div>
@@ -308,7 +308,7 @@ fn render_detail(
                         <input
                             type="text"
                             placeholder="Komentar (opsional)"
-                            class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                             on:input=move |ev| set_transition_comment.set(event_target_value(&ev))
                             prop:value=move || transition_comment.get()
                         />
@@ -351,10 +351,10 @@ fn transition_btn_class(status_kode: i32) -> &'static str {
 /// Renders the satker table rows.
 fn render_satker_table(satkers: Vec<PengajuanKebutuhanBmnSatker>) -> impl IntoView {
     view! {
-        <div class="overflow-hidden rounded-xl border border-white/[0.06]">
+        <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-white/[0.04]">
-                    <thead class="bg-white/[0.02]">
+                <table class="min-w-full divide-y divide-tinta/[0.04]">
+                    <thead class="bg-tinta/[0.02]">
                         <tr>
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
                                 "Nama Satker"
@@ -389,10 +389,10 @@ fn render_satker_table(satkers: Vec<PengajuanKebutuhanBmnSatker>) -> impl IntoVi
                                 let bg = if idx % 2 == 0 {
                                     "bg-transparent"
                                 } else {
-                                    "bg-white/[0.015]"
+                                    "bg-tinta/[0.015]"
                                 };
                                 view! {
-                                    <tr class=format!("border-b border-white/[0.04] {}", bg)>
+                                    <tr class=format!("border-b border-tinta/[0.04] {}", bg)>
                                         <td class="px-4 py-3 text-sm font-medium text-slate-200">
                                             {nm}
                                         </td>

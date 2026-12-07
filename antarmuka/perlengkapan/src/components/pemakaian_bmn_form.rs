@@ -99,7 +99,7 @@ fn bukan_kosong(s: String) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
 
-const KELAS_ISIAN: &str = "w-full px-4 py-2 rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40";
+const KELAS_ISIAN: &str = "w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40";
 
 /// Satu isian teks/angka/tanggal yang membaca dan menulis satu field baris.
 ///
@@ -299,7 +299,7 @@ fn KartuBmn(
     view! {
         <div
             data-testid=format!("kartu-bmn-{kunci}")
-            class="relative rounded-lg border border-white/10 bg-white/[0.03] p-4 space-y-4"
+            class="relative rounded-lg border border-tinta/10 bg-tinta/[0.03] p-4 space-y-4"
         >
             <div class="flex items-center justify-between">
                 <h4 class="text-sm font-semibold text-slate-200">
@@ -598,7 +598,7 @@ pub fn PemakaianBmnForm() -> impl IntoView {
     };
 
     view! {
-        <div class="max-w-4xl mx-auto p-6 bg-surface-panel rounded-xl shadow-sm border border-white/[0.06]">
+        <div class="max-w-4xl mx-auto p-6 bg-surface-panel rounded-xl shadow-sm border border-tinta/[0.06]">
             <h2 class="text-2xl font-bold text-slate-100 mb-6">"Permohonan Izin Pemakaian BMN"</h2>
 
             <Show when=move || success.get()>
@@ -628,7 +628,7 @@ pub fn PemakaianBmnForm() -> impl IntoView {
                     <PegawaiPicker on_pick=on_pick_pegawai />
                 </div>
 
-                <div class="border-t border-white/[0.06] pt-6">
+                <div class="border-t border-tinta/[0.06] pt-6">
                     <h3 class="text-lg font-semibold text-slate-100 mb-1">"Periode Izin"</h3>
                     <p class="text-sm text-slate-400 mb-4">
                         "Berlaku untuk setiap BMN di bawah, kecuali yang diberi jangka waktu sendiri."
@@ -656,7 +656,7 @@ pub fn PemakaianBmnForm() -> impl IntoView {
 
                 // Daftar BMN — semua setara. Halaman 2 SK mencetak baris-baris
                 // ini dengan nomor urut yang sama dengan nomor di kartu.
-                <div class="border-t border-white/[0.06] pt-6">
+                <div class="border-t border-tinta/[0.06] pt-6">
                     <div class="flex items-center justify-between mb-4">
                         <h3 class="text-lg font-semibold text-slate-100">
                             "Daftar BMN"
@@ -707,10 +707,10 @@ pub fn PemakaianBmnForm() -> impl IntoView {
                     </div>
                 </div>
 
-                <div class="pt-6 flex justify-end gap-3 border-t border-white/[0.06]">
+                <div class="pt-6 flex justify-end gap-3 border-t border-tinta/[0.06]">
                     <a
                         href=routes::path::PENGELOLAAN_PEMAKAIAN
-                        class="px-6 py-2 text-slate-200 bg-white/[0.05] rounded-lg hover:bg-white/[0.09] transition-colors"
+                        class="px-6 py-2 text-slate-200 bg-tinta/[0.05] rounded-lg hover:bg-tinta/[0.09] transition-colors"
                     >
                         "Batal"
                     </a>

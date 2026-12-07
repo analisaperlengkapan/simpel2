@@ -126,10 +126,10 @@ impl WorkflowStep {
 #[component]
 pub fn WorkflowTimeline(#[prop(into)] steps: Vec<WorkflowStep>) -> impl IntoView {
     let last = steps.len().saturating_sub(1);
-    let line_class = "bg-white/10";
+    let line_class = "bg-tinta/10";
     let actor_class = "text-xs text-slate-400";
     let ts_class = "text-xs text-slate-500";
-    let note_class = "mt-1 rounded bg-white/[0.04] px-2 py-1 text-xs italic text-slate-300";
+    let note_class = "mt-1 rounded bg-tinta/[0.04] px-2 py-1 text-xs italic text-slate-300";
     view! {
         <ol class="relative">
             {steps
@@ -268,7 +268,7 @@ pub fn ApprovalDialog(
                 }
             }
         >
-            <div class="w-full max-w-md rounded-2xl border border-white/[0.06] bg-surface-panel p-6 shadow-xl">
+            <div class="w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
                 <h3 class="mb-2 text-lg font-semibold text-slate-100">{title}</h3>
                 {description
                     .map(|d| {
@@ -280,7 +280,7 @@ pub fn ApprovalDialog(
                 <div class="mb-4">
                     <label class="mb-1 block text-sm font-medium text-slate-200">{note_label}</label>
                     <textarea
-                        class="w-full px-3 py-2 text-sm rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                        class="w-full px-3 py-2 text-sm rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
                         rows="3"
                         placeholder=note_placeholder.unwrap_or_default()
                         prop:value=move || note.get()
@@ -298,7 +298,7 @@ pub fn ApprovalDialog(
                 <div class="flex justify-end gap-2">
                     <button
                         type="button"
-                        class="rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-white/[0.04] disabled:opacity-50"
+                        class="rounded-lg border border-tinta/10 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-tinta/[0.04] disabled:opacity-50"
                         prop:disabled=move || is_busy()
                         on:click=move |_| on_close.run(())
                     >
@@ -361,7 +361,7 @@ pub fn ConfirmDialog(
                 }
             }
         >
-            <div class="w-full max-w-md rounded-2xl border border-white/[0.06] bg-surface-panel p-6 shadow-xl">
+            <div class="w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
                 <h3 class="mb-2 text-lg font-semibold text-slate-100">{title}</h3>
                 <p class="mb-4 text-sm text-slate-400">{message}</p>
 
@@ -371,7 +371,7 @@ pub fn ConfirmDialog(
                     <button
                         type="button"
                         data-testid="konfirmasi-batal"
-                        class="rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-white/[0.04] disabled:opacity-50"
+                        class="rounded-lg border border-tinta/10 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-tinta/[0.04] disabled:opacity-50"
                         prop:disabled=move || is_busy()
                         on:click=move |_| on_close.run(())
                     >

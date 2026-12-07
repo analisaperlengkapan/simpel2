@@ -203,7 +203,7 @@ pub fn Avatar(
 
     view! {
         <div class=format!(
-            "relative inline-flex items-center justify-center rounded-full overflow-hidden border border-white/10 bg-navy-800 text-slate-100 font-semibold {} {}",
+            "relative inline-flex items-center justify-center rounded-full overflow-hidden border border-tinta/10 bg-navy-800 text-slate-100 font-semibold {} {}",
             size_class,
             class,
         )>

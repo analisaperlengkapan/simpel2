@@ -74,7 +74,7 @@ pub fn PageLayout(
                         </nav>
                     }
                 })}
-            <header class="flex flex-col gap-4 border-b border-white/5 pb-6 lg:flex-row lg:items-start lg:justify-between">
+            <header class="flex flex-col gap-4 border-b border-tinta/5 pb-6 lg:flex-row lg:items-start lg:justify-between">
                 <div class="flex items-start gap-4">
                     {icon
                         .map(|i| {
@@ -84,7 +84,7 @@ pub fn PageLayout(
                                 </span>
                             }
                         })} <div>
-                        <h1 class="text-2xl font-bold tracking-tight text-white">{title}</h1>
+                        <h1 class="text-2xl font-bold tracking-tight text-slate-50">{title}</h1>
                         {description
                             .map(|d| {
                                 view! {

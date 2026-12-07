@@ -175,7 +175,7 @@ pub fn DonutChart(
                     fill="none"
                     stroke="currentColor"
                     stroke-width="18"
-                    class="text-white/5"
+                    class="text-tinta/5"
                 />
                 {rings
                     .into_iter()
@@ -203,7 +203,7 @@ pub fn DonutChart(
                                 x="90"
                                 y="88"
                                 text-anchor="middle"
-                                class="fill-white text-[22px] font-extrabold"
+                                class="fill-slate-50 text-[22px] font-extrabold"
                             >
                                 {v}
                             </text>
@@ -235,7 +235,7 @@ pub fn DonutChart(
                                     style=format!("background-color:{color}")
                                 ></span>
                                 <span class="min-w-0 flex-1 truncate text-slate-300">{label}</span>
-                                <span class="font-semibold text-white">{value}</span>
+                                <span class="font-semibold text-slate-50">{value}</span>
                                 <span class="w-10 text-right text-xs text-slate-500">{pct}</span>
                             </li>
                         }
@@ -288,9 +288,9 @@ pub fn HBarChart(
                         <div>
                             <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
                                 <span class="min-w-0 truncate text-slate-300">{s.label}</span>
-                                <span class="shrink-0 font-semibold text-white">{shown}</span>
+                                <span class="shrink-0 font-semibold text-slate-50">{shown}</span>
                             </div>
-                            <div class="h-2 w-full overflow-hidden rounded-full bg-white/5">
+                            <div class="h-2 w-full overflow-hidden rounded-full bg-tinta/5">
                                 <div
                                     class="h-full rounded-full transition-all duration-500"
                                     style=format!("width:{pct:.1}%;background-color:{}", s.color)

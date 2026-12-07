@@ -21,12 +21,12 @@ pub fn ConfigListPanel(
         // the four are compiled in, so it signals a backend/transport fault
         // rather than an empty collection the operator could fill.
         return view! {
-            <div class="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-white/[0.08] bg-white/[0.02] py-14 text-center">
+            <div class="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-tinta/[0.08] bg-tinta/[0.02] py-14 text-center">
                 <span class="text-3xl text-slate-500">
                     <AppIcon icon=TREE_STRUCTURE />
                 </span>
                 <div>
-                    <h3 class="text-base font-semibold text-white">"Definisi Workflow Tidak Termuat"</h3>
+                    <h3 class="text-base font-semibold text-slate-50">"Definisi Workflow Tidak Termuat"</h3>
                     <p class="mt-1 text-sm text-slate-400">
                         "Workflow ditetapkan di sisi server. Daftar kosong menandakan gangguan layanan, bukan konfigurasi yang belum diisi."
                     </p>
@@ -50,7 +50,7 @@ pub fn ConfigListPanel(
                     "Draft",
                 ),
                 _ => (
-                    "border-white/[0.08] bg-white/[0.04] text-slate-400",
+                    "border-tinta/[0.08] bg-tinta/[0.04] text-slate-400",
                     "Tidak Aktif",
                 ),
             };
@@ -65,11 +65,11 @@ pub fn ConfigListPanel(
                 }
             });
             view! {
-                <div class="flex flex-col gap-4 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5 transition hover:border-white/[0.12]">
+                <div class="flex flex-col gap-4 rounded-2xl border border-tinta/[0.06] bg-tinta/[0.02] p-5 transition hover:border-tinta/[0.12]">
                     <div class="flex items-start justify-between gap-3">
                         <div>
                             <div class="flex flex-wrap items-center gap-2">
-                                <h3 class="text-base font-semibold text-white">
+                                <h3 class="text-base font-semibold text-slate-50">
                                     {workflow.name.clone()}
                                 </h3>
                                 <span class=format!(
@@ -86,7 +86,7 @@ pub fn ConfigListPanel(
                         </div>
                     </div>
                     <div class="flex flex-wrap gap-2">
-                        <span class="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.04] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-300">
+                        <span class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/[0.06] bg-tinta/[0.04] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-300">
                             <span class="text-[0.6rem] text-info-400">
                                 <AppIcon icon=GIT_BRANCH />
                             </span>

@@ -15,7 +15,7 @@ pub fn ConfigJsonPreview(detail: WorkflowDefinitionDetail) -> impl IntoView {
             <p class="text-xs text-slate-400">
                 "Representasi JSON dari workflow — gunakan untuk verifikasi atau backup konfigurasi."
             </p>
-            <pre class="max-h-96 overflow-auto rounded-xl border border-white/[0.06] bg-navy-950/70 p-4 text-[0.75rem] leading-relaxed text-slate-200">
+            <pre class="max-h-96 overflow-auto rounded-xl border border-tinta/[0.06] bg-surface-sunken p-4 text-[0.75rem] leading-relaxed text-slate-200">
                 <code>{pretty}</code>
             </pre>
         </div>

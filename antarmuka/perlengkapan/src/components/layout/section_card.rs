@@ -20,14 +20,14 @@ pub fn SectionCard(
 
     view! {
         <section class=format!(
-            "rounded-2xl border border-white/[0.06] bg-surface-panel shadow-card {} {}",
+            "rounded-2xl border border-tinta/[0.06] bg-surface-panel shadow-card {} {}",
             padding,
             extra,
         )>
             {has_header
                 .then(|| {
                     view! {
-                        <header class="mb-4 flex flex-col gap-2 border-b border-white/[0.04] pb-4 sm:flex-row sm:items-start sm:justify-between">
+                        <header class="mb-4 flex flex-col gap-2 border-b border-tinta/[0.04] pb-4 sm:flex-row sm:items-start sm:justify-between">
                             <div class="flex items-start gap-3">
                                 {icon
                                     .map(|i| {
@@ -41,7 +41,7 @@ pub fn SectionCard(
                                     {title
                                         .map(|t| {
                                             view! {
-                                                <h2 class="text-base font-semibold tracking-tight text-white">
+                                                <h2 class="text-base font-semibold tracking-tight text-slate-50">
                                                     {t}
                                                 </h2>
                                             }

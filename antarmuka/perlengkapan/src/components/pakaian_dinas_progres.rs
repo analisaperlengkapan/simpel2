@@ -49,7 +49,7 @@ fn bar_tahap(r: ProgresRingkasan) -> impl IntoView {
     let total = r.satker_total;
     view! {
         <div
-            class="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+            class="flex h-2.5 w-full overflow-hidden rounded-full bg-tinta/10"
             role="img"
             aria-label=format!(
                 "{} belum mengajukan, {} di wilayah, {} di pusat, {} selesai",
@@ -73,7 +73,7 @@ fn bar_tahap(r: ProgresRingkasan) -> impl IntoView {
 /// A bar of employees who have given a size.
 fn bar_pegawai(terisi: i64, total: i64) -> impl IntoView {
     view! {
-        <div class="h-2 w-full overflow-hidden rounded-full bg-white/10">
+        <div class="h-2 w-full overflow-hidden rounded-full bg-tinta/10">
             <div class="h-full bg-success-500" style=format!("width:{}", lebar(terisi, total))></div>
         </div>
     }
@@ -91,7 +91,7 @@ fn kartu(
     view! {
         <div
             data-testid=testid
-            class="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3"
+            class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] px-4 py-3"
         >
             <p class="flex items-center gap-1.5 text-xs text-slate-400">
                 {titik
@@ -161,7 +161,7 @@ fn baris_wilayah(w: ProgresWilayah) -> impl IntoView {
         .unwrap_or_else(|| "Di luar Kejati (pusat)".to_string());
     let pegawai = teks_terisi(r.pegawai_terisi, r.pegawai_total);
     view! {
-        <tr class="border-t border-white/[0.04] align-top">
+        <tr class="border-t border-tinta/[0.04] align-top">
             <td class="py-2 pr-3 text-sm text-slate-200">
                 {nama}
                 // The stage column is hidden below `sm`; the breakdown must not disappear with it,
@@ -283,7 +283,7 @@ fn baris_tertinggal(pengajuan_id: String, s: ProgresSatker) -> impl IntoView {
                 <a
                     data-testid="progres-lihat-pegawai"
                     href=tautan
-                    class="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-slate-200 hover:bg-white/[0.04]"
+                    class="rounded-lg border border-tinta/10 px-2.5 py-1 text-xs text-slate-200 hover:bg-tinta/[0.04]"
                 >
                     "Lihat pegawai"
                 </a>
@@ -316,7 +316,7 @@ fn isi_panel(pengajuan_id: String, p: ProgresPakaianDinas) -> AnyView {
                                 <p class="mb-1 text-xs text-slate-500">
                                     "Belum selesai, diurutkan dari yang paling sedikit mengisi."
                                 </p>
-                                <ul class="divide-y divide-white/[0.04]">
+                                <ul class="divide-y divide-tinta/[0.04]">
                                     {tertinggal
                                         .into_iter()
                                         .map(|s| baris_tertinggal(pengajuan_id.clone(), s))

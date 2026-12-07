@@ -143,7 +143,7 @@ fn BottleneckCard(bottleneck: BottleneckInfo) -> impl IntoView {
         .unwrap_or_else(|| "—".to_string());
 
     view! {
-        <div class="rounded-xl border border-white/[0.08] bg-white/[0.04] p-4">
+        <div class="rounded-xl border border-tinta/[0.08] bg-tinta/[0.04] p-4">
             <div class="mb-3 flex items-start justify-between gap-3">
                 <div class="flex-1">
                     <div class="text-sm font-bold text-slate-200">{bottleneck.state.clone()}</div>
@@ -156,7 +156,7 @@ fn BottleneckCard(bottleneck: BottleneckInfo) -> impl IntoView {
                 )>{format!("{:.1}%", usage_percent)}</span>
             </div>
 
-            <div class="mb-3 h-2 overflow-hidden rounded-full bg-white/[0.06]">
+            <div class="mb-3 h-2 overflow-hidden rounded-full bg-tinta/[0.06]">
                 <div class=format!(
                     "h-full rounded-full transition-all duration-300 {bar_class} {width_class}",
                 )></div>
@@ -184,10 +184,10 @@ fn BottleneckCard(bottleneck: BottleneckInfo) -> impl IntoView {
 #[component]
 fn WorkflowStatusTable(workflows: Vec<WorkflowSummary>) -> impl IntoView {
     view! {
-        <div class="overflow-hidden rounded-xl border border-white/[0.08]">
+        <div class="overflow-hidden rounded-xl border border-tinta/[0.08]">
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-white/[0.06]">
-                    <thead class="bg-white/[0.02]">
+                <table class="min-w-full divide-y divide-tinta/[0.06]">
+                    <thead class="bg-tinta/[0.02]">
                         <tr>
                             <th
                                 scope="col"
@@ -221,13 +221,13 @@ fn WorkflowStatusTable(workflows: Vec<WorkflowSummary>) -> impl IntoView {
                             </th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-white/[0.04]">
+                    <tbody class="divide-y divide-tinta/[0.04]">
                         {workflows
                             .into_iter()
                             .map(|wf| {
                                 let time_display = format_time_in_state(wf.time_in_state_minutes);
                                 view! {
-                                    <tr class="transition hover:bg-white/[0.02]">
+                                    <tr class="transition hover:bg-tinta/[0.02]">
                                         <td class="px-3 py-3">
                                             <span class="font-mono text-xs font-semibold text-info-300">
                                                 {wf.satker_id}
@@ -240,7 +240,7 @@ fn WorkflowStatusTable(workflows: Vec<WorkflowSummary>) -> impl IntoView {
                                             {wf.jumlah_barang}
                                         </td>
                                         <td class="px-3 py-3">
-                                            <span class="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[0.7rem] font-medium text-slate-300">
+                                            <span class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-2.5 py-1 text-[0.7rem] font-medium text-slate-300">
                                                 {wf.status}
                                             </span>
                                         </td>
@@ -273,11 +273,11 @@ fn StateDistributionGrid(by_state: HashMap<String, i64>) -> impl IntoView {
                 .into_iter()
                 .map(|(state, count)| {
                     view! {
-                        <div class="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
+                        <div class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-4">
                             <div class="text-[0.7rem] font-semibold uppercase tracking-wider text-slate-500">
                                 {state}
                             </div>
-                            <div class="mt-2 text-2xl font-bold text-white">{count}</div>
+                            <div class="mt-2 text-2xl font-bold text-slate-50">{count}</div>
                         </div>
                     }
                 })

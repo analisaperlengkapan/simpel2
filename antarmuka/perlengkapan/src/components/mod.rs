@@ -33,4 +33,5 @@ pub mod role_identity;
 pub mod session_authz;
 pub mod sidebar;
 pub mod status_badge;
+pub mod tema;
 pub mod workflow_ui;

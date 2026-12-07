@@ -5,6 +5,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <base href="/perlengkapan/simpel/" />
+    <script>
+        // Pasang tema tersimpan SEBELUM cat pertama; tanpa ini layar gelap berkedip terang saat memuat.
+        // Keadaan awal selalu gelap; hanya pilihan terang yang eksplisit yang mengubahnya. Nama kunci
+        // sama dengan lib/ui (STORAGE_KEY_THEME).
+        (function () {
+            var tema = "dark";
+            try {
+                if (localStorage.getItem("simpelv2_theme") === "light") { tema = "light"; }
+            } catch (e) { }
+            var html = document.documentElement;
+            html.setAttribute("data-theme", tema);
+            html.classList.add(tema);
+        })();
+    </script>
     <title>SIMPEL — Kejaksaan RI</title>
 
     <link data-trunk rel="tailwind-css" href="styles/tailwind.css" />
@@ -33,7 +47,7 @@
 
         body {
             font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-            background: #0f172a;
+            background: var(--halaman-a, #0f172a);
         }
 
         #loading-screen {
@@ -43,7 +57,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            background: #0f172a;
+            background: var(--halaman-a, #0f172a);
         }
 
         /* Logo versi latar gelap (tulisan terang, latar transparan): duduk langsung di layar muat navy. */
@@ -54,14 +68,19 @@
             margin: 0 auto;
         }
 
+        /* Dua berkas, satu per tema; atribut data-theme dipasang skrip di <head> sebelum cat pertama. */
+        .loader-logo-terang { display: none; }
+        html[data-theme="light"] .loader-logo-terang { display: block; }
+        html[data-theme="light"] .loader-logo-gelap { display: none; }
+
         .loader-sub {
-            color: #64748b;
+            color: rgb(var(--slate-500, 100 116 139));
             font-size: .75rem;
             margin-top: .4rem;
         }
 
         .loader-dots {
-            color: #d4a843;
+            color: rgb(var(--gold-400, 212 168 67));
             font-size: .75rem;
             margin-top: 1.2rem;
         }
@@ -71,7 +90,8 @@
 <body>
     <div id="loading-screen">
         <div style="text-align: center;">
-            <img src="/perlengkapan/simpel/assets/simpel-logo.png" alt="SIMPEL v2" class="loader-logo">
+            <img src="/perlengkapan/simpel/assets/simpel-logo-terang.png" alt="SIMPEL v2" class="loader-logo loader-logo-terang">
+            <img src="/perlengkapan/simpel/assets/simpel-logo.png" alt="SIMPEL v2" class="loader-logo loader-logo-gelap">
             <div class="loader-sub">Memuat aplikasi…</div>
         </div>
     </div>

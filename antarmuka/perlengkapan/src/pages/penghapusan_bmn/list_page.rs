@@ -245,7 +245,7 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                                             format!("{base} bg-gold-gradient text-navy-950 shadow-sm")
                                         } else {
                                             format!(
-                                                "{base} border border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/[0.08]",
+                                                "{base} border border-tinta/10 bg-tinta/[0.04] text-slate-200 hover:bg-tinta/[0.08]",
                                             )
                                         }
                                     }
@@ -263,12 +263,12 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                     <input
                         type="text"
                         placeholder="Cari kode barang, nama BMN, NUP, alasan..."
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
                         on:input=on_search_input
                         prop:value=move || search.get()
                     />
                     <select
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
                         on:change=on_metode
                         prop:value=move || metode.get()
                     >
@@ -291,7 +291,7 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                         <button
                             type="button"
                             on:click=reset_filters
-                            class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-200 transition hover:bg-white/[0.08]"
+                            class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 transition hover:bg-tinta/[0.08]"
                         >
                             <span class="text-xs">
                                 <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
@@ -341,7 +341,7 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                     }
                 }}
 
-                <div class="mt-4 flex items-center justify-between border-t border-white/[0.06] pt-3 text-xs text-slate-400">
+                <div class="mt-4 flex items-center justify-between border-t border-tinta/[0.06] pt-3 text-xs text-slate-400">
                     <span>
                         "Halaman "
                         <span class="font-semibold text-slate-200">
@@ -356,7 +356,7 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                             type="button"
                             on:click=prev_page
                             disabled=move || page.get() <= 1
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-40"
+                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                         >
                             <span class="text-[0.6rem]">
                                 <AppIcon icon=CARET_LEFT />
@@ -367,7 +367,7 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                             type="button"
                             on:click=next_page
                             disabled=move || { page.get() >= total_pages.get() }
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-40"
+                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                         >
                             "Berikutnya"
                             <span class="text-[0.6rem]">
@@ -396,7 +396,7 @@ fn render_table(items: Vec<PenghapusanBmnWorkflow>) -> impl IntoView + use<> {
             let needs_upload = p.status == "KONSEP_SK_GENERATED" && p.signed_sk_pdf_url.is_none();
             let sk_generated = p.konsep_sk_url.is_some();
             view! {
-                <tr class="border-b border-white/[0.04] last:border-0">
+                <tr class="border-b border-tinta/[0.04] last:border-0">
                     <td class="py-3 pr-3">
                         <p class="text-sm font-semibold text-slate-100">{kode}</p>
                         <p class="mt-0.5 text-[0.7rem] text-slate-500">{format!("NUP: {}", nup)}</p>
@@ -406,7 +406,7 @@ fn render_table(items: Vec<PenghapusanBmnWorkflow>) -> impl IntoView + use<> {
                         <p class="mt-0.5 text-[0.7rem] text-slate-500">{format!("Tgl: {}", tgl)}</p>
                     </td>
                     <td class="py-3 pr-3">
-                        <span class="inline-flex rounded-full bg-white/[0.04] px-2.5 py-0.5 text-[0.65rem] font-medium text-slate-300 ring-1 ring-white/10">
+                        <span class="inline-flex rounded-full bg-tinta/[0.04] px-2.5 py-0.5 text-[0.65rem] font-medium text-slate-300 ring-1 ring-tinta/10">
                             {metode}
                         </span>
                     </td>
@@ -444,7 +444,7 @@ fn render_table(items: Vec<PenghapusanBmnWorkflow>) -> impl IntoView + use<> {
                     <td class="py-3 text-right">
                         <A
                             href=id_href
-                            attr:class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-slate-100 transition hover:bg-white/[0.08]"
+                            attr:class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2.5 py-1 text-xs text-slate-100 transition hover:bg-tinta/[0.08]"
                         >
                             <span class="text-[0.6rem]">
                                 <AppIcon icon=EYE />
@@ -460,7 +460,7 @@ fn render_table(items: Vec<PenghapusanBmnWorkflow>) -> impl IntoView + use<> {
     view! {
         <div class="overflow-x-auto">
             <table class="w-full">
-                <thead class="border-b border-white/[0.08]">
+                <thead class="border-b border-tinta/[0.08]">
                     <tr class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                         <th class="py-2 pr-3 text-left font-medium">"Kode Barang"</th>
                         <th class="py-2 pr-3 text-left font-medium">"Nama BMN"</th>

@@ -14,7 +14,7 @@ pub fn PaginationControls(
     on_next: Callback<()>,
 ) -> impl IntoView {
     view! {
-        <div class="mt-6 flex items-center justify-between border-t border-white/[0.06] pt-4">
+        <div class="mt-6 flex items-center justify-between border-t border-tinta/[0.06] pt-4">
             <div class="text-xs text-slate-400">
                 "Menampilkan halaman " <span class="font-medium text-slate-200">{move || current_page.get()}</span>
                 " dari " <span class="font-medium text-slate-200">{move || total_pages.get()}</span>
@@ -25,14 +25,14 @@ pub fn PaginationControls(
             </div>
             <div class="flex gap-2">
                 <button
-                    class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
+                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
                     prop:disabled=move || current_page.get() <= 1
                     on:click=move |_| on_prev.run(())
                 >
                     "Sebelumnya"
                 </button>
                 <button
-                    class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
+                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-40"
                     prop:disabled=move || { current_page.get() >= total_pages.get() }
                     on:click=move |_| on_next.run(())
                 >

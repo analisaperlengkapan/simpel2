@@ -227,7 +227,7 @@ fn filter_select(
         <div>
             <label class="mb-1.5 block text-xs font-medium text-slate-400">{label}</label>
             <select
-                class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-200"
+                class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200"
                 on:change=move |ev| {
                     let val = event_target_value(&ev);
                     on_change(if val.is_empty() { None } else { Some(val) });
@@ -304,7 +304,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
             description="Rekap dan daftar pegawai berdasarkan ukuran pakaian dinas"
         >
             // Tabs
-            <div class="mb-5 flex border-b border-white/[0.06]">
+            <div class="mb-5 flex border-b border-tinta/[0.06]">
                 <button
                     data-testid="laporan-tab-rekap"
                     class=move || tab_class("rekap")
@@ -337,7 +337,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         </label>
                         <Suspense fallback=move || {
                             view! {
-                                <select class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-500">
+                                <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
                                     <option>"Memuat..."</option>
                                 </select>
                             }
@@ -347,7 +347,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                     view! {
                                         <select
                                             data-testid="laporan-pengajuan"
-                                            class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-200"
+                                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200"
                                             on:change=move |ev| {
                                                 let val = event_target_value(&ev);
                                                 set_selected_pengajuan
@@ -398,7 +398,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         </label>
                         <Suspense fallback=move || {
                             view! {
-                                <select class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-500">
+                                <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
                                     <option>"Memuat..."</option>
                                 </select>
                             }
@@ -408,7 +408,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                     view! {
                                         <select
                                             data-testid="laporan-jenis"
-                                            class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-200"
+                                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200"
                                             on:change=move |ev| {
                                                 let val = event_target_value(&ev);
                                                 set_selected_jenis
@@ -429,7 +429,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                 }
                                 _ => {
                                     view! {
-                                        <select class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-500">
+                                        <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
                                             <option>"Semua Jenis"</option>
                                         </select>
                                     }
@@ -451,7 +451,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         // satker with nothing to report.
                         <Suspense fallback=move || {
                             view! {
-                                <select class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-500">
+                                <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
                                     <option>"Memuat..."</option>
                                 </select>
                             }
@@ -465,7 +465,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                 view! {
                                     <select
                                         data-testid="laporan-satker"
-                                        class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-200 disabled:text-slate-500"
+                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 disabled:text-slate-500"
                                         prop:disabled=belum_pilih_periode
                                         on:change=move |ev| {
                                             let val = event_target_value(&ev);
@@ -689,7 +689,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         // such a campaign, which is how this was caught.
                         let (kelas, teks) = if total == 0 {
                             (
-                                "border-white/10 bg-white/[0.04] text-slate-400",
+                                "border-tinta/10 bg-tinta/[0.04] text-slate-400",
                                 "Belum ada satker yang ditetapkan untuk pengajuan ini, jadi belum ada yang bisa dilaporkan."
                                     .to_string(),
                             )
@@ -882,7 +882,7 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
         <div
             data-testid="laporan-rekap-group"
             class=format!(
-                "overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel ring-1 {}",
+                "overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel ring-1 {}",
                 ring,
             )
         >
@@ -900,7 +900,7 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
             <div class="overflow-x-auto">
                 <table class="min-w-full text-sm">
                     <thead>
-                        <tr class="border-b border-white/[0.06] bg-white/[0.02]">
+                        <tr class="border-b border-tinta/[0.06] bg-tinta/[0.02]">
                             <th class="px-4 py-2.5 text-left text-xs font-semibold uppercase text-slate-400">
                                 "Gender"
                             </th>
@@ -922,7 +922,7 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
                     </thead>
                     <tbody>
                         // Laki-laki row
-                        <tr class="border-b border-white/[0.04]">
+                        <tr class="border-b border-tinta/[0.04]">
                             <td class="px-4 py-2.5 text-sm font-medium text-slate-200">
                                 "Laki-laki (L)"
                             </td>
@@ -940,7 +940,7 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
                             </td>
                         </tr>
                         // Perempuan row
-                        <tr class="border-b border-white/[0.04]">
+                        <tr class="border-b border-tinta/[0.04]">
                             <td class="px-4 py-2.5 text-sm font-medium text-slate-200">
                                 "Perempuan (P)"
                             </td>
@@ -958,7 +958,7 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
                             </td>
                         </tr>
                         // Total row
-                        <tr class="bg-white/[0.03]">
+                        <tr class="bg-tinta/[0.03]">
                             <td class="px-4 py-2.5 text-sm font-bold text-slate-100">"Jumlah"</td>
                             {items
                                 .iter()
@@ -1084,10 +1084,10 @@ fn render_pegawai_table(
     .collect();
 
     view! {
-        <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
+        <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-white/[0.04]">
-                    <thead class="bg-white/[0.02]">
+                <table class="min-w-full divide-y divide-tinta/[0.04]">
+                    <thead class="bg-tinta/[0.02]">
                         <tr>
                             {headers
                                 .iter()
@@ -1138,10 +1138,10 @@ fn render_pegawai_table(
                                 let bg = if idx % 2 == 0 {
                                     "bg-transparent"
                                 } else {
-                                    "bg-white/[0.015]"
+                                    "bg-tinta/[0.015]"
                                 };
                                 view! {
-                                    <tr class=format!("border-b border-white/[0.04] {}", bg)>
+                                    <tr class=format!("border-b border-tinta/[0.04] {}", bg)>
                                         <td class="px-3 py-2.5 text-sm text-slate-400">{num}</td>
                                         <td class="px-3 py-2.5 font-mono text-xs text-slate-300">
                                             {item.nip}
@@ -1199,7 +1199,7 @@ fn render_pegawai_table(
             </div>
 
             // Pagination
-            <div class="flex items-center justify-between border-t border-white/[0.04] px-5 py-3">
+            <div class="flex items-center justify-between border-t border-tinta/[0.04] px-5 py-3">
                 <p class="text-xs text-slate-400">
                     "Halaman " <span class="font-medium text-slate-200">{current_page}</span>
                     " dari " <span class="font-medium text-slate-200">{total_pages}</span> " ("
@@ -1207,14 +1207,14 @@ fn render_pegawai_table(
                 </p>
                 <div class="flex gap-2">
                     <button
-                        class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                         prop:disabled=move || page.get() <= 1
                         on:click=move |_| set_page.update(|p| *p -= 1)
                     >
                         "Sebelumnya"
                     </button>
                     <button
-                        class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                         prop:disabled=move || { page.get() >= total_pages }
                         on:click=move |_| set_page.update(|p| *p += 1)
                     >

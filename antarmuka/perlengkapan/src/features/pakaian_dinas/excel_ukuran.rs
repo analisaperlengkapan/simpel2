@@ -187,14 +187,14 @@ pub fn ExcelPengisian(
     };
 
     view! {
-        <div class="mb-4 rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3">
+        <div class="mb-4 rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] px-4 py-3">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <p class="max-w-xl text-xs text-slate-400">{petunjuk}</p>
                 <div class="flex flex-wrap gap-2">
                     <button
                         type="button"
                         data-testid="unduh-excel"
-                        class="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-50"
+                        class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-50"
                         prop:disabled=move || sibuk_unduh.get()
                         on:click=unduh
                     >
@@ -293,7 +293,7 @@ pub fn ExcelPengisian(
                                             <span>"Kolom"</span>
                                             <span>"Masalah"</span>
                                         </div>
-                                        <ul class="divide-y divide-white/[0.06] text-xs">
+                                        <ul class="divide-y divide-tinta/[0.06] text-xs">
                                             {h
                                                 .galat
                                                 .into_iter()

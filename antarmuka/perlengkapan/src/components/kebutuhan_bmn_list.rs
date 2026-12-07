@@ -154,7 +154,7 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                         <input
                             type="text"
                             placeholder="Cari nama pengajuan..."
-                            class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                             on:input=move |ev| set_search_input.set(event_target_value(&ev))
                             prop:value=move || search_input.get()
                         />
@@ -162,7 +162,7 @@ pub fn KebutuhanBmnList() -> impl IntoView {
 
                     // Year filter
                     <select
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
                         on:change=move |ev| {
                             let val = event_target_value(&ev);
                             set_tahun_filter.set(val.parse().ok());
@@ -178,7 +178,7 @@ pub fn KebutuhanBmnList() -> impl IntoView {
 
                     // Status filter
                     <select
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
                         on:change=move |ev| {
                             let val = event_target_value(&ev);
                             set_status_filter.set(val.parse().ok());
@@ -201,7 +201,7 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                     // Clear selection
                     <Show when=move || !selected_ids.get().is_empty()>
                         <button
-                            class="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                            class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                             on:click=move |_| set_selected_ids.set(Vec::new())
                         >
                             <span class="text-xs">
@@ -238,15 +238,15 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                                 let total_pages = response.total_pages;
 
                                 view! {
-                                    <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
+                                    <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
                                         <div class="overflow-x-auto">
-                                            <table class="min-w-full divide-y divide-white/[0.04]">
-                                                <thead class="bg-white/[0.02]">
+                                            <table class="min-w-full divide-y divide-tinta/[0.04]">
+                                                <thead class="bg-tinta/[0.02]">
                                                     <tr>
                                                         <th class="w-12 px-3 py-3">
                                                             <input
                                                                 type="checkbox"
-                                                                class="h-4 w-4 rounded border-white/20 bg-white/[0.04] text-gold-500 focus:ring-gold-500/30"
+                                                                class="h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04] text-gold-500 focus:ring-gold-500/30"
                                                                 prop:checked={
                                                                     let data_for_checked = data_for_select_all.clone();
                                                                     move || {
@@ -312,14 +312,14 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                                                             let item_uuid = Uuid::parse_str(&item.id).ok();
 
                                                             view! {
-                                                                <tr class="border-b border-white/[0.04] transition hover:bg-white/[0.02]">
+                                                                <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
                                                                     <td class="px-3 py-3">
                                                                         {item_uuid
                                                                             .map(|uuid| {
                                                                                 view! {
                                                                                     <input
                                                                                         type="checkbox"
-                                                                                        class="h-4 w-4 rounded border-white/20 bg-white/[0.04] text-gold-500 focus:ring-gold-500/30"
+                                                                                        class="h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04] text-gold-500 focus:ring-gold-500/30"
                                                                                         prop:checked=move || selected_ids.get().contains(&uuid)
                                                                                         on:change=move |_| toggle_selection(uuid)
                                                                                     />

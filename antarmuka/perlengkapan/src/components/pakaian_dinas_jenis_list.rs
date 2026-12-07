@@ -130,7 +130,7 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                             <FormField label="Nama Jenis">
                                 <input
                                     type="text"
-                                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                                     placeholder="Contoh: PDH, PDL, Toga"
                                     prop:value=move || form_nama.get()
                                     on:input=move |ev| set_form_nama.set(event_target_value(&ev))
@@ -140,7 +140,7 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                             <FormField label="Keterangan">
                                 <input
                                     type="text"
-                                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                                     placeholder="Keterangan (opsional)"
                                     prop:value=move || form_keterangan.get()
                                     on:input=move |ev| {
@@ -166,7 +166,7 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                                 </label>
                             </FormField>
                         </div>
-                        <div class="mt-5 flex gap-3 border-t border-white/[0.04] pt-4">
+                        <div class="mt-5 flex gap-3 border-t border-tinta/[0.04] pt-4">
                             <button
                                 type="submit"
                                 class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
@@ -176,7 +176,7 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                             </button>
                             <button
                                 type="button"
-                                class="rounded-lg border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                                 on:click=move |_| set_show_form.set(false)
                             >
                                 "Batal"
@@ -297,10 +297,10 @@ fn render_jenis_table(
     view! {
         <SectionCard title="Daftar Jenis">
             {boleh_gambar.then(|| view! { <PetunjukGambar /> })}
-            <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
+            <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-white/[0.04]">
-                        <thead class="bg-white/[0.02]">
+                    <table class="min-w-full divide-y divide-tinta/[0.04]">
+                        <thead class="bg-tinta/[0.02]">
                             <tr>
                                 <th class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
                                     "No"
@@ -347,10 +347,10 @@ fn render_jenis_table(
                                     let bg = if idx % 2 == 0 {
                                         "bg-transparent"
                                     } else {
-                                        "bg-white/[0.015]"
+                                        "bg-tinta/[0.015]"
                                     };
                                     view! {
-                                        <tr class=format!("border-b border-white/[0.04] {}", bg)>
+                                        <tr class=format!("border-b border-tinta/[0.04] {}", bg)>
                                             <td class="px-4 py-3 text-sm text-slate-400">{num}</td>
                                             <td class="px-4 py-3">
                                                 <div class="flex flex-col items-start gap-1.5">
@@ -440,7 +440,7 @@ fn render_jenis_table(
             </div>
 
             // Pagination
-            <div class="mt-4 flex items-center justify-between border-t border-white/[0.04] pt-4">
+            <div class="mt-4 flex items-center justify-between border-t border-tinta/[0.04] pt-4">
                 <p class="text-xs text-slate-400">
                     "Halaman " <span class="font-medium text-slate-200">{current_page}</span>
                     " dari " <span class="font-medium text-slate-200">{total_pages}</span> " ("
@@ -448,14 +448,14 @@ fn render_jenis_table(
                 </p>
                 <div class="flex gap-2">
                     <button
-                        class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                         prop:disabled=move || page.get() <= 1
                         on:click=move |_| set_page.update(|p| *p -= 1)
                     >
                         "Sebelumnya"
                     </button>
                     <button
-                        class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                         prop:disabled=move || { page.get() >= total_pages }
                         on:click=move |_| set_page.update(|p| *p += 1)
                     >

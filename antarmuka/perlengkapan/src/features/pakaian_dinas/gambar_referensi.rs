@@ -163,7 +163,7 @@ pub fn GambarReferensi(
 ) -> impl IntoView {
     let ukuran = ukuran.unwrap_or_else(|| "h-12 w-12".to_string());
     let kotak = format!(
-        "{ukuran} shrink-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.03]"
+        "{ukuran} shrink-0 overflow-hidden rounded-lg border border-tinta/10 bg-tinta/[0.03]"
     );
     let Some(versi) = versi else {
         return view! {
@@ -189,7 +189,7 @@ pub fn GambarReferensi(
         <span class=kotak.clone()>
             {move || match hasil.get() {
                 None => {
-                    view! { <span class="block h-full w-full animate-pulse bg-white/[0.04]"></span> }
+                    view! { <span class="block h-full w-full animate-pulse bg-tinta/[0.04]"></span> }
                         .into_any()
                 }
                 Some(Ok(blob)) => {
@@ -311,7 +311,7 @@ pub fn PengelolaGambar(
                     type="button"
                     data-testid="gambar-pilih"
                     title=PETUNJUK_BATAS_GAMBAR
-                    class="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-50"
+                    class="inline-flex items-center gap-1 rounded-md border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-50"
                     prop:disabled=move || sibuk.get()
                     on:click=move |_| {
                         if let Some(el) = input_ref.get() {

@@ -242,7 +242,7 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                                 required
                                 minlength="3"
                                 maxlength="255"
-                                class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                                 placeholder="Contoh: Pengajuan Kebutuhan BMN Tahun 2025"
                                 on:input=move |ev| form.update(|f| f.nama = event_target_value(&ev))
                                 prop:value=move || form.get().nama.clone()
@@ -253,7 +253,7 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                         <FormField label="Deskripsi" full_width=true>
                             <textarea
                                 rows="3"
-                                class="focus-ring min-h-[80px] w-full resize-y rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                class="focus-ring min-h-[80px] w-full resize-y rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                                 placeholder="Deskripsi pengajuan (opsional)"
                                 on:input=move |ev| {
                                     let v = event_target_value(&ev);
@@ -269,7 +269,7 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                         <div class="grid grid-cols-1 gap-5 sm:grid-cols-3">
                             <FormField label="Tahun Anggaran" required=true>
                                 <select
-                                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
+                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
                                     on:change=move |ev| {
                                         if let Ok(v) = event_target_value(&ev).parse() {
                                             form.update(|f| f.tahun = v);
@@ -321,7 +321,7 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                                     <input
                                         type="radio"
                                         name="pilihan_satker"
-                                        class="h-4 w-4 border-white/20 bg-white/[0.04] text-gold-500 focus:ring-gold-500/30"
+                                        class="h-4 w-4 border-tinta/20 bg-tinta/[0.04] text-gold-500 focus:ring-gold-500/30"
                                         checked=move || {
                                             form.get().pilihan_satker == PilihanSatker::Semua
                                         }
@@ -335,7 +335,7 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                                     <input
                                         type="radio"
                                         name="pilihan_satker"
-                                        class="h-4 w-4 border-white/20 bg-white/[0.04] text-gold-500 focus:ring-gold-500/30"
+                                        class="h-4 w-4 border-tinta/20 bg-tinta/[0.04] text-gold-500 focus:ring-gold-500/30"
                                         checked=move || {
                                             form.get().pilihan_satker == PilihanSatker::Sebagian
                                         }
@@ -349,10 +349,10 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                         </FormField>
 
                         // Action buttons
-                        <div class="flex justify-end gap-3 border-t border-white/[0.04] pt-5">
+                        <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-5">
                             <a
                                 href=routes::path::KEBUTUHAN_DAFTAR
-                                class="rounded-lg border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                             >
                                 "Batal"
                             </a>

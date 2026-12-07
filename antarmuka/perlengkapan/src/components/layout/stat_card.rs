@@ -14,7 +14,7 @@ pub enum StatTone {
 impl StatTone {
     fn badge_classes(self) -> &'static str {
         match self {
-            Self::Neutral => "bg-white/[0.05] text-slate-300 ring-white/10",
+            Self::Neutral => "bg-tinta/[0.05] text-slate-300 ring-tinta/10",
             Self::Gold => "bg-gold-500/10 text-gold-400 ring-gold-500/25",
             Self::Success => "bg-success-500/10 text-success-400 ring-success-500/25",
             Self::Warning => "bg-warning-500/10 text-warning-400 ring-warning-500/25",
@@ -25,7 +25,7 @@ impl StatTone {
 
     fn accent_border(self) -> &'static str {
         match self {
-            Self::Neutral => "border-white/[0.06]",
+            Self::Neutral => "border-tinta/[0.06]",
             Self::Gold => "border-gold-500/30",
             Self::Success => "border-success-500/30",
             Self::Warning => "border-warning-500/30",
@@ -63,7 +63,7 @@ pub fn StatCard(
                     }
                 })} <div class="min-w-0 flex-1">
                 <p class="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</p>
-                <p class="mt-1 truncate text-2xl font-bold text-white">{value}</p>
+                <p class="mt-1 truncate text-2xl font-bold text-slate-50">{value}</p>
                 {caption.map(|c| view! { <p class="mt-1 text-xs text-slate-500">{c}</p> })}
             </div>
         </div>

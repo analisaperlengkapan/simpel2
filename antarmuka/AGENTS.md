@@ -59,6 +59,23 @@ Aturan yang tak boleh dilanggar (tiap butir adalah cacat yang nyata atau nyaris 
 - **Tabel baru, atau tabel yang disentuh perubahan, memenuhi aturan ini di PR yang sama.** Bila tak bisa, tulis alasannya di PR dan catat di [`docs/FE_TABEL_INVENTARIS.md`](../docs/FE_TABEL_INVENTARIS.md). Tabel lama dibawa memenuhi aturan ini bertahap (satu modul per PR), bukan sekaligus.
 - Matriks konfigurasi (mis. matriks peran) dan panel dasbor yang bukan daftar rekaman boleh dikecualikan; tulis pengecualiannya di inventaris.
 
+### Tema terang/gelap (Perlengkapan)
+
+Perlengkapan punya dua tema, **gelap (awal)** dan **terang**, dipilih dengan tombol di header. Atribut `data-theme` dan kelas `dark`/`light` ada di `<html>`; pilihan disimpan di `localStorage` (`simpelv2_theme`, kunci milik `lib_ui::core::theme`) dan dipasang oleh skrip kecil di `index.html` **sebelum cat pertama** (tanpa itu layar berkedip). Tema awal sengaja gelap, bukan "ikut sistem operasi": aplikasi ini lahir gelap.
+
+Warna berasal dari **variabel CSS** di `styles/tailwind.css` (blok `[data-theme="dark"]` dan `[data-theme="light"]`), dibaca Tailwind lewat `tailwind.config.js`. Aturan menulis kelas:
+
+- **Lapisan/garis tipis di atas permukaan: `bg-tinta/5`, `border-tinta/10`, `divide-tinta/[0.06]`. Jangan `bg-white/5`.** `tinta` putih di tema gelap dan navy di tema terang; putih translusen tak terlihat di tema terang. `check-dark-theme-palette.py` menolaknya.
+- **Teks netral: `text-slate-50 … slate-600`.** Skalanya dibalik di tema terang (`slate-100` jadi hampir hitam). `text-white` hanya di atas isian berwarna yang tetap berwarna (tombol, lencana).
+- **Aksen** (`text-amber-300`, `text-success-400`, `text-gold-400`, …): shade 200-400 mengikuti tema (di tema terang menjadi 700-800 agar ≥ 4,5:1 di atas putih). Jangan menulis heks di `style=`: pakai `rgb(var(--success-400))`, `rgb(var(--slate-200))`, `rgb(var(--tinta) / 0.06)`, `var(--text-dim)`. Sufiks alfa heksa (`{c}1f`) tak berlaku untuk variabel: pakai `color-mix(in srgb, {c} 12%, transparent)`.
+- **Seluruh tampilan berganti bersama**: header, menu kiri, footer, halaman masuk, 404, banner dasbor, peta, dan pratinjau JSON ikut tema. Tak ada blok yang dikunci gelap. Bila sebuah blok memang harus tetap gelap (ilustrasi yang warnanya tak bisa dibalik), bungkus dengan `data-theme="dark"` dan kelas `dark` dan catat alasannya; variabelnya terjawab ulang di dalamnya. Latar yang tak bisa berupa satu warna (gradien halaman masuk, banner, peta) dipegang variabel (`--masuk-latar`, `--hero-gradien`, `--peta-*`) di kedua blok tema.
+- **Logo satu berkas per tema** (`assets::LOGO` untuk permukaan gelap, `assets::LOGO_TERANG` untuk terang), dipilih dengan `dark:hidden` / `hidden dark:block` pada dua `<img>`; jangan memasang logo versi gelap di atas permukaan terang.
+- **Putih sungguhan** (pratinjau label cetak, `pages/bank_aset/qrcode_page.rs`) tetap `bg-white` dan tercatat di `ALLOWED` pada `check-dark-theme-palette.py`.
+- Widget `lib/ui` berpalet terang memakai varian `dark:` (`bg-white dark:bg-gray-800`); `darkMode: 'class'` membuatnya mengikuti tema, bukan sistem operasi.
+- Token warna baru ditambahkan **di kedua blok** sekaligus. `check-color-contrast.py` memeriksa kontras tiap token di kedua tema dan menolak token yang hanya ada di satu tema.
+- `lib/ui` dipakai bersama Portal, yang tidak punya tema: kelas baru di sana harus ada di kedua `tailwind.config.js` (mis. `tinta` di Portal berupa putih tetap).
+- Setiap layar baru diperiksa di **kedua** tema (`tests/e2e/tema.spec.ts` menangkap teks dengan kontras < 3:1).
+
 ### Struktur feature-first (F0-B)
 
 Tiap app diorganisir **per bounded-context di `src/features/<domain>/`**, bukan

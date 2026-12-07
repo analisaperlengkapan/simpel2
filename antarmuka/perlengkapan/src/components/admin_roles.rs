@@ -49,7 +49,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                             _ => "from-gray-500 to-gray-600",
                         };
                         view! {
-                            <div class="overflow-hidden rounded-xl border border-white/[0.06] bg-surface-panel shadow-card transition-shadow hover:border-white/10">
+                            <div class="overflow-hidden rounded-xl border border-tinta/[0.06] bg-surface-panel shadow-card transition-shadow hover:border-tinta/10">
                                 <div class=format!(
                                     "bg-gradient-to-r {} px-6 py-4 text-white",
                                     bg_gradient,

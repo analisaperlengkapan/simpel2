@@ -44,7 +44,7 @@ impl TableTone {
     fn input(self) -> &'static str {
         match self {
             Self::Dark => {
-                "focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] py-2 pl-9 pr-3 \
+                "focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] py-2 pl-9 pr-3 \
                  text-sm text-slate-100 placeholder:text-slate-500"
             }
             Self::Light => {
@@ -71,9 +71,9 @@ impl TableTone {
     pub(super) fn tombol(self) -> &'static str {
         match self {
             Self::Dark => {
-                "focus-ring inline-flex min-h-10 items-center gap-2 rounded-lg border border-white/10 \
-                 bg-white/[0.04] px-3 py-2 text-sm text-slate-200 transition-colors \
-                 hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+                "focus-ring inline-flex min-h-10 items-center gap-2 rounded-lg border border-tinta/10 \
+                 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 transition-colors \
+                 hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
             }
             Self::Light => {
                 "focus-ring inline-flex min-h-10 items-center gap-2 rounded-lg border border-gray-300 \
@@ -93,7 +93,7 @@ impl TableTone {
     fn message(self) -> &'static str {
         match self {
             Self::Dark => {
-                "rounded-lg border border-white/10 bg-white/[0.02] px-4 py-3 text-sm text-slate-300"
+                "rounded-lg border border-tinta/10 bg-tinta/[0.02] px-4 py-3 text-sm text-slate-300"
             }
             Self::Light => {
                 "rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600"

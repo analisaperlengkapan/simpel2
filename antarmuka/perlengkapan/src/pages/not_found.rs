@@ -10,16 +10,16 @@ pub fn NotFound() -> impl IntoView {
     view! {
         <div
             data-testid="halaman-404"
-            style="min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #0f172a, #1e3a5f, #0a1020); text-align: center; padding: 2rem;"
+            style="min-height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--galat-latar); text-align: center; padding: 2rem;"
         >
             <div>
-                <div style="font-size: 5rem; font-weight: 900; color: rgba(255,255,255,0.06); line-height: 1;">
+                <div style="font-size: 5rem; font-weight: 900; color: rgb(var(--tinta) / 0.08); line-height: 1;">
                     "404"
                 </div>
-                <h1 style="font-size: 1.3rem; font-weight: 700; color: #e2e8f0; margin: 16px 0 8px;">
+                <h1 style="font-size: 1.3rem; font-weight: 700; color: rgb(var(--slate-200)); margin: 16px 0 8px;">
                     "Halaman Tidak Ditemukan"
                 </h1>
-                <p style="font-size: 0.88rem; color: #7b8ba1; margin: 0 0 24px;">
+                <p style="font-size: 0.88rem; color: var(--text-dim); margin: 0 0 24px;">
                     "Halaman yang Anda cari tidak ada atau telah dipindahkan."
                 </p>
                 <a

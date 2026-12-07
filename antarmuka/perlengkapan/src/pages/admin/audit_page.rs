@@ -143,7 +143,7 @@ pub fn AdminAuditPage() -> impl IntoView {
                                 placeholder="nama pengguna atau ID pengguna"
                                 prop:value=move || actor.get()
                                 on:input=move |e| set_actor.set(event_target_value(&e))
-                                class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                                class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
                             />
                         </label>
                         <FacetSelect
@@ -191,14 +191,14 @@ pub fn AdminAuditPage() -> impl IntoView {
                                 placeholder="ringkasan, nama aksi, pengguna..."
                                 prop:value=move || search.get()
                                 on:input=move |e| set_search.set(event_target_value(&e))
-                                class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                                class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
                             />
                         </label>
                     </div>
                     <div class="flex flex-wrap justify-end gap-2 pt-1">
                         <button
                             type="button"
-                            class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                            class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
                             on:click=clear_filters
                         >
                             "Reset"
@@ -219,7 +219,7 @@ pub fn AdminAuditPage() -> impl IntoView {
             <SectionCard title="Aktivitas" icon="fas fa-scroll">
                 <div class="mb-3 text-xs text-slate-400">
                     "Menampilkan "
-                    <strong class="text-white" data-testid="audit-total">
+                    <strong class="text-slate-50" data-testid="audit-total">
                         {move || total.get()}
                     </strong>
                     " entri."
@@ -283,7 +283,7 @@ fn FacetSelect(
                         set_value.set(sel.value());
                     }
                 }
-                class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white"
+                class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50"
             >
                 <option value="" selected=move || value.get().is_empty()>
                     "Semua"
@@ -320,19 +320,19 @@ fn action_class(verb: &str) -> &'static str {
         "update" | "import" => "border-info-500/30 bg-info-500/10 text-info-300",
         "delete" => "border-danger-500/30 bg-danger-500/10 text-danger-400",
         "reject" | "cancel" => "border-warning-500/30 bg-warning-500/10 text-warning-400",
-        _ => "border-white/[0.08] bg-white/[0.04] text-slate-300",
+        _ => "border-tinta/[0.08] bg-tinta/[0.04] text-slate-300",
     }
 }
 
-const TH: &str = "border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400";
+const TH: &str = "border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400";
 
 #[component]
 fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
     view! {
-        <div class="overflow-x-auto rounded-xl border border-white/[0.06]">
+        <div class="overflow-x-auto rounded-xl border border-tinta/[0.06]">
             <table class="min-w-full border-collapse">
                 <thead>
-                    <tr class="bg-white/[0.02]">
+                    <tr class="bg-tinta/[0.02]">
                         <th class=TH>"Waktu"</th>
                         <th class=TH>"Pengguna"</th>
                         <th class=TH>"Aksi"</th>
@@ -377,7 +377,7 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                 };
                                 view! {
                                     <tr
-                                        class="border-b border-white/[0.04] align-top text-xs"
+                                        class="border-b border-tinta/[0.04] align-top text-xs"
                                         data-testid="audit-row"
                                         data-module=entry.module.clone()
                                         data-entity=entry.resource_type.clone()
@@ -390,7 +390,7 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                         >
                                             {format_iso_local(&entry.occurred_at)}
                                         </td>
-                                        <td class="px-3 py-2 font-semibold text-white break-all">
+                                        <td class="px-3 py-2 font-semibold text-slate-50 break-all">
                                             {actor_label}
                                         </td>
                                         <td class="px-3 py-2">
@@ -472,13 +472,13 @@ fn Pagination(
     view! {
         <div class="mt-3 flex items-center justify-between text-xs text-slate-400">
             <div>
-                "Halaman " <strong class="text-white">{move || page.get()}</strong> " dari "
-                <strong class="text-white">{move || total_pages.get()}</strong>
+                "Halaman " <strong class="text-slate-50">{move || page.get()}</strong> " dari "
+                <strong class="text-slate-50">{move || total_pages.get()}</strong>
             </div>
             <div class="flex gap-2">
                 <button
                     type="button"
-                    class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     prop:disabled=move || page.get() <= 1
                     on:click=prev_handler
                 >
@@ -489,7 +489,7 @@ fn Pagination(
                 </button>
                 <button
                     type="button"
-                    class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     prop:disabled=move || { page.get() >= total_pages.get() }
                     on:click=next_handler
                 >

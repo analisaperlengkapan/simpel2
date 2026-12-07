@@ -59,12 +59,12 @@ use lib_ui::utils::formatters::{format_iso_local, format_iso_wib};
 use phosphor_leptos::{ARROW_LEFT, CHECK_CIRCLE, PAPER_PLANE_TILT, USER_MINUS, WARNING_CIRCLE};
 
 /// Kotak isian di dalam sel tabel: lebih rapat daripada formulir, supaya satu baris tetap muat.
-const SEL: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-white/10 \
-                   bg-white/[0.04] px-2 py-1.5 text-sm text-slate-100 disabled:opacity-60";
+const SEL: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-tinta/10 \
+                   bg-tinta/[0.04] px-2 py-1.5 text-sm text-slate-100 disabled:opacity-60";
 /// Sama dengan `SEL`, tetapi redup: kotak pilihan yang belum diisi tak boleh tampak seperti yang
 /// sudah berisi "Pilih".
-const SEL_KOSONG: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-white/10 \
-                          bg-white/[0.04] px-2 py-1.5 text-sm text-slate-400 disabled:opacity-60";
+const SEL_KOSONG: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-tinta/10 \
+                          bg-tinta/[0.04] px-2 py-1.5 text-sm text-slate-400 disabled:opacity-60";
 
 /// Kunci roster: pengajuan, satker, kemunculan halaman, pencacah muat ulang. Kemunculan halaman ikut
 /// kunci supaya membuka halaman ini lagi TIDAK dijawab dari salinan tersimpan roster yang dimuat
@@ -1382,7 +1382,7 @@ fn daftar_pegawai(
                     view! {
                         <div
                             data-testid="pengisian-dikeluarkan"
-                            class="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3"
+                            class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] px-4 py-3"
                             class:hidden=move || keluar_tersembunyi.get()
                         >
                             <p class="text-sm font-medium text-slate-200">
@@ -1391,7 +1391,7 @@ fn daftar_pegawai(
                             <p class="mt-1 text-xs text-slate-500">
                                 "Tidak dihitung sebagai belum mengisi. Masukkan kembali bila pegawai ini ternyata memerlukan pakaian dinas."
                             </p>
-                            <ul class="mt-3 divide-y divide-white/[0.04]">
+                            <ul class="mt-3 divide-y divide-tinta/[0.04]">
                                 {dikeluarkan
                                     .into_iter()
                                     .map(|p| baris_dikeluarkan(p, aksi.clone()))
@@ -1443,7 +1443,7 @@ fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
             <button
                 type="button"
                 data-testid="masukkan-kembali"
-                class="rounded-lg border border-white/10 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-white/[0.04] disabled:opacity-50"
+                class="rounded-lg border border-tinta/10 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-tinta/[0.04] disabled:opacity-50"
                 prop:disabled=move || diblok.get()
                 on:click=on_click
                 title="Kembalikan pegawai ini ke daftar yang harus diisi"
@@ -1489,13 +1489,13 @@ fn tabel(
     let kolom_hijab = ada_kolom_hijab(dapat_diubah, &pakaian, &pegawai);
     let kepala = pakaian.iter().map(|item| kepala_kolom(item)).collect_view();
     view! {
-        <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
+        <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
             <div class="overflow-x-auto">
                 <table
                     data-testid="pengisian-tabel"
-                    class="min-w-full divide-y divide-white/[0.04]"
+                    class="min-w-full divide-y divide-tinta/[0.04]"
                 >
-                    <thead class="bg-white/[0.02]">
+                    <thead class="bg-tinta/[0.02]">
                         <tr>
                             <th class=KEPALA_NAMA>"Nama / NIP"</th>
                             <th class=KEPALA_JABATAN>"Jabatan / Pangkat"</th>
@@ -1503,7 +1503,7 @@ fn tabel(
                             {kolom_hijab.then(|| view! { <th class=KEPALA>"Berhijab"</th> })}
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-white/[0.04]">
+                    <tbody class="divide-y divide-tinta/[0.04]">
                         {pegawai
                             .into_iter()
                             .map(|p| {
@@ -2219,7 +2219,7 @@ fn BarisPegawai(
 
     view! {
         <tr
-            class="transition-colors hover:bg-white/[0.02]"
+            class="transition-colors hover:bg-tinta/[0.02]"
             class:hidden=move || !cocok.get()
             data-testid="pengisian-baris"
             data-nip=p.nip.clone()

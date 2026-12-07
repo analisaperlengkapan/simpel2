@@ -51,9 +51,9 @@ use crate::api::bank_aset::{
 use crate::api::pemakaian_bmn::{CekPegawaiResponse, fetch_cek_pegawai};
 
 /// Kelas satu field pencarian, sama dengan konvensi form lain.
-const FIELD: &str = "w-full rounded-lg border border-white/10 bg-slate-900/70 px-4 py-2 \
+const FIELD: &str = "w-full rounded-lg border border-tinta/10 bg-slate-900/70 px-4 py-2 \
                      text-slate-100 placeholder:text-slate-500 outline-none transition-colors \
-                     hover:border-white/20 focus:border-gold-400/60 focus:ring-2 \
+                     hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 \
                      focus:ring-gold-400/40";
 
 /// Panjang NIP. Pencarian baru dijalankan setelah operator selesai mengetiknya
@@ -186,7 +186,7 @@ pub fn PegawaiPicker(
                             // pernah lulus sambil membaca elemen lain.
                             <div
                                 data-testid="pegawai-terpilih"
-                                class="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4"
+                                class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-4"
                             >
                                 // Foto pegawai dari MySIMKARI. Kolomnya sudah
                                 // ada, sinkronisasi sudah menulisnya, API sudah
@@ -337,7 +337,7 @@ pub fn AsetPicker(
                         // pernah lulus sambil membaca elemen lain.
                         <div
                             data-testid=id_terpilih.get_value()
-                            class="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4"
+                            class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-4"
                         >
                             <div class="flex items-start justify-between gap-3">
                                 <p class="text-base font-semibold text-slate-100">
@@ -345,7 +345,7 @@ pub fn AsetPicker(
                                 </p>
                                 <button
                                     type="button"
-                                    class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-white/[0.06]"
+                                    class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-tinta/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-tinta/[0.06]"
                                     on:click=clear
                                 >
                                     <AppIcon icon=ARROW_COUNTER_CLOCKWISE size=14 />
@@ -415,7 +415,7 @@ pub fn AsetPicker(
                 <Show when=move || searched.get() && results.get().is_empty() && !busy.get()>
                     <p
                         data-testid=id_kosong.get_value()
-                        class="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-sm text-slate-400"
+                        class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] px-3 py-2 text-sm text-slate-400"
                     >
                         "Tidak ada BMN yang cocok di lingkup satker Anda."
                     </p>
@@ -424,7 +424,7 @@ pub fn AsetPicker(
                 <Show when=move || !results.get().is_empty()>
                     <ul
                         data-testid=id_hasil.get_value()
-                        class="max-h-72 divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/[0.06] bg-surface-panel"
+                        class="max-h-72 divide-y divide-tinta/[0.06] overflow-y-auto rounded-xl border border-tinta/[0.06] bg-surface-panel"
                     >
                         <For
                             each=move || results.get()
@@ -435,7 +435,7 @@ pub fn AsetPicker(
                                     <li>
                                         <button
                                             type="button"
-                                            class="w-full px-4 py-3 text-left transition-colors hover:bg-white/[0.04]"
+                                            class="w-full px-4 py-3 text-left transition-colors hover:bg-tinta/[0.04]"
                                             on:click=move |_| {
                                                 set_chosen.set(Some(picked.clone()));
                                                 on_pick.run(Some(picked.clone()));
@@ -609,7 +609,7 @@ pub fn KodefikasiPicker(
                     view! {
                         <div
                             data-testid="kodefikasi-terpilih"
-                            class="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4"
+                            class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-4"
                         >
                             <div class="flex items-start justify-between gap-3">
                                 <p class="text-base font-semibold text-slate-100">
@@ -617,7 +617,7 @@ pub fn KodefikasiPicker(
                                 </p>
                                 <button
                                     type="button"
-                                    class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-white/[0.06]"
+                                    class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-tinta/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-tinta/[0.06]"
                                     on:click=clear
                                 >
                                     <AppIcon icon=ARROW_COUNTER_CLOCKWISE size=14 />
@@ -687,7 +687,7 @@ pub fn KodefikasiPicker(
                 <Show when=move || !results.get().is_empty()>
                     <ul
                         data-testid="kodefikasi-hasil"
-                        class="max-h-72 divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/[0.06] bg-surface-panel"
+                        class="max-h-72 divide-y divide-tinta/[0.06] overflow-y-auto rounded-xl border border-tinta/[0.06] bg-surface-panel"
                     >
                         <For
                             each=move || results.get()
@@ -703,7 +703,7 @@ pub fn KodefikasiPicker(
                                     <li>
                                         <button
                                             type="button"
-                                            class="w-full px-4 py-3 text-left transition-colors hover:bg-white/[0.04]"
+                                            class="w-full px-4 py-3 text-left transition-colors hover:bg-tinta/[0.04]"
                                             on:click=move |_| {
                                                 set_chosen.set(Some(picked.clone()));
                                                 set_manual.set(false);
@@ -738,7 +738,7 @@ pub fn KodefikasiPicker(
                 <Show when=move || searched.get() && results.get().is_empty() && !busy.get()>
                     <div
                         data-testid="kodefikasi-kosong"
-                        class="rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2 text-sm text-slate-400"
+                        class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] px-3 py-2 text-sm text-slate-400"
                     >
                         <p>
                             "Tidak ada barang yang cocok di kodefikasi SIMAN."
@@ -750,7 +750,7 @@ pub fn KodefikasiPicker(
                         <Show when=move || !manual.get()>
                             <button
                                 type="button"
-                                class="mt-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-white/[0.06]"
+                                class="mt-2 rounded-lg border border-tinta/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-tinta/[0.06]"
                                 on:click=move |_| {
                                     set_manual.set(true);
                                     set_manual_nama.set(query.get_untracked().trim().to_string());

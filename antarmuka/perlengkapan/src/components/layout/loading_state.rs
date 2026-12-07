@@ -10,9 +10,9 @@ pub fn LoadingState(
 ) -> impl IntoView {
     let label = message.unwrap_or_else(|| "Memuat data…".to_string());
     let container_class = if inline {
-        "flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-3 text-sm text-slate-300"
+        "flex items-center gap-3 rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] px-4 py-3 text-sm text-slate-300"
     } else {
-        "flex items-center justify-center gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] px-6 py-10 text-sm text-slate-300"
+        "flex items-center justify-center gap-3 rounded-2xl border border-tinta/[0.06] bg-tinta/[0.02] px-6 py-10 text-sm text-slate-300"
     };
 
     view! {

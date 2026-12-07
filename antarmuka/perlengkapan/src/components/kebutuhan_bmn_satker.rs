@@ -534,13 +534,13 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
                         // Stats cards
                         <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                            <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                            <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                 <div class="text-xs font-medium text-info-400">"Total Barang"</div>
                                 <div class="mt-1 text-2xl font-bold text-slate-100">
                                     {data.total_barang}
                                 </div>
                             </div>
-                            <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                            <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                 <div class="text-xs font-medium text-purple-400">
                                     "Total Jumlah Diminta"
                                 </div>
@@ -548,7 +548,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                     {data.total_jumlah}
                                 </div>
                             </div>
-                            <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                            <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                 <div class="text-xs font-medium text-success-400">"Prioritas"</div>
                                 <div class="mt-1 text-2xl font-bold text-slate-100">
                                     {satker.prioritas}
@@ -661,7 +661,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
                                         // Override darurat (admin only)
                                         <Show when=move || is_override_allowed()>
-                                            <div class="mt-3 rounded-lg border border-white/[0.06] bg-surface-panel p-3">
+                                            <div class="mt-3 rounded-lg border border-tinta/[0.06] bg-surface-panel p-3">
                                                 <label class="flex items-start gap-2 text-sm font-medium text-slate-200">
                                                     <input
                                                         type="checkbox"
@@ -675,7 +675,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                 </label>
                                                 <textarea
                                                     rows="3"
-                                                    class="focus-ring mt-2 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                                    class="focus-ring mt-2 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                                                     placeholder="Wajib diisi minimal 20 karakter. Contoh: keputusan mendesak karena tenggat operasional..."
                                                     on:input=move |ev| {
                                                         set_override_reason.set(event_target_value(&ev))
@@ -764,7 +764,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                         </Show>
 
                         // ── Tabs ──
-                        <div class="border-b border-white/[0.06]">
+                        <div class="border-b border-tinta/[0.06]">
                             <nav class="flex gap-1">
                                 {["barang", "analisis", "aktivitas"]
                                     .into_iter()
@@ -837,10 +837,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                         }
                                     }
                                 >
-                                    <div class="overflow-hidden rounded-xl border border-white/[0.06]">
+                                    <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
                                         <div class="overflow-x-auto">
-                                            <table class="min-w-full divide-y divide-white/[0.04]">
-                                                <thead class="bg-white/[0.02]">
+                                            <table class="min-w-full divide-y divide-tinta/[0.04]">
+                                                <thead class="bg-tinta/[0.02]">
                                                     <tr>
                                                         <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
                                                             "Nama Barang"
@@ -872,7 +872,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                         children=move |barang: PengajuanKebutuhanBmnBarang| {
                                                             let barang_id = barang.id.clone();
                                                             view! {
-                                                                <tr class="border-b border-white/[0.04] transition hover:bg-white/[0.02]">
+                                                                <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
                                                                     <td class="px-4 py-3 text-sm font-medium text-slate-200">
                                                                         {barang.nama.clone()}
                                                                     </td>
@@ -953,7 +953,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             }
                                                         })} // Summary stats
                                                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                                                        <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                             <div class="text-xs font-medium text-info-400">
                                                                 "Total Diminta"
                                                             </div>
@@ -961,7 +961,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                 {a.summary.total_diminta}
                                                             </div>
                                                         </div>
-                                                        <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                             <div class="text-xs font-medium text-success-400">
                                                                 "Total Existing"
                                                             </div>
@@ -969,7 +969,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                 {a.summary.total_existing}
                                                             </div>
                                                         </div>
-                                                        <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                             <div class="text-xs font-medium text-warning-400">
                                                                 "Gap Kebutuhan"
                                                             </div>
@@ -977,7 +977,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                 {a.summary.total_gap}
                                                             </div>
                                                         </div>
-                                                        <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                             <div class="text-xs font-medium text-purple-400">
                                                                 "% Kelayakan"
                                                             </div>
@@ -1013,7 +1013,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             view! {
                                                                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                                                     // MySIMKARI sync card
-                                                                    <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                                    <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                                         <div class="flex items-start justify-between gap-3">
                                                                             <div>
                                                                                 <div class="text-sm font-semibold text-slate-200">
@@ -1047,7 +1047,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                         </div>
                                                                     </div>
                                                                     // SIMAN sync card
-                                                                    <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                                    <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                                         <div class="flex items-start justify-between gap-3">
                                                                             <div>
                                                                                 <div class="text-sm font-semibold text-slate-200">
@@ -1081,10 +1081,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             }
                                                         })} // Gap analysis table
                                                     <SectionCard title="Detail Analisis per Barang">
-                                                        <div class="overflow-hidden rounded-xl border border-white/[0.06]">
+                                                        <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
                                                             <div class="overflow-x-auto">
-                                                                <table class="min-w-full divide-y divide-white/[0.04]">
-                                                                    <thead class="bg-white/[0.02]">
+                                                                <table class="min-w-full divide-y divide-tinta/[0.04]">
+                                                                    <thead class="bg-tinta/[0.02]">
                                                                         <tr>
                                                                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
                                                                                 "Nama Barang"
@@ -1114,7 +1114,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                 let has_existing = existing_count > 0;
 
                                                                                 view! {
-                                                                                    <tr class="border-b border-white/[0.04] transition hover:bg-white/[0.02]">
+                                                                                    <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
                                                                                         <td class="px-4 py-3">
                                                                                             <div class="text-sm font-medium text-slate-200">
                                                                                                 {item.barang.nama.clone()}
@@ -1152,7 +1152,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                     <Show when=move || {
                                                                                         !item_store.with_value(|i| i.existing_assets.is_empty())
                                                                                     }>
-                                                                                        <tr class="bg-white/[0.015]">
+                                                                                        <tr class="bg-tinta/[0.015]">
                                                                                             <td colspan="5" class="p-2">
                                                                                                 <details class="cursor-pointer">
                                                                                                     <summary class="text-xs font-medium text-info-400">
@@ -1168,7 +1168,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                                             children=move |ea| {
                                                                                                                 let kc = kondisi_badge_class(&ea.kondisi);
                                                                                                                 view! {
-                                                                                                                    <div class="flex items-center justify-between rounded-lg bg-white/[0.03] px-2 py-1 text-xs">
+                                                                                                                    <div class="flex items-center justify-between rounded-lg bg-tinta/[0.03] px-2 py-1 text-xs">
                                                                                                                         <div>
                                                                                                                             <span class="font-mono text-slate-500">
                                                                                                                                 {ea.no_aset.clone()}
@@ -1222,7 +1222,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             view! {
                                                                 <SectionCard title="Rekap Data Pegawai (MySIMKARI)">
                                                                     <div class="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                                                        <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                                             <div class="text-xs font-medium text-success-400">
                                                                                 "Total Pegawai"
                                                                             </div>
@@ -1230,7 +1230,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                 {total_pegawai}
                                                                             </div>
                                                                         </div>
-                                                                        <div class="rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                                             <div class="text-xs font-medium text-info-400">
                                                                                 "Sumber Data"
                                                                             </div>
@@ -1246,9 +1246,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                             <h5 class="mb-2 text-xs font-medium text-slate-400">
                                                                                 "Rekap per Eselon"
                                                                             </h5>
-                                                                            <div class="overflow-hidden rounded-lg border border-white/[0.06]">
-                                                                                <table class="min-w-full divide-y divide-white/[0.04] text-sm">
-                                                                                    <thead class="bg-white/[0.02]">
+                                                                            <div class="overflow-hidden rounded-lg border border-tinta/[0.06]">
+                                                                                <table class="min-w-full divide-y divide-tinta/[0.04] text-sm">
+                                                                                    <thead class="bg-tinta/[0.02]">
                                                                                         <tr>
                                                                                             <th class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-400">
                                                                                                 "Eselon"
@@ -1264,7 +1264,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                             key=|e| e.tingkat_eselon.clone()
                                                                                             children=move |item| {
                                                                                                 view! {
-                                                                                                    <tr class="border-b border-white/[0.04]">
+                                                                                                    <tr class="border-b border-tinta/[0.04]">
                                                                                                         <td class="px-3 py-2 text-slate-300">
                                                                                                             {item.tingkat_eselon}
                                                                                                         </td>
@@ -1287,9 +1287,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                             <h5 class="mb-2 text-xs font-medium text-slate-400">
                                                                                 "Rekap per Golongan (Non-Eselon)"
                                                                             </h5>
-                                                                            <div class="overflow-hidden rounded-lg border border-white/[0.06]">
-                                                                                <table class="min-w-full divide-y divide-white/[0.04] text-sm">
-                                                                                    <thead class="bg-white/[0.02]">
+                                                                            <div class="overflow-hidden rounded-lg border border-tinta/[0.06]">
+                                                                                <table class="min-w-full divide-y divide-tinta/[0.04] text-sm">
+                                                                                    <thead class="bg-tinta/[0.02]">
                                                                                         <tr>
                                                                                             <th class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-400">
                                                                                                 "Golongan"
@@ -1305,7 +1305,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                             key=|e| e.golongan.clone()
                                                                                             children=move |item| {
                                                                                                 view! {
-                                                                                                    <tr class="border-b border-white/[0.04]">
+                                                                                                    <tr class="border-b border-tinta/[0.04]">
                                                                                                         <td class="px-3 py-2 text-slate-300">{item.golongan}</td>
                                                                                                         <td class="px-3 py-2 text-center font-medium text-slate-200">
                                                                                                             {item.jumlah}
@@ -1367,7 +1367,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                     .clone()
                                                     .unwrap_or_default();
                                                 view! {
-                                                    <div class="flex items-start gap-4 rounded-xl border border-white/[0.06] bg-surface-panel p-4">
+                                                    <div class="flex items-start gap-4 rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
                                                         <div class="flex h-10 w-10 items-center justify-center rounded-full bg-info-500/15">
                                                             <span class="text-info-400">
                                                                 <AppIcon icon=ARROW_RIGHT />
@@ -1412,7 +1412,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
             // Add barang modal
             <Show when=move || show_add_barang.get()>
                 <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-white/[0.06] bg-surface-panel p-6 shadow-xl">
+                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
                         <h3 class="mb-4 text-lg font-bold text-slate-100">"Tambah Barang"</h3>
                         <form on:submit=handle_add_barang class="flex flex-col gap-4">
                             <KodefikasiPicker
@@ -1425,7 +1425,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                         type="number"
                                         min="1"
                                         required
-                                        class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
+                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
                                         on:input=move |ev| {
                                             if let Ok(v) = event_target_value(&ev).parse() {
                                                 set_new_jumlah.set(v);
@@ -1437,7 +1437,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                 <FormField label="Satuan">
                                     <input
                                         type="text"
-                                        class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
+                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
                                         on:input=move |ev| {
                                             set_new_satuan.set(event_target_value(&ev))
                                         }
@@ -1448,7 +1448,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                             <FormField label="Alasan / Justifikasi">
                                 <textarea
                                     rows="2"
-                                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                                     on:input=move |ev| {
                                         let v = event_target_value(&ev);
                                         set_new_alasan
@@ -1456,10 +1456,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                     }
                                 ></textarea>
                             </FormField>
-                            <div class="flex justify-end gap-3 border-t border-white/[0.04] pt-4">
+                            <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-4">
                                 <button
                                     type="button"
-                                    class="rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                                     on:click=move |_| set_show_add_barang.set(false)
                                 >
                                     "Batal"
@@ -1490,7 +1490,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
             // Return to operator modal
             <Show when=move || show_return_modal.get()>
                 <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-white/[0.06] bg-surface-panel p-6 shadow-xl">
+                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
                         <h3 class="mb-4 text-lg font-bold text-slate-100">
                             "Kembalikan ke Operator"
                         </h3>
@@ -1499,7 +1499,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                 <textarea
                                     rows="3"
                                     required
-                                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                                     placeholder="Jelaskan alasan pengembalian..."
                                     on:input=move |ev| {
                                         set_return_catatan.set(event_target_value(&ev))
@@ -1507,10 +1507,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                     prop:value=move || return_catatan.get()
                                 ></textarea>
                             </FormField>
-                            <div class="flex justify-end gap-3 border-t border-white/[0.04] pt-4">
+                            <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-4">
                                 <button
                                     type="button"
-                                    class="rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                                     on:click=move |_| set_show_return_modal.set(false)
                                 >
                                     "Batal"
@@ -1531,14 +1531,14 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
             // Reject modal
             <Show when=move || show_reject_modal.get()>
                 <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-white/[0.06] bg-surface-panel p-6 shadow-xl">
+                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
                         <h3 class="mb-4 text-lg font-bold text-slate-100">"Tolak Pengajuan"</h3>
                         <form on:submit=handle_reject class="flex flex-col gap-4">
                             <FormField label="Alasan Penolakan" required=true>
                                 <textarea
                                     rows="3"
                                     required
-                                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                                     placeholder="Jelaskan alasan penolakan..."
                                     on:input=move |ev| {
                                         set_reject_alasan.set(event_target_value(&ev))
@@ -1546,10 +1546,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                     prop:value=move || reject_alasan.get()
                                 ></textarea>
                             </FormField>
-                            <div class="flex justify-end gap-3 border-t border-white/[0.04] pt-4">
+                            <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-4">
                                 <button
                                     type="button"
-                                    class="rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                                     on:click=move |_| set_show_reject_modal.set(false)
                                 >
                                     "Batal"

@@ -174,7 +174,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                                             <AppIcon icon=CHECK_CIRCLE />
                                         </span>
                                         <div>
-                                            <p class="text-sm font-semibold text-white">
+                                            <p class="text-sm font-semibold text-slate-50">
                                                 "Tiket Terkirim"
                                             </p>
                                             <p class="mt-1 text-sm text-slate-400">
@@ -208,14 +208,14 @@ pub fn HelpdeskPage() -> impl IntoView {
                             placeholder="Judul pesan..."
                             data-testid="helpdesk-subject"
                             prop:value=move || subject.get()
-                            class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                             on:input=move |ev| subject.set(event_target_value(&ev))
                         />
                     </FormField> <FormField label="Prioritas" full_width=true>
                         <select
                             data-testid="helpdesk-priority"
                             prop:value=move || priority.get()
-                            class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
+                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
                             on:change=move |ev| priority.set(event_target_value(&ev))
                         >
                             {PRIORITY_OPTIONS
@@ -230,10 +230,10 @@ pub fn HelpdeskPage() -> impl IntoView {
                             placeholder="Jelaskan kendala atau pertanyaan Anda..."
                             data-testid="helpdesk-message"
                             prop:value=move || message.get()
-                            class="focus-ring min-h-[120px] w-full resize-y rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                            class="focus-ring min-h-[120px] w-full resize-y rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
                             on:input=move |ev| message.set(event_target_value(&ev))
                         ></textarea>
-                    </FormField> <div class="flex justify-end border-t border-white/[0.04] pt-4">
+                    </FormField> <div class="flex justify-end border-t border-tinta/[0.04] pt-4">
                         <button
                             type="button"
                             data-testid="helpdesk-submit"
@@ -263,7 +263,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                         <button
                             type="button"
                             data-testid="helpdesk-refresh"
-                            class="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-white/[0.04]"
+                            class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-tinta/[0.04]"
                             on:click=move |_| reload()
                         >
                             <AppIcon icon=ARROW_CLOCKWISE />
@@ -320,7 +320,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                                         data-testid="helpdesk-tickets"
                                     >
                                         <thead class="text-xs uppercase tracking-wide text-slate-400">
-                                            <tr class="border-b border-white/[0.06]">
+                                            <tr class="border-b border-tinta/[0.06]">
                                                 <th class="px-3 py-2">"Subjek"</th>
                                                 <th class="px-3 py-2">"Prioritas"</th>
                                                 <th class="px-3 py-2">"Status"</th>
@@ -345,7 +345,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                                                     let transitions = allowed_transitions(&status);
                                                     view! {
                                                         <tr
-                                                            class="border-b border-white/[0.04]"
+                                                            class="border-b border-tinta/[0.04]"
                                                             data-testid="helpdesk-ticket-row"
                                                             data-ticket-id=t.id.clone()
                                                             data-status=status.clone()
@@ -366,7 +366,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                                                                         type="button"
                                                                         data-testid="ticket-comments-toggle"
                                                                         data-ticket-id=t.id.clone()
-                                                                        class="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-xs text-slate-300 transition hover:bg-white/[0.04]"
+                                                                        class="inline-flex items-center gap-1 rounded-lg border border-tinta/10 px-2 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.04]"
                                                                         on:click=move |_| {
                                                                             expanded
                                                                                 .update(|e| {
@@ -389,7 +389,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                                                                                 <select
                                                                                     data-testid="staff-status-select"
                                                                                     data-ticket-id=tid.clone()
-                                                                                    class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-slate-200"
+                                                                                    class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-xs text-slate-200"
                                                                                     prop:value=""
                                                                                     on:change=move |ev| {
                                                                                         let next = event_target_value(&ev);
@@ -501,7 +501,7 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
 
     view! {
         <div
-            class="mt-4 rounded-lg border border-white/[0.06] bg-white/[0.02] p-4"
+            class="mt-4 rounded-lg border border-tinta/[0.06] bg-tinta/[0.02] p-4"
             data-testid="ticket-comments"
         >
             {move || {
@@ -529,7 +529,7 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
                         );
                         view! {
                             <div class="mb-3" data-testid="ticket-detail">
-                                <p class="text-sm font-semibold text-white">{d.subject}</p>
+                                <p class="text-sm font-semibold text-slate-50">{d.subject}</p>
                                 <p class="mt-1 text-sm text-slate-300">
                                     {d.description.unwrap_or_default()}
                                 </p>
@@ -558,7 +558,7 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
                                     let who: String = c.user_id.chars().take(8).collect();
                                     view! {
                                         <div
-                                            class="rounded-lg bg-white/[0.03] p-3"
+                                            class="rounded-lg bg-tinta/[0.03] p-3"
                                             data-testid="comment-row"
                                             data-comment-id=c.id.clone()
                                         >
@@ -581,14 +581,14 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
                     placeholder="Tulis komentar..."
                     data-testid="comment-input"
                     prop:value=move || new_comment.get()
-                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
                     on:input=move |ev| new_comment.set(event_target_value(&ev))
                 />
                 <button
                     type="button"
                     data-testid="comment-submit"
                     disabled=move || sending.get()
-                    class="inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
+                    class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-tinta/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
                     on:click=submit
                 >
                     {move || if sending.get() { "Mengirim..." } else { "Kirim" }}
