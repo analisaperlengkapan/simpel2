@@ -190,7 +190,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                 view! {
                     <A
                         href=path::BANK_ASET_DAFTAR
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]"
+                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
                     >
                         <span class="text-[0.7rem]">
                             <AppIcon icon=ARROW_LEFT />
@@ -208,7 +208,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
             >
                 <form class="grid gap-3 md:grid-cols-[1fr_1fr_2fr_auto]" on:submit=on_search_submit>
                     <select
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
                         on:change=on_kategori
                         prop:value=move || kategori.get()
                     >
@@ -220,7 +220,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                         <option value="ASET_LAINNYA">"Aset Lainnya"</option>
                     </select>
                     <select
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
                         on:change=on_size
                         prop:value=move || label_size.get().value().to_string()
                     >
@@ -231,7 +231,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                     <input
                         type="text"
                         placeholder="Cari nama/kode/NUP..."
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
                         on:input=on_search_input
                         prop:value=move || search.get()
                     />
@@ -259,7 +259,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                         <button
                             type="button"
                             on:click=select_all
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08]"
+                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
                         >
                             <span class="text-[0.6rem]">
                                 <AppIcon icon=CHECKS />
@@ -269,7 +269,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                         <button
                             type="button"
                             on:click=clear_all
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08]"
+                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
                         >
                             <span class="text-[0.6rem]">
                                 <AppIcon icon=ERASER />
@@ -321,10 +321,10 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
 
             <Show when=move || show_preview.get()>
                 <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/70 backdrop-blur-sm print:static print:bg-transparent print:backdrop-blur-none">
-                    <div class="flex h-[90vh] w-[95vw] max-w-5xl flex-col rounded-2xl border border-white/[0.06] bg-surface-panel shadow-2xl print:h-auto print:w-full print:max-w-none print:rounded-none print:border-0 print:shadow-none">
-                        <header class="flex items-center justify-between border-b border-white/[0.06] px-5 py-3 print:hidden">
+                    <div class="flex h-[90vh] w-[95vw] max-w-5xl flex-col rounded-2xl border border-tinta/[0.06] bg-surface-panel shadow-2xl print:h-auto print:w-full print:max-w-none print:rounded-none print:border-0 print:shadow-none">
+                        <header class="flex items-center justify-between border-b border-tinta/[0.06] px-5 py-3 print:hidden">
                             <div>
-                                <h2 class="text-sm font-semibold text-white">
+                                <h2 class="text-sm font-semibold text-slate-50">
                                     "Pratinjau Label QR Code"
                                 </h2>
                                 <p class="text-xs text-slate-400">
@@ -351,7 +351,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                                 <button
                                     type="button"
                                     on:click=close_preview
-                                    class="focus-ring inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08]"
+                                    class="focus-ring inline-flex items-center gap-1 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
                                 >
                                     <span class="text-[0.7rem]">
                                         <AppIcon icon=X />
@@ -392,10 +392,10 @@ fn render_selection_list(
         let checked = move || selected.get().contains(&id_for_check);
 
         view! {
-            <li class="flex items-center gap-3 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3 py-2 transition hover:bg-white/[0.04]">
+            <li class="flex items-center gap-3 rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] px-3 py-2 transition hover:bg-tinta/[0.04]">
                 <input
                     type="checkbox"
-                    class="h-4 w-4 cursor-pointer rounded border-white/20 bg-white/[0.08] accent-gold-400"
+                    class="h-4 w-4 cursor-pointer rounded border-tinta/20 bg-tinta/[0.08] accent-gold-400"
                     prop:checked=checked
                     on:change=move |_| toggle(id_for_toggle.clone())
                 />

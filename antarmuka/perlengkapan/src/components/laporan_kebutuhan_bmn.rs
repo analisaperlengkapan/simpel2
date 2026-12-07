@@ -65,13 +65,13 @@ fn status_color(opt: Option<&StatusOption>) -> &'static str {
         Some(o) if o.is_terminal => {
             let n = o.nama.to_lowercase();
             if n.contains("tolak") || n.contains("batal") {
-                "#f87171"
+                "rgb(var(--danger-400))"
             } else {
-                "#34d399"
+                "rgb(var(--success-400))"
             }
         }
-        Some(_) => "#fbbf24",
-        None => "#64748b",
+        Some(_) => "rgb(var(--warning-400))",
+        None => "rgb(var(--slate-500))",
     }
 }
 
@@ -150,28 +150,28 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
         <div style="max-width: 1100px; margin: 0 auto;">
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px;">
                 <div>
-                    <h1 style="font-size: 1.4rem; font-weight: 800; color: #e2e8f0; margin: 0;">
+                    <h1 style="font-size: 1.4rem; font-weight: 800; color: rgb(var(--slate-200)); margin: 0;">
                         "Laporan Kebutuhan BMN"
                     </h1>
-                    <p style="font-size: 0.82rem; color: #7b8ba1; margin: 4px 0 0;">
+                    <p style="font-size: 0.82rem; color: var(--text-dim); margin: 4px 0 0;">
                         "Rekap dan laporan analisis kebutuhan barang milik negara"
                     </p>
                 </div>
                 <div style="display: flex; gap: 8px;">
                     <button
-                        style="padding: 8px 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: #94a3b8; font-size: 0.78rem; font-weight: 600; cursor: pointer;"
+                        style="padding: 8px 16px; background: rgb(var(--tinta) / 0.06); border: 1px solid rgb(var(--tinta) / 0.08); border-radius: 8px; color: rgb(var(--slate-400)); font-size: 0.78rem; font-weight: 600; cursor: pointer;"
                         on:click=move |_| download_export("xlsx", tahun.get(), status_filter.get())
                     >
-                        <span style="margin-right: 6px; color: #34d399;">
+                        <span style="margin-right: 6px; color: rgb(var(--success-400));">
                             <AppIcon icon=FILE_XLS />
                         </span>
                         "Export XLSX"
                     </button>
                     <button
-                        style="padding: 8px 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: #94a3b8; font-size: 0.78rem; font-weight: 600; cursor: pointer;"
+                        style="padding: 8px 16px; background: rgb(var(--tinta) / 0.06); border: 1px solid rgb(var(--tinta) / 0.08); border-radius: 8px; color: rgb(var(--slate-400)); font-size: 0.78rem; font-weight: 600; cursor: pointer;"
                         on:click=move |_| download_export("pdf", tahun.get(), status_filter.get())
                     >
-                        <span style="margin-right: 6px; color: #f87171;">
+                        <span style="margin-right: 6px; color: rgb(var(--danger-400));">
                             <AppIcon icon=FILE_PDF />
                         </span>
                         "Export PDF"
@@ -183,7 +183,7 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
             <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px;">
                 <select
                     aria-label="Filter tahun"
-                    style="max-width: 100%; padding: 8px 14px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: #e2e8f0; font-size: 0.82rem;"
+                    style="max-width: 100%; padding: 8px 14px; background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.08); border-radius: 8px; color: rgb(var(--slate-200)); font-size: 0.82rem;"
                     on:change=move |ev| {
                         let v = event_target_value(&ev);
                         tahun.set(v.parse::<i32>().ok());
@@ -197,7 +197,7 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
                 </select>
                 <select
                     aria-label="Filter status"
-                    style="max-width: 100%; padding: 8px 14px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: #e2e8f0; font-size: 0.82rem;"
+                    style="max-width: 100%; padding: 8px 14px; background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.08); border-radius: 8px; color: rgb(var(--slate-200)); font-size: 0.82rem;"
                     on:change=move |ev| {
                         let v = event_target_value(&ev);
                         status_filter.set(v.parse::<i32>().ok());
@@ -219,7 +219,7 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
             </div>
 
             <Suspense fallback=move || {
-                view! { <div style="color: #7b8ba1; padding: 20px;">"Memuat data..."</div> }
+                view! { <div style="color: var(--text-dim); padding: 20px;">"Memuat data..."</div> }
             }>
                 {move || {
                     let items = data.get().and_then(|r| r.ok()).unwrap_or_default();
@@ -231,50 +231,50 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
                     view! {
                         // Summary row — totals over the rows actually returned.
                         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 24px;">
-                            <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 18px;">
-                                <div style="font-size: 0.72rem; color: #7b8ba1; font-weight: 500;">
+                            <div style="background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.06); border-radius: 14px; padding: 18px;">
+                                <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 500;">
                                     "Total Baris"
                                 </div>
-                                <div style="font-size: 1.5rem; font-weight: 800; color: #e2e8f0; margin-top: 4px;">
+                                <div style="font-size: 1.5rem; font-weight: 800; color: rgb(var(--slate-200)); margin-top: 4px;">
                                     {total_baris}
                                 </div>
                             </div>
-                            <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 18px;">
-                                <div style="font-size: 0.72rem; color: #7b8ba1; font-weight: 500;">
+                            <div style="background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.06); border-radius: 14px; padding: 18px;">
+                                <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 500;">
                                     "Jumlah Diusulkan"
                                 </div>
-                                <div style="font-size: 1.5rem; font-weight: 800; color: #fbbf24; margin-top: 4px;">
+                                <div style="font-size: 1.5rem; font-weight: 800; color: rgb(var(--warning-400)); margin-top: 4px;">
                                     {total_diusulkan}
                                 </div>
                             </div>
-                            <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06); border-radius: 14px; padding: 18px;">
-                                <div style="font-size: 0.72rem; color: #7b8ba1; font-weight: 500;">
+                            <div style="background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.06); border-radius: 14px; padding: 18px;">
+                                <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 500;">
                                     "Jumlah Disetujui"
                                 </div>
-                                <div style="font-size: 1.5rem; font-weight: 800; color: #34d399; margin-top: 4px;">
+                                <div style="font-size: 1.5rem; font-weight: 800; color: rgb(var(--success-400)); margin-top: 4px;">
                                     {total_disetujui}
                                 </div>
                             </div>
                         </div>
 
                         // Data table
-                        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; overflow-x: auto;">
+                        <div style="background: rgb(var(--tinta) / 0.03); border: 1px solid rgb(var(--tinta) / 0.06); border-radius: 16px; overflow-x: auto;">
                             <table style="width: 100%; border-collapse: collapse;">
                                 <thead>
-                                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
-                                        <th style="padding: 12px 16px; text-align: left; font-size: 0.72rem; font-weight: 600; color: #7b8ba1; text-transform: uppercase;">
+                                    <tr style="border-bottom: 1px solid rgb(var(--tinta) / 0.06);">
+                                        <th style="padding: 12px 16px; text-align: left; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
                                             "No"
                                         </th>
-                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: #7b8ba1; text-transform: uppercase;">
+                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
                                             "Nama Barang"
                                         </th>
-                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: #7b8ba1; text-transform: uppercase;">
+                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
                                             "Satker"
                                         </th>
-                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: #7b8ba1; text-transform: uppercase;">
+                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
                                             "Status"
                                         </th>
-                                        <th style="padding: 12px 8px; text-align: right; font-size: 0.72rem; font-weight: 600; color: #7b8ba1; text-transform: uppercase;">
+                                        <th style="padding: 12px 8px; text-align: right; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
                                             "Jumlah"
                                         </th>
                                     </tr>
@@ -285,7 +285,7 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
                                             <tr>
                                                 <td
                                                     colspan="5"
-                                                    style="padding: 24px 16px; text-align: center; font-size: 0.82rem; color: #7b8ba1;"
+                                                    style="padding: 24px 16px; text-align: center; font-size: 0.82rem; color: var(--text-dim);"
                                                 >
                                                     "Tidak ada data untuk filter ini."
                                                 </td>
@@ -313,24 +313,23 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
                                                     .unwrap_or_else(|| "—".to_string());
                                                 let jumlah = item.jumlah;
                                                 view! {
-                                                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
-                                                        <td style="padding: 10px 16px; font-size: 0.78rem; color: #475569;">
+                                                    <tr style="border-bottom: 1px solid rgb(var(--tinta) / 0.04);">
+                                                        <td style="padding: 10px 16px; font-size: 0.78rem; color: rgb(var(--slate-600));">
                                                             {i + 1}
                                                         </td>
-                                                        <td style="padding: 10px 8px; font-size: 0.8rem; color: #e2e8f0;">
+                                                        <td style="padding: 10px 8px; font-size: 0.8rem; color: rgb(var(--slate-200));">
                                                             {nama}
                                                         </td>
-                                                        <td style="padding: 10px 8px; font-size: 0.78rem; color: #94a3b8;">
+                                                        <td style="padding: 10px 8px; font-size: 0.78rem; color: rgb(var(--slate-400));">
                                                             {satker}
                                                         </td>
                                                         <td style="padding: 10px 8px;">
                                                             <span style=format!(
-                                                                "font-size: 0.7rem; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: {}18; color: {};",
-                                                                color,
-                                                                color,
+                                                                "font-size: 0.7rem; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: color-mix(in srgb, {color} 9%, transparent); color: {color};",
+                                                                color = color,
                                                             )>{status}</span>
                                                         </td>
-                                                        <td style="padding: 10px 8px; font-size: 0.8rem; color: #e2e8f0; text-align: right; font-weight: 600;">
+                                                        <td style="padding: 10px 8px; font-size: 0.8rem; color: rgb(var(--slate-200)); text-align: right; font-weight: 600;">
                                                             {jumlah}
                                                         </td>
                                                     </tr>

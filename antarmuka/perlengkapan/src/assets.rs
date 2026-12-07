@@ -20,7 +20,16 @@
 /// (`~* \.(wasm|js|css|png|…)$`) matches before any prefix location and has no
 /// `try_files`, so it resolves straight against root to a path that does not
 /// exist. One constant, so the prefix lives in exactly one place.
+///
+/// Logo untuk permukaan GELAP (tulisan hampir putih). Untuk permukaan terang pakai [`LOGO_TERANG`].
 pub const LOGO: &str = "/perlengkapan/simpel/assets/simpel-logo-kecil.png";
 
-/// The same logo at login size (760px wide, for the login card).
+/// The same logo at login size (760px wide, for the login card), for dark surfaces.
 pub const LOGO_BESAR: &str = "/perlengkapan/simpel/assets/simpel-logo.png";
+
+/// Logo untuk permukaan TERANG: berkas aslinya, bertulisan abu-abu gelap. Di atas navy ia nyaris
+/// tak terbaca, dan versi latar gelap nyaris tak terbaca di atas putih; tema memilih salah satunya.
+pub const LOGO_TERANG: &str = "/perlengkapan/simpel/assets/simpel-logo-kecil-terang.png";
+
+/// [`LOGO_TERANG`] pada ukuran halaman masuk.
+pub const LOGO_BESAR_TERANG: &str = "/perlengkapan/simpel/assets/simpel-logo-terang.png";

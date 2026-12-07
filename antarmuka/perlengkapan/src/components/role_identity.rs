@@ -32,15 +32,15 @@ use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 fn accent_for(role: &str) -> &'static str {
     let r = role.trim().to_lowercase();
     if is_admin_role(&r) {
-        "#f87171"
+        "rgb(var(--danger-400))"
     } else if r.starts_with("validator_") {
-        "#fbbf24"
+        "rgb(var(--warning-400))"
     } else if r.starts_with("operator") {
-        "#60a5fa"
+        "rgb(var(--info-400))"
     } else if r.contains("pusat") {
-        "#34d399"
+        "rgb(var(--success-400))"
     } else {
-        "#94a3b8"
+        "rgb(var(--slate-400))"
     }
 }
 
@@ -74,7 +74,7 @@ pub fn RoleIdentity() -> impl IntoView {
                 };
                 if s.roles.is_empty() {
                     return view! {
-                        <div style="padding: 6px 10px; font-size: 0.72rem; color: #7b8ba1;">
+                        <div style="padding: 6px 10px; font-size: 0.72rem; color: var(--text-dim);">
                             "Tidak ada role pada token."
                         </div>
                     }
@@ -94,7 +94,7 @@ pub fn RoleIdentity() -> impl IntoView {
                                 style=format!(
                                     "display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; border-left: 2px solid {}; background: {};",
                                     if is_primary { accent } else { "transparent" },
-                                    if is_primary { "rgba(255,255,255,0.05)" } else { "transparent" },
+                                    if is_primary { "rgb(var(--tinta) / 0.05)" } else { "transparent" },
                                 )
                                 title=role.clone()
                             >
@@ -107,7 +107,7 @@ pub fn RoleIdentity() -> impl IntoView {
                                 <span style=format!(
                                     "font-size: 0.78rem; font-weight: {}; color: {};",
                                     if is_primary { "600" } else { "400" },
-                                    if is_primary { "#e2e8f0" } else { "#cbd5e1" },
+                                    if is_primary { "rgb(var(--slate-200))" } else { "rgb(var(--slate-300))" },
                                 )>{role_label(&role)}</span>
                             </div>
                         }

@@ -36,7 +36,7 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-boxes",
         label: "Bank Aset",
-        accent: "#34d399",
+        accent: "rgb(var(--success-400))",
         admin_only: false,
         items: &[
             NavItem {
@@ -64,7 +64,7 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-clipboard-list",
         label: "Kebutuhan BMN",
-        accent: "#fb923c",
+        accent: "rgb(var(--orange-400))",
         admin_only: false,
         items: &[
             NavItem {
@@ -87,7 +87,7 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-tshirt",
         label: "Pakaian Dinas",
-        accent: "#c084fc",
+        accent: "rgb(var(--purple-400))",
         admin_only: false,
         items: &[
             NavItem {
@@ -115,7 +115,7 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-cogs",
         label: "Pengelolaan BMN",
-        accent: "#60a5fa",
+        accent: "rgb(var(--info-400))",
         admin_only: false,
         items: &[
             NavItem {
@@ -135,7 +135,7 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
 const ANALITIK_GROUPS: &[NavGroup] = &[NavGroup {
     icon: "fas fa-chart-line",
     label: "Analitik",
-    accent: "#2dd4bf",
+    accent: "rgb(var(--teal-400))",
     admin_only: false,
     items: &[NavItem {
         href: routes::path::ANALITIK_ROADMAP,
@@ -148,7 +148,7 @@ const ADMINISTRASI_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-shield-alt",
         label: "Admin",
-        accent: "#f87171",
+        accent: "rgb(var(--danger-400))",
         admin_only: true,
         items: &[
             // No "Pengguna" entry: that page was removed (user administration
@@ -193,7 +193,7 @@ const ADMINISTRASI_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-life-ring",
         label: "Bantuan",
-        accent: "#94a3b8",
+        accent: "rgb(var(--slate-400))",
         admin_only: false,
         items: &[
             NavItem {

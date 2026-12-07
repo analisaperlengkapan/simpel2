@@ -11,13 +11,99 @@
  * reference either Tailwind classes or these variables.
  */
 @layer base {
-  :root {
+  /* ── Tema ────────────────────────────────────────────────────────────────────────────────────
+   * Dua tema, dipilih lewat atribut `data-theme` pada <html> (diatur sebelum cat pertama oleh skrip
+   * kecil di index.html, dan oleh tombol di header). Gelap adalah keadaan awal dan persis palet lama.
+   * Tailwind membaca variabel ini (tailwind.config.js): `slate-*` dan `tinta` berupa triplet RGB
+   * supaya alfa (`bg-tinta/[0.04]`) tetap bekerja; `surface-*` dan `halaman-*` berupa warna utuh.
+   *
+   * Header dan sidebar membawa `data-theme="dark"` sendiri, jadi tetap navy di kedua tema.
+   */
+  :root,
+  [data-theme="dark"] {
+    color-scheme: dark;
+
+    --tinta: 255 255 255;
+    --slate-50: 248 250 252;
+    --slate-100: 241 245 249;
+    --slate-200: 226 232 240;
+    --slate-300: 203 213 225;
+    --slate-400: 148 163 184;
+    --slate-500: 100 116 139;
+    --slate-600: 71 85 105;
+    --slate-700: 51 65 85;
+    --slate-800: 30 41 59;
+    --slate-900: 15 23 42;
+    --slate-950: 2 6 23;
+
+    --gold-200: 237 217 150;
+    --gold-300: 227 193 98;
+    --gold-400: 212 168 67;
+    --gold-500: 184 141 45;
+    --success-200: 167 243 208;
+    --success-300: 110 231 183;
+    --success-400: 52 211 153;
+    --warning-200: 253 230 138;
+    --warning-300: 252 211 77;
+    --warning-400: 251 191 36;
+    --danger-200: 254 202 202;
+    --danger-300: 252 165 165;
+    --danger-400: 248 113 113;
+    --info-200: 191 219 254;
+    --info-300: 147 197 253;
+    --info-400: 96 165 250;
+
+
+
+    /* aksen-dark-mulai */
+    --red-200: 254 202 202; --red-300: 252 165 165; --red-400: 248 113 113;
+    --amber-200: 253 230 138; --amber-300: 252 211 77; --amber-400: 251 191 36;
+    --emerald-200: 167 243 208; --emerald-300: 110 231 183; --emerald-400: 52 211 153;
+    --blue-200: 191 219 254; --blue-300: 147 197 253; --blue-400: 96 165 250;
+    --sky-200: 186 230 253; --sky-300: 125 211 252; --sky-400: 56 189 248;
+    --purple-200: 233 213 255; --purple-300: 216 180 254; --purple-400: 192 132 252;
+    --violet-200: 221 214 254; --violet-300: 196 181 253; --violet-400: 167 139 250;
+    --indigo-200: 199 210 254; --indigo-300: 165 180 252; --indigo-400: 129 140 248;
+    --teal-200: 153 246 228; --teal-300: 94 234 212; --teal-400: 45 212 191;
+    --cyan-200: 165 243 252; --cyan-300: 103 232 249; --cyan-400: 34 211 238;
+    --rose-200: 254 205 211; --rose-300: 253 164 175; --rose-400: 251 113 133;
+    --pink-200: 251 207 232; --pink-300: 249 168 212; --pink-400: 244 114 182;
+    --orange-200: 254 215 170; --orange-300: 253 186 116; --orange-400: 251 146 60;
+    --yellow-200: 254 240 138; --yellow-300: 253 224 71; --yellow-400: 250 204 21;
+    --green-200: 187 247 208; --green-300: 134 239 172; --green-400: 74 222 128;
+    /* aksen-dark-selesai */
+
+    --galat-latar: linear-gradient(135deg, #0f172a, #1e3a5f, #0a1020);
+    --masuk-latar: radial-gradient(circle at 18% 20%, rgba(30, 64, 175, 0.34), transparent 42%), radial-gradient(circle at 84% 14%, rgba(15, 23, 42, 0.58), transparent 48%), linear-gradient(180deg, #081229 0%, #091833 55%, #071229 100%);
+    --masuk-kartu: linear-gradient(180deg, rgba(4, 14, 38, 0.97) 0%, rgba(3, 12, 34, 0.97) 100%);
+    --masuk-garis: rgba(51, 65, 85, 0.72);
+    --masuk-garis-tengah: rgba(71, 85, 105, 0.74);
+    --masuk-bayang: 0 22px 70px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+
+    --peta-laut: #0a1b30;
+    --peta-tetangga: #12294a;
+    --peta-tetangga-garis: #1d3d66;
+    --peta-darat: #1d4268;
+    --peta-darat-garis: #3a6a9a;
+    --peta-titik-garis: #06101e;
+    --peta-titik-pilih: #ffffff;
+
+    --hero-chip: 6 21 35; /* navy-950 */
+    --hero-gradien: linear-gradient(to bottom right, #102a43, #1e3a5f, #020617);
+
+    --sombra-card:    0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 12px rgba(0, 0, 0, 0.35);
+    --sombra-panel:   0 24px 64px rgba(0, 0, 0, 0.55);
+    --sombra-overlay: 0 32px 96px rgba(0, 0, 0, 0.70);
+
     --surface-base:   #0f172a;
     --surface-raised: #111c36;
     --surface-sunken: #0a1020;
     --surface-panel:  #0c1425;
     --surface-border: rgba(148, 163, 184, 0.14);
     --surface-muted:  rgba(148, 163, 184, 0.06);
+    --halaman-a: #0f172a;
+    --halaman-b: #111c36;
+    --halaman-c: #0a1020;
 
     --brand-gold: #d4a843;
     --brand-gold-bright: #facc15;
@@ -34,13 +120,108 @@
     --state-info:    #3b82f6;
   }
 
-  /* The app is dark-only. Without `color-scheme: dark` the browser draws its OWN controls with the
-   * light palette: the list a <select> opens is a white panel, and the options inherit the page's
-   * near-white text, so every choice was white on white. The declaration also darkens the date
-   * picker, the scrollbars and the checkboxes. */
-  html {
-    color-scheme: dark;
+  /* Tema terang: skala netral dibalik (slate-100 jadi hampir hitam), lapisan `tinta` jadi navy tua, dan
+   * warna aksen/status yang dipakai sebagai TEKS digelapkan supaya tetap >= 4.5:1 di atas putih. */
+  [data-theme="light"] {
+    color-scheme: light;
+
+    --tinta: 15 23 42;
+    --slate-50: 15 23 42;
+    --slate-100: 15 23 42;
+    --slate-200: 30 41 59;
+    --slate-300: 51 65 85;
+    --slate-400: 71 85 105;
+    --slate-500: 91 107 130;
+    --slate-600: 91 107 130;
+    --slate-700: 148 163 184;
+    --slate-800: 203 213 225;
+    --slate-900: 226 232 240;
+    --slate-950: 241 245 249;
+
+    --gold-200: 124 90 26;
+    --gold-300: 124 90 26;
+    --gold-400: 112 81 21;
+    --gold-500: 95 68 17;
+    --success-200: 6 95 70;
+    --success-300: 4 120 87;
+    --success-400: 4 120 87;
+    --warning-200: 120 53 15;
+    --warning-300: 146 64 14;
+    --warning-400: 146 64 14;
+    --danger-200: 153 27 27;
+    --danger-300: 185 28 28;
+    --danger-400: 185 28 28;
+    --info-200: 30 64 175;
+    --info-300: 29 78 216;
+    --info-400: 29 78 216;
+
+
+
+    /* aksen-light-mulai */
+    --red-200: 153 27 27; --red-300: 185 28 28; --red-400: 185 28 28;
+    --amber-200: 120 53 15; --amber-300: 146 64 14; --amber-400: 146 64 14;
+    --emerald-200: 6 95 70; --emerald-300: 4 120 87; --emerald-400: 4 120 87;
+    --blue-200: 30 64 175; --blue-300: 29 78 216; --blue-400: 29 78 216;
+    --sky-200: 7 89 133; --sky-300: 3 105 161; --sky-400: 3 105 161;
+    --purple-200: 107 33 168; --purple-300: 126 34 206; --purple-400: 126 34 206;
+    --violet-200: 91 33 182; --violet-300: 109 40 217; --violet-400: 109 40 217;
+    --indigo-200: 55 48 163; --indigo-300: 67 56 202; --indigo-400: 67 56 202;
+    --teal-200: 17 94 89; --teal-300: 15 118 110; --teal-400: 15 118 110;
+    --cyan-200: 21 94 117; --cyan-300: 14 116 144; --cyan-400: 14 116 144;
+    --rose-200: 159 18 57; --rose-300: 190 18 60; --rose-400: 190 18 60;
+    --pink-200: 157 23 77; --pink-300: 190 24 93; --pink-400: 190 24 93;
+    --orange-200: 124 45 18; --orange-300: 154 52 18; --orange-400: 154 52 18;
+    --yellow-200: 113 63 18; --yellow-300: 133 77 14; --yellow-400: 133 77 14;
+    --green-200: 20 83 45; --green-300: 22 101 52; --green-400: 22 101 52;
+    /* aksen-light-selesai */
+
+    --galat-latar: linear-gradient(135deg, #f4f7fb, #e2ebf6, #e9eff7);
+    --masuk-latar: radial-gradient(circle at 18% 20%, rgba(59, 130, 246, 0.16), transparent 42%), radial-gradient(circle at 84% 14%, rgba(148, 163, 184, 0.28), transparent 48%), linear-gradient(180deg, #f4f7fb 0%, #e9eff7 55%, #e2e9f3 100%);
+    --masuk-kartu: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    --masuk-garis: rgba(15, 23, 42, 0.14);
+    --masuk-garis-tengah: rgba(15, 23, 42, 0.2);
+    --masuk-bayang: 0 22px 70px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+
+    --peta-laut: #d4e3f3;
+    --peta-tetangga: #e6edf6;
+    --peta-tetangga-garis: #b8cbe0;
+    --peta-darat: #f7f9fc;
+    --peta-darat-garis: #7ea0c6;
+    --peta-titik-garis: #ffffff;
+    --peta-titik-pilih: #0f172a;
+
+    --hero-chip: 255 255 255;
+    --hero-gradien: linear-gradient(to bottom right, #ffffff, #e9eff7, #d7e3f1);
+
+    --sombra-card:    0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(15, 23, 42, 0.08);
+    --sombra-panel:   0 24px 64px rgba(15, 23, 42, 0.18);
+    --sombra-overlay: 0 32px 96px rgba(15, 23, 42, 0.28);
+
+    --surface-base:   #f1f5f9;
+    --surface-raised: #ffffff;
+    --surface-sunken: #e8edf4;
+    --surface-panel:  #ffffff;
+    --surface-border: rgba(15, 23, 42, 0.12);
+    --surface-muted:  rgba(15, 23, 42, 0.05);
+    --halaman-a: #f1f5f9;
+    --halaman-b: #eef2f7;
+    --halaman-c: #e8edf4;
+
+    --brand-gold: #705115;
+
+    --text-primary:   #0f172a;
+    --text-secondary: #334155;
+    --text-muted:     #475569;
+    --text-dim:       #5b6b82;
+
+    --state-success: #047857;
+    --state-warning: #92400e;
+    --state-danger:  #b91c1c;
+    --state-info:    #1d4ed8;
   }
+
+  /* Kontrol bawaan peramban (daftar <select>, pemilih tanggal, bilah gulir, kotak centang) mengikuti
+   * `color-scheme` tema yang berlaku; tanpa itu daftar pilihan digambar dengan palet yang salah. */
 
   /* Belt and braces for engines that paint the option list from the option's own colours rather
    * than from `color-scheme` (older Chromium on Windows/Linux, some Firefox builds). */
@@ -52,9 +233,9 @@
 
   html, body {
     background: linear-gradient(180deg,
-      var(--surface-base)   0%,
-      var(--surface-raised) 50%,
-      var(--surface-sunken) 100%);
+      var(--halaman-a)   0%,
+      var(--halaman-b) 50%,
+      var(--halaman-c) 100%);
     color: var(--text-primary);
     font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -69,7 +250,7 @@
   }
 
   .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 focus-visible:ring-offset-2 focus-visible:ring-offset-navy-950;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-400 focus-visible:ring-offset-2 focus-visible:ring-offset-surface;
   }
 }
 

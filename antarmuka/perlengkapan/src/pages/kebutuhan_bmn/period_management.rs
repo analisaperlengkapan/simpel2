@@ -154,12 +154,12 @@ fn PeriodList(
     on_refresh: Callback<()>,
 ) -> impl IntoView {
     view! {
-        <div class="rounded-xl border border-white/10 bg-slate-900/60 p-6 backdrop-blur">
+        <div class="rounded-xl border border-tinta/10 bg-slate-900/60 p-6 backdrop-blur">
             <div class="mb-4 flex items-center justify-between">
                 <h2 class="text-lg font-bold text-slate-100">"Daftar Periode"</h2>
                 <button
                     on:click=move |_| on_refresh.run(())
-                    class="rounded-lg border border-white/10 bg-slate-800/50 px-3 py-1.5 text-sm text-slate-300 transition-colors hover:bg-slate-700/50"
+                    class="rounded-lg border border-tinta/10 bg-slate-800/50 px-3 py-1.5 text-sm text-slate-300 transition-colors hover:bg-slate-700/50"
                 >
                     <span class="mr-2">
                         <AppIcon icon=ARROW_CLOCKWISE />
@@ -237,11 +237,11 @@ fn PeriodCard(period: KebutuhanBmnSummary, on_edit: Callback<()>) -> impl IntoVi
     let is_active = status.is_some_and(|s| !s.is_terminal() && s != KebutuhanBmnStatus::Draft);
 
     view! {
-        <div class="group relative overflow-hidden rounded-lg border border-white/10 bg-slate-800/50 p-4 transition-all hover:border-white/20 hover:bg-slate-800/80">
+        <div class="group relative overflow-hidden rounded-lg border border-tinta/10 bg-slate-800/50 p-4 transition-all hover:border-tinta/20 hover:bg-slate-800/80">
             <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0 flex-1">
                     <div class="mb-2 flex items-center gap-2">
-                        <h3 class="text-base font-semibold text-white">{period.nama.clone()}</h3>
+                        <h3 class="text-base font-semibold text-slate-50">{period.nama.clone()}</h3>
                         <Show when=move || is_active>
                             <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
                                 <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
@@ -295,7 +295,7 @@ fn PeriodCard(period: KebutuhanBmnSummary, on_edit: Callback<()>) -> impl IntoVi
                 <div class="flex flex-col gap-2">
                     <button
                         on:click=move |_| on_edit.run(())
-                        class="rounded-lg border border-white/10 bg-slate-700/50 px-3 py-1.5 text-sm text-slate-300 transition-colors hover:bg-slate-600/50"
+                        class="rounded-lg border border-tinta/10 bg-slate-700/50 px-3 py-1.5 text-sm text-slate-300 transition-colors hover:bg-slate-600/50"
                     >
                         <span class="mr-1">
                             <AppIcon icon=PENCIL_SIMPLE />
@@ -446,7 +446,7 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
     let years = StoredValue::new(years);
 
     view! {
-        <div class="rounded-xl border border-white/10 bg-slate-900/60 p-6 backdrop-blur">
+        <div class="rounded-xl border border-tinta/10 bg-slate-900/60 p-6 backdrop-blur">
             // Header
             <div class="mb-6">
                 <h2 class="text-xl font-bold text-slate-100">
@@ -489,7 +489,7 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                             required
                             minlength="3"
                             maxlength="255"
-                            class="w-full rounded-lg border border-white/10 bg-slate-800/50 px-4 py-2 text-white placeholder-slate-500 focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
+                            class="w-full rounded-lg border border-tinta/10 bg-slate-800/50 px-4 py-2 text-slate-50 placeholder-slate-500 focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
                             placeholder="Contoh: Pengajuan Kebutuhan BMN Tahun 2025"
                             on:input=move |ev| set_nama.set(event_target_value(&ev))
                             prop:value=move || nama.get()
@@ -503,7 +503,7 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                         </label>
                         <textarea
                             rows="3"
-                            class="w-full rounded-lg border border-white/10 bg-slate-800/50 px-4 py-2 text-white placeholder-slate-500 focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
+                            class="w-full rounded-lg border border-tinta/10 bg-slate-800/50 px-4 py-2 text-slate-50 placeholder-slate-500 focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
                             placeholder="Deskripsi periode (opsional)"
                             on:input=move |ev| {
                                 let v = event_target_value(&ev);
@@ -520,7 +520,7 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                                 "Tahun Anggaran " <span class="text-red-400">"*"</span>
                             </label>
                             <select
-                                class="w-full rounded-lg border border-white/10 bg-slate-800/50 px-4 py-2 text-white focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
+                                class="w-full rounded-lg border border-tinta/10 bg-slate-800/50 px-4 py-2 text-slate-50 focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
                                 on:change=move |ev| {
                                     if let Ok(v) = event_target_value(&ev).parse() {
                                         set_tahun.set(v);
@@ -625,11 +625,11 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                     </div>
 
                     // Action buttons
-                    <div class="flex justify-end gap-3 border-t border-white/10 pt-6">
+                    <div class="flex justify-end gap-3 border-t border-tinta/10 pt-6">
                         <button
                             type="button"
                             on:click=move |_| on_cancel.run(())
-                            class="rounded-lg border border-white/10 px-6 py-2 text-slate-300 transition-colors hover:bg-slate-800/50"
+                            class="rounded-lg border border-tinta/10 px-6 py-2 text-slate-300 transition-colors hover:bg-slate-800/50"
                         >
                             "Batal"
                         </button>

@@ -140,18 +140,18 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
         <div style="max-width: 900px; margin: 0 auto;">
             <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px;">
                 <div>
-                    <h1 style="font-size: 1.4rem; font-weight: 800; color: #e2e8f0; margin: 0;">
+                    <h1 style="font-size: 1.4rem; font-weight: 800; color: rgb(var(--slate-200)); margin: 0;">
                         "Notifikasi"
                     </h1>
-                    <p style="font-size: 0.82rem; color: #7b8ba1; margin: 4px 0 0;">
+                    <p style="font-size: 0.82rem; color: var(--text-dim); margin: 4px 0 0;">
                         "Notifikasi sistem (workflow, tiket bantuan, SLA)."
                     </p>
                 </div>
                 <div style="display: flex; align-items: center; gap: 12px;">
-                    <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: #94a3b8; cursor: pointer;">
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: rgb(var(--slate-400)); cursor: pointer;">
                         <input
                             type="checkbox"
-                            style="accent-color: #fbbf24;"
+                            style="accent-color: rgb(var(--warning-400));"
                             prop:checked=move || unread_only.get()
                             on:change=move |ev| set_unread_only.set(event_target_checked(&ev))
                         />
@@ -159,7 +159,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                     </label>
                     <button
                         type="button"
-                        style="padding: 7px 14px; font-size: 0.78rem; font-weight: 600; color: #e2e8f0; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; cursor: pointer;"
+                        style="padding: 7px 14px; font-size: 0.78rem; font-weight: 600; color: rgb(var(--slate-200)); background: rgb(var(--tinta) / 0.06); border: 1px solid rgb(var(--tinta) / 0.1); border-radius: 8px; cursor: pointer;"
                         on:click=on_mark_all
                     >
                         "Tandai semua dibaca"
@@ -168,13 +168,13 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
             </div>
 
             <Show when=move || error.get().is_some()>
-                <div style="margin-bottom: 12px; padding: 12px 14px; background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3); border-radius: 10px; color: #fca5a5; font-size: 0.8rem;">
+                <div style="margin-bottom: 12px; padding: 12px 14px; background: rgb(var(--danger-400) / 0.1); border: 1px solid rgb(var(--danger-400) / 0.3); border-radius: 10px; color: rgb(var(--danger-300)); font-size: 0.8rem;">
                     {move || error.get().unwrap_or_default()}
                 </div>
             </Show>
 
             <Show when=move || loading.get()>
-                <div style="font-size: 0.82rem; color: #7b8ba1; padding: 8px 0;">
+                <div style="font-size: 0.82rem; color: var(--text-dim); padding: 8px 0;">
                     "Memuat notifikasi..."
                 </div>
             </Show>
@@ -194,32 +194,32 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                         // filled background: on a dark surface a tinted card
                         // reads as "disabled", the opposite of the intent.
                         let card = format!(
-                            "padding: 14px 16px 14px 18px; background: rgba(255,255,255,0.04); \
+                            "padding: 14px 16px 14px 18px; background: rgb(var(--tinta) / 0.04); \
                              border: 1px solid {}; border-left: 3px solid {}; \
                              border-radius: 12px; display: flex; align-items: flex-start; \
                              justify-content: space-between; gap: 12px;",
                             if is_unread {
-                                "rgba(251,191,36,0.28)"
+                                "rgb(var(--warning-400) / 0.28)"
                             } else {
-                                "rgba(255,255,255,0.07)"
+                                "rgb(var(--tinta) / 0.07)"
                             },
-                            if is_unread { "#fbbf24" } else { "transparent" },
+                            if is_unread { "rgb(var(--warning-400))" } else { "transparent" },
                         );
                         let waktu = format_iso_local(&n.created_at);
                         view! {
                             <li style=card>
                                 <div style="flex: 1; min-width: 0;">
                                     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                                        <span style="font-size: 0.85rem; font-weight: 700; color: #e2e8f0;">
+                                        <span style="font-size: 0.85rem; font-weight: 700; color: rgb(var(--slate-200));">
                                             {n.title.clone()}
                                         </span>
                                         {category_chip(n.category.clone())}
                                         {priority_chip(n.priority.clone())}
                                     </div>
-                                    <p style="font-size: 0.82rem; color: #cbd5e1; margin: 6px 0 0; line-height: 1.5;">
+                                    <p style="font-size: 0.82rem; color: rgb(var(--slate-300)); margin: 6px 0 0; line-height: 1.5;">
                                         {n.message.clone()}
                                     </p>
-                                    <div style="font-size: 0.72rem; color: #7b8ba1; margin-top: 8px;">
+                                    <div style="font-size: 0.72rem; color: var(--text-dim); margin-top: 8px;">
                                         {waktu}
                                         {n
                                             .action_url
@@ -236,7 +236,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                                                                 dispatch_mark_one(id.clone(), set_items, set_error);
                                                             }
                                                         }
-                                                        style="color: #60a5fa; text-decoration: none; font-weight: 600;"
+                                                        style="color: rgb(var(--info-400)); text-decoration: none; font-weight: 600;"
                                                     >
                                                         "Buka"
                                                     </a>
@@ -247,7 +247,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                                 <Show when=move || is_unread>
                                     <button
                                         type="button"
-                                        style="flex-shrink: 0; padding: 5px 10px; font-size: 0.72rem; font-weight: 600; color: #fbbf24; background: rgba(251,191,36,0.12); border: 1px solid rgba(251,191,36,0.25); border-radius: 7px; cursor: pointer;"
+                                        style="flex-shrink: 0; padding: 5px 10px; font-size: 0.72rem; font-weight: 600; color: rgb(var(--warning-400)); background: rgb(var(--warning-400) / 0.12); border: 1px solid rgb(var(--warning-400) / 0.25); border-radius: 7px; cursor: pointer;"
                                         on:click={
                                             let id = id.clone();
                                             move |_| dispatch_mark_one(id.clone(), set_items, set_error)
@@ -263,7 +263,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
             </ul>
 
             <Show when=move || !loading.get() && items.get().is_empty()>
-                <p style="font-size: 0.85rem; color: #7b8ba1; text-align: center; padding: 48px 0;">
+                <p style="font-size: 0.85rem; color: var(--text-dim); text-align: center; padding: 48px 0;">
                     "Belum ada notifikasi."
                 </p>
             </Show>
@@ -271,7 +271,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
             <Show when=move || !items.get().is_empty()>
                 <div
                     data-testid="notifikasi-footer"
-                    style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: 0.78rem; color: #7b8ba1;"
+                    style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: 0.78rem; color: var(--text-dim);"
                 >
                     <span data-testid="notifikasi-jumlah">
                         {move || format!("Menampilkan {} notifikasi", items.get().len())}
@@ -281,7 +281,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                             type="button"
                             data-testid="notifikasi-muat-lebih"
                             disabled=move || loading_more.get()
-                            style="padding: 7px 14px; font-size: 0.78rem; font-weight: 600; color: #e2e8f0; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; cursor: pointer;"
+                            style="padding: 7px 14px; font-size: 0.78rem; font-weight: 600; color: rgb(var(--slate-200)); background: rgb(var(--tinta) / 0.06); border: 1px solid rgb(var(--tinta) / 0.12); border-radius: 8px; cursor: pointer;"
                             on:click=load_more
                         >
                             {move || if loading_more.get() { "Memuat…" } else { "Muat lebih banyak" }}
@@ -297,18 +297,18 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
 /// were built for a white page and washed out here.
 fn chip_style(color: &str) -> String {
     format!(
-        "font-size: 0.65rem; font-weight: 700; letter-spacing: 0.02em; padding: 2px 8px; border-radius: 6px; background: {c}1f; color: {c}; border: 1px solid {c}33; white-space: nowrap;",
+        "font-size: 0.65rem; font-weight: 700; letter-spacing: 0.02em; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, {c} 12%, transparent); color: {c}; border: 1px solid color-mix(in srgb, {c} 20%, transparent); white-space: nowrap;",
         c = color
     )
 }
 
 fn category_chip(category: String) -> impl IntoView {
     let (color, label) = match category.as_str() {
-        "warning" => ("#fbbf24", "Peringatan"),
-        "error" => ("#f87171", "Kesalahan"),
-        "success" => ("#34d399", "Sukses"),
-        "system" => ("#94a3b8", "Sistem"),
-        _ => ("#60a5fa", "Info"),
+        "warning" => ("rgb(var(--warning-400))", "Peringatan"),
+        "error" => ("rgb(var(--danger-400))", "Kesalahan"),
+        "success" => ("rgb(var(--success-400))", "Sukses"),
+        "system" => ("rgb(var(--slate-400))", "Sistem"),
+        _ => ("rgb(var(--info-400))", "Info"),
     };
     view! { <span style=chip_style(color)>{label}</span> }
 }
@@ -318,8 +318,8 @@ fn category_chip(category: String) -> impl IntoView {
 /// "HIGH" were the raw enum values showing through.
 fn priority_chip(priority: String) -> impl IntoView {
     let (color, label) = match priority.as_str() {
-        "urgent" => ("#fb7185", "SEGERA"),
-        "high" => ("#fb923c", "PENTING"),
+        "urgent" => ("rgb(var(--rose-400))", "SEGERA"),
+        "high" => ("rgb(var(--orange-400))", "PENTING"),
         _ => ("", ""),
     };
     let visible = !label.is_empty();

@@ -74,7 +74,7 @@ export default defineConfig({
       name: 'perlengkapan-smoke',
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
       dependencies: ['setup'],
-      testMatch: ['**/guards-smoke.spec.ts'],
+      testMatch: ['**/guards-smoke.spec.ts', '**/tema.spec.ts'],
     },
     // F5-C per-role RoleGate regression (#482 guard dedup, beyond the
     // single-route AuthGate smoke). Browser-driven: each test reuses a per-role

@@ -29,15 +29,15 @@ use phosphor_leptos::{
     ARROW_DOWN, ARROW_UP, CHECK_CIRCLE, PENCIL_SIMPLE, PLUS, TRASH, WARNING_CIRCLE,
 };
 
-const FIELD: &str = "focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] \
+const FIELD: &str = "focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] \
                      px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500";
 
 const TOMBOL_EMAS: &str = "inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 \
                            text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 \
                            disabled:opacity-50";
 
-const TOMBOL_NETRAL: &str = "rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm \
-                             text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-50";
+const TOMBOL_NETRAL: &str = "rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2.5 text-sm \
+                             text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-50";
 
 const TOMBOL_BAHAYA: &str = "inline-flex items-center gap-2 rounded-lg border border-danger-500/30 \
                              px-3 py-2 text-xs text-danger-300 transition hover:bg-danger-500/10 \
@@ -261,7 +261,7 @@ fn daftar_grup(
                         let kelas = if aktif {
                             "w-full rounded-xl border border-gold-500/40 bg-gold-500/[0.08] p-3 text-left transition"
                         } else {
-                            "w-full rounded-xl border border-white/[0.06] bg-white/[0.03] p-3 text-left transition hover:bg-white/[0.06]"
+                            "w-full rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-3 text-left transition hover:bg-tinta/[0.06]"
                         };
                         let teks = g.is_teks();
                         view! {
@@ -278,7 +278,7 @@ fn daftar_grup(
                                         <span class="text-sm font-semibold text-slate-100">
                                             {g.nama.clone()}
                                         </span>
-                                        <span class="rounded-full border border-white/10 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">
+                                        <span class="rounded-full border border-tinta/10 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">
                                             {if teks { "Teks" } else { "Pilihan" }}
                                         </span>
                                     </span>
@@ -419,7 +419,7 @@ fn form_tambah_grup(
                             on:input=move |ev| deskripsi.set(event_target_value(&ev))
                         ></textarea>
                     </FormField>
-                    <div class="flex gap-3 border-t border-white/[0.04] pt-4">
+                    <div class="flex gap-3 border-t border-tinta/[0.04] pt-4">
                         <button
                             type="submit"
                             data-testid="simpan-grup"
@@ -533,7 +533,7 @@ fn detail_grup(
                                     <input
                                         type="checkbox"
                                         data-testid="grup-aktif"
-                                        class="focus-ring h-4 w-4 rounded border-white/20 bg-white/[0.04]"
+                                        class="focus-ring h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04]"
                                         prop:checked=move || aktif.get()
                                         on:change=move |ev| aktif.set(event_target_checked(&ev))
                                     />
@@ -556,7 +556,7 @@ fn detail_grup(
                                 on:input=move |ev| deskripsi.set(event_target_value(&ev))
                             ></textarea>
                         </FormField>
-                        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.04] pt-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-tinta/[0.04] pt-4">
                             <button
                                 type="button"
                                 data-testid="hapus-grup"
@@ -770,7 +770,7 @@ fn daftar_ukuran(
                                     <li
                                         data-testid="ukuran-baris"
                                         data-ukuran=u.ukuran.clone()
-                                        class="flex items-start justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2"
+                                        class="flex items-start justify-between gap-2 rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] px-3 py-2"
                                     >
                                         <div class="min-w-0 flex-1">
                                             <span class="text-sm font-medium text-slate-100">{u.ukuran.clone()}</span>
@@ -836,7 +836,7 @@ fn daftar_ukuran(
                                                     type="button"
                                                     aria-label=format!("Ubah keterangan {nilai_label}")
                                                     data-testid=format!("ubah-keterangan-{nilai_label}")
-                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-white/[0.08] hover:text-slate-100 disabled:opacity-30"
+                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-tinta/[0.08] hover:text-slate-100 disabled:opacity-30"
                                                     prop:disabled=move || sibuk.get()
                                                     on:click={
                                                         let sunting = nilai_label.clone();
@@ -853,7 +853,7 @@ fn daftar_ukuran(
                                                     type="button"
                                                     aria-label=format!("Naikkan {nilai}")
                                                     data-testid=format!("naik-{nilai}")
-                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-white/[0.08] hover:text-slate-100 disabled:opacity-30"
+                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-tinta/[0.08] hover:text-slate-100 disabled:opacity-30"
                                                     prop:disabled=move || sibuk.get() || paling_atas
                                                     on:click={
                                                         let geser_naik = geser_naik.clone();
@@ -866,7 +866,7 @@ fn daftar_ukuran(
                                                     type="button"
                                                     aria-label=format!("Turunkan {nilai}")
                                                     data-testid=format!("turun-{nilai}")
-                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-white/[0.08] hover:text-slate-100 disabled:opacity-30"
+                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-tinta/[0.08] hover:text-slate-100 disabled:opacity-30"
                                                     prop:disabled=move || sibuk.get() || paling_bawah
                                                     on:click={
                                                         let geser_turun = geser_turun.clone();

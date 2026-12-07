@@ -23,6 +23,7 @@ use crate::api::notifikasi::{
 use crate::components::logo::LogoSimpel;
 use crate::components::profile_menu::ProfileMenu;
 use crate::components::sidebar::simpan_sidebar_tersembunyi;
+use crate::components::tema::PengalihTema;
 use crate::routes;
 
 #[component]
@@ -35,7 +36,7 @@ pub fn AppHeader(
         simpan_sidebar_tersembunyi(tersembunyi.get_untracked());
     };
     view! {
-        <header class="sticky top-0 z-50 border-b border-white/[0.06] bg-surface-panel">
+        <header class="sticky top-0 z-50 border-b border-tinta/[0.06] bg-surface-panel">
             <div class="flex h-14 items-center justify-between px-5">
                 <div class="flex items-center gap-3">
                     <button
@@ -66,6 +67,7 @@ pub fn AppHeader(
                     <LogoSimpel />
                 </div>
                 <div class="flex items-center gap-3">
+                    <PengalihTema />
                     <NotifikasiBadge />
                     <ProfileMenu />
                 </div>
@@ -127,7 +129,7 @@ fn NotifikasiBadge() -> impl IntoView {
             node_ref=trigger_ref
             type="button"
             on:click=move |_| is_open.update(|open| *open = !*open)
-            class="relative focus-ring rounded-md p-1.5 text-slate-300 hover:text-white"
+            class="relative focus-ring rounded-md p-1.5 text-slate-300 hover:text-slate-50"
             title="Notifikasi"
             aria-label=move || {
                 match count.get() {
@@ -159,7 +161,7 @@ fn NotifikasiBadge() -> impl IntoView {
             set_open=is_open.write_only()
             trigger_ref=trigger_ref
             offset=10.0
-            class="flex flex-col w-[360px] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-5rem)] rounded-[18px] border border-white/10 bg-surface-panel overflow-hidden shadow-panel"
+            class="flex flex-col w-[360px] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-5rem)] rounded-[18px] border border-tinta/10 bg-surface-panel overflow-hidden shadow-panel"
                 .to_string()
         >
             <NotifikasiPanel set_open=is_open.write_only() count=count set_count=set_count />
@@ -224,7 +226,7 @@ fn NotifikasiPanel(
     };
 
     view! {
-        <div class="flex shrink-0 items-center justify-between px-4 py-3 border-b border-white/[0.06]">
+        <div class="flex shrink-0 items-center justify-between px-4 py-3 border-b border-tinta/[0.06]">
             <h3 class="text-[0.95rem] font-bold text-slate-100">"Notifikasi"</h3>
             <Show when=move || { count.get() > 0_i64 }>
                 <button
@@ -291,7 +293,7 @@ fn NotifikasiPanel(
         <a
             href=routes::path::NOTIFIKASI
             on:click=move |_| set_open.set(false)
-            class="focus-ring block shrink-0 border-t border-white/[0.06] py-3 text-center text-[0.8rem] font-semibold text-sky-400 hover:underline"
+            class="focus-ring block shrink-0 border-t border-tinta/[0.06] py-3 text-center text-[0.8rem] font-semibold text-sky-400 hover:underline"
         >
             "Lihat semua notifikasi"
         </a>
@@ -312,7 +314,7 @@ fn NotifikasiRow(
     let id = n.id.clone();
     let is_unread = !n.read;
     let row_class = format!(
-        "block w-full text-left px-4 py-3 border-b border-white/[0.06] border-l-[3px] hover:bg-white/[0.04] focus-visible:bg-white/[0.06] focus-visible:outline-none {}",
+        "block w-full text-left px-4 py-3 border-b border-tinta/[0.06] border-l-[3px] hover:bg-tinta/[0.04] focus-visible:bg-tinta/[0.06] focus-visible:outline-none {}",
         if is_unread {
             "border-l-amber-400"
         } else {
@@ -425,12 +427,12 @@ pub fn IntegrasiHealthBanner() -> impl IntoView {
 #[component]
 pub fn AppFooter() -> impl IntoView {
     view! {
-        <footer class="border-t border-white/[0.04] bg-navy-950/90 px-5 py-2.5 lg:ml-[250px]">
+        <footer class="border-t border-tinta/[0.06] bg-surface-panel px-5 py-2.5 lg:ml-[250px]">
             <div class="flex items-center justify-between">
                 <span class="text-[0.7rem] text-slate-500">
                     "SIMPEL v" {APP_VERSION} " · Kejaksaan Agung RI"
                 </span>
-                <span class="text-[0.65rem] text-slate-600">
+                <span class="text-[0.65rem] text-slate-500">
                     {format!("© {} Biro Perlengkapan", crate::tahun::tahun_berjalan())}
                 </span>
             </div>

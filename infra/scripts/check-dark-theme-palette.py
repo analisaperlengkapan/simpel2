@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
-"""`antarmuka/perlengkapan` renders on navy. Light-palette classes are bugs there.
+"""`antarmuka/perlengkapan` has two themes (dark by default, light on request). Classes that do
+not follow the theme are bugs there.
+
+Two kinds are flagged:
+
+  * the solid light shades (`bg-white`, `text-gray-700`, ...) — they ignore the theme, so on
+    the dark default they are the bug described below;
+  * translucent WHITE (`bg-white/5`, `border-white/10`, ...) — white at low alpha is the
+    hairline/overlay of a DARK surface; on the light theme it is invisible. The theme token
+    `tinta` is white in the dark theme and navy in the light one: write `bg-tinta/5`.
 
 The app's surface is `--surface-base: #0f172a`. A screen written against
 Tailwind's light defaults — `bg-white`, `text-gray-700`, `border-gray-200` —
@@ -56,6 +65,13 @@ LIGHT = re.compile(
     r")(?![\w/\[-])"
 )
 
+# Translucent white in any utility, with any variant prefix (`hover:`, `group-hover:`, `md:` ...).
+WHITE_ALPHA = re.compile(
+    r"(?<![\w-])((?:[a-z0-9-]+:)*"
+    r"(?:bg|border(?:-[trblxy])?|divide|ring|from|via|to|text|placeholder|shadow|outline|fill|stroke|decoration)"
+    r"-white/)"
+)
+
 STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 
 
@@ -110,6 +126,9 @@ def main() -> int:
             for m in LIGHT.finditer(line):
                 print(f"{path.relative_to(repo)}:{i}  {m.group(1)}")
                 total += 1
+            for m in WHITE_ALPHA.finditer(line):
+                print(f"{path.relative_to(repo)}:{i}  {m.group(1)}…  (use the `tinta` token)")
+                total += 1
 
     if not scanned:
         print(
@@ -121,10 +140,10 @@ def main() -> int:
 
     if total:
         print(
-            f"\n{total} light-palette class(es) in a frontend that renders on navy.\n"
-            f"Use the app's tokens: bg-surface-panel, border-white/[0.06],\n"
-            f"text-slate-100/200/400/500. Alpha tints (`bg-white/10`) are fine —\n"
-            f"only the solid light shades are flagged.\n"
+            f"\n{total} class(es) that do not follow the theme in a frontend with two themes.\n"
+            f"Use the app's tokens: bg-surface-panel, border-tinta/[0.06],\n"
+            f"text-slate-100/200/400/500. Translucent white (`bg-white/10`) is invisible\n"
+            f"on the light theme: write `bg-tinta/10`. Solid light shades are flagged too.\n"
             f"If a screen genuinely must be light (a print preview), add it to\n"
             f"ALLOWED in this script WITH its reason.",
             file=sys.stderr,

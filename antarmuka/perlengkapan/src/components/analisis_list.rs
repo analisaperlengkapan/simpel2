@@ -28,7 +28,7 @@ pub fn AnalisisList() -> impl IntoView {
     let data_resource = client.local_resource(query_analisis_page, move || page.get());
 
     view! {
-        <div class="p-6 bg-surface-panel rounded-xl shadow-sm border border-white/[0.06]">
+        <div class="p-6 bg-surface-panel rounded-xl shadow-sm border border-tinta/[0.06]">
             <div class="flex items-center justify-between mb-6">
                 <h2 class="text-xl font-bold text-slate-100">"Analisis Kebutuhan"</h2>
                 <a
@@ -65,7 +65,7 @@ pub fn AnalisisList() -> impl IntoView {
                                     <div class="overflow-x-auto">
                                         <table class="w-full text-left border-collapse">
                                             <thead>
-                                                <tr class="bg-white/[0.03] text-slate-400 text-sm uppercase tracking-wider">
+                                                <tr class="bg-tinta/[0.03] text-slate-400 text-sm uppercase tracking-wider">
                                                     <th class="p-3 font-semibold border-b">"Judul"</th>
                                                     <th class="p-3 font-semibold border-b">"Kategori"</th>
                                                     <th class="p-3 font-semibold border-b">"Prioritas"</th>
@@ -80,7 +80,7 @@ pub fn AnalisisList() -> impl IntoView {
                                                     key=|item| item.id.clone()
                                                     children=move |item: AnalisisKebutuhan| {
                                                         view! {
-                                                            <tr class="hover:bg-white/[0.04] border-b last:border-0 transition-colors">
+                                                            <tr class="hover:bg-tinta/[0.04] border-b last:border-0 transition-colors">
                                                                 <td class="p-3 font-medium">{item.judul}</td>
                                                                 <td class="p-3">
                                                                     <span class="px-2 py-1 rounded-full text-xs bg-purple-50 text-purple-600">
@@ -110,7 +110,7 @@ pub fn AnalisisList() -> impl IntoView {
                                                                         .unwrap_or("-".to_string())}
                                                                 </td>
                                                                 <td class="p-3">
-                                                                    <span class="px-2 py-1 rounded-full text-xs bg-white/[0.05] text-slate-200 capitalize">
+                                                                    <span class="px-2 py-1 rounded-full text-xs bg-tinta/[0.05] text-slate-200 capitalize">
                                                                         {item.status}
                                                                     </span>
                                                                 </td>

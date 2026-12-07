@@ -205,7 +205,7 @@ pub fn DarkPagination(
     on_next: Callback<()>,
 ) -> impl IntoView {
     view! {
-        <div class="flex items-center justify-between border-t border-white/[0.04] px-5 py-3">
+        <div class="flex items-center justify-between border-t border-tinta/[0.04] px-5 py-3">
             <p class="text-xs text-slate-400">
                 "Menampilkan " <span class="font-medium text-slate-200">{items_shown}</span>
                 " dari " <span class="font-medium text-slate-200">{total_items}</span> " data"
@@ -213,7 +213,7 @@ pub fn DarkPagination(
             <div class="flex items-center gap-2">
                 <button
                     type="button"
-                    class="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     prop:disabled=move || current_page.get() <= 1
                     on:click=move |_| on_prev.run(())
                 >
@@ -227,7 +227,7 @@ pub fn DarkPagination(
                 </span>
                 <button
                     type="button"
-                    class="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     prop:disabled=move || { current_page.get() >= total_pages }
                     on:click=move |_| on_next.run(())
                 >

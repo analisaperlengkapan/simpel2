@@ -178,7 +178,7 @@ pub fn PenghapusanForm() -> impl IntoView {
 
     view! {
         <Title text="Usulan Penghapusan BMN — SIMPEL" />
-        <div class="max-w-2xl mx-auto p-6 bg-surface-panel rounded-xl shadow-sm border border-white/[0.06]">
+        <div class="max-w-2xl mx-auto p-6 bg-surface-panel rounded-xl shadow-sm border border-tinta/[0.06]">
             <h2 class="text-xl font-bold text-slate-100 mb-6">"Usulan SK Penghapusan BMN"</h2>
 
             <form on:submit=on_submit class="space-y-4">
@@ -190,7 +190,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                 <AsetPicker on_pick=on_pick_aset />
 
                 // -- Item BMN tambahan (Fase 2.8, multi-item) --
-                <div class="mt-4 rounded-lg border border-white/[0.06] bg-white/[0.03] p-4">
+                <div class="mt-4 rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] p-4">
                     <div class="flex items-center justify-between mb-2">
                         <h4 class="text-sm font-semibold text-slate-200">
                             "Item BMN Tambahan (opsional)"
@@ -260,7 +260,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                                     let label = "Cari BMN tambahan".to_string();
                                     let testid_nilai = format!("nilai-tambahan-{}", baris.kunci);
                                     view! {
-                                        <div class="relative rounded-lg border border-white/10 bg-slate-900/40 p-3">
+                                        <div class="relative rounded-lg border border-tinta/10 bg-slate-900/40 p-3">
                                             <button
                                                 type="button"
                                                 aria-label="Hapus item tambahan"
@@ -318,7 +318,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                         </label>
                         <select
                             id="metode"
-                            class="w-full px-4 py-2 rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                            class="w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
                             prop:value=move || form.get().metode.clone()
                             on:change=move |ev| form.update(|f| f.metode = event_target_value(&ev))
                             required
@@ -338,7 +338,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                     </label>
                     <textarea
                         id="alasan"
-                        class="w-full px-4 py-2 rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                        class="w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
                         rows="3"
                         placeholder="Kondisi rusak berat, hilang, dsb."
                         prop:value=move || form.get().alasan.clone()
@@ -357,7 +357,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                     <input
                         id="nilai_perolehan"
                         type="number"
-                        class="w-full cursor-not-allowed rounded-lg border border-white/[0.06] bg-white/[0.03] px-4 py-2 text-slate-400"
+                        class="w-full cursor-not-allowed rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] px-4 py-2 text-slate-400"
                         placeholder="Terisi setelah BMN dipilih"
                         prop:value=move || form.get().nilai_perolehan.clone()
                         readonly=true
@@ -380,7 +380,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                     <input
                         id="lampiran"
                         type="text"
-                        class="w-full px-4 py-2 rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                        class="w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
                         placeholder="URL dokumen persyaratan penghapusan"
                         prop:value=move || form.get().lampiran_persyaratan.clone()
                         on:input=move |ev| {
@@ -399,7 +399,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                     </label>
                     <textarea
                         id="catatan"
-                        class="w-full px-4 py-2 rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-white/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                        class="w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
                         rows="2"
                         placeholder="Catatan tambahan (opsional)"
                         prop:value=move || form.get().catatan_operator.clone()
@@ -412,7 +412,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                 <div class="pt-4 flex justify-end gap-3">
                     <a
                         href=routes::path::PENGELOLAAN_PENGHAPUSAN
-                        class="px-4 py-2 text-slate-200 bg-white/[0.05] rounded-lg hover:bg-white/[0.09] transition-colors"
+                        class="px-4 py-2 text-slate-200 bg-tinta/[0.05] rounded-lg hover:bg-tinta/[0.09] transition-colors"
                     >
                         "Batal"
                     </a>

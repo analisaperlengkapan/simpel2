@@ -131,7 +131,7 @@ fn SourceGrid(
                         view! {
                             <button
                                 type="button"
-                                class="focus-ring group flex flex-col items-start gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5 text-left transition hover:border-gold-500/40 hover:bg-white/[0.04]"
+                                class="focus-ring group flex flex-col items-start gap-3 rounded-2xl border border-tinta/[0.06] bg-tinta/[0.02] p-5 text-left transition hover:border-gold-500/40 hover:bg-tinta/[0.04]"
                                 on:click=move |_| set_selected.set(Some(source_for_click.clone()))
                             >
                                 <div class="flex w-full items-start justify-between gap-3">
@@ -143,7 +143,7 @@ fn SourceGrid(
                                     </span>
                                 </div>
                                 <div>
-                                    <h3 class="text-base font-semibold text-white transition group-hover:text-gold-300">
+                                    <h3 class="text-base font-semibold text-slate-50 transition group-hover:text-gold-300">
                                         {source.label.clone()}
                                     </h3>
                                     <p class="mt-1 text-sm leading-relaxed text-slate-400">
@@ -269,7 +269,7 @@ fn SourceDetail(source: MasterSource, #[prop(into)] on_back: Callback<()>) -> im
                 view! {
                     <button
                         type="button"
-                        class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
                         on:click=move |_| on_back.run(())
                     >
                         <span class="mr-1.5">
@@ -297,11 +297,11 @@ fn SourceDetail(source: MasterSource, #[prop(into)] on_back: Callback<()>) -> im
                     placeholder="Cari kode atau nama..."
                     prop:value=move || search.get()
                     on:input=move |e| set_search.set(event_target_value(&e))
-                    class="focus-ring flex-1 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                    class="focus-ring flex-1 rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
                 />
                 <button
                     type="submit"
-                    class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
                 >
                     <AppIcon icon=MAGNIFYING_GLASS />
                 </button>
@@ -427,23 +427,23 @@ fn RecordTable(
     set_deleting: WriteSignal<Option<MasterRecord>>,
 ) -> impl IntoView {
     view! {
-        <div class="overflow-x-auto rounded-xl border border-white/[0.06]">
+        <div class="overflow-x-auto rounded-xl border border-tinta/[0.06]">
             <table class="min-w-full border-collapse">
                 <thead>
-                    <tr class="bg-white/[0.02]">
-                        <th class="border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                    <tr class="bg-tinta/[0.02]">
+                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                             "Kode"
                         </th>
-                        <th class="border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                             "Nama"
                         </th>
-                        <th class="border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                             "Deskripsi"
                         </th>
-                        <th class="border-b border-white/[0.06] px-3 py-2 text-center text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-center text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                             "Aktif"
                         </th>
-                        <th class="border-b border-white/[0.06] px-3 py-2 text-right text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-right text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                             "Aksi"
                         </th>
                     </tr>
@@ -459,9 +459,9 @@ fn RecordTable(
                                 let desc = rec.description.clone().unwrap_or_default();
                                 let active = rec.active;
                                 view! {
-                                    <tr class="border-b border-white/[0.04] text-xs">
+                                    <tr class="border-b border-tinta/[0.04] text-xs">
                                         <td class="px-3 py-2 font-mono text-slate-300">{code}</td>
-                                        <td class="px-3 py-2 font-semibold text-white">
+                                        <td class="px-3 py-2 font-semibold text-slate-50">
                                             {rec.name.clone()}
                                         </td>
                                         <td class="px-3 py-2 text-slate-400">{desc}</td>
@@ -477,7 +477,7 @@ fn RecordTable(
                                                     .into_any()
                                             } else {
                                                 view! {
-                                                    <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/[0.06] bg-white/[0.02] text-slate-500">
+                                                    <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-tinta/[0.06] bg-tinta/[0.02] text-slate-500">
                                                         <span class="text-[0.65rem]">
                                                             <AppIcon icon=MINUS />
                                                         </span>
@@ -549,13 +549,13 @@ fn PaginationRow(
     view! {
         <div class="mt-3 flex items-center justify-between text-xs text-slate-400">
             <div>
-                "Halaman " <strong class="text-white">{move || page.get()}</strong> " dari "
-                <strong class="text-white">{move || total_pages.get()}</strong>
+                "Halaman " <strong class="text-slate-50">{move || page.get()}</strong> " dari "
+                <strong class="text-slate-50">{move || total_pages.get()}</strong>
             </div>
             <div class="flex gap-2">
                 <button
                     type="button"
-                    class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     prop:disabled=move || page.get() <= 1
                     on:click=prev_handler
                 >
@@ -566,7 +566,7 @@ fn PaginationRow(
                 </button>
                 <button
                     type="button"
-                    class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     prop:disabled=move || { page.get() >= total_pages.get() }
                     on:click=next_handler
                 >
@@ -655,14 +655,14 @@ fn RecordEditorModal(
             }
         >
             <form
-                class="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-surface-panel shadow-panel"
+                class="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-tinta/[0.08] bg-surface-panel shadow-panel"
                 on:submit=on_submit
             >
-                <header class="flex items-start justify-between gap-4 border-b border-white/[0.06] p-6">
-                    <h2 class="text-lg font-bold text-white">{title}</h2>
+                <header class="flex items-start justify-between gap-4 border-b border-tinta/[0.06] p-6">
+                    <h2 class="text-lg font-bold text-slate-50">{title}</h2>
                     <button
                         type="button"
-                        class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] p-2 text-slate-300 transition hover:bg-white/[0.08]"
+                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] p-2 text-slate-300 transition hover:bg-tinta/[0.08]"
                         on:click=move |_| on_close.run(())
                     >
                         <AppIcon icon=X />
@@ -685,7 +685,7 @@ fn RecordEditorModal(
                             })
                     }} <div class="flex flex-col gap-4">
                         <div>
-                            <label class="mb-2 block text-sm font-semibold text-white">
+                            <label class="mb-2 block text-sm font-semibold text-slate-50">
                                 "Kode"
                             </label>
                             <input
@@ -693,11 +693,11 @@ fn RecordEditorModal(
                                 prop:value=move || code.get()
                                 prop:disabled=move || saving.get()
                                 on:input=move |e| set_code.set(event_target_value(&e))
-                                class="focus-ring w-full rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                                class="focus-ring w-full rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
                             />
                         </div>
                         <div>
-                            <label class="mb-2 block text-sm font-semibold text-white">
+                            <label class="mb-2 block text-sm font-semibold text-slate-50">
                                 "Nama " <span class="text-danger-400">"*"</span>
                             </label>
                             <input
@@ -706,11 +706,11 @@ fn RecordEditorModal(
                                 prop:value=move || name.get()
                                 prop:disabled=move || saving.get()
                                 on:input=move |e| set_name.set(event_target_value(&e))
-                                class="focus-ring w-full rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                                class="focus-ring w-full rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
                             />
                         </div>
                         <div>
-                            <label class="mb-2 block text-sm font-semibold text-white">
+                            <label class="mb-2 block text-sm font-semibold text-slate-50">
                                 "Deskripsi"
                             </label>
                             <textarea
@@ -718,10 +718,10 @@ fn RecordEditorModal(
                                 prop:value=move || description.get()
                                 prop:disabled=move || saving.get()
                                 on:input=move |e| set_description.set(event_target_value(&e))
-                                class="focus-ring w-full rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-slate-500"
+                                class="focus-ring w-full rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
                             ></textarea>
                         </div>
-                        <label class="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+                        <label class="flex items-center gap-3 rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] p-3">
                             <input
                                 type="checkbox"
                                 prop:checked=move || active.get()
@@ -730,7 +730,7 @@ fn RecordEditorModal(
                                 class="h-4 w-4 cursor-pointer accent-gold-400"
                             />
                             <div>
-                                <div class="text-sm font-semibold text-white">"Aktif"</div>
+                                <div class="text-sm font-semibold text-slate-50">"Aktif"</div>
                                 <div class="text-xs text-slate-400">
                                     "Nonaktifkan untuk menyembunyikan record dari dropdown tanpa menghapusnya."
                                 </div>
@@ -739,10 +739,10 @@ fn RecordEditorModal(
                     </div>
                 </div>
 
-                <footer class="flex justify-end gap-2 border-t border-white/[0.06] p-4">
+                <footer class="flex justify-end gap-2 border-t border-tinta/[0.06] p-4">
                     <button
                         type="button"
-                        class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
                         prop:disabled=move || saving.get()
                         on:click=move |_| on_close.run(())
                     >
@@ -777,23 +777,23 @@ fn ConfirmDeleteModal(
                 }
             }
         >
-            <div class="w-full max-w-md rounded-2xl border border-white/[0.08] bg-surface-panel p-6 shadow-panel">
+            <div class="w-full max-w-md rounded-2xl border border-tinta/[0.08] bg-surface-panel p-6 shadow-panel">
                 <div class="mb-5 flex flex-col items-center text-center">
                     <div class="mb-4 flex h-14 w-14 items-center justify-center rounded-full border-2 border-danger-500/30 bg-danger-500/10 text-danger-400">
                         <span class="text-xl">
                             <AppIcon icon=WARNING />
                         </span>
                     </div>
-                    <h2 class="text-lg font-bold text-white">"Hapus Record?"</h2>
+                    <h2 class="text-lg font-bold text-slate-50">"Hapus Record?"</h2>
                     <p class="mt-2 text-sm text-slate-400">
-                        "Anda yakin ingin menghapus " <strong class="text-white">{name}</strong>
+                        "Anda yakin ingin menghapus " <strong class="text-slate-50">{name}</strong>
                         "? Tindakan ini tidak dapat dibatalkan."
                     </p>
                 </div>
                 <div class="flex gap-2">
                     <button
                         type="button"
-                        class="focus-ring flex-1 rounded-lg border border-white/[0.08] bg-white/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                        class="focus-ring flex-1 rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
                         on:click=move |_| on_close.run(())
                     >
                         "Batal"

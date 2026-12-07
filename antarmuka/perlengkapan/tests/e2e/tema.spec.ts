@@ -1,0 +1,142 @@
+/**
+ * Tema terang/gelap — tombol di header, tema yang diingat, dan bahwa tema terang benar-benar terbaca.
+ *
+ * Keadaan awal gelap (aplikasi lahir gelap; sistem operasi yang terang tidak boleh mengubahnya).
+ * SELURUH tampilan berganti bersama: header, menu kiri, area konten, footer, halaman masuk, dan
+ * logonya (satu berkas per tema).
+ *
+ * Real-auth stack required. Memakai storageState dari project `setup`.
+ */
+import { test, expect, type Page } from '@playwright/test';
+import { teksTakTerbaca } from './helpers/kontras';
+
+const BASE = '/perlengkapan/simpel/';
+const KUNCI = 'simpelv2_theme';
+
+/** Kecerahan 0..255 dari string `rgb(r, g, b)`; transparan dihitung gelap. */
+const kecerahan = (css: string): number => {
+  const p = (css.match(/[\d.]+/g) || []).map(Number);
+  if (p.length < 3 || (p.length > 3 && p[3] === 0)) return 0;
+  return 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+};
+
+const tema = (page: Page) => page.locator('html').getAttribute('data-theme');
+const latarBody = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+/** Alamat gambar yang TERLIHAT dengan test id ini (tema memilih salah satu dari dua gambar). */
+const logoTerlihat = (page: Page, testid: string) =>
+  page.evaluate((id) => {
+    const img = [...document.querySelectorAll<HTMLImageElement>(`[data-testid="${id}"]`)].find((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none';
+    });
+    return img?.getAttribute('src') ?? '';
+  }, testid);
+const latar = (page: Page, selektor: string) =>
+  page.locator(selektor).first().evaluate((e) => getComputedStyle(e).backgroundColor);
+
+async function buka(page: Page, path: string, tersimpan?: 'light' | 'dark') {
+  if (tersimpan) {
+    await page.addInitScript(([k, v]) => {
+      try {
+        localStorage.setItem(k, v);
+      } catch {
+        /* penyimpanan diblokir: halaman harus tetap tampil */
+      }
+    }, [KUNCI, tersimpan]);
+  }
+  await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('tema-ganti')).toBeVisible({ timeout: 30_000 });
+}
+
+test.describe('Perlengkapan — tema terang/gelap', () => {
+  test('awalnya gelap, walau sistem operasinya terang', async ({ browser, baseURL }) => {
+    const ctx = await browser.newContext({ colorScheme: 'light', storageState: 'results/.auth/perlengkapan.json', baseURL });
+    const page = await ctx.newPage();
+    await buka(page, 'dashboard');
+    expect(await tema(page)).toBe('dark');
+    expect(kecerahan(await latarBody(page))).toBeLessThan(60);
+    await ctx.close();
+  });
+
+  test('tombol mengganti tema; header, menu kiri, dan footer ikut berganti; pilihan diingat', async ({ page }) => {
+    await buka(page, 'dashboard', 'dark');
+    const tombol = page.getByTestId('tema-ganti');
+    await expect(tombol).toHaveAccessibleName(/terang/i);
+
+    await tombol.click();
+    await expect.poll(() => tema(page)).toBe('light');
+    await expect(tombol).toHaveAccessibleName(/gelap/i);
+    expect(kecerahan(await latarBody(page))).toBeGreaterThan(200);
+    expect(kecerahan(await latar(page, 'header'))).toBeGreaterThan(200);
+    expect(kecerahan(await latar(page, '#sidebar-utama'))).toBeGreaterThan(200);
+    expect(kecerahan(await latar(page, 'footer'))).toBeGreaterThan(200);
+    expect(await logoTerlihat(page, 'logo-header')).toMatch(/simpel-logo-kecil-terang\.png$/);
+    expect(await page.evaluate((k) => localStorage.getItem(k), KUNCI)).toBe('light');
+
+    // Tema terpasang sebelum cat pertama: dibaca segera setelah dokumen di-parse, sebelum WASM jalan.
+    await page.reload({ waitUntil: 'commit' });
+    await page.waitForFunction(() => document.readyState !== 'loading');
+    expect(await tema(page)).toBe('light');
+    await expect(page.getByTestId('tema-ganti')).toBeVisible({ timeout: 30_000 });
+    expect(kecerahan(await latarBody(page))).toBeGreaterThan(200);
+
+    await page.getByTestId('tema-ganti').click();
+    await expect.poll(() => tema(page)).toBe('dark');
+    expect(await page.evaluate((k) => localStorage.getItem(k), KUNCI)).toBe('dark');
+    expect(kecerahan(await latarBody(page))).toBeLessThan(60);
+    expect(kecerahan(await latar(page, 'header'))).toBeLessThan(60);
+    expect(kecerahan(await latar(page, '#sidebar-utama'))).toBeLessThan(60);
+    expect(kecerahan(await latar(page, 'footer'))).toBeLessThan(60);
+    expect(await logoTerlihat(page, 'logo-header')).toMatch(/simpel-logo-kecil\.png$/);
+  });
+
+  test('penyimpanan yang diblokir tidak merusak halaman', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        get() {
+          throw new Error('SecurityError');
+        },
+      });
+    });
+    await page.goto(BASE + 'dashboard', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  });
+
+  for (const [nama, path] of [
+    ['dashboard', 'dashboard'],
+    ['daftar kebutuhan', 'kebutuhan-bmn/daftar'],
+    ['daftar bank aset', 'bank-aset/daftar'],
+    ['pengajuan pakaian dinas', 'pakaian-dinas/pengajuan'],
+    ['laporan kebutuhan', 'kebutuhan-bmn/laporan'],
+    ['bantuan: panduan', 'bantuan/panduan'],
+  ] as const) {
+    for (const mode of ['light', 'dark'] as const) {
+      test(`teks terbaca di ${nama} (tema ${mode})`, async ({ page }) => {
+        await buka(page, path, mode);
+        await page.waitForLoadState('networkidle');
+        await page.waitForTimeout(800);
+        expect(await tema(page)).toBe(mode);
+        const temuan = await teksTakTerbaca(page, 3);
+        expect(temuan, `teks dengan kontras < 3:1 di tema ${mode}:\n${JSON.stringify(temuan.slice(0, 8), null, 1)}`).toEqual([]);
+      });
+    }
+  }
+});
+
+test.describe('Perlengkapan — halaman masuk mengikuti tema', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  for (const mode of ['light', 'dark'] as const) {
+    test(`halaman masuk (tema ${mode})`, async ({ page }) => {
+      await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [KUNCI, mode]);
+      await page.goto(BASE + 'login', { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', mode);
+      const judul = page.locator('h1').first();
+      await expect(judul).toBeVisible({ timeout: 30_000 });
+      const terang = kecerahan(await judul.evaluate((e) => getComputedStyle(e).color));
+      // Judul gelap di atas kartu putih (tema terang), terang di atas kartu navy (tema gelap).
+      if (mode === 'light') expect(terang).toBeLessThan(100);
+      else expect(terang).toBeGreaterThan(150);
+      expect(await logoTerlihat(page, 'logo-login')).toMatch(mode === 'light' ? /simpel-logo-terang\.png$/ : /simpel-logo\.png$/);
+    });
+  }
+});

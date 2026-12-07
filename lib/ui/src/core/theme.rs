@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use web_sys::window;
 
+use super::constants::STORAGE_KEY_THEME;
+
 // ============================================================================
 // THEME VARIANT
 // ============================================================================
@@ -42,27 +44,24 @@ impl std::str::FromStr for ThemeMode {
 // THEME MANAGEMENT
 // ============================================================================
 
+/// Tema yang sudah dipilih pengguna, bila ada. Tidak jatuh ke preferensi sistem: aplikasi yang punya
+/// tema awal sendiri (Perlengkapan: gelap) memakai ini dengan `unwrap_or` miliknya.
+pub fn stored_theme() -> Option<ThemeMode> {
+    use std::str::FromStr;
+    let storage = window()?.local_storage().ok().flatten()?;
+    let value = storage.get_item(STORAGE_KEY_THEME).ok().flatten()?;
+    ThemeMode::from_str(&value).ok()
+}
+
 /// Get current theme from localStorage or system preference
 pub fn get_theme() -> ThemeMode {
-    let window = match window() {
-        Some(w) => w,
-        None => return ThemeMode::Light,
-    };
-
-    // Try localStorage first
-    if let Ok(Some(storage)) = window.local_storage()
-        && let Ok(Some(theme_str)) = storage.get_item("simpelv2_theme")
-    {
-        use std::str::FromStr;
-        return ThemeMode::from_str(&theme_str).unwrap_or(ThemeMode::Light);
-    }
-
-    // Fall back to system preference
-    if prefers_dark_mode() {
-        ThemeMode::Dark
-    } else {
-        ThemeMode::Light
-    }
+    stored_theme().unwrap_or_else(|| {
+        if prefers_dark_mode() {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        }
+    })
 }
 
 /// Set theme and persist to localStorage
@@ -74,7 +73,7 @@ pub fn set_theme(mode: ThemeMode) {
 
     // Save to localStorage
     if let Ok(Some(storage)) = window.local_storage() {
-        let _ = storage.set_item("simpelv2_theme", mode.as_str());
+        let _ = storage.set_item(STORAGE_KEY_THEME, mode.as_str());
     }
 
     // Apply to document

@@ -1,9 +1,10 @@
-//! Logo SIMPEL v2 untuk latar gelap.
+//! Logo SIMPEL v2, satu berkas per tema.
 //!
-//! Logo aslinya bertulisan abu-abu gelap dan bertitik biru tua: langsung di atas latar navy aplikasi
-//! ini nyaris tak terbaca. Berkas yang dipasang di sini adalah versi TERBALIK untuk latar gelap (tulisan
-//! hampir putih, "v2" biru muda, titik biru tua dicerahkan; latar tetap transparan), jadi logo duduk
-//! langsung di header tanpa kotak.
+//! Logo aslinya bertulisan abu-abu gelap dan bertitik biru tua: di atas latar gelap nyaris tak
+//! terbaca, jadi tema gelap memakai versi TERBALIK (tulisan hampir putih, "v2" biru muda, titik biru
+//! tua dicerahkan; latar transparan) dan tema terang memakai berkas aslinya. Keduanya duduk langsung
+//! di header tanpa kotak. Dipilih dengan varian `dark:` (kelas `dark` pada `<html>`), jadi logo dan
+//! header berganti bersama.
 
 use crate::{assets, routes};
 use leptos::prelude::*;
@@ -18,10 +19,16 @@ pub fn LogoSimpel() -> impl IntoView {
             attr:class="focus-ring inline-flex items-center rounded-md no-underline"
         >
             <img
+                src=assets::LOGO_TERANG
+                alt="SIMPEL v2, ke dashboard"
+                data-testid="logo-header"
+                class="block h-9 w-auto dark:hidden"
+            />
+            <img
                 src=assets::LOGO
                 alt="SIMPEL v2, ke dashboard"
                 data-testid="logo-header"
-                class="block h-9 w-auto"
+                class="hidden h-9 w-auto dark:block"
             />
         </A>
     }

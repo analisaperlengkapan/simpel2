@@ -141,7 +141,7 @@ pub fn PenghapusanBmnDetailPage() -> impl IntoView {
                 view! {
                     <A
                         href=path::PENGELOLAAN_PENGHAPUSAN
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]"
+                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
                     >
                         <span class="text-[0.7rem]">
                             <AppIcon icon=ARROW_LEFT />
@@ -284,13 +284,13 @@ fn DetailBody(
                         </div>
                     }
                 })}
-            <div class="mt-4 rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+            <div class="mt-4 rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                 <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                     "Alasan Penghapusan"
                 </p>
                 <p class="mt-1 text-sm text-slate-200">{alasan}</p>
             </div>
-            <div class="mt-3 rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+            <div class="mt-3 rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                 <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                     "Catatan Operator"
                 </p>
@@ -306,7 +306,7 @@ fn DetailBody(
             <div class="overflow-x-auto">
                 <table data-testid="tabel-bmn-usulan" class="w-full text-sm">
                     <thead>
-                        <tr class="border-b border-white/[0.06] text-left text-xs uppercase tracking-wide text-slate-500">
+                        <tr class="border-b border-tinta/[0.06] text-left text-xs uppercase tracking-wide text-slate-500">
                             <th class="px-3 py-2">"No"</th>
                             <th class="px-3 py-2">"BMN"</th>
                             <th class="px-3 py-2">"Kode Barang / NUP"</th>
@@ -318,7 +318,7 @@ fn DetailBody(
                             .into_iter()
                             .map(|it| {
                                 view! {
-                                    <tr class="border-b border-white/[0.04] text-slate-200">
+                                    <tr class="border-b border-tinta/[0.04] text-slate-200">
                                         <td class="px-3 py-2 tabular-nums">{it.urutan}</td>
                                         <td class="px-3 py-2">{it.nama_barang.clone()}</td>
                                         <td class="px-3 py-2 tabular-nums">
@@ -435,7 +435,7 @@ fn WorkflowActions(
                             let el = ev.target().unwrap().unchecked_into::<HtmlTextAreaElement>();
                             set_catatan.set(el.value());
                         }
-                        class="focus-ring mt-1 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+                        class="focus-ring mt-1 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
                     />
                 </div>
             </Show>
@@ -573,7 +573,7 @@ fn ValidatorPanel(p: PenghapusanBmnWorkflow) -> impl IntoView {
             icon="fas fa-user-shield"
         >
             <div class="grid gap-4 md:grid-cols-2">
-                <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                     <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                         "Validator Wilayah"
                     </p>
@@ -585,7 +585,7 @@ fn ValidatorPanel(p: PenghapusanBmnWorkflow) -> impl IntoView {
                         {wilayah_tgl}
                     </p>
                 </div>
-                <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                     <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                         "Validator Pusat"
                     </p>
@@ -629,7 +629,7 @@ fn SkPanel(
                         type="button"
                         on:click=on_generate
                         disabled=move || !can_generate_sk || submitting.get()
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-white/[0.08] disabled:opacity-40"
+                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     >
                         <span class="text-[0.6rem]">
                             <AppIcon icon=MAGIC_WAND />
@@ -671,7 +671,7 @@ fn SkPanel(
             }}
 
             <div class="grid gap-4 md:grid-cols-2">
-                <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                     <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Konsep SK"</p>
                     {match konsep_url {
                         Some(url) => {
@@ -704,7 +704,7 @@ fn SkPanel(
                         }
                     }}
                 </div>
-                <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
                     <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                         "SK Tertandatangan"
                     </p>
@@ -747,7 +747,7 @@ fn SkPanel(
 #[component]
 fn InfoField(#[prop(into)] label: String, #[prop(into)] value: String) -> impl IntoView {
     view! {
-        <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+        <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
             <dt class="text-[0.65rem] uppercase tracking-wide text-slate-500">{label}</dt>
             <dd class="mt-1 text-sm text-slate-100">{value}</dd>
         </div>
@@ -772,10 +772,10 @@ fn UploadSignedSKModal(
     };
     view! {
         <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-            <div class="w-[95vw] max-w-md rounded-2xl border border-white/[0.06] bg-surface-panel p-5 shadow-2xl">
+            <div class="w-[95vw] max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 shadow-2xl">
                 <header class="flex items-start justify-between gap-3">
                     <div>
-                        <h2 class="text-base font-semibold text-white">
+                        <h2 class="text-base font-semibold text-slate-50">
                             "Unggah SK Tertandatangan"
                         </h2>
                         <p class="mt-1 text-xs text-slate-400">
@@ -785,7 +785,7 @@ fn UploadSignedSKModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-white/[0.08]"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
                     >
                         <AppIcon icon=X />
                     </button>
@@ -797,7 +797,7 @@ fn UploadSignedSKModal(
                     <input
                         type="url"
                         placeholder="https://storage.example.com/sk/..."
-                        class="focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
                         on:input=on_url
                         prop:value=move || url.get()
                     />
@@ -806,7 +806,7 @@ fn UploadSignedSKModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08]"
+                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
                     >
                         "Batal"
                     </button>

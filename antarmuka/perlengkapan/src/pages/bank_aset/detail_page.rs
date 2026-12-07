@@ -86,7 +86,7 @@ pub fn BankAsetDetailPage() -> impl IntoView {
                 view! {
                     <A
                         href=path::BANK_ASET_DAFTAR
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]"
+                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
                     >
                         <span class="text-[0.7rem]">
                             <AppIcon icon=ARROW_LEFT />
@@ -194,7 +194,7 @@ fn DetailBody(
             description="Hubungan aset dengan modul lain dalam SIMPel."
             icon="fas fa-clock-rotate-left"
         >
-            <div class="flex flex-wrap gap-2 border-b border-white/[0.08] pb-3">
+            <div class="flex flex-wrap gap-2 border-b border-tinta/[0.08] pb-3">
                 <TabButton
                     current=tab
                     value=Tab::Ringkasan
@@ -228,7 +228,7 @@ fn DetailBody(
                 {move || match tab.get() {
                     Tab::Ringkasan => {
                         view! {
-                            <p class="rounded-lg border border-white/[0.05] bg-white/[0.02] px-4 py-3 text-sm leading-relaxed text-slate-300">
+                            <p class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] px-4 py-3 text-sm leading-relaxed text-slate-300">
                                 "Pilih tab di atas untuk melihat riwayat pemakaian, usulan penghapusan, atau pengajuan kebutuhan yang terkait dengan aset ini."
                             </p>
                         }
@@ -274,7 +274,7 @@ fn TabButton(
                     format!("{base} bg-gold-gradient text-navy-950 shadow-sm")
                 } else {
                     format!(
-                        "{base} border border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/[0.08]",
+                        "{base} border border-tinta/10 bg-tinta/[0.04] text-slate-200 hover:bg-tinta/[0.08]",
                     )
                 }
             }
@@ -288,7 +288,7 @@ fn TabButton(
 #[component]
 fn InfoField(#[prop(into)] label: String, #[prop(into)] value: String) -> impl IntoView {
     view! {
-        <div class="rounded-lg border border-white/[0.05] bg-white/[0.02] p-3">
+        <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
             <dt class="text-[0.65rem] uppercase tracking-wide text-slate-500">{label}</dt>
             <dd class="mt-1 text-sm text-slate-100">{value}</dd>
         </div>
@@ -307,7 +307,7 @@ fn render_riwayat(entries: &[RiwayatEntry], empty_msg: &str) -> impl IntoView {
         let deskripsi = e.deskripsi.clone().unwrap_or_else(|| "-".to_string());
         let tanggal = e.tanggal.clone().unwrap_or_else(|| "-".to_string());
         view! {
-            <li class="flex flex-col gap-1 rounded-lg border border-white/[0.05] bg-white/[0.03] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <li class="flex flex-col gap-1 rounded-lg border border-tinta/[0.05] bg-tinta/[0.03] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <p class="text-sm font-semibold text-slate-100">{ref_no}</p>
                     <p class="mt-0.5 text-xs text-slate-400">{deskripsi}</p>

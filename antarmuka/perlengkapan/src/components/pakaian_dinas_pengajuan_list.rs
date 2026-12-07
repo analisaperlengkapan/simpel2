@@ -177,7 +177,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
         });
     };
 
-    let input_class = "focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500";
+    let input_class = "focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500";
 
     view! {
         <PageLayout
@@ -295,7 +295,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                                         form_spesifikasi_ids.get().contains(&sid_check)
                                                     };
                                                     view! {
-                                                        <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-sm text-slate-200">
+                                                        <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.03] px-3 py-1.5 text-sm text-slate-200">
                                                             <input
                                                                 type="checkbox"
                                                                 class="h-4 w-4"
@@ -407,7 +407,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                             </FormField>
                         </div>
 
-                        <div class="mt-5 flex gap-3 border-t border-white/[0.04] pt-4">
+                        <div class="mt-5 flex gap-3 border-t border-tinta/[0.04] pt-4">
                             <button
                                 type="submit"
                                 class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
@@ -417,7 +417,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                             </button>
                             <button
                                 type="button"
-                                class="rounded-lg border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                                 on:click=move |_| set_show_form.set(false)
                             >
                                 "Batal"
@@ -599,7 +599,7 @@ fn render_pengajuan_cards(
                         .map(|iso| format!("Data pegawai per {}", format_iso_wib(&iso)));
                     let has_snapshot = snapshot_line.is_some();
                     view! {
-                        <div class="rounded-2xl border border-white/[0.06] bg-surface-panel p-5 transition hover:border-white/10">
+                        <div class="rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10">
                             <div class="flex items-start justify-between mb-3">
                                 <div>
                                     <h3 class="text-sm font-semibold text-slate-100">
@@ -647,11 +647,11 @@ fn render_pengajuan_cards(
                             </Show>
 
                             <Show when=move || editing.get()>
-                                <div class="mt-3 grid gap-2 rounded-lg border border-white/10 bg-white/[0.03] p-3 text-xs">
+                                <div class="mt-3 grid gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.03] p-3 text-xs">
                                     <input
                                         data-testid="ubah-nama"
                                         aria-label="Nama kegiatan"
-                                        class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-slate-100"
+                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2.5 py-1.5 text-slate-100"
                                         prop:value=move || e_nama.get()
                                         on:input=move |ev| e_nama.set(event_target_value(&ev))
                                     />
@@ -673,7 +673,7 @@ fn render_pengajuan_cards(
                                         data-testid="ubah-keterangan"
                                         aria-label="Keterangan"
                                         placeholder="Keterangan"
-                                        class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-slate-100"
+                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2.5 py-1.5 text-slate-100"
                                         prop:value=move || e_ket.get()
                                         on:input=move |ev| e_ket.set(event_target_value(&ev))
                                     />
@@ -689,7 +689,7 @@ fn render_pengajuan_cards(
                                         </button>
                                         <button
                                             type="button"
-                                            class="rounded-lg border border-white/10 px-3 py-1.5 text-slate-300"
+                                            class="rounded-lg border border-tinta/10 px-3 py-1.5 text-slate-300"
                                             on:click=move |_| editing.set(false)
                                         >
                                             "Batal"
@@ -698,7 +698,7 @@ fn render_pengajuan_cards(
                                 </div>
                             </Show>
 
-                            <div class="mt-4 flex gap-2 border-t border-white/[0.04] pt-3">
+                            <div class="mt-4 flex gap-2 border-t border-tinta/[0.04] pt-3">
                                 <a
                                     href=crate::routes::url::pakaian_satker_list(&item_id)
                                     class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-info-500/30 bg-info-500/10 px-3 py-1.5 text-xs font-medium text-info-300 transition hover:bg-info-500/20"
@@ -713,7 +713,7 @@ fn render_pengajuan_cards(
                                         data-testid="ubah-kegiatan"
                                         aria-label="Ubah kegiatan"
                                         title="Ubah nama, tanggal, keterangan"
-                                        class="inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-white/[0.08]"
+                                        class="inline-flex items-center justify-center rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
                                         on:click=move |_| editing.update(|v| *v = !*v)
                                     >
                                         <span class="text-2xs">
@@ -738,20 +738,20 @@ fn render_pengajuan_cards(
         </div>
 
         // Pagination
-        <div class="mt-4 flex items-center justify-between border-t border-white/[0.04] pt-4">
+        <div class="mt-4 flex items-center justify-between border-t border-tinta/[0.04] pt-4">
             <p class="text-xs text-slate-400">
                 "Total: " <span class="font-medium text-slate-200">{total}</span> " pengajuan"
             </p>
             <div class="flex gap-2">
                 <button
-                    class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     prop:disabled=move || page.get() <= 1
                     on:click=move |_| set_page.update(|p| *p -= 1)
                 >
                     "Sebelumnya"
                 </button>
                 <button
-                    class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
                     prop:disabled=move || { page.get() >= total_pages }
                     on:click=move |_| set_page.update(|p| *p += 1)
                 >

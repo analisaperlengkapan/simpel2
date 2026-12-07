@@ -80,7 +80,7 @@ pub fn AdminSyncStatusPage() -> impl IntoView {
                     <button
                         type="button"
                         data-testid="sync-reload"
-                        class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/[0.08] disabled:opacity-50"
+                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-50"
                         disabled=move || loading.get()
                         on:click=move |_| set_reload_tick.update(|t| *t += 1)
                     >
@@ -186,7 +186,7 @@ const KEADAAN: &[(&str, &str, &str, &str)] = &[
     (
         "BELUM_PERNAH",
         "Belum pernah berjalan",
-        "border-white/[0.08] bg-white/[0.04] text-slate-300",
+        "border-tinta/[0.08] bg-tinta/[0.04] text-slate-300",
         "Belum ada run yang tercatat untuk sumber ini (mis. sumber dinonaktifkan, atau token API belum diisi).",
     ),
 ];
@@ -198,7 +198,7 @@ fn keadaan_badge(code: &str) -> (&'static str, &'static str) {
         .map(|(_, label, class, _)| (*label, *class))
         .unwrap_or((
             "Tidak dikenal",
-            "border-white/[0.08] bg-white/[0.04] text-slate-300",
+            "border-tinta/[0.08] bg-tinta/[0.04] text-slate-300",
         ))
 }
 
@@ -223,15 +223,15 @@ fn sumber_label(sumber: &str, bagian: &str) -> (String, String) {
 /// Longer reasons are clamped to three lines with a "Selengkapnya" toggle.
 const LONG_REASON_CHARS: usize = 160;
 
-const TH: &str = "border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400";
+const TH: &str = "border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400";
 
 #[component]
 fn SyncTable(rows: ReadSignal<Vec<SyncStatusEntry>>) -> impl IntoView {
     view! {
-        <div class="overflow-x-auto rounded-xl border border-white/[0.06]">
+        <div class="overflow-x-auto rounded-xl border border-tinta/[0.06]">
             <table class="min-w-full border-collapse">
                 <thead>
-                    <tr class="bg-white/[0.02]">
+                    <tr class="bg-tinta/[0.02]">
                         <th class=TH>"Sumber"</th>
                         <th class=TH>"Keadaan"</th>
                         <th class=TH>"Terakhir berhasil"</th>
@@ -283,14 +283,14 @@ fn SyncTable(rows: ReadSignal<Vec<SyncStatusEntry>>) -> impl IntoView {
                                 );
                                 view! {
                                     <tr
-                                        class="border-b border-white/[0.04] align-top text-xs"
+                                        class="border-b border-tinta/[0.04] align-top text-xs"
                                         data-testid="sync-row"
                                         data-sumber=r.sumber.clone()
                                         data-bagian=r.bagian.clone()
                                         data-keadaan=r.keadaan.clone()
                                     >
                                         <td class="px-3 py-2">
-                                            <div class="font-semibold text-white">{source}</div>
+                                            <div class="font-semibold text-slate-50">{source}</div>
                                             <div class="text-[0.7rem] text-slate-400">{part}</div>
                                         </td>
                                         <td class="px-3 py-2">

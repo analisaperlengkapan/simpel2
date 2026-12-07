@@ -112,17 +112,17 @@ fn WorkflowDetailDrawer(
                 }
             }
         >
-            <div class="my-auto flex w-full max-w-5xl flex-col gap-5 rounded-2xl border border-white/[0.08] bg-surface-panel p-6 shadow-panel">
+            <div class="my-auto flex w-full max-w-5xl flex-col gap-5 rounded-2xl border border-tinta/[0.08] bg-surface-panel p-6 shadow-panel">
                 <header class="flex items-start justify-between gap-3">
                     <div>
                         <div class="text-xs font-semibold uppercase tracking-wider text-gold-300">
                             "Detail Workflow"
                         </div>
-                        <h2 class="mt-1 text-xl font-bold text-white">{workflow_name.clone()}</h2>
+                        <h2 class="mt-1 text-xl font-bold text-slate-50">{workflow_name.clone()}</h2>
                     </div>
                     <button
                         type="button"
-                        class="focus-ring rounded-lg border border-white/[0.08] bg-white/[0.04] p-2 text-slate-300 transition hover:bg-white/[0.08]"
+                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] p-2 text-slate-300 transition hover:bg-tinta/[0.08]"
                         on:click=move |_| on_close.run(())
                     >
                         <AppIcon icon=X />
@@ -162,7 +162,7 @@ fn WorkflowDetailDrawer(
                                             let is_terminal = step.is_terminal;
                                             let escalation_on = step.escalation_enabled;
                                             view! {
-                                                <tr class="border-b border-white/[0.04]">
+                                                <tr class="border-b border-tinta/[0.04]">
                                                     <td class="px-3 py-3">
                                                         <div class="flex items-center gap-2">
                                                             <span class=if is_terminal {
@@ -175,7 +175,7 @@ fn WorkflowDetailDrawer(
                                                                     size=10
                                                                 />
                                                             </span>
-                                                            <span class="text-sm font-semibold text-white">
+                                                            <span class="text-sm font-semibold text-slate-50">
                                                                 {step.state_name.clone()}
                                                             </span>
                                                         </div>
@@ -184,7 +184,7 @@ fn WorkflowDetailDrawer(
                                                         <span class=if has_role {
                                                             "inline-flex items-center gap-1.5 rounded-lg border border-info-500/30 bg-info-500/10 px-2.5 py-1 text-[0.7rem] font-semibold text-info-300"
                                                         } else {
-                                                            "inline-flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-500"
+                                                            "inline-flex items-center gap-1.5 rounded-lg border border-tinta/[0.06] bg-tinta/[0.02] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-500"
                                                         }>
                                                             <span class="text-[0.6rem]">
                                                                 <AppIcon icon=USER_LIST />
@@ -196,7 +196,7 @@ fn WorkflowDetailDrawer(
                                                         <span class=if has_sla {
                                                             "inline-flex items-center gap-1.5 rounded-lg border border-warning-500/30 bg-warning-500/10 px-2.5 py-1 text-[0.7rem] font-semibold text-warning-400"
                                                         } else {
-                                                            "inline-flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-500"
+                                                            "inline-flex items-center gap-1.5 rounded-lg border border-tinta/[0.06] bg-tinta/[0.02] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-500"
                                                         }>
                                                             <span class="text-[0.6rem]">
                                                                 <AppIcon icon=CLOCK />
@@ -219,7 +219,7 @@ fn WorkflowDetailDrawer(
                                                                 .into_any()
                                                         } else {
                                                             view! {
-                                                                <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/[0.06] bg-white/[0.02] text-slate-500">
+                                                                <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-tinta/[0.06] bg-tinta/[0.02] text-slate-500">
                                                                     <span class="text-[0.65rem]">
                                                                         <AppIcon icon=MINUS />
                                                                     </span>
@@ -240,26 +240,26 @@ fn WorkflowDetailDrawer(
                                                 icon="fas fa-stream"
                                                 dense=true
                                             >
-                                                <div class="overflow-x-auto rounded-xl border border-white/[0.06]">
+                                                <div class="overflow-x-auto rounded-xl border border-tinta/[0.06]">
                                                     <table class="min-w-full border-collapse">
                                                         <thead>
-                                                            <tr class="bg-white/[0.02]">
-                                                                <th class="border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                                                            <tr class="bg-tinta/[0.02]">
+                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                                                                     "State"
                                                                 </th>
-                                                                <th class="border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                                                                     "Role"
                                                                 </th>
-                                                                <th class="border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                                                                     "SLA"
                                                                 </th>
-                                                                <th class="border-b border-white/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                                                                     "Next States"
                                                                 </th>
-                                                                <th class="border-b border-white/[0.06] px-3 py-2 text-center text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-center text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                                                                     "Eskalasi"
                                                                 </th>
-                                                                <th class="border-b border-white/[0.06] px-3 py-2 text-right text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-right text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
                                                                     "Aksi"
                                                                 </th>
                                                             </tr>

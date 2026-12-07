@@ -96,7 +96,7 @@ pub fn BatchOperationsToolbar(
     view! {
         <Show when=move || selected_count.get() != 0>
             <div class="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-popover">
-                <div class="bg-surface-panel rounded-lg shadow-2xl border border-white/[0.06] p-4 flex items-center gap-4">
+                <div class="bg-surface-panel rounded-lg shadow-2xl border border-tinta/[0.06] p-4 flex items-center gap-4">
                     // Selection count
                     <div class="flex items-center gap-2 px-3 py-2 bg-info-500/10 rounded-lg">
                         <span class="text-info-400">
@@ -135,7 +135,7 @@ pub fn BatchOperationsToolbar(
 
                         // More actions button
                         <button
-                            class="px-4 py-2 rounded-lg border border-white/10 bg-white/[0.06] text-slate-100 hover:bg-white/[0.1] transition-colors inline-flex items-center"
+                            class="px-4 py-2 rounded-lg border border-tinta/10 bg-tinta/[0.06] text-slate-100 hover:bg-tinta/[0.1] transition-colors inline-flex items-center"
                             on:click=move |_| set_show_status_dialog.set(true)
                             disabled=move || is_processing.get()
                         >
@@ -192,7 +192,7 @@ fn BatchApproveDialog(
 ) -> impl IntoView {
     view! {
         <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-modal">
-            <div class="mx-4 w-full max-w-md rounded-2xl border border-white/[0.06] bg-surface-panel p-6 shadow-xl">
+            <div class="mx-4 w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-12 h-12 bg-success-500/15 rounded-full flex items-center justify-center">
                         <span class="text-success-400 text-xl">
@@ -221,7 +221,7 @@ fn BatchApproveDialog(
 
                 <div class="flex gap-3 justify-end">
                     <button
-                        class="px-4 py-2 border border-white/10 rounded-lg hover:bg-white/[0.04] transition-colors"
+                        class="px-4 py-2 border border-tinta/10 rounded-lg hover:bg-tinta/[0.04] transition-colors"
                         on:click=move |_| on_cancel.run(())
                         disabled=move || is_processing.get()
                     >
@@ -257,7 +257,7 @@ fn BatchRejectDialog(
 ) -> impl IntoView {
     view! {
         <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-modal">
-            <div class="mx-4 w-full max-w-md rounded-2xl border border-white/[0.06] bg-surface-panel p-6 shadow-xl">
+            <div class="mx-4 w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-12 h-12 bg-danger-500/15 rounded-full flex items-center justify-center">
                         <span class="text-danger-400 text-xl">
@@ -281,7 +281,7 @@ fn BatchRejectDialog(
                         "Alasan Penolakan" <span class="text-danger-400">"*"</span>
                     </label>
                     <textarea
-                        class="w-full px-3 py-2 rounded-lg border border-white/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors focus:border-danger-400/60 focus:ring-2 focus:ring-danger-400/40"
+                        class="w-full px-3 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors focus:border-danger-400/60 focus:ring-2 focus:ring-danger-400/40"
                         rows="4"
                         placeholder="Masukkan alasan penolakan (minimal 10 karakter)..."
                         on:input=move |ev| set_reject_reason.set(event_target_value(&ev))
@@ -302,7 +302,7 @@ fn BatchRejectDialog(
 
                 <div class="flex gap-3 justify-end">
                     <button
-                        class="px-4 py-2 border border-white/10 rounded-lg hover:bg-white/[0.04] transition-colors"
+                        class="px-4 py-2 border border-tinta/10 rounded-lg hover:bg-tinta/[0.04] transition-colors"
                         on:click=move |_| on_cancel.run(())
                         disabled=move || is_processing.get()
                     >
@@ -364,7 +364,7 @@ pub fn BatchResultSummary(
                                     </h4>
                                     <p class="text-sm text-slate-200 mb-2">
                                         "Batch ID: "
-                                        <code class="rounded bg-white/[0.06] px-2 py-1 text-xs text-slate-200">
+                                        <code class="rounded bg-tinta/[0.06] px-2 py-1 text-xs text-slate-200">
                                             {r.batch_id.to_string()}
                                         </code>
                                     </p>

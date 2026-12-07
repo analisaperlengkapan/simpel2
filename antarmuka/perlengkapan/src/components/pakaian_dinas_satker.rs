@@ -440,7 +440,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
             />
             <form
                 data-testid="filter-satker"
-                class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-white/[0.06] bg-surface-panel px-4 py-3 text-sm"
+                class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-tinta/[0.06] bg-surface-panel px-4 py-3 text-sm"
                 on:submit=move |ev| {
                     ev.prevent_default();
                     cari.set(cari_input.get().trim().to_string());
@@ -454,7 +454,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                         data-testid="cari-satker"
                         placeholder="Nama atau kode satker"
                         maxlength="100"
-                        class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
                         prop:value=move || cari_input.get()
                         on:input=move |ev| cari_input.set(event_target_value(&ev))
                     />
@@ -466,7 +466,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                     // dropdown showing the old choice beside a list that had stopped honouring it.
                     <select
                         data-testid="status-satker"
-                        class="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
                         prop:value=move || status_pilihan.get()
                         on:change=move |ev| {
                             status_pilihan.set(event_target_value(&ev));
@@ -508,7 +508,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                 <button
                     type="button"
                     data-testid="cari-satker-reset"
-                    class="rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-xs text-slate-300 transition hover:bg-white/[0.08]"
+                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
                     on:click=move |_| {
                         cari_input.set(String::new());
                         cari.set(String::new());
@@ -641,13 +641,13 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                     <div
                                         data-testid="bilah-massal"
                                         data-aksi=label
-                                        class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-surface-panel px-4 py-3 text-sm"
+                                        class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-tinta/[0.06] bg-surface-panel px-4 py-3 text-sm"
                                     >
                                         <label class="flex items-center gap-2 text-slate-200">
                                             <input
                                                 type="checkbox"
                                                 data-testid="pilih-semua"
-                                                class="h-4 w-4 rounded border-white/20 bg-white/[0.04]"
+                                                class="h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04]"
                                                 prop:checked=semua_terpilih
                                                 prop:disabled=move || busy.get()
                                                 on:change=ubah_semua
@@ -718,7 +718,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                             .collect_view();
                         if rows.is_empty() {
                             view! {
-                                <div class="rounded-2xl border border-white/[0.06] bg-surface-panel p-8 text-center text-sm text-slate-400">
+                                <div class="rounded-2xl border border-tinta/[0.06] bg-surface-panel p-8 text-center text-sm text-slate-400">
                                     {if ada_filter {
                                         "Tidak ada satker yang cocok dengan pencarian atau status ini."
                                     } else {
@@ -765,7 +765,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                                         if is_selected() {
                                                             "border-gold-500/40"
                                                         } else {
-                                                            "border-white/[0.06] hover:border-white/10"
+                                                            "border-tinta/[0.06] hover:border-tinta/10"
                                                         },
                                                     )
                                                 }>
@@ -791,7 +791,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                                                             type="checkbox"
                                                                             data-testid="pilih-satker"
                                                                             aria-label=format!("Pilih {}", s_pilih.satker_nama.clone().unwrap_or_default())
-                                                                            class="h-4 w-4 rounded border-white/20 bg-white/[0.04]"
+                                                                            class="h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04]"
                                                                             prop:checked=move || {
                                                                                 terpilih
                                                                                     .get()
@@ -834,7 +834,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                                         class=if is_operator {
                                                             "mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 transition hover:opacity-90"
                                                         } else {
-                                                            "mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-white/[0.08]"
+                                                            "mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
                                                         }
                                                     >
                                                         <AppIcon icon=PENCIL_SIMPLE size=14 />
@@ -1002,7 +1002,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                     {has_actions
                                         .then(|| {
                                             view! {
-                                                <div class="mt-4 border-t border-white/[0.04] pt-4">
+                                                <div class="mt-4 border-t border-tinta/[0.04] pt-4">
                                                     <WorkflowActions
                                                         actions=actions
                                                         busy=Signal::derive(move || busy.get())
@@ -1013,7 +1013,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                     {(!has_actions)
                                         .then(|| {
                                             view! {
-                                                <p class="mt-4 border-t border-white/[0.04] pt-4 text-xs text-slate-500">
+                                                <p class="mt-4 border-t border-tinta/[0.04] pt-4 text-xs text-slate-500">
                                                     "Tidak ada aksi tersedia untuk peran Anda pada status ini (mode pantau)."
                                                 </p>
                                             }

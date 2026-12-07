@@ -50,20 +50,20 @@ pub fn FaqPage() -> impl IntoView {
             icon="fas fa-circle-question"
             description="Pertanyaan yang sering diajukan tentang SIMPEL"
         >
-            <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
+            <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
                 {faqs
                     .into_iter()
                     .enumerate()
                     .map(|(i, (question, answer))| {
                         view! {
-                            <div class="border-b border-white/[0.04] last:border-b-0">
+                            <div class="border-b border-tinta/[0.04] last:border-b-0">
                                 <button
                                     type="button"
                                     on:click=move |_| {
                                         open_idx
                                             .update(|o| *o = if *o == Some(i) { None } else { Some(i) })
                                     }
-                                    class="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-white/[0.02]"
+                                    class="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-tinta/[0.02]"
                                 >
                                     <span class="text-sm font-semibold text-slate-100">
                                         {question}

@@ -175,7 +175,7 @@ pub fn DonutChart(
                     fill="none"
                     stroke="currentColor"
                     stroke-width="18"
-                    class="text-white/5"
+                    class="text-tinta/5"
                 />
                 {rings
                     .into_iter()
@@ -290,7 +290,7 @@ pub fn HBarChart(
                                 <span class="min-w-0 truncate text-slate-300">{s.label}</span>
                                 <span class="shrink-0 font-semibold text-white">{shown}</span>
                             </div>
-                            <div class="h-2 w-full overflow-hidden rounded-full bg-white/5">
+                            <div class="h-2 w-full overflow-hidden rounded-full bg-tinta/5">
                                 <div
                                     class="h-full rounded-full transition-all duration-500"
                                     style=format!("width:{pct:.1}%;background-color:{}", s.color)

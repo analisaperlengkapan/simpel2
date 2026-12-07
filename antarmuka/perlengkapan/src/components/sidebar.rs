@@ -78,7 +78,7 @@ pub fn simpan_sidebar_tersembunyi(tersembunyi: bool) {
 #[component]
 fn SectionHeader(label: &'static str) -> impl IntoView {
     view! {
-        <div style="padding: 16px 18px 6px; font-size: 0.6rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.1em;">
+        <div style="padding: 16px 18px 6px; font-size: 0.6rem; font-weight: 700; color: rgb(var(--slate-600)); text-transform: uppercase; letter-spacing: 0.1em;">
             {label}
         </div>
     }
@@ -177,24 +177,28 @@ fn NavLink(
     #[prop(into, default = Signal::stored(false))]
     active: Signal<bool>,
 ) -> impl IntoView {
-    let icon_color = if gold { "#d4a843" } else { "#64748b" };
+    let icon_color = if gold {
+        "rgb(var(--gold-400))"
+    } else {
+        "rgb(var(--slate-500))"
+    };
     view! {
         <A
             href=href
             attr:style=move || {
                 // Inline, not utility classes: the base style is inline too, and an inline
-                // declaration beats any class, so a `hover:`/`text-white` class could not
+                // declaration beats any class, so a `hover:`/`text-slate-50` class could not
                 // restyle it.
                 let (color, border, background) = if active.get() {
-                    ("#ffffff", "#d4a843", "rgba(255,255,255,0.06)")
+                    ("rgb(var(--slate-50))", "rgb(var(--gold-400))", "rgb(var(--tinta) / 0.06)")
                 } else {
-                    ("#94a3b8", "transparent", "transparent")
+                    ("rgb(var(--slate-400))", "transparent", "transparent")
                 };
                 format!(
                     "display: flex; align-items: center; gap: 10px; padding: 8px 18px; text-decoration: none; font-size: 0.8rem; color: {color}; background: {background}; transition: all 0.15s; border-left: 2px solid {border};",
                 )
             }
-            attr:class="hover:bg-white/[0.04] hover:text-white"
+            attr:class="hover:bg-tinta/[0.04] hover:text-slate-50"
             attr:data-active=move || active.get().to_string()
         >
             <span style=format!(
@@ -245,8 +249,8 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
         <div>
             <button
                 on:click=move |_| is_open.update(|o| *o = !*o)
-                style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 18px; border: none; background: none; color: #94a3b8; font-size: 0.8rem; cursor: pointer; transition: all 0.15s; text-align: left;"
-                class="hover:bg-white/[0.04] hover:text-white"
+                style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 18px; border: none; background: none; color: rgb(var(--slate-400)); font-size: 0.8rem; cursor: pointer; transition: all 0.15s; text-align: left;"
+                class="hover:bg-tinta/[0.04] hover:text-slate-50"
             >
                 <span style=format!(
                     "color: {}; width: 18px; display: inline-flex; justify-content: center;",
@@ -257,7 +261,7 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
                 <span style="flex: 1;">{group.label}</span>
                 <span style=move || {
                     format!(
-                        "color: #475569; transition: transform 0.2s; transform: rotate({}deg); display: inline-flex;",
+                        "color: rgb(var(--slate-600)); transition: transform 0.2s; transform: rotate({}deg); display: inline-flex;",
                         if is_open.get() { 90 } else { 0 },
                     )
                 }>
@@ -265,7 +269,7 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
                 </span>
             </button>
             <div style=move || gaya_isi_grup(is_open.get())>
-                <div style="padding-left: 14px; border-left: 1px solid rgba(255,255,255,0.05); margin-left: 27px;">
+                <div style="padding-left: 14px; border-left: 1px solid rgb(var(--tinta) / 0.05); margin-left: 27px;">
                     {group
                         .items
                         .iter()
@@ -308,12 +312,12 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> imp
                     if tersembunyi.get() { "lg:!hidden" } else { "" },
                 )
             }
-            style="position: fixed; inset-y: 0; left: 0; z-index: 40; width: 250px; background: linear-gradient(180deg, #0c1425 0%, #0f172a 40%, #0c1425 100%); border-right: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; overflow: hidden;"
+            style="position: fixed; inset-y: 0; left: 0; z-index: 40; width: 250px; background: linear-gradient(180deg, var(--surface-panel) 0%, var(--surface-base) 40%, var(--surface-panel) 100%); border-right: 1px solid rgb(var(--tinta) / 0.06); display: flex; flex-direction: column; overflow: hidden;"
         >
             // ── Penyangga ────────────────────────────────────────
             <div
                 aria-hidden="true"
-                style="height: 64px; flex-shrink: 0; border-bottom: 1px solid rgba(255,255,255,0.05);"
+                style="height: 64px; flex-shrink: 0; border-bottom: 1px solid rgb(var(--tinta) / 0.05);"
             ></div>
 
             // ── Navigation ───────────────────────────────────────
@@ -338,10 +342,10 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> imp
                     .map(|(idx, section)| {
                         view! {
                             <div style=if idx == 0 {
-                                "border-bottom: 1px solid rgba(255,255,255,0.04); margin: 4px 18px;"
+                                "border-bottom: 1px solid rgb(var(--tinta) / 0.04); margin: 4px 18px;"
                                     .to_string()
                             } else {
-                                "border-bottom: 1px solid rgba(255,255,255,0.04); margin: 6px 18px;"
+                                "border-bottom: 1px solid rgb(var(--tinta) / 0.04); margin: 6px 18px;"
                                     .to_string()
                             }></div>
                             <SectionHeader label=section.title />
@@ -374,7 +378,7 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> imp
             </nav>
 
             // ── Footer ───────────────────────────────────────────
-            <div style="padding: 12px 18px; border-top: 1px solid rgba(255,255,255,0.05); font-size: 0.6rem; color: #475569;">
+            <div style="padding: 12px 18px; border-top: 1px solid rgb(var(--tinta) / 0.05); font-size: 0.6rem; color: rgb(var(--slate-600));">
                 "v" {crate::APP_VERSION}
             </div>
         </div>

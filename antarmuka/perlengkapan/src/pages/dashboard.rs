@@ -114,8 +114,8 @@ fn StatCard(
     };
 
     view! {
-        <article class="group relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900/60 p-5 backdrop-blur transition-all duration-300 hover:-translate-y-0.5 hover:border-white/20 hover:bg-slate-900/80">
-            <div class="absolute -right-8 -top-8 h-20 w-20 rounded-full bg-white/5 blur-2xl"></div>
+        <article class="group relative overflow-hidden rounded-2xl border border-tinta/10 bg-slate-900/60 p-5 backdrop-blur transition-all duration-300 hover:-translate-y-0.5 hover:border-tinta/20 hover:bg-slate-900/80">
+            <div class="absolute -right-8 -top-8 h-20 w-20 rounded-full bg-tinta/5 blur-2xl"></div>
             <div class="relative z-10">
                 <div class="mb-4 flex items-center justify-between">
                     <div class=format!(
@@ -131,13 +131,13 @@ fn StatCard(
                 <p class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
                     {label}
                 </p>
-                <p class="mt-2 text-3xl font-extrabold leading-none text-white">{value}</p>
+                <p class="mt-2 text-3xl font-extrabold leading-none text-slate-50">{value}</p>
                 {share
                     .map(|pct| {
                         let pct = pct.clamp(0.0, 100.0);
                         view! {
                             <div class="mt-3">
-                                <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/5">
+                                <div class="h-1.5 w-full overflow-hidden rounded-full bg-tinta/5">
                                     <div
                                         class=format!("h-full rounded-full {}", bar)
                                         style=format!("width:{pct:.1}%")
@@ -158,7 +158,7 @@ fn StatCard(
 #[component]
 fn StatCardSkeleton() -> impl IntoView {
     view! {
-        <div class="rounded-2xl border border-white/10 bg-slate-900/50 p-5 animate-pulse">
+        <div class="rounded-2xl border border-tinta/10 bg-slate-900/50 p-5 animate-pulse">
             <div class="mb-4 h-11 w-11 rounded-xl bg-slate-700/70"></div>
             <div class="mb-2 h-3 w-24 rounded bg-slate-700/70"></div>
             <div class="mb-2 h-8 w-16 rounded bg-slate-700/70"></div>
@@ -236,7 +236,7 @@ fn QuickNav(
     view! {
         <a
             href=href
-            class="group block rounded-xl border border-white/10 bg-slate-900/50 p-4 transition-all duration-300 hover:border-white/20 hover:bg-slate-900/80"
+            class="group block rounded-xl border border-tinta/10 bg-slate-900/50 p-4 transition-all duration-300 hover:border-tinta/20 hover:bg-slate-900/80"
         >
             <div class="flex items-start gap-3">
                 <div class=format!(
@@ -594,12 +594,12 @@ pub fn DashboardHome() -> impl IntoView {
     view! {
         <Title text="Dashboard — SIMPEL Perlengkapan" />
         <div class="mx-auto max-w-7xl space-y-8 px-1 sm:px-2">
-            <section class="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-navy-900 via-navy-800 to-slate-950 p-6 shadow-[0_18px_50px_rgba(0,0,0,0.45)] sm:p-8 lg:p-10">
+            <section class="relative overflow-hidden rounded-3xl border border-tinta/10 bg-[image:var(--hero-gradien)] p-6 shadow-panel sm:p-8 lg:p-10">
                 <div class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-gold-400/10 blur-3xl"></div>
                 <div class="pointer-events-none absolute -bottom-16 left-1/4 h-44 w-44 rounded-full bg-blue-400/10 blur-3xl"></div>
 
                 <div class="relative z-10">
-                    <div class="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-semibold text-gold-300">
+                    <div class="inline-flex items-center gap-2 rounded-full border border-tinta/15 bg-tinta/5 px-3 py-1 text-xs font-semibold text-gold-300">
                         <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
                         // "Portal" is a DIFFERENT application here
                         // (antarmuka/portal, the SSO landing app). Naming this
@@ -609,7 +609,7 @@ pub fn DashboardHome() -> impl IntoView {
                         "Perlengkapan · Kejaksaan RI"
                     </div>
 
-                    <h1 class="mt-4 text-2xl font-black leading-tight text-white sm:text-4xl">
+                    <h1 class="mt-4 text-2xl font-black leading-tight text-slate-50 sm:text-4xl">
                         "Ringkasan "
                         <span class="bg-gradient-to-r from-gold-300 to-amber-400 bg-clip-text text-transparent">
                             {scope_word}
@@ -621,13 +621,13 @@ pub fn DashboardHome() -> impl IntoView {
                     </p>
 
                     <div class="mt-6 flex flex-wrap gap-3">
-                        <div class="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-navy-950/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
+                        <div class="inline-flex items-center gap-2 rounded-xl border border-tinta/10 bg-hero-chip/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
                             <span class="text-emerald-300">
                                 <AppIcon icon=SHIELD />
                             </span>
-                            <span>"Role: " <strong class="text-white">{role_label}</strong></span>
+                            <span>"Role: " <strong class="text-slate-50">{role_label}</strong></span>
                         </div>
-                        <div class="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-navy-950/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
+                        <div class="inline-flex items-center gap-2 rounded-xl border border-tinta/10 bg-hero-chip/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
                             <span class="text-blue-300">
                                 <AppIcon icon=CALENDAR />
                             </span>
@@ -641,12 +641,12 @@ pub fn DashboardHome() -> impl IntoView {
                         // is a constant 1 for every operator — the majority of
                         // users — while the four headline slots are needed for
                         // figures that actually move.
-                        <div class="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-navy-950/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
+                        <div class="inline-flex items-center gap-2 rounded-xl border border-tinta/10 bg-hero-chip/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
                             <span class="text-violet-300">
                                 <AppIcon icon=BUILDINGS />
                             </span>
                             "Cakupan: "
-                            <strong class="text-white">
+                            <strong class="text-slate-50">
                                 {move || {
                                     // A satker-tier reader's coverage is their one satker. The
                                     // figure below counts SIMAN finance CODES, and one satker can
@@ -668,7 +668,7 @@ pub fn DashboardHome() -> impl IntoView {
                         // polls, it does not receive push updates, and a reader
                         // deciding on these numbers is entitled to know how old
                         // they are.
-                        <div class="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-navy-950/50 px-3 py-2 text-xs text-slate-400 sm:text-sm">
+                        <div class="inline-flex items-center gap-2 rounded-xl border border-tinta/10 bg-hero-chip/50 px-3 py-2 text-xs text-slate-400 sm:text-sm">
                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
                             "Diperbarui "
                             <strong class="text-slate-200">
@@ -679,7 +679,7 @@ pub fn DashboardHome() -> impl IntoView {
                             </strong>
                             <button
                                 type="button"
-                                class="ml-1 rounded-md border border-white/10 px-2 py-0.5 text-[11px] font-semibold text-slate-300 transition-colors hover:border-white/25 hover:text-white"
+                                class="ml-1 rounded-md border border-tinta/10 px-2 py-0.5 text-[11px] font-semibold text-slate-300 transition-colors hover:border-tinta/25 hover:text-slate-50"
                                 on:click=move |_| tick.update(|t| *t = t.wrapping_add(1))
                                 aria-label="Muat ulang data dasbor"
                             >
@@ -934,7 +934,7 @@ pub fn DashboardHome() -> impl IntoView {
                                         <a
                                             data-testid="progres-pakaian-kegiatan"
                                             href=tautan
-                                            class="block rounded-2xl border border-white/[0.06] bg-surface-panel p-5 transition hover:border-white/10"
+                                            class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10"
                                         >
                                             <h3 class="truncate text-sm font-semibold text-slate-100">
                                                 {k.nama.clone()}
@@ -1070,7 +1070,7 @@ pub fn DashboardHome() -> impl IntoView {
                 </span>
                 <button
                     type="button"
-                    class="rounded-lg border border-white/10 bg-slate-900/60 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-white/20 hover:bg-slate-900/80"
+                    class="rounded-lg border border-tinta/10 bg-slate-900/60 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-tinta/20 hover:bg-slate-900/80"
                     on:click=move |_| {
                         download_dashboard_export(
                             "excel",
@@ -1084,7 +1084,7 @@ pub fn DashboardHome() -> impl IntoView {
                 </button>
                 <button
                     type="button"
-                    class="rounded-lg border border-white/10 bg-slate-900/60 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-white/20 hover:bg-slate-900/80"
+                    class="rounded-lg border border-tinta/10 bg-slate-900/60 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-tinta/20 hover:bg-slate-900/80"
                     on:click=move |_| {
                         download_dashboard_export(
                             "pdf",

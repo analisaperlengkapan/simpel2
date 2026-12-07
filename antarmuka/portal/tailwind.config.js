@@ -15,6 +15,10 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        // `tinta` adalah warna lapisan translusen di atas permukaan. lib/ui dipakai bersama
+        // Perlengkapan (yang punya tema terang/gelap dan membuatnya variabel) dan Portal; di sini ia
+        // putih tetap, jadi widget bersama tampil persis seperti sebelum token ini ada.
+        tinta: '#ffffff',
         navy: {
           50: '#f0f4f8',
           100: '#d9e2ec',

@@ -63,7 +63,7 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
                 view! {
                     <A
                         href=path::BANK_ASET_DAFTAR
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]"
+                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
                     >
                         <span class="text-[0.7rem]">
                             <AppIcon icon=LIST />
@@ -170,7 +170,7 @@ fn TabelWilayah(wilayah: Arc<Vec<Wilayah>>, tingkat: RwSignal<Tingkat>) -> impl 
     view! {
         <div class="overflow-x-auto">
             <table class="w-full">
-                <thead class="border-b border-white/[0.08]">
+                <thead class="border-b border-tinta/[0.08]">
                     <tr class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                         <th class="py-2 pr-3 text-left font-medium">"#"</th>
                         <th class="py-2 pr-3 text-left font-medium">"Wilayah"</th>
@@ -194,7 +194,7 @@ fn TabelWilayah(wilayah: Arc<Vec<Wilayah>>, tingkat: RwSignal<Tingkat>) -> impl 
                             let nama = w.nama.clone();
                             let r = w.ringkasan.clone();
                             view! {
-                                <tr class="border-b border-white/[0.04] last:border-0">
+                                <tr class="border-b border-tinta/[0.04] last:border-0">
                                     <td class="py-3 pr-3 text-xs font-semibold text-gold-300">
                                         {(i + 1).to_string()}
                                     </td>
@@ -322,7 +322,7 @@ fn TabelSatker(
                 <input
                     type="search"
                     data-testid="cari-sebaran"
-                    class="focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 md:max-w-md"
+                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 md:max-w-md"
                     placeholder="Cari nama satker, kode, atau provinsi"
                     aria-label="Cari satker"
                     prop:value=move || kata.get()
@@ -341,7 +341,7 @@ fn TabelSatker(
             </p>
             <div class="overflow-x-auto">
                 <table class="w-full">
-                    <thead class="border-b border-white/[0.08]">
+                    <thead class="border-b border-tinta/[0.08]">
                         <tr class="text-[0.65rem] uppercase tracking-wide text-slate-500">
                             <th class="py-2 pr-3 text-left font-medium">"#"</th>
                             <th class="py-2 pr-3 text-left font-medium">"Satker"</th>
@@ -389,7 +389,7 @@ fn baris(
     };
     let href = tautan_daftar(&s.nama_satker, s.kode_satker.as_deref());
     view! {
-        <tr class="border-b border-white/[0.04] last:border-0">
+        <tr class="border-b border-tinta/[0.04] last:border-0">
             <td class="py-3 pr-3 text-xs font-semibold text-gold-300">{peringkat.to_string()}</td>
             <td class="py-3 pr-3">
                 <A href=href attr:class="text-sm font-semibold text-slate-100 hover:text-gold-300">

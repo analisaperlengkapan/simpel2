@@ -43,13 +43,13 @@ pub fn ProfileMenu() -> impl IntoView {
         <button
             node_ref=trigger_ref
             on:click=move |_| is_open.update(|o| *o = !*o)
-            style="width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgba(212,168,67,0.5); background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s;"
+            style="width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgb(var(--gold-400) / 0.5); background: rgb(var(--tinta) / 0.06); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s;"
             class="hover:border-gold-400"
             title="Profil"
             aria-haspopup="menu"
             aria-expanded=move || is_open.get().to_string()
         >
-            <span style="color: #d4a843; display: inline-flex;">
+            <span style="color: rgb(var(--gold-400)); display: inline-flex;">
                 <AppIcon icon=USER size=14 />
             </span>
         </button>
@@ -61,11 +61,11 @@ pub fn ProfileMenu() -> impl IntoView {
             trigger_ref=trigger_ref
             offset=10.0
             role="menu"
-            class="w-[300px] rounded-[18px] border border-white/10 bg-surface-panel overflow-hidden shadow-panel"
+            class="w-[300px] rounded-[18px] border border-tinta/10 bg-surface-panel overflow-hidden shadow-panel"
                 .to_string()
         >
             // ── User info header ─────────────────────────────
-            <div style="padding: 20px; border-bottom: 1px solid rgba(255,255,255,0.06);">
+            <div style="padding: 20px; border-bottom: 1px solid rgb(var(--tinta) / 0.06);">
                 <div style="display: flex; align-items: center; gap: 14px;">
                     <div style="width: 48px; height: 48px; border-radius: 50%; background: linear-gradient(135deg, #d4a843, #facc15); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
                         <span style="color: #0f172a; display: inline-flex;">
@@ -73,10 +73,10 @@ pub fn ProfileMenu() -> impl IntoView {
                         </span>
                     </div>
                     <div>
-                        <div style="font-size: 0.9rem; font-weight: 700; color: #e2e8f0;">
+                        <div style="font-size: 0.9rem; font-weight: 700; color: rgb(var(--slate-200));">
                             {display_name}
                         </div>
-                        <div style="font-size: 0.72rem; color: #7b8ba1; margin-top: 2px;">
+                        <div style="font-size: 0.72rem; color: var(--text-dim); margin-top: 2px;">
                             {display_email}
                         </div>
                     </div>
@@ -87,8 +87,8 @@ pub fn ProfileMenu() -> impl IntoView {
             // Read-only. There is no role to choose here: the server
             // re-derives every scope from the bearer token, so a selectable
             // role could only ever misrepresent authority.
-            <div style="padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.06);">
-                <div style="font-size: 0.68rem; font-weight: 600; color: #7b8ba1; text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 8px; margin-bottom: 4px;">
+            <div style="padding: 10px 12px; border-bottom: 1px solid rgb(var(--tinta) / 0.06);">
+                <div style="font-size: 0.68rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 8px; margin-bottom: 4px;">
                     "Role Anda"
                 </div>
                 <RoleIdentity />
@@ -99,8 +99,8 @@ pub fn ProfileMenu() -> impl IntoView {
                 <Show when=move || use_authz().get().can(Capability::Administer)>
                 <A
                     href=routes::path::ADMIN_MASTER
-                    attr:style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: #94a3b8; font-size: 0.82rem; transition: all 0.15s;"
-                    attr:class="hover:bg-white/[0.04] hover:text-white"
+                    attr:style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: rgb(var(--slate-400)); font-size: 0.82rem; transition: all 0.15s;"
+                    attr:class="hover:bg-tinta/[0.04] hover:text-slate-50"
                 >
                     <span style="width: 18px; display: inline-flex; justify-content: center;">
                         <AppIcon icon=GEAR size=14 />
@@ -109,7 +109,7 @@ pub fn ProfileMenu() -> impl IntoView {
                 </A>
                 </Show>
                 <button
-                    style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: none; background: none; color: #f87171; font-size: 0.82rem; cursor: pointer; transition: all 0.15s; text-align: left;"
+                    style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: none; background: none; color: rgb(var(--danger-400)); font-size: 0.82rem; cursor: pointer; transition: all 0.15s; text-align: left;"
                     class="hover:bg-red-500/[0.1]"
                     on:click=move |_| {
                         #[cfg(target_arch = "wasm32")]

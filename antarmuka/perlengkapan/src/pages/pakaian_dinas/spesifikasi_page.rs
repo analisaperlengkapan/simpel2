@@ -39,7 +39,7 @@ use phosphor_leptos::{CARET_DOWN, CARET_RIGHT, LIST, PLUS, TRASH, WARNING_CIRCLE
 /// that concern them.
 const GENDERS: [(&str, &str); 3] = [("SEMUA", "Semua"), ("L", "Laki-laki"), ("P", "Perempuan")];
 
-const FIELD: &str = "focus-ring w-full rounded-lg border border-white/10 bg-white/[0.04] \
+const FIELD: &str = "focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] \
                      px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500";
 
 /// Active size groups, from the reference table (V019): the server accepts only a group that
@@ -243,7 +243,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                 />
                             </FormField>
                         </div>
-                        <div class="mt-5 flex gap-3 border-t border-white/[0.04] pt-4">
+                        <div class="mt-5 flex gap-3 border-t border-tinta/[0.04] pt-4">
                             <button
                                 type="submit"
                                 class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
@@ -253,7 +253,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                             </button>
                             <button
                                 type="button"
-                                class="rounded-lg border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-white/[0.08]"
+                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                                 on:click=move |_| set_show_form.set(false)
                             >
                                 "Batal"
@@ -293,13 +293,13 @@ pub fn SpesifikasiPage() -> impl IntoView {
                             view! {
                                 <SectionCard title="Daftar Spesifikasi">
                                     {boleh_gambar.then(|| view! { <PetunjukGambar /> })}
-                                    <div class="overflow-hidden rounded-2xl border border-white/[0.06] bg-surface-panel">
+                                    <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
                                         <div class="overflow-x-auto">
                                             <table
                                                 data-testid="spesifikasi-tabel"
-                                                class="min-w-full divide-y divide-white/[0.04]"
+                                                class="min-w-full divide-y divide-tinta/[0.04]"
                                             >
-                                                <thead class="bg-white/[0.02]">
+                                                <thead class="bg-tinta/[0.02]">
                                                     <tr>
                                                         <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
                                                             "Nama"
@@ -328,7 +328,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                                         </Show>
                                                     </tr>
                                                 </thead>
-                                                <tbody class="divide-y divide-white/[0.04]">
+                                                <tbody class="divide-y divide-tinta/[0.04]">
                                                     {items
                                                         .into_iter()
                                                         .map(|item| {
@@ -380,7 +380,7 @@ fn baris_spesifikasi(
         move || terbuka.with(|v| id_sv.with_value(|id| v.as_deref() == Some(id.as_str())));
 
     view! {
-        <tr class="transition hover:bg-white/[0.02]">
+        <tr class="transition hover:bg-tinta/[0.02]">
             <td class="px-4 py-3 text-sm text-slate-100">
                 <button
                     type="button"
@@ -461,7 +461,7 @@ fn baris_spesifikasi(
         </tr>
         <Show when=is_open>
             <tr>
-                <td colspan=move || if is_admin { "6" } else { "5" } class="bg-white/[0.015] px-4 py-4">
+                <td colspan=move || if is_admin { "6" } else { "5" } class="bg-tinta/[0.015] px-4 py-4">
                     <SubSpesifikasiPanel spesifikasi_id=id.clone() is_admin=is_admin />
                 </td>
             </tr>
@@ -545,7 +545,7 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
                                         .map(|sub| {
                                             let sub_id = sub.id.clone();
                                             view! {
-                                                <li class="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm text-slate-200">
+                                                <li class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-sm text-slate-200">
                                                     <span>{sub.nama.clone()}</span>
                                                     <span class="text-xs text-slate-500">
                                                         {label_of(&GENDERS, &sub.gender)}
@@ -614,7 +614,7 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
                     </div>
                     <button
                         type="submit"
-                        class="rounded-lg border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-slate-200 transition hover:bg-white/[0.1] disabled:opacity-50"
+                        class="rounded-lg border border-tinta/10 bg-tinta/[0.06] px-4 py-2.5 text-sm text-slate-200 transition hover:bg-tinta/[0.1] disabled:opacity-50"
                         prop:disabled=move || saving.get()
                     >
                         {move || if saving.get() { "Menyimpan…" } else { "Tambah" }}

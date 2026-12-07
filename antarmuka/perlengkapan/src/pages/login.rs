@@ -13,30 +13,38 @@ use phosphor_leptos::SIGN_IN;
 pub fn LoginPage() -> impl IntoView {
     view! {
         <Title text="Login — SIMPEL Perlengkapan" />
-        <div style="min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2.5rem 1rem; background: radial-gradient(circle at 18% 20%, rgba(30,64,175,0.34), transparent 42%), radial-gradient(circle at 84% 14%, rgba(15,23,42,0.58), transparent 48%), linear-gradient(180deg, #081229 0%, #091833 55%, #071229 100%);">
-            <div style="width: 100%; max-width: 760px; border-radius: 24px; border: 1px solid rgba(51,65,85,0.72); border-top: 3px solid #d4a843; background: linear-gradient(180deg, rgba(4,14,38,0.97) 0%, rgba(3,12,34,0.97) 100%); padding: clamp(1.6rem, 2vw, 2.25rem) clamp(1.25rem, 3vw, 2.25rem) clamp(1.35rem, 2vw, 1.9rem) clamp(1.25rem, 3vw, 2.25rem); box-shadow: 0 22px 70px rgba(0,0,0,0.44), inset 0 1px 0 rgba(255,255,255,0.04);">
+        <div style="min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 2.5rem 1rem; background: var(--masuk-latar);">
+            <div style="width: 100%; max-width: 760px; border-radius: 24px; border: 1px solid var(--masuk-garis); border-top: 3px solid #d4a843; background: var(--masuk-kartu); padding: clamp(1.6rem, 2vw, 2.25rem) clamp(1.25rem, 3vw, 2.25rem) clamp(1.35rem, 2vw, 1.9rem) clamp(1.25rem, 3vw, 2.25rem); box-shadow: var(--masuk-bayang);">
                 <div style="display: flex; justify-content: center; margin-bottom: 1.1rem;">
+                    <img
+                        src=crate::assets::LOGO_BESAR_TERANG
+                        alt="SIMPEL v2"
+                        data-testid="logo-login"
+                        class="dark:hidden"
+                        style="display: block; height: clamp(60px, 11vw, 84px); width: auto;"
+                    />
                     <img
                         src=crate::assets::LOGO_BESAR
                         alt="SIMPEL v2"
                         data-testid="logo-login"
-                        style="display: block; height: clamp(60px, 11vw, 84px); width: auto;"
+                        class="hidden dark:block"
+                        style="height: clamp(60px, 11vw, 84px); width: auto;"
                     />
                 </div>
 
                 <div style="margin-bottom: 1.15rem; text-align: center;">
-                    <h1 style="font-size: clamp(1.65rem, 3.6vw, 2.35rem); line-height: 1.16; font-weight: 800; color: #f8fafc; margin: 0;">
+                    <h1 style="font-size: clamp(1.65rem, 3.6vw, 2.35rem); line-height: 1.16; font-weight: 800; color: rgb(var(--slate-50)); margin: 0;">
                         "Sistem Informasi" <br />
-                        <span style="color: #d4a843;">"Manajemen Perlengkapan"</span>
+                        <span style="color: rgb(var(--gold-400));">"Manajemen Perlengkapan"</span>
                     </h1>
-                    <p style="margin: 0.58rem 0 0 0; font-size: 1rem; font-weight: 600; letter-spacing: 0.02em; color: #cbd5e1;">
+                    <p style="margin: 0.58rem 0 0 0; font-size: 1rem; font-weight: 600; letter-spacing: 0.02em; color: rgb(var(--slate-300));">
                         "Kejaksaan Republik Indonesia"
                     </p>
                 </div>
 
-                <div style="height: 1px; width: 100%; background: linear-gradient(90deg, transparent 0%, rgba(51,65,85,0.72) 12%, rgba(71,85,105,0.74) 50%, rgba(51,65,85,0.72) 88%, transparent 100%);"></div>
+                <div style="height: 1px; width: 100%; background: linear-gradient(90deg, transparent 0%, var(--masuk-garis) 12%, var(--masuk-garis-tengah) 50%, var(--masuk-garis) 88%, transparent 100%);"></div>
 
-                <p style="max-width: 620px; font-size: 0.98rem; line-height: 1.74; color: #cbd5e1; margin: 1.1rem auto 0 auto; text-align: center;">
+                <p style="max-width: 620px; font-size: 0.98rem; line-height: 1.74; color: rgb(var(--slate-300)); margin: 1.1rem auto 0 auto; text-align: center;">
                     "Untuk masuk ke aplikasi Perlengkapan, autentikasi dilakukan melalui Portal SIMPEL terlebih dahulu."
                 </p>
 
@@ -62,11 +70,11 @@ pub fn LoginPage() -> impl IntoView {
                     </a>
                 </div>
 
-                <p style="margin-top: 0.92rem; text-align: center; font-size: 0.84rem; color: #94a3b8;">
+                <p style="margin-top: 0.92rem; text-align: center; font-size: 0.84rem; color: rgb(var(--slate-400));">
                     "Setelah login berhasil, Anda akan diarahkan kembali ke dashboard Perlengkapan."
                 </p>
 
-                <div style="margin-top: 1.2rem; text-align: center; font-size: 0.78rem; color: #7b8ba1;">
+                <div style="margin-top: 1.2rem; text-align: center; font-size: 0.78rem; color: var(--text-dim);">
                     "Akses resmi internal — SIMPEL"
                 </div>
             </div>

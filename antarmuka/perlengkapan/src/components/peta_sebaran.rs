@@ -43,11 +43,13 @@ pub enum Kelas {
 }
 
 impl Kelas {
+    /// Warna kelas untuk titik, legenda, dan angka. Variabel tema: di tema gelap persis `#34d399`,
+    /// `#fbbf24`, `#f87171`; di tema terang digelapkan supaya terbaca di atas peta dan halaman putih.
     pub fn warna(self) -> &'static str {
         match self {
-            Kelas::Baik => "#34d399",
-            Kelas::Perhatian => "#fbbf24",
-            Kelas::Rusak => "#f87171",
+            Kelas::Baik => "rgb(var(--success-400))",
+            Kelas::Perhatian => "rgb(var(--warning-400))",
+            Kelas::Rusak => "rgb(var(--danger-400))",
         }
     }
 }
@@ -442,7 +444,7 @@ fn bulat(
             r=move || format!("{:.3}", r0 * ukuran())
             fill=warna
             fill-opacity=if redup { "0.3" } else { "0.85" }
-            stroke=if terpilih { "#ffffff" } else { "#06101e" }
+            stroke=if terpilih { "var(--peta-titik-pilih)" } else { "var(--peta-titik-garis)" }
             stroke-width=move || format!("{:.3}", if terpilih { 1.4 } else { 0.5 } * ukuran())
             class="cursor-pointer outline-none focus:stroke-white"
             tabindex="0"
@@ -581,7 +583,7 @@ pub fn PetaSebaran(
         move || {
             let t = tingkat.get();
             let terbuka = wilayah_terbuka(t, &wilayah);
-            let tombol = "rounded-md px-2 py-1 text-xs font-medium text-slate-300 hover:bg-white/[0.08] hover:text-slate-100";
+            let tombol = "rounded-md px-2 py-1 text-xs font-medium text-slate-300 hover:bg-tinta/[0.08] hover:text-slate-100";
             let kini = "px-2 py-1 text-xs font-semibold text-gold-300";
             view! {
                 <nav
@@ -665,8 +667,8 @@ pub fn PetaSebaran(
             {remah}
             <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
                 <div
-                    class="relative w-full overflow-hidden rounded-xl border border-white/[0.08]"
-                    style=format!("background:#0a1b30;aspect-ratio:{LEBAR}/{TINGGI}")
+                    class="relative w-full overflow-hidden rounded-xl border border-tinta/[0.08]"
+                    style=format!("background:var(--peta-laut);aspect-ratio:{LEBAR}/{TINGGI}")
                 >
                     <svg
                         viewBox=kotak
@@ -675,36 +677,36 @@ pub fn PetaSebaran(
                         role="img"
                         aria-label="Peta sebaran BMN per wilayah dan satuan kerja"
                     >
-                        <path d=TETANGGA fill="#12294a" stroke="#1d3d66" stroke-width="0.6" vector-effect="non-scaling-stroke" />
-                        <path d=INDONESIA fill="#1d4268" stroke="#3a6a9a" stroke-width="0.8" vector-effect="non-scaling-stroke" />
+                        <path d=TETANGGA fill="var(--peta-tetangga)" stroke="var(--peta-tetangga-garis)" stroke-width="0.6" vector-effect="non-scaling-stroke" />
+                        <path d=INDONESIA fill="var(--peta-darat)" stroke="var(--peta-darat-garis)" stroke-width="0.8" vector-effect="non-scaling-stroke" />
                         {lapisan}
                     </svg>
                 </div>
                 <div class="space-y-4">
-                    <div class="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
+                    <div class="rounded-xl border border-tinta/[0.08] bg-tinta/[0.03] p-4">
                         {panel}
                     </div>
-                    <div class="rounded-xl border border-white/[0.08] bg-white/[0.03] p-4 text-xs text-slate-300">
+                    <div class="rounded-xl border border-tinta/[0.08] bg-tinta/[0.03] p-4 text-xs text-slate-300">
                         <p class="mb-2 font-medium text-slate-200">"Warna = porsi aset rusak"</p>
                         <ul class="space-y-1.5">
                             <li class="flex items-center gap-2">
                                 <span
                                     class="inline-block h-2.5 w-2.5 rounded-full"
-                                    style="background:#34d399"
+                                    style="background:rgb(var(--success-400))"
                                 ></span>
                                 "Di bawah 5%"
                             </li>
                             <li class="flex items-center gap-2">
                                 <span
                                     class="inline-block h-2.5 w-2.5 rounded-full"
-                                    style="background:#fbbf24"
+                                    style="background:rgb(var(--warning-400))"
                                 ></span>
                                 "5% sampai 20%"
                             </li>
                             <li class="flex items-center gap-2">
                                 <span
                                     class="inline-block h-2.5 w-2.5 rounded-full"
-                                    style="background:#f87171"
+                                    style="background:rgb(var(--danger-400))"
                                 ></span>
                                 "20% atau lebih"
                             </li>
@@ -758,8 +760,8 @@ fn baris_ringkasan(r: &Ringkasan) -> impl IntoView + use<> {
     }
 }
 
-const TOMBOL_BARIS: &str = "flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-200 transition hover:bg-white/[0.06]";
-const TOMBOL_AKSI: &str = "focus-ring rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-white/[0.08]";
+const TOMBOL_BARIS: &str = "flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-200 transition hover:bg-tinta/[0.06]";
+const TOMBOL_AKSI: &str = "focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]";
 
 fn panel_nasional(
     nasional: &Ringkasan,
@@ -1035,7 +1037,7 @@ fn RincianSatker(kode: Option<String>) -> impl IntoView {
                                                     {ribuan(k.count)}
                                                 </span>
                                             </div>
-                                            <div class="mt-0.5 h-1 rounded bg-white/[0.06]">
+                                            <div class="mt-0.5 h-1 rounded bg-tinta/[0.06]">
                                                 <div
                                                     class="h-1 rounded bg-gold-400/70"
                                                     style=format!("width:{lebar:.0}%")
@@ -1058,6 +1060,17 @@ fn RincianSatker(kode: Option<String>) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn class_colours_are_theme_variables_never_fixed_hex() {
+        for kelas in [Kelas::Baik, Kelas::Perhatian, Kelas::Rusak] {
+            assert!(
+                kelas.warna().starts_with("rgb(var(--"),
+                "titik, legenda, dan angka harus mengikuti tema agar terbaca di atas putih: {}",
+                kelas.warna()
+            );
+        }
+    }
 
     fn satker(
         nama: &str,
