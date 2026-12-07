@@ -8,7 +8,6 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_node_ref::AnyNodeRef;
-use leptos_router::components::A;
 use lib_ui::components::floating::Popover;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::format_iso_local;
@@ -21,6 +20,7 @@ use crate::api::integrasi::{IntegrasiCircuitStatus, fetch_circuit_status};
 use crate::api::notifikasi::{
     NotifikasiItem, fetch_unread_count, list_notifikasi, mark_all_read, mark_read,
 };
+use crate::components::logo::LogoSimpel;
 use crate::components::profile_menu::ProfileMenu;
 use crate::components::sidebar::simpan_sidebar_tersembunyi;
 use crate::routes;
@@ -63,19 +63,7 @@ pub fn AppHeader(
                             <AppIcon icon=LIST />
                         </span>
                     </button>
-                    <A
-                        href=routes::path::DASHBOARD
-                        attr:class="flex items-center gap-3 no-underline"
-                    >
-                        <img
-                            src=crate::assets::LOGO
-                            alt="Kejaksaan RI"
-                            class="h-8 w-8 object-contain"
-                        />
-                        <span class="text-lg font-extrabold tracking-tight text-white">
-                            "SIMPEL"
-                        </span>
-                    </A>
+                    <LogoSimpel />
                 </div>
                 <div class="flex items-center gap-3">
                     <NotifikasiBadge />

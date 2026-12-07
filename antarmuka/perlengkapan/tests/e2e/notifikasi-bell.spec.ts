@@ -25,7 +25,7 @@ const BASE = "/perlengkapan/simpel";
 const API = `${PERLENGKAPAN_API_URL}/api/v1/perlengkapan`;
 const N2 = "f1000000-0000-4f00-8f00-0000000c0002";
 
-const shell = (page: Page) => page.locator("header").getByText("SIMPEL").first();
+const shell = (page: Page) => page.locator('header').getByTestId('logo-simpel');
 const bell = (page: Page) => page.locator("header").getByRole("button", { name: /^Notifikasi/ });
 const panel = (page: Page) => page.getByRole("dialog");
 
