@@ -6,6 +6,7 @@ bertahap, satu modul per PR; tabel baru atau yang disentuh perubahan memenuhinya
 
 Komponen standar: `lib_ui::components::data_table`. Komponen tabel lama (`components::display::Table`,
 `components::data_table_v2`) tak punya pengguna dan akan digantikan.
+Sudah ada: `TableSearch`/`SearchBox`/`SearchEmpty` (pencarian) dan `ExportBar`/`TabelEkspor` (Excel, CSV, PDF). Menyusul: `DataTable<T>`.
 
 Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarmuka/portal/src lib/ui/src`
 (42 tag; nomor baris bisa bergeser). Kolom **Jenis** dan **Mode** diisi saat modul itu diaudit:
@@ -17,7 +18,7 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 
 | Tabel | Jenis | Mode | Pencarian | Ekspor (Excel/CSV/PDF) |
 |---|---|---|---|---|
-| `perlengkapan: components/pakaian_dinas_pengisian.rs` (pengisian ukuran) | data | klien | **ya** (PR #1180) | Excel (templat unduh/unggah, #1179); CSV dan PDF belum |
+| `perlengkapan: components/pakaian_dinas_pengisian.rs` (pengisian ukuran) | data | klien | **ya** (PR #1180) | **ya**: Excel, CSV, PDF (cetak) lewat `ExportBar` (PR-1); templat Excel unduh/unggah terpisah (#1179) |
 | `perlengkapan: components/analisis_list.rs:66` | ? | ? | belum | belum |
 | `perlengkapan: components/helpdesk.rs:318` | ? | ? | belum | belum |
 | `perlengkapan: components/kebutuhan_bmn_detail.rs:356` | ? | ? | belum | belum |

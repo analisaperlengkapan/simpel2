@@ -61,10 +61,32 @@ impl TableTone {
         }
     }
 
-    fn quiet(self) -> &'static str {
+    pub(super) fn quiet(self) -> &'static str {
         match self {
             Self::Dark => "text-xs text-slate-400",
             Self::Light => "text-xs text-gray-500",
+        }
+    }
+
+    pub(super) fn tombol(self) -> &'static str {
+        match self {
+            Self::Dark => {
+                "focus-ring inline-flex min-h-10 items-center gap-2 rounded-lg border border-white/10 \
+                 bg-white/[0.04] px-3 py-2 text-sm text-slate-200 transition-colors \
+                 hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+            }
+            Self::Light => {
+                "focus-ring inline-flex min-h-10 items-center gap-2 rounded-lg border border-gray-300 \
+                 bg-white px-3 py-2 text-sm text-gray-800 transition-colors \
+                 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            }
+        }
+    }
+
+    pub(super) fn galat(self) -> &'static str {
+        match self {
+            Self::Dark => "text-xs text-red-300",
+            Self::Light => "text-xs text-red-700",
         }
     }
 
