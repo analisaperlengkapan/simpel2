@@ -15,6 +15,11 @@ pub struct CreateJenisPakaianDinasRequest {
     pub deskripsi: Option<String>,
     #[serde(default = "default_true")]
     pub is_active: bool,
+    /// Jenis ini menawarkan pilihan hijab kepada pegawai perempuan (V023). `None` = tak disebut:
+    /// jenis baru mendapat `true`, dan menyunting jenis yang ada TIDAK mengubah tandanya, supaya
+    /// klien lama yang tak mengenal kolom ini tak menimpanya diam-diam.
+    #[serde(default)]
+    pub ada_pilihan_hijab: Option<bool>,
 }
 /// Request DTO for creating/updating Spesifikasi
 #[derive(Debug, Deserialize, Validate)]

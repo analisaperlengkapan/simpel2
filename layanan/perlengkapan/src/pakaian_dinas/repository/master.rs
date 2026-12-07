@@ -28,7 +28,7 @@ impl PakaianDinasRepository {
         let rows = client
             .query(
                 r#"
-                SELECT j.id, j.nama, j.deskripsi, j.is_active, j.created_at, j.updated_at,
+                SELECT j.id, j.nama, j.deskripsi, j.is_active, j.created_at, j.updated_at, j.ada_pilihan_hijab,
                        (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.jenis_id = j.id) AS gambar_versi
                 FROM perlengkapan.ms_jenis_pakaian_dinas j
                 ORDER BY j.nama ASC
@@ -52,7 +52,7 @@ impl PakaianDinasRepository {
 
         let row = client
             .query_opt(
-                "SELECT j.id, j.nama, j.deskripsi, j.is_active, j.created_at, j.updated_at, (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.jenis_id = j.id) AS gambar_versi FROM perlengkapan.ms_jenis_pakaian_dinas j WHERE j.id = $1",
+                "SELECT j.id, j.nama, j.deskripsi, j.is_active, j.created_at, j.updated_at, j.ada_pilihan_hijab, (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g WHERE g.jenis_id = j.id) AS gambar_versi FROM perlengkapan.ms_jenis_pakaian_dinas j WHERE j.id = $1",
                 &[&id],
             )
             .await
@@ -77,11 +77,19 @@ impl PakaianDinasRepository {
         let row = client
             .query_one(
                 r#"
-                INSERT INTO perlengkapan.ms_jenis_pakaian_dinas (id, nama, deskripsi, is_active, created_at, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $5)
-                RETURNING id, nama, deskripsi, is_active, created_at, updated_at
+                INSERT INTO perlengkapan.ms_jenis_pakaian_dinas
+                    (id, nama, deskripsi, is_active, created_at, updated_at, ada_pilihan_hijab)
+                VALUES ($1, $2, $3, $4, $5, $5, COALESCE($6, true))
+                RETURNING id, nama, deskripsi, is_active, created_at, updated_at, ada_pilihan_hijab
                 "#,
-                &[&id, &request.nama, &request.deskripsi, &request.is_active, &now],
+                &[
+                    &id,
+                    &request.nama,
+                    &request.deskripsi,
+                    &request.is_active,
+                    &now,
+                    &request.ada_pilihan_hijab,
+                ],
             )
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
@@ -105,9 +113,10 @@ impl PakaianDinasRepository {
             .query_opt(
                 r#"
                 UPDATE perlengkapan.ms_jenis_pakaian_dinas
-                SET nama = $2, deskripsi = $3, is_active = $4, updated_at = $5
+                SET nama = $2, deskripsi = $3, is_active = $4, updated_at = $5,
+                    ada_pilihan_hijab = COALESCE($6, ada_pilihan_hijab)
                 WHERE id = $1
-                RETURNING id, nama, deskripsi, is_active, created_at, updated_at
+                RETURNING id, nama, deskripsi, is_active, created_at, updated_at, ada_pilihan_hijab
                 "#,
                 &[
                     &id,
@@ -115,6 +124,7 @@ impl PakaianDinasRepository {
                     &request.deskripsi,
                     &request.is_active,
                     &now,
+                    &request.ada_pilihan_hijab,
                 ],
             )
             .await

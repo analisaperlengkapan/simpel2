@@ -5,6 +5,7 @@
 use crate::api::{
     AppError, CreateJenisPakaianDinasRequest, JenisPakaianDinas, PaginatedResponse,
     create_jenis_pakaian_dinas, delete_jenis_pakaian_dinas, fetch_jenis_pakaian_dinas,
+    update_jenis_pakaian_dinas,
 };
 use crate::components::layout::{
     ActionError, EmptyState, ErrorState, FormField, LoadingState, PageLayout, SectionCard,
@@ -35,6 +36,8 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
     let (show_form, set_show_form) = signal(false);
     let (form_nama, set_form_nama) = signal(String::new());
     let (form_keterangan, set_form_keterangan) = signal(String::new());
+    // Jenis baru menawarkan pilihan hijab secara bawaan, seperti sebelum ada tandanya.
+    let (form_hijab, set_form_hijab) = signal(true);
     let (is_loading, set_is_loading) = signal(false);
     let (error_message, set_error_message) = signal(Option::<String>::None);
     let refresh_trigger = RwSignal::new(0);
@@ -62,6 +65,7 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
 
         let nama = form_nama.get();
         let keterangan = form_keterangan.get();
+        let ada_hijab = form_hijab.get();
 
         spawn_local(async move {
             let request = CreateJenisPakaianDinasRequest {
@@ -71,12 +75,14 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                 } else {
                     Some(keterangan)
                 },
+                ada_pilihan_hijab: Some(ada_hijab),
             };
 
             match create_jenis_pakaian_dinas(request).await {
                 Ok(_) => {
                     set_form_nama.set(String::new());
                     set_form_keterangan.set(String::new());
+                    set_form_hijab.set(true);
                     set_show_form.set(false);
                     refresh_trigger.update(|v| *v += 1);
                 }
@@ -142,6 +148,23 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                                     }
                                 />
                             </FormField>
+                            <FormField label="Pilihan hijab">
+                                <label class="flex items-start gap-3 text-sm text-slate-300">
+                                    <input
+                                        type="checkbox"
+                                        data-testid="jenis-hijab-baru"
+                                        class="mt-0.5 h-4 w-4 rounded border-slate-500 accent-gold-400"
+                                        prop:checked=move || form_hijab.get()
+                                        on:change=move |ev| set_form_hijab.set(event_target_checked(&ev))
+                                    />
+                                    <span>
+                                        "Ada pilihan hijab (Y/T) bagi pegawai perempuan. "
+                                        <span class="text-slate-400">
+                                            "Kolom Berhijab di pengisian dan Excel muncul hanya bila kampanye memuat jenis yang menawarkannya, mis. PDH ya, PDL tidak."
+                                        </span>
+                                    </span>
+                                </label>
+                            </FormField>
                         </div>
                         <div class="mt-5 flex gap-3 border-t border-white/[0.04] pt-4">
                             <button
@@ -200,6 +223,65 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
     }
 }
 
+/// Saklar "ada pilihan hijab" satu jenis. Admin mengubahnya langsung di daftar (tersimpan seketika);
+/// yang lain hanya membaca. Gagal menyimpan mengembalikan saklar ke keadaan semula dan menyebut
+/// alasannya di atas tabel, bukan membiarkan layar menampilkan sesuatu yang tak tersimpan.
+#[component]
+fn PilihanHijab(
+    id: String,
+    nama: String,
+    keterangan: Option<String>,
+    ada: bool,
+    boleh_ubah: bool,
+    galat: RwSignal<Option<String>>,
+) -> impl IntoView {
+    let nilai = RwSignal::new(ada);
+    let sibuk = RwSignal::new(false);
+    let ubah = move |ev| {
+        let baru = event_target_checked(&ev);
+        let lama = nilai.get_untracked();
+        nilai.set(baru);
+        sibuk.set(true);
+        galat.set(None);
+        let (id, nama, keterangan) = (id.clone(), nama.clone(), keterangan.clone());
+        spawn_local(async move {
+            let request = CreateJenisPakaianDinasRequest {
+                nama,
+                deskripsi: keterangan,
+                ada_pilihan_hijab: Some(baru),
+            };
+            if let Err(e) = update_jenis_pakaian_dinas(id, request).await {
+                nilai.set(lama);
+                galat.set(Some(e.user_message()));
+            }
+            sibuk.set(false);
+        });
+    };
+    if boleh_ubah {
+        view! {
+            <label class="inline-flex items-center gap-2 text-sm text-slate-300">
+                <input
+                    type="checkbox"
+                    data-testid="jenis-hijab"
+                    class="h-4 w-4 rounded border-slate-500 accent-gold-400"
+                    prop:checked=move || nilai.get()
+                    prop:disabled=move || sibuk.get()
+                    on:change=ubah
+                />
+                {move || if nilai.get() { "Ada" } else { "Tidak ada" }}
+            </label>
+        }
+        .into_any()
+    } else {
+        view! {
+            <span class="text-sm text-slate-300" data-testid="jenis-hijab">
+                {if ada { "Ada" } else { "Tidak ada" }}
+            </span>
+        }
+        .into_any()
+    }
+}
+
 /// Renders the jenis pakaian dinas table with pagination.
 fn render_jenis_table(
     response: PaginatedResponse<JenisPakaianDinas>,
@@ -238,6 +320,9 @@ fn render_jenis_table(
                                     "Keterangan"
                                 </th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                    "Pilihan Hijab"
+                                </th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
                                     "Dibuat"
                                 </th>
                                 <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -260,6 +345,10 @@ fn render_jenis_table(
                                     let versi_gambar = item.gambar_versi.clone();
                                     let id_pengelola = item.id.clone();
                                     let ada_gambar = item.gambar_versi.is_some();
+                                    let ada_hijab = item.ada_pilihan_hijab;
+                                    let nama_jenis = item.nama.clone();
+                                    let ket_jenis = item.deskripsi.clone();
+                                    let id_hijab = item.id.clone();
                                     let ket = item.deskripsi.unwrap_or_else(|| "-".to_string());
                                     let date = item.created_at.chars().take(10).collect::<String>();
                                     let bg = if idx % 2 == 0 {
@@ -297,6 +386,16 @@ fn render_jenis_table(
                                                 {item.nama}
                                             </td>
                                             <td class="px-4 py-3 text-sm text-slate-400">{ket}</td>
+                                            <td class="px-4 py-3">
+                                                <PilihanHijab
+                                                    id=id_hijab
+                                                    nama=nama_jenis
+                                                    keterangan=ket_jenis
+                                                    ada=ada_hijab
+                                                    boleh_ubah=can_admin
+                                                    galat=hapus_error
+                                                />
+                                            </td>
                                             <td class="px-4 py-3 text-xs text-slate-500">{date}</td>
                                             <td class="px-4 py-3">
                                                 <div class="flex items-center gap-3">

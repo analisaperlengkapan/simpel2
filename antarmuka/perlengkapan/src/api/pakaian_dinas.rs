@@ -24,6 +24,11 @@ pub struct JenisPakaianDinas {
     /// Ada gambar untuk jenis ini bila terisi; berganti tiap gambar diganti (pemecah cache).
     #[serde(default)]
     pub gambar_versi: Option<String>,
+    /// Jenis ini menawarkan pilihan hijab (Y/T) kepada pegawai perempuan. Kolom Berhijab di layar
+    /// pengisian dan di Excel muncul hanya bila kampanye memuat jenis bertanda ini. Tanpa kolomnya
+    /// dari server (rilis lama) dianggap menawarkan, seperti sebelum ada tandanya.
+    #[serde(default = "default_true")]
+    pub ada_pilihan_hijab: bool,
 }
 
 fn default_true() -> bool {
@@ -37,6 +42,10 @@ fn default_true() -> bool {
 pub struct CreateJenisPakaianDinasRequest {
     pub nama: String,
     pub deskripsi: Option<String>,
+    /// `None` = tak disebut: jenis baru menawarkan hijab, dan menyunting jenis yang ada tak
+    /// mengubah tandanya.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ada_pilihan_hijab: Option<bool>,
 }
 
 /// Spesifikasi Pakaian Dinas (Uniform specification).
@@ -449,6 +458,46 @@ pub async fn create_jenis_pakaian_dinas(
 
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn create_jenis_pakaian_dinas(
+    _request: CreateJenisPakaianDinasRequest,
+) -> Result<ApiResponse<JenisPakaianDinas>, crate::api::AppError> {
+    Err(crate::api::AppError::Unknown(
+        "Server-side stub".to_string(),
+    ))
+}
+
+/// Sunting satu jenis (PUT). Dipakai saklar "pilihan hijab" di daftar jenis.
+#[cfg(target_arch = "wasm32")]
+pub async fn update_jenis_pakaian_dinas(
+    id: String,
+    request: CreateJenisPakaianDinasRequest,
+) -> Result<ApiResponse<JenisPakaianDinas>, crate::api::AppError> {
+    use crate::api::client::get_auth_token;
+    use gloo_net::http::Request;
+
+    let url = format!("/api/v1/perlengkapan/pakaian-dinas/jenis/{}", id);
+    let token = get_auth_token().ok_or_else(|| {
+        crate::api::AppError::network("No authentication token found".to_string())
+    })?;
+
+    let resp = Request::put(&url)
+        .header("Authorization", &format!("Bearer {}", token))
+        .json(&request)?
+        .send()
+        .await?;
+
+    if !resp.ok() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(crate::api::AppError::from_status(status, &body));
+    }
+
+    let result: ApiResponse<JenisPakaianDinas> = resp.json().await?;
+    Ok(result)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn update_jenis_pakaian_dinas(
+    _id: String,
     _request: CreateJenisPakaianDinasRequest,
 ) -> Result<ApiResponse<JenisPakaianDinas>, crate::api::AppError> {
     Err(crate::api::AppError::Unknown(
@@ -1466,6 +1515,16 @@ pub struct PengajuanPakaianItem {
     /// Ada gambar untuk spesifikasi kolom ini bila terisi (lihat `GambarReferensi`).
     #[serde(default)]
     pub gambar_versi: Option<String>,
+    /// Jenis pakaian kolom ini menawarkan pilihan hijab, dibekukan saat kampanye dibuat. Kolom
+    /// Berhijab ada hanya bila setidaknya satu kolom kampanye bertanda ini.
+    #[serde(default = "default_true")]
+    pub jenis_ada_pilihan_hijab: bool,
+}
+
+/// Kampanye menawarkan pilihan hijab bila setidaknya satu kolomnya berasal dari jenis yang
+/// menawarkannya. Cermin `ada_pilihan_hijab` di layanan: satu aturan untuk layar dan berkas.
+pub fn kampanye_ada_pilihan_hijab(pakaian: &[PengajuanPakaianItem]) -> bool {
+    pakaian.iter().any(|p| p.jenis_ada_pilihan_hijab)
 }
 
 impl PengajuanPakaianItem {

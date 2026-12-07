@@ -22,7 +22,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::pakaian_dinas::models::{
-    PengajuanPakaianItem, RosterPegawai, RosterPengisian, UkuranGrup,
+    PengajuanPakaianItem, RosterPegawai, RosterPengisian, UkuranGrup, ada_pilihan_hijab,
 };
 use crate::pakaian_dinas::validasi_ukuran::validasi_ukuran;
 use crate::pakaian_dinas::xlsx_ukuran::{
@@ -196,6 +196,8 @@ pub fn periksa_impor(
         hasil.galat_total = cat.total;
         hasil
     };
+    // Aturan yang sama dengan templat dan layar: kolom Berhijab ada hanya bila kampanye menawarkannya.
+    let hijab_berlaku = ada_pilihan_hijab(&roster.pakaian);
 
     // Berkas ini untuk pengajuan-satker yang mana? Diperiksa PERTAMA dan menolak seluruh berkas:
     // pegawai dan judul kolom yang sama persis bisa ada di dua kampanye.
@@ -397,7 +399,21 @@ pub fn periksa_impor(
         let mut hijab_eksplisit = false;
         let galat_sebelum = cat.total;
 
-        if let Some(c) = kol_hijab {
+        // Kampanye tanpa pakaian yang menawarkan pilihan hijab tak punya kolom itu (templatnya tak
+        // memuatnya). Berkas yang tetap membawa kolomnya dengan isi menyatakan sesuatu yang tak bisa
+        // disimpan: ditolak dengan jelas, bukan dibuang diam-diam.
+        if let Some(c) = kol_hijab.filter(|_| !hijab_berlaku)
+            && !sel(c).trim().is_empty()
+        {
+            cat.tambah(
+                baris.nomor,
+                Some(&nip),
+                KOLOM_HIJAB,
+                "Pengajuan ini tidak memiliki pilihan berhijab (tak ada pakaian di dalamnya yang menawarkannya). Kosongkan sel ini."
+                    .to_string(),
+            );
+        }
+        if let Some(c) = kol_hijab.filter(|_| hijab_berlaku) {
             let dibaca = if baris.galat_sel.contains(&c) {
                 cat.tambah(
                     baris.nomor,
@@ -536,6 +552,7 @@ mod tests {
             subspesifikasi_nama: None,
             subspesifikasi_gender: gender.map(str::to_string),
             gambar_versi: None,
+            jenis_ada_pilihan_hijab: true,
         }
     }
 
@@ -676,6 +693,69 @@ mod tests {
             galat_sel: galat.to_vec(),
             ..baris(nomor, sel)
         }
+    }
+
+    fn tanpa_pilihan_hijab(d: &mut Dunia) {
+        for p in &mut d.roster.pakaian {
+            p.jenis_ada_pilihan_hijab = false;
+        }
+    }
+
+    #[test]
+    fn a_campaign_without_a_hijab_option_refuses_a_filled_hijab_cell() {
+        // Berkas dari templat lama (atau yang kolomnya ditambahkan sendiri) menyatakan jawaban yang
+        // tak punya tempat: ditolak dengan jelas, bukan dibuang diam-diam.
+        for nilai in ["Y", "T"] {
+            let mut d = dunia();
+            tanpa_pilihan_hijab(&mut d);
+            let h = periksa(&d, vec![baris(2, &[NIP_B, "", "", nilai, "M", "", ""])]);
+            assert_eq!(h.galat_total, 1, "{nilai}: {:?}", h.galat);
+            assert_eq!(h.galat[0].kolom, KOLOM_HIJAB);
+            assert!(
+                h.galat[0].pesan.contains("tidak memiliki pilihan berhijab"),
+                "{}",
+                h.galat[0].pesan
+            );
+            assert!(h.diubah.is_empty(), "satu galat menolak seluruh berkas");
+        }
+    }
+
+    #[test]
+    fn a_campaign_without_a_hijab_option_ignores_an_empty_hijab_cell_and_still_saves_the_size() {
+        let mut d = dunia();
+        tanpa_pilihan_hijab(&mut d);
+        let h = periksa(&d, vec![baris(2, &[NIP_B, "", "", "", "M", "", ""])]);
+        assert_eq!(h.galat_total, 0, "{:?}", h.galat);
+        assert_eq!(h.diubah.len(), 1);
+        assert!(!h.diubah[0].with_hijab, "tak ada jawaban hijab yang dibuat");
+        assert_eq!(h.diubah[0].ukuran.len(), 1);
+    }
+
+    #[test]
+    fn a_file_without_the_hijab_column_is_read_by_header_name_on_a_campaign_without_the_option() {
+        // Bentuk berkas yang kini dibuat penulis untuk kampanye tanpa pilihan hijab: kolom pakaian
+        // bergeser satu ke kiri, dan pembaca tak boleh bergantung pada posisi.
+        let mut d = dunia();
+        tanpa_pilihan_hijab(&mut d);
+        let kepala_baru = baris(
+            1,
+            &[
+                "NIP",
+                "Nama",
+                "Jenis Kelamin",
+                "Baju",
+                "Baju Muslimah",
+                "Nama Dada",
+            ],
+        );
+        let h = periksa_dengan(
+            &d,
+            kepala_baru,
+            vec![baris(2, &[NIP_B, "", "", "M", "", ""])],
+        );
+        assert_eq!(h.galat_total, 0, "{:?}", h.galat);
+        assert_eq!(h.diubah.len(), 1);
+        assert_eq!(h.diubah[0].ukuran.len(), 1);
     }
 
     #[test]

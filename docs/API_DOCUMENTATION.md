@@ -226,11 +226,19 @@ Authorization: Bearer <jwt_token>
       "nama": "PDH (Pakaian Dinas Harian)",
       "kode": "PDH",
       "deskripsi": "Pakaian dinas harian untuk pegawai",
-      "is_active": true
+      "is_active": true,
+      "ada_pilihan_hijab": true
     }
   ]
 }
 ```
+
+`ada_pilihan_hijab` (V023): jenis ini menawarkan pilihan hijab (Y/T) kepada pegawai perempuan. Kolom
+Berhijab di layar pengisian dan di Excel ada hanya bila pengajuan memuat pakaian dari jenis yang
+menawarkannya; tandanya dibekukan ke pakaian pengajuan saat pengajuan dibuat. Pada `POST`/`PUT`
+`/pakaian-dinas/jenis`, bidang ini opsional: jenis baru bawaannya `true`, dan menyunting tanpa
+menyebutnya tidak mengubah tandanya. `GET .../pegawai` mengembalikan `jenis_ada_pilihan_hijab` pada
+tiap kolom `pakaian`.
 
 ### Create Pengajuan Pakaian Dinas
 

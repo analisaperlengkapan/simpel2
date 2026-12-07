@@ -21,6 +21,16 @@ pub struct JenisPakaianDinas {
     /// Gambarnya sendiri di `GET /pakaian-dinas/jenis/{id}/gambar`.
     #[serde(default)]
     pub gambar_versi: Option<String>,
+    /// Jenis ini menawarkan pilihan hijab (Y/T) kepada pegawai perempuan (V023). Kolom Berhijab di
+    /// layar pengisian dan di Excel muncul hanya bila kampanye memuat jenis bertanda ini.
+    #[serde(default = "tanda_hijab_bawaan")]
+    pub ada_pilihan_hijab: bool,
+}
+
+/// Bawaan sebelum V023: setiap jenis menawarkan pilihan hijab. Baris yang belum membawa kolomnya,
+/// dan klien yang tak mengirimnya, berperilaku persis seperti dulu.
+pub fn tanda_hijab_bawaan() -> bool {
+    true
 }
 impl JenisPakaianDinas {
     pub fn from_row(row: &Row) -> Self {
@@ -32,6 +42,7 @@ impl JenisPakaianDinas {
             created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
             gambar_versi: row.try_get("gambar_versi").ok().flatten(),
+            ada_pilihan_hijab: row.try_get("ada_pilihan_hijab").unwrap_or(true),
         }
     }
 }
@@ -692,6 +703,17 @@ pub struct PengajuanPakaianItem {
     /// Ada gambar untuk spesifikasinya bila terisi: operator melihat apa yang dimaksud kolom ini.
     #[serde(default)]
     pub gambar_versi: Option<String>,
+    /// Jenis pakaian ini menawarkan pilihan hijab (V023), disalin saat kampanye dibuat. Kolom
+    /// Berhijab muncul hanya bila setidaknya satu pakaian kampanye bertanda ini ([`ada_pilihan_hijab`]).
+    #[serde(default = "tanda_hijab_bawaan")]
+    pub jenis_ada_pilihan_hijab: bool,
+}
+
+/// Kampanye menawarkan pilihan hijab (Y/T) bila setidaknya satu pakaiannya berasal dari jenis yang
+/// bertanda itu. Satu-satunya tempat aturan ini ditulis: layar pengisian, templat Excel, pembaca
+/// Excel, dan penyimpanan memakainya, supaya tak ada yang berselisih tentang kolom itu ada atau tidak.
+pub fn ada_pilihan_hijab(pakaian: &[PengajuanPakaianItem]) -> bool {
+    pakaian.iter().any(|p| p.jenis_ada_pilihan_hijab)
 }
 impl PengajuanPakaianItem {
     pub fn from_row(row: &Row) -> Self {
@@ -705,6 +727,7 @@ impl PengajuanPakaianItem {
             subspesifikasi_nama: row.try_get("subspesifikasi_nama").ok().flatten(),
             subspesifikasi_gender: row.try_get("subspesifikasi_gender").ok().flatten(),
             gambar_versi: row.try_get("gambar_versi").ok().flatten(),
+            jenis_ada_pilihan_hijab: row.try_get("jenis_ada_pilihan_hijab").unwrap_or(true),
         }
     }
 }

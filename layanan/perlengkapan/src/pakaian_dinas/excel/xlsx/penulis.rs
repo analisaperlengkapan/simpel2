@@ -11,7 +11,7 @@ use super::{
     JUMLAH_KOLOM_TETAP, KOLOM_HIJAB, KOLOM_JENIS_KELAMIN, KOLOM_NAMA, KOLOM_NIP, NAMA_LEMBAR,
     NAMA_LEMBAR_PENANDA, berlaku_untuk, col_huruf, judul_kolom_unik,
 };
-use crate::pakaian_dinas::models::{RosterPengisian, UkuranGrup};
+use crate::pakaian_dinas::models::{RosterPengisian, UkuranGrup, ada_pilihan_hijab};
 use crate::pakaian_dinas::validasi_ukuran::angka_ukuran;
 use crate::shared::error::{AppError, AppResult};
 
@@ -67,6 +67,14 @@ pub fn buat_template(
     aturan: &HashMap<String, (UkuranGrup, Vec<String>)>,
 ) -> AppResult<Vec<u8>> {
     let judul = judul_kolom_unik(&roster.pakaian);
+    // Kolom Berhijab hanya ada bila kampanye memuat jenis yang menawarkannya; tanpa itu operator
+    // diminta mengisi kolom yang tak bermakna, dan kolom pakaian bergeser satu ke kiri.
+    let ada_hijab = ada_pilihan_hijab(&roster.pakaian);
+    let kolom_awal = if ada_hijab {
+        JUMLAH_KOLOM_TETAP
+    } else {
+        JUMLAH_KOLOM_TETAP - 1
+    };
     let aktif: Vec<_> = roster.pegawai.iter().filter(|p| !p.dikeluarkan).collect();
     let terakhir = aktif.len() as u32; // baris data terakhir (baris 0 = judul)
 
@@ -120,19 +128,24 @@ pub fn buat_template(
         ws.set_name(NAMA_LEMBAR).map_err(xlsx_err)?;
         ws.set_freeze_panes(1, 2).map_err(xlsx_err)?;
 
-        let tetap = [KOLOM_NIP, KOLOM_NAMA, KOLOM_JENIS_KELAMIN, KOLOM_HIJAB];
+        let mut tetap = vec![KOLOM_NIP, KOLOM_NAMA, KOLOM_JENIS_KELAMIN];
+        if ada_hijab {
+            tetap.push(KOLOM_HIJAB);
+        }
         for (c, h) in tetap.iter().enumerate() {
             ws.write_string_with_format(0, c as u16, *h, &kepala)
                 .map_err(xlsx_err)?;
         }
         for (i, h) in judul.iter().enumerate() {
-            ws.write_string_with_format(0, (JUMLAH_KOLOM_TETAP + i) as u16, h, &kepala)
+            ws.write_string_with_format(0, (kolom_awal + i) as u16, h, &kepala)
                 .map_err(xlsx_err)?;
         }
         ws.set_column_width(0, 22).map_err(xlsx_err)?;
         ws.set_column_width(1, 32).map_err(xlsx_err)?;
         ws.set_column_width(2, 14).map_err(xlsx_err)?;
-        ws.set_column_width(3, 15).map_err(xlsx_err)?;
+        if ada_hijab {
+            ws.set_column_width(3, 15).map_err(xlsx_err)?;
+        }
         // NIP berformat teks: 18 digit tak muat di angka Excel (15 digit presisi) dan akan rusak
         // begitu sel diketik ulang.
         ws.set_column_format(0, &teks).map_err(xlsx_err)?;
@@ -147,12 +160,12 @@ pub fn buat_template(
             // Hanya pilihan yang SUDAH tersimpan pada pengajuan ini. Saran dari profil pegawai bukan
             // pilihan: menampilkannya sebagai Y/T membuat operator mengira ia sudah dicatat, dan
             // mengunggah berkas apa adanya akan menetapkannya.
-            if p.jenis_kelamin.eq_ignore_ascii_case("P") && p.hijab_tersimpan {
+            if ada_hijab && p.jenis_kelamin.eq_ignore_ascii_case("P") && p.hijab_tersimpan {
                 ws.write_string(baris, 3, if p.with_hijab { "Y" } else { "T" })
                     .map_err(xlsx_err)?;
             }
             for (i, item) in roster.pakaian.iter().enumerate() {
-                let kolom = (JUMLAH_KOLOM_TETAP + i) as u16;
+                let kolom = (kolom_awal + i) as u16;
                 if !berlaku_untuk(item, &p.jenis_kelamin) {
                     ws.write_string_with_format(baris, kolom, "-", &tidak_berlaku)
                         .map_err(xlsx_err)?;
@@ -175,11 +188,13 @@ pub fn buat_template(
         // unggah (berkas bisa saja diubah di luar Excel). Karena itu daftar ukuran hanya MENGINGATKAN
         // (jenis "warning": "Lanjutkan?"), tidak menolak: ukuran boleh diketik langsung.
         if terakhir > 0 {
-            let hijab = DataValidation::new()
-                .allow_list_strings(&["Y", "T"])
-                .map_err(xlsx_err)?;
-            ws.add_data_validation(1, 3, terakhir, 3, &hijab)
-                .map_err(xlsx_err)?;
+            if ada_hijab {
+                let hijab = DataValidation::new()
+                    .allow_list_strings(&["Y", "T"])
+                    .map_err(xlsx_err)?;
+                ws.add_data_validation(1, 3, terakhir, 3, &hijab)
+                    .map_err(xlsx_err)?;
+            }
             for (i, item) in roster.pakaian.iter().enumerate() {
                 let kode = item.spesifikasi_ukuran_group.to_uppercase();
                 if let Some(rumus) = rentang_grup.get(&kode) {
@@ -193,7 +208,7 @@ pub fn buat_template(
                              Berkas akan ditolak saat diunggah bila ukurannya tidak ada di daftar. Lanjutkan?",
                         )
                         .map_err(xlsx_err)?;
-                    let kolom = (JUMLAH_KOLOM_TETAP + i) as u16;
+                    let kolom = (kolom_awal + i) as u16;
                     ws.add_data_validation(1, kolom, terakhir, kolom, &v)
                         .map_err(xlsx_err)?;
                 }
@@ -201,7 +216,7 @@ pub fn buat_template(
         }
         for (i, h) in judul.iter().enumerate() {
             let lebar = (h.chars().count() as f64 + 4.0).clamp(14.0, 40.0);
-            ws.set_column_width((JUMLAH_KOLOM_TETAP + i) as u16, lebar)
+            ws.set_column_width((kolom_awal + i) as u16, lebar)
                 .map_err(xlsx_err)?;
         }
     }
@@ -240,6 +255,11 @@ pub fn buat_template(
         );
         ws.write_string_with_format(0, 0, "Cara mengisi", &judul_petunjuk)
             .map_err(xlsx_err)?;
+        let petunjuk_hijab = if ada_hijab {
+            "4. Berhijab: Y atau T, hanya untuk pegawai perempuan."
+        } else {
+            "4. Pengajuan ini tidak memiliki kolom Berhijab: tak ada pakaian di dalamnya yang menawarkan pilihan hijab."
+        };
         let baris: [&str; 12] = [
             &nama_pengajuan,
             &satker,
@@ -247,7 +267,7 @@ pub fn buat_template(
             "1. Isi kolom ukuran pada lembar \"Ukuran\". Kolom berpilihan menyediakan daftar: pilih dari daftar atau ketik langsung (mis. 39). Ukurannya harus sama dengan salah satu pilihan (huruf besar/kecil tidak dibedakan; 39,0 sama dengan 39). Excel memberi peringatan bila tidak sama, dan berkas yang memuat ukuran di luar daftar ditolak saat diunggah. Daftar lengkapnya ada di lembar \"Daftar Ukuran\", yang disembunyikan (klik kanan pada tab lembar, lalu Unhide/Tampilkan).",
             "2. Jangan mengubah kolom NIP dan jangan mengubah judul kolom: keduanya dipakai untuk mencocokkan baris dan kolom saat diunggah.",
             "3. Kolom bertanda \"-\" tidak berlaku bagi pegawai itu (mis. pakaian khusus perempuan); biarkan.",
-            "4. Berhijab: Y atau T, hanya untuk pegawai perempuan.",
+            petunjuk_hijab,
             "5. Sel yang dikosongkan TIDAK mengubah apa pun. Untuk menghapus ukuran, ubah di halaman pengisian.",
             "6. Pegawai yang tidak ada di berkas tidak diubah. NIP yang tak terdaftar pada satker ini, atau pegawai yang dikeluarkan dari pengajuan, ditolak.",
             "7. Seluruh berkas diperiksa lebih dulu. Bila ada satu saja yang salah, TIDAK ADA yang disimpan, dan daftar kesalahan menyebut baris dan kolomnya.",

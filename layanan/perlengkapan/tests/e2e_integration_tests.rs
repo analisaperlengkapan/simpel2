@@ -23,6 +23,7 @@ mod integration {
     mod pakaian_dinas_gambar_test;
     mod pakaian_dinas_hapus_jenis_test;
     mod pakaian_dinas_hapus_kampanye_test;
+    mod pakaian_dinas_hijab_jenis_test;
     mod pakaian_dinas_impor_profil_test;
     mod pakaian_dinas_impor_ukuran_test;
     mod pakaian_dinas_laporan_adaptif_test;
