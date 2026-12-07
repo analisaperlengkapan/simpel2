@@ -77,7 +77,10 @@ export async function teksTakTerbaca(page: Page, minimum = 3): Promise<TeksTakTe
       if (r.width === 0 || r.height === 0 || cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0) continue;
       if (r.bottom < 0 || r.top > innerHeight * 3) continue;
       sudah.add(el);
-      const fg = urai(cs.color);
+      // Teks SVG diwarnai `fill`, bukan `color`: nilai di tengah donat berfill putih tetap mewarisi
+      // `color` abu-abu halaman, jadi membaca `color` meloloskan teks yang tak terbaca.
+      const svg = el.namespaceURI === "http://www.w3.org/2000/svg";
+      const fg = urai(svg ? cs.fill : cs.color);
       const bg = latar(el);
       if (!fg || !bg) continue;
       const fgOpak = campur(fg, bg);

@@ -33,6 +33,14 @@ const logoTerlihat = (page: Page, testid: string) =>
     });
     return img?.getAttribute('src') ?? '';
   }, testid);
+/** Berapa gambar dengan test id ini yang TERLIHAT: tepat satu per tema (yang lain tersembunyi). */
+const jumlahLogoTerlihat = (page: Page, testid: string) =>
+  page.evaluate((id) => {
+    return [...document.querySelectorAll<HTMLImageElement>(`[data-testid="${id}"]`)].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none';
+    }).length;
+  }, testid);
 const latar = (page: Page, selektor: string) =>
   page.locator(selektor).first().evaluate((e) => getComputedStyle(e).backgroundColor);
 
@@ -73,6 +81,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
     expect(kecerahan(await latar(page, '#sidebar-utama'))).toBeGreaterThan(200);
     expect(kecerahan(await latar(page, 'footer'))).toBeGreaterThan(200);
     expect(await logoTerlihat(page, 'logo-header')).toMatch(/simpel-logo-kecil-terang\.png$/);
+    expect(await jumlahLogoTerlihat(page, 'logo-header'), 'satu logo terlihat, bukan dua').toBe(1);
     expect(await page.evaluate((k) => localStorage.getItem(k), KUNCI)).toBe('light');
 
     // Tema terpasang sebelum cat pertama: dibaca segera setelah dokumen di-parse, sebelum WASM jalan.
@@ -90,6 +99,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
     expect(kecerahan(await latar(page, '#sidebar-utama'))).toBeLessThan(60);
     expect(kecerahan(await latar(page, 'footer'))).toBeLessThan(60);
     expect(await logoTerlihat(page, 'logo-header')).toMatch(/simpel-logo-kecil\.png$/);
+    expect(await jumlahLogoTerlihat(page, 'logo-header'), 'satu logo terlihat, bukan dua').toBe(1);
   });
 
   test('penyimpanan yang diblokir tidak merusak halaman', async ({ page }) => {
@@ -116,6 +126,8 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
       test(`teks terbaca di ${nama} (tema ${mode})`, async ({ page }) => {
         await buka(page, path, mode);
         await page.waitForLoadState('networkidle');
+        // Grafik dasbor memuat datanya belakangan; audit hanya berarti bila nilainya sudah tergambar.
+        if (path === 'dashboard') await expect(page.locator('svg text').first()).toBeVisible({ timeout: 30_000 });
         await page.waitForTimeout(800);
         expect(await tema(page)).toBe(mode);
         const temuan = await teksTakTerbaca(page, 3);
@@ -139,6 +151,8 @@ test.describe('Perlengkapan — halaman masuk mengikuti tema', () => {
       if (mode === 'light') expect(terang).toBeLessThan(100);
       else expect(terang).toBeGreaterThan(150);
       expect(await logoTerlihat(page, 'logo-login')).toMatch(mode === 'light' ? /simpel-logo-terang\.png$/ : /simpel-logo\.png$/);
+      // Gaya inline `display: block` pernah mengalahkan `dark:hidden`: dua logo tampil (dan terbaca dua kali).
+      expect(await jumlahLogoTerlihat(page, 'logo-login'), 'satu logo terlihat, bukan dua').toBe(1);
     });
   }
 });

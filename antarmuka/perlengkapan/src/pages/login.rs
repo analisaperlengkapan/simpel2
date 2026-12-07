@@ -20,8 +20,8 @@ pub fn LoginPage() -> impl IntoView {
                         src=crate::assets::LOGO_BESAR_TERANG
                         alt="SIMPEL v2"
                         data-testid="logo-login"
-                        class="dark:hidden"
-                        style="display: block; height: clamp(60px, 11vw, 84px); width: auto;"
+                        class="block dark:hidden"
+                        style="height: clamp(60px, 11vw, 84px); width: auto;"
                     />
                     <img
                         src=crate::assets::LOGO_BESAR

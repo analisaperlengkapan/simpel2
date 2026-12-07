@@ -436,7 +436,13 @@ fn bulat(
     // Dots shrink with the zoom so they do not swallow the map, but less than the map grows:
     // zoomed in there are fewer of them and they are what the eye is looking for.
     let ukuran = move || (vb.get().2 / LEBAR).powf(0.65);
+    // Fokus papan ketik digambar sebagai CING LUAR terpisah, bukan dengan mengubah garis tepi titik:
+    // garis tepi titik yang tak terpilih berwarna putih di tema terang, jadi mengubahnya tak terlihat,
+    // dan pada titik terpilih ia mengaburkan tanda pilihan. Cincin berbentuk beda (lingkaran putus-
+    // putus di luar titik) dan berwarna tersendiri (`--peta-fokus`), terlihat di kedua tema.
+    let berfokus = RwSignal::new(false);
     view! {
+        <g>
         <circle
             data-testid="titik-peta"
             cx=format!("{x:.2}")
@@ -446,14 +452,20 @@ fn bulat(
             fill-opacity=if redup { "0.3" } else { "0.85" }
             stroke=if terpilih { "var(--peta-titik-pilih)" } else { "var(--peta-titik-garis)" }
             stroke-width=move || format!("{:.3}", if terpilih { 1.4 } else { 0.5 } * ukuran())
-            class="cursor-pointer outline-none focus:stroke-white"
+            class="cursor-pointer outline-none"
             tabindex="0"
             role="button"
             aria-label=label
             on:mouseenter=move |_| sorot.set(Some(pada))
             on:mouseleave=move |_| sorot.set(None)
-            on:focus=move |_| sorot.set(Some(pada))
-            on:blur=move |_| sorot.set(None)
+            on:focus=move |_| {
+                berfokus.set(true);
+                sorot.set(Some(pada));
+            }
+            on:blur=move |_| {
+                berfokus.set(false);
+                sorot.set(None);
+            }
             on:click=move |_| tingkat.set(pada.tingkat())
             on:keydown=move |ev: leptos::ev::KeyboardEvent| {
                 if ev.key() == "Enter" || ev.key() == " " {
@@ -462,6 +474,22 @@ fn bulat(
                 }
             }
         />
+        <Show when=move || berfokus.get()>
+            <circle
+                data-testid="cincin-fokus-peta"
+                cx=format!("{x:.2}")
+                cy=format!("{y:.2}")
+                r=move || format!("{:.3}", (r0 + 2.4) * ukuran())
+                fill="none"
+                stroke="var(--peta-fokus)"
+                stroke-width=move || format!("{:.3}", 1.3 * ukuran())
+                stroke-dasharray=move || {
+                    format!("{:.3} {:.3}", 2.2 * ukuran(), 1.6 * ukuran())
+                }
+                pointer-events="none"
+            />
+        </Show>
+        </g>
     }
 }
 

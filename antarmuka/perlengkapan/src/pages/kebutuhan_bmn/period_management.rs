@@ -635,7 +635,7 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                         </button>
                         <button
                             type="submit"
-                            class="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-6 py-2 font-semibold text-navy-900 transition-all hover:bg-gold-400 disabled:cursor-not-allowed disabled:opacity-50"
+                            class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-6 py-2 font-semibold text-navy-950 shadow-sm transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                             disabled=move || submitting.get() || !is_valid.get()
                         >
                             <Show when=move || submitting.get()>

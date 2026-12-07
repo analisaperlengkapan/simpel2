@@ -87,6 +87,7 @@
     --peta-darat-garis: #3a6a9a;
     --peta-titik-garis: #06101e;
     --peta-titik-pilih: #ffffff;
+    --peta-fokus: #facc15;
 
     --hero-chip: 6 21 35; /* navy-950 */
     --hero-gradien: linear-gradient(to bottom right, #102a43, #1e3a5f, #020617);
@@ -189,6 +190,7 @@
     --peta-darat-garis: #7ea0c6;
     --peta-titik-garis: #ffffff;
     --peta-titik-pilih: #0f172a;
+    --peta-fokus: #1e3a8a;
 
     --hero-chip: 255 255 255;
     --hero-gradien: linear-gradient(to bottom right, #ffffff, #e9eff7, #d7e3f1);
