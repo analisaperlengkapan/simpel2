@@ -44,7 +44,7 @@ impl PakaianDinasRepository {
                 r#"
                 SELECT pk.id, pk.jenis_pakaian_nama, pk.spesifikasi_id, pk.spesifikasi_nama,
                        pk.spesifikasi_ukuran_group, pk.subspesifikasi_id, pk.subspesifikasi_nama,
-                       pk.subspesifikasi_gender,
+                       pk.subspesifikasi_gender, pk.jenis_ada_pilihan_hijab,
                        (SELECT left(g.checksum, 16) FROM perlengkapan.pakaian_dinas_gambar g
                         WHERE g.spesifikasi_id = pk.spesifikasi_id) AS gambar_versi
                 FROM perlengkapan.pengajuan_pakaian_dinas_pakaian pk
@@ -453,6 +453,10 @@ impl PakaianDinasRepository {
             kunci_baris_satker(&tx, pengajuan_satker_id).await?,
             "Pengajuan satker ini sudah diajukan, ukurannya tidak dapat diubah lagi",
         )?;
+        // Pilihan hijab hanya tersimpan bila kampanye ini menawarkannya (V023): klien yang masih
+        // mengirim `with_hijab: true` untuk kampanye tanpa pilihan itu tak membuat jawaban gaib.
+        let with_hijab =
+            request.with_hijab && kampanye_punya_hijab(&tx, pengajuan_satker_id).await?;
 
         let pegawai_row = tx
             .query_opt(
@@ -484,7 +488,7 @@ impl PakaianDinasRepository {
                         &jk,
                         &gol_kd,
                         &jenis,
-                        &request.with_hijab,
+                        &with_hijab,
                     ],
                 )
                 .await
@@ -510,7 +514,7 @@ impl PakaianDinasRepository {
                         &jk,
                         &gol_kd,
                         &jenis,
-                        &request.with_hijab,
+                        &with_hijab,
                     ],
                 )
                 .await
@@ -684,6 +688,9 @@ impl PakaianDinasRepository {
 
         let orang: HashMap<&str, &RosterPegawai> =
             roster.pegawai.iter().map(|p| (p.nip.as_str(), p)).collect();
+        // `with_hijab` pada baris yang berubah bisa berasal dari saran profil (bukan dari berkas):
+        // pada kampanye tanpa pilihan hijab ia tak boleh tertulis sebagai jawaban.
+        let hijab_berlaku = ada_pilihan_hijab(&roster.pakaian);
         for p in &periksa.diubah {
             let Some(identitas) = orang.get(p.nip.as_str()) else {
                 continue; // tak mungkin: pemeriksa hanya meloloskan NIP dari roster ini
@@ -692,7 +699,7 @@ impl PakaianDinasRepository {
                 &tx,
                 roster.pengajuan_satker_id,
                 identitas,
-                p.with_hijab,
+                p.with_hijab && hijab_berlaku,
                 &p.ukuran,
             )
             .await?;
@@ -858,6 +865,27 @@ async fn kunci_baris_satker(
     .map_err(|e| bad_request(&e.to_string()))?
     .map(|row| row.get("aktivitas_id"))
     .ok_or_else(|| AppError::NotFound("Pengajuan satker tidak ditemukan".to_string()))
+}
+
+/// Kampanye pengajuan-satker ini memuat setidaknya satu pakaian dari jenis yang menawarkan pilihan
+/// hijab (V023). Dibaca dari salinan di pakaian kampanye, bukan dari referensi yang bisa berubah.
+async fn kampanye_punya_hijab(
+    tx: &tokio_postgres::Transaction<'_>,
+    pengajuan_satker_id: Uuid,
+) -> AppResult<bool> {
+    let row = tx
+        .query_one(
+            "SELECT EXISTS (
+                 SELECT 1
+                 FROM perlengkapan.pengajuan_pakaian_dinas_pakaian pk
+                 JOIN perlengkapan.pengajuan_pakaian_dinas_satker ps ON ps.pengajuan_id = pk.pengajuan_id
+                 WHERE ps.id = $1 AND pk.jenis_ada_pilihan_hijab
+             ) AS ada",
+            &[&pengajuan_satker_id],
+        )
+        .await
+        .map_err(|e| bad_request(&e.to_string()))?;
+    Ok(row.get("ada"))
 }
 
 /// Refuse a roster write once the satker's stage has moved past editing.

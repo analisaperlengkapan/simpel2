@@ -154,7 +154,11 @@ Jika pengajuan dikembalikan untuk revisi:
      diimpor), di bawah namanya muncul **"Pakai ukuran tercatat"**. Satu klik mengisi
      semua kolom yang masih kosong pada baris itu dari ukuran tersebut. Ukuran
      tidak terisi sendiri: yang tersimpan hanya yang Anda pilih atau klik.
-   - Untuk pegawai perempuan, centang **"Berhijab"** jika diperlukan
+   - Untuk pegawai perempuan, centang **"Berhijab"** jika diperlukan. Kolom ini
+     **hanya ada bila pengajuan memuat pakaian yang menawarkan pilihan hijab**
+     (misalnya PDH ya, PDL tidak; diatur admin di **Pakaian Dinas → Jenis**).
+     Bila tak ada kolom Berhijab di layar, tak ada pula di Excel unduhan, dan
+     kolom pakaian di Excel mulai satu kolom lebih ke kiri.
 
 3. **Penyimpanan Otomatis**
    - Setiap perubahan **tersimpan sendiri** begitu dipilih; tidak ada tombol

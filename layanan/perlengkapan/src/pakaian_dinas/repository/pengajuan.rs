@@ -290,8 +290,10 @@ impl PakaianDinasRepository {
                 r#"
                     INSERT INTO perlengkapan.pengajuan_pakaian_dinas_pakaian
                         (id, pengajuan_id, jenis_pakaian_id, jenis_pakaian_nama,
-                         spesifikasi_id, spesifikasi_nama, spesifikasi_ukuran_group)
-                    SELECT $1, $2, s.jenis_pakaian_dinas_id, j.nama, s.id, s.nama, s.ukuran_group
+                         spesifikasi_id, spesifikasi_nama, spesifikasi_ukuran_group,
+                         jenis_ada_pilihan_hijab)
+                    SELECT $1, $2, s.jenis_pakaian_dinas_id, j.nama, s.id, s.nama, s.ukuran_group,
+                           COALESCE(j.ada_pilihan_hijab, true)
                     FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                     LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                     WHERE s.id = $3

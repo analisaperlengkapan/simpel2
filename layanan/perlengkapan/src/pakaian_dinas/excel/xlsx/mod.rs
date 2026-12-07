@@ -265,6 +265,7 @@ mod tests {
     use super::*;
     use crate::pakaian_dinas::models::{
         PengajuanPakaianItem, RosterPegawai, RosterPengisian, UkuranGrup, UkuranPegawaiItem,
+        ada_pilihan_hijab,
     };
     use rust_xlsxwriter::Workbook;
     use std::collections::HashMap;
@@ -286,6 +287,7 @@ mod tests {
             subspesifikasi_nama: sub.map(str::to_string),
             subspesifikasi_gender: gender.map(str::to_string),
             gambar_versi: None,
+            jenis_ada_pilihan_hijab: true,
         }
     }
 
@@ -406,6 +408,117 @@ mod tests {
         assert_eq!(hijab("2"), "T");
         assert_eq!(hijab("3"), "", "saran profil bukan pilihan yang tersimpan");
         assert_eq!(hijab("4"), "");
+    }
+
+    /// Roster dengan satu pegawai perempuan yang sudah memilih hijab dan mengisi satu ukuran.
+    fn roster_hijab(pakaian: Vec<PengajuanPakaianItem>) -> RosterPengisian {
+        let pegawai = RosterPegawai {
+            nip: "1".to_string(),
+            nama: "Sari".to_string(),
+            jabatan: None,
+            pangkat: None,
+            gol_kd: None,
+            eselon: None,
+            jenis_kelamin: "P".to_string(),
+            jenis: None,
+            foto: None,
+            with_hijab: true,
+            hijab_tersimpan: true,
+            ukuran: vec![UkuranPegawaiItem {
+                pakaian_id: pakaian[0].id,
+                ukuran: "M".to_string(),
+            }],
+            saran: Vec::new(),
+            sudah_diisi: true,
+            dikeluarkan: false,
+        };
+        RosterPengisian {
+            pengajuan_satker_id: Uuid::new_v4(),
+            pengajuan_nama: "P".to_string(),
+            satker_kode: "0200010".to_string(),
+            satker_nama: None,
+            aktivitas_id: 1000,
+            dapat_diubah: true,
+            roster_snapshot_at: None,
+            pakaian,
+            pegawai: vec![pegawai],
+        }
+    }
+
+    fn dengan_tanda_hijab(mut p: PengajuanPakaianItem, ada: bool) -> PengajuanPakaianItem {
+        p.jenis_ada_pilihan_hijab = ada;
+        p
+    }
+
+    #[test]
+    fn the_hijab_column_exists_only_when_a_campaign_garment_comes_from_a_jenis_that_offers_it() {
+        // Hanya jenis tanpa pilihan: tak ada kolom, dan kolom pakaian mulai di kolom keempat.
+        let tanpa = roster_hijab(vec![dengan_tanda_hijab(
+            item("PDL", "Baju", None, None),
+            false,
+        )]);
+        let baris = baca_lembar(&buat_template(&tanpa, &HashMap::new()).unwrap()).unwrap();
+        assert_eq!(baris[0].sel, ["NIP", "Nama", "Jenis Kelamin", "Baju"]);
+        assert_eq!(
+            baris[1].sel[3], "M",
+            "ukuran di kolom keempat, bukan bergeser"
+        );
+
+        // Satu jenis bertanda di antara yang lain cukup: kolomnya ada, jawabannya tetap satu.
+        let campur = roster_hijab(vec![
+            dengan_tanda_hijab(item("PDL", "Baju", None, None), false),
+            dengan_tanda_hijab(item("PDH", "Celana", None, None), true),
+        ]);
+        let baris = baca_lembar(&buat_template(&campur, &HashMap::new()).unwrap()).unwrap();
+        assert_eq!(baris[0].sel[3], KOLOM_HIJAB);
+        assert_eq!(baris[0].sel.len(), 6);
+        assert_eq!(baris[1].sel[3], "Y");
+        assert_eq!(baris[1].sel[4], "M");
+    }
+
+    #[test]
+    fn the_instructions_say_so_when_the_campaign_has_no_hijab_column() {
+        let tanpa = roster_hijab(vec![dengan_tanda_hijab(
+            item("PDL", "Baju", None, None),
+            false,
+        )]);
+        let bytes = buat_template(&tanpa, &HashMap::new()).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut semua = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("xl/sharedStrings.xml").unwrap(),
+            &mut semua,
+        )
+        .unwrap();
+        assert!(semua.contains("tidak memiliki kolom Berhijab"), "{semua}");
+        assert!(!semua.contains("Berhijab: Y atau T"));
+    }
+
+    #[test]
+    fn a_campaign_without_a_hijab_option_round_trips_unchanged_through_writer_and_reader() {
+        use crate::pakaian_dinas::excel::impor::periksa_impor;
+        let roster = roster_hijab(vec![dengan_tanda_hijab(
+            item("PDL", "Baju", None, None),
+            false,
+        )]);
+        let bytes = buat_template(&roster, &HashMap::new()).unwrap();
+        let lembar = baca_lembar(&bytes).unwrap();
+        let penanda = baca_penanda(&bytes);
+        let hasil = periksa_impor(&lembar, penanda.as_ref(), &roster, &HashMap::new());
+        assert_eq!(hasil.galat_total, 0, "{:?}", hasil.galat);
+        assert!(
+            hasil.diubah.is_empty(),
+            "berkas apa adanya tak mengubah apa pun"
+        );
+    }
+
+    #[test]
+    fn a_campaign_offers_hijab_only_if_some_garment_does() {
+        assert!(!ada_pilihan_hijab(&[]), "tanpa pakaian tak ada kolom");
+        let a = dengan_tanda_hijab(item("PDL", "Baju", None, None), false);
+        let b = dengan_tanda_hijab(item("PDH", "Baju", None, None), true);
+        assert!(!ada_pilihan_hijab(std::slice::from_ref(&a)));
+        assert!(ada_pilihan_hijab(&[a, b]));
     }
 
     fn roster_penanda() -> RosterPengisian {
