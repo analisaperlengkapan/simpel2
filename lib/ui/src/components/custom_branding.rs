@@ -726,9 +726,15 @@ mod logo_tests {
     #[test]
     fn a_single_user_logo_serves_both_surfaces() {
         let logo = logo_sources(&config(Some("/x/satu.png"), None)).unwrap();
-        assert_eq!((logo.light.as_str(), logo.dark.as_str()), ("/x/satu.png", "/x/satu.png"));
+        assert_eq!(
+            (logo.light.as_str(), logo.dark.as_str()),
+            ("/x/satu.png", "/x/satu.png")
+        );
         let kosong = logo_sources(&config(Some("/x/satu.png"), Some(""))).unwrap();
-        assert_eq!(kosong.dark, "/x/satu.png", "alamat gelap kosong bukan alamat");
+        assert_eq!(
+            kosong.dark, "/x/satu.png",
+            "alamat gelap kosong bukan alamat"
+        );
     }
 
     #[test]
