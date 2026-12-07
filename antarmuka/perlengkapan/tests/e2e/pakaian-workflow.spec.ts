@@ -2992,7 +2992,7 @@ test.describe("Referensi Ukuran — validator pusat may change it too, and descr
 test.describe("Referensi Ukuran — the descriptions reach whoever fills in the sizes", () => {
   test.use({ storageState: storageStatePath("operator_a") });
 
-  test("group guidance and a size's meaning show in the table; the submitted size is unchanged", async ({
+  test("a size's meaning shows under the chosen size, the group description does not show in the header; the submitted size is unchanged", async ({
     page,
     request,
   }) => {
@@ -3039,8 +3039,13 @@ test.describe("Referensi Ukuran — the descriptions reach whoever fills in the 
 
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
-      // How to measure is written ONCE, in the column's header, not repeated on every row.
-      await expect(page.getByTestId("ukuran-petunjuk-grup").first()).toHaveText("Ukur pada bagian yang terlebar");
+      // The group description is set (above) but the column header carries the column name only: the
+      // operator asked for no description under a column name.
+      await expect(page.getByTestId("pengisian-tabel").locator("thead th").first()).toBeVisible();
+      await expect(
+        page.getByTestId("ukuran-petunjuk-grup"),
+        "no description under any column name",
+      ).toHaveCount(0);
 
       const baris = page.getByTestId("pengisian-baris").first();
       const pilihan = baris.getByTestId("ukuran-pilihan").first();
