@@ -1980,6 +1980,49 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     expect((await tersimpan()).ukuran.map((u) => u.ukuran)).toEqual([opsi[0]]);
   });
 
+  test("a revert whose save timed out while the page was still open is not hidden behind the committed value after leaving and coming back", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150_000);
+    const { pilihan, opsi, tersimpan } = await buka(page, request);
+    expect(opsi.length).toBeGreaterThan(0);
+    // The server commits the first save at once; its answer reaches the page after the 30 s deadline.
+    let tahan = true;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      const asli = await route.fetch();
+      if (tahan) {
+        tahan = false;
+        await new Promise((r) => setTimeout(r, 33_000));
+      }
+      await route.fulfill({ response: asli }).catch(() => {});
+    });
+
+    // Pick a size, clear it again, and STAY on the page until the row reports the timeout: the page is
+    // rebuilt once more while it is being left, from data read BEFORE that save, and that rebuild must not
+    // use up the parked edit or conclude that nothing is left (the stale data equals the final blank cell).
+    await pilihan.selectOption(opsi[0]);
+    await pilihan.selectOption("");
+    await expect(barisPegawai(page, NIP_OPERATOR_A).locator("[data-status=gagal]")).toBeVisible({ timeout: 45_000 });
+    expect((await tersimpan()).ukuran.map((u) => u.ukuran), "the first save committed; the queued clear was never sent").toEqual([
+      opsi[0],
+    ]);
+
+    await page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+    await page.goBack();
+    const kembali = barisPegawai(page, NIP_OPERATOR_A);
+    await expect(kembali.locator("[data-status=gagal]"), "the clear is offered again as a retryable draft").toBeVisible({
+      timeout: 40_000,
+    });
+    await expect(kembali.getByTestId("ukuran-pilihan").first(), "the cell shows what the operator last chose").toHaveValue("");
+    await expect(kembali.locator("[data-status=bentrok]")).toHaveCount(0);
+
+    await kembali.getByTestId("coba-lagi").click();
+    await expect(kembali.getByTestId("status-baris")).toHaveText("Tersimpan", { timeout: 20_000 });
+    expect((await tersimpan()).ukuran, "the retry cleared the committed size").toEqual([]);
+  });
+
   test("a row that already failed is not lost when the page is left: it comes back as a retryable draft", async ({
     page,
     request,
