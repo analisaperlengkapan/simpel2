@@ -9,6 +9,8 @@
 
     <link data-trunk rel="tailwind-css" href="styles/tailwind.css" />
     <link data-trunk rel="copy-dir" href="assets/" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/perlengkapan/simpel/assets/simpel-ikon-64.png" />
+    <link rel="apple-touch-icon" href="/perlengkapan/simpel/assets/simpel-ikon-192.png" />
     <link
         data-trunk
         rel="rust"
@@ -44,16 +46,12 @@
             background: #0f172a;
         }
 
+        /* Logo versi latar gelap (tulisan terang, latar transparan): duduk langsung di layar muat navy. */
         .loader-logo {
-            width: 80px;
-            height: 80px;
-        }
-
-        .loader-text {
-            color: #fff;
-            font-size: 1.2rem;
-            font-weight: 700;
-            margin-top: 1.2rem;
+            display: block;
+            height: 64px;
+            width: auto;
+            margin: 0 auto;
         }
 
         .loader-sub {
@@ -73,8 +71,7 @@
 <body>
     <div id="loading-screen">
         <div style="text-align: center;">
-            <img src="/perlengkapan/simpel/assets/kejaksaan-logo.png" alt="Kejaksaan RI" class="loader-logo">
-            <div class="loader-text">SIMPEL</div>
+            <img src="/perlengkapan/simpel/assets/simpel-logo.png" alt="SIMPEL v2" class="loader-logo">
             <div class="loader-sub">Memuat aplikasi…</div>
         </div>
     </div>

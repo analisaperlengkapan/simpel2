@@ -16,14 +16,11 @@ pub fn HomePage() -> impl IntoView {
                     // Decorative subtle glow behind logo
                     <div class="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-48 bg-gold-500/20 rounded-full blur-[60px] -z-10"></div>
 
-                    // Official Kejaksaan Logo
-                    <div class="relative w-32 h-32 sm:w-40 sm:h-40 mx-auto mb-8 animate-float">
-                        <img
-                            src="/portal/assets/kejaksaan-logo.png"
-                            alt="Logo Kejaksaan Republik Indonesia"
-                            class="w-full h-full object-contain drop-shadow-xl"
-                        />
-                    </div>
+                    <img
+                        src="/portal/assets/simpel-logo.png"
+                        alt="SIMPEL v2"
+                        class="mx-auto mb-8 block h-16 w-auto sm:h-20"
+                    />
 
                     // Typography Hierarchy
                     <h1 class="text-4xl sm:text-5xl lg:text-5xl font-extrabold tracking-tight mb-4 text-white drop-shadow-md">

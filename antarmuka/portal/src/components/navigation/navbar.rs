@@ -69,15 +69,7 @@ pub fn Navbar(
                     // Brand
                     <div class="flex items-center space-x-4">
                         <a href="/portal" class="flex items-center space-x-3 group">
-                            <div class="relative">
-                                <div class="absolute inset-0 bg-gold-400/30 rounded-xl blur-md opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                                <div class="relative bg-white p-2 rounded-xl shadow-lg transition-all duration-300 group-hover:scale-105">
-                                    <BrandedLogo
-                                        size=BrandedLogoSize::Small
-                                        class="text-navy-700".to_string()
-                                    />
-                                </div>
-                            </div>
+                            <BrandedLogo size=BrandedLogoSize::Small />
                             <div class="hidden md:block">
                                 <h1 class="text-white text-lg font-bold tracking-tight">
                                     "Portal " <span class="text-gold-400">"SIMPEL"</span>
