@@ -28,7 +28,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use leptos::prelude::*;
@@ -74,14 +74,52 @@ const SEL_KOSONG: &str = "focus-ring w-full min-w-[7rem] rounded-lg border borde
 async fn query_roster(
     key: (String, String, u32, i32),
 ) -> Result<RosterPengisian, crate::api::AppError> {
-    let (pengajuan_id, satker_code, _kemunculan, _muat_ulang) = key;
+    let (pengajuan_id, satker_code, kemunculan, muat_ulang) = key;
+    let kunci_penuh = (
+        pengajuan_id.clone(),
+        satker_code.clone(),
+        kemunculan,
+        muat_ulang,
+    );
     // Penyimpanan roster INI yang masih terbang dari kemunculan sebelumnya (halaman ditinggalkan
     // selagi permintaannya terbang) harus mendarat dulu. Menunggu TANPA batas: ia menulis seluruh isi
     // sebuah baris, jadi tabel yang dibuka selagi ia masih bisa mendarat akan ditimpa olehnya. Yang
     // menjamin penantian ini berakhir adalah tenggat tiap permintaan simpan, bukan angka di sini.
     let kunci: KunciRoster = (pengajuan_id.clone(), satker_code.clone());
     tunggu_penyimpanan_selesai(&kunci).await;
-    fetch_roster_pengisian(pengajuan_id, satker_code).await
+    // Pembacaan ini dimulai SESUDAH setiap percobaan kirim yang sudah lewat: tandai (lihat `URUTAN`).
+    let urutan = urutan_berikut();
+    let hasil = fetch_roster_pengisian(pengajuan_id, satker_code).await;
+    if hasil.is_ok() {
+        DIMUAT.with(|m| m.borrow_mut().insert(kunci_penuh, urutan));
+    }
+    hasil
+}
+
+/// Nomor urut monoton untuk membandingkan SEBELUM dan SESUDAH tanpa jam dinding: tiap pembacaan roster dan
+/// tiap percobaan kirim mengambil satu.
+///
+/// Halaman roster dibangun ulang sekali saat ditinggalkan (closure `Suspense` dievaluasi ulang ketika
+/// rute berganti; terukur, penyebabnya tak ditelusuri), dari data yang dibaca SEBELUM percobaan simpan
+/// terakhir. Pemulihan draf dari data semacam itu salah dua kali: ia menilai "tak ada yang tersisa" karena
+/// data lamanya kebetulan sama dengan pilihan akhir, dan titipannya habis terpakai sebelum halaman yang
+/// sungguhan dibuka dengan data yang segar.
+static URUTAN: AtomicU64 = AtomicU64::new(0);
+
+fn urutan_berikut() -> u64 {
+    URUTAN.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+thread_local! {
+    /// Nomor urut pembacaan tiap roster yang dimuat (kunci penuh `query_roster`): data itu dibaca SESUDAH
+    /// semua percobaan kirim bernomor lebih kecil.
+    static DIMUAT: RefCell<HashMap<(String, String, u32, i32), u64>> = RefCell::new(HashMap::new());
+}
+
+/// Nomor urut pembacaan data sebuah roster; 0 (paling lama) bila tak diketahui, yang berarti "jangan
+/// pulihkan dari data ini".
+fn dimuat_dari(kunci: &(String, String, u32, i32)) -> u64 {
+    DIMUAT.with(|m| m.borrow().get(kunci).copied().unwrap_or(0))
 }
 
 /// Pencacah kemunculan halaman pengisian, untuk kunci [`query_roster`].
@@ -150,6 +188,9 @@ struct Titipan {
     /// lalu membaca roster, jadi permintaan yang gagal (terutama timeout) bisa saja sudah mendarat di
     /// server. Tanpa ini, tulisan tab ini sendiri tak bisa dibedakan dari perubahan di tempat lain.
     dicoba: Vec<IsiBaris>,
+    /// Nomor urut percobaan kirim terakhir (`URUTAN`). Titipan hanya boleh dipulihkan dari data yang dibaca
+    /// SESUDAH nomor ini; data yang lebih lama tak tahu apa yang terjadi pada percobaan itu.
+    urutan: u64,
     /// Alasan penyimpanan terakhir gagal, untuk ditampilkan di baris saat dikembalikan.
     alasan: String,
 }
@@ -165,11 +206,6 @@ fn titip(roster: &KunciRoster, nip: &str, titipan: Titipan) {
         m.borrow_mut()
             .insert((roster.clone(), nip.to_string()), titipan);
     });
-}
-
-/// Ambil (dan hapus) titipan sebuah baris: dikembalikan sekali saja, ke barisnya yang pertama dibuat.
-fn ambil_titipan(roster: &KunciRoster, nip: &str) -> Option<Titipan> {
-    TITIPAN.with(|m| m.borrow_mut().remove(&(roster.clone(), nip.to_string())))
 }
 
 /// Ukuran sebuah kolom, dinormalkan: kolom yang tak ada dan yang berisi spasi sama dengan kosong.
@@ -315,6 +351,21 @@ fn pasang_penjaga_tertinggal() {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn pasang_penjaga_tertinggal() {}
+
+/// Ambil titipan HANYA bila data yang sedang dibangun dibaca sesudah percobaan kirim terakhirnya
+/// (`dimuat` = nomor urut pembacaan itu). Data yang lebih lama meninggalkan titipannya di tempat: ia akan
+/// dipakai pembukaan roster berikutnya, yang membaca data segar.
+fn ambil_titipan_jika_segar(roster: &KunciRoster, nip: &str, dimuat: u64) -> Option<Titipan> {
+    TITIPAN.with(|m| {
+        let mut m = m.borrow_mut();
+        let kunci = (roster.clone(), nip.to_string());
+        if m.get(&kunci).is_some_and(|t| t.urutan < dimuat) {
+            m.remove(&kunci)
+        } else {
+            None
+        }
+    })
+}
 
 /// Masih ada penyimpanan yang terbang untuk roster ini? Dibaca secara reaktif (untuk pesan menunggu).
 fn roster_masih_menyimpan(kunci: &KunciRoster) -> bool {
@@ -706,6 +757,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                         refresh,
                         konfirmasi,
                         hasil_impor,
+                        dimuat_dari(&(pengajuan_id(), satker_code(), kemunculan, refresh.get_untracked())),
                     )
                 }}
             </Suspense>
@@ -842,6 +894,7 @@ fn halaman(
     refresh: RwSignal<i32>,
     konfirmasi: RwSignal<Option<AjukanPending>>,
     hasil_impor: RwSignal<Option<HasilImporUkuran>>,
+    dimuat: u64,
 ) -> AnyView {
     // "Sudah diisi" per pegawai yang masih diikutkan, HIDUP: tiap penyimpanan otomatis pada sebuah
     // baris memperbaruinya, jadi hitungan di kepala halaman dan tombol "Ajukan" tak basi. Orang
@@ -1043,6 +1096,7 @@ fn halaman(
                             gerbang,
                             pencarian,
                             terlihat: IsianTerlihat::default(),
+                            dimuat,
                         },
                         terisi_peta,
                     )}
@@ -1068,6 +1122,8 @@ struct AksiRoster {
     /// supaya berkas memuat yang tampil di layar (suntingan yang belum tersimpan ikut), bukan salinan
     /// lama dari server.
     terlihat: IsianTerlihat,
+    /// Nomor urut pembacaan data roster ini (`DIMUAT`); 0 bila tak diketahui.
+    dimuat: u64,
 }
 
 /// Sinyal isi satu baris: ukuran per pakaian dan pilihan berhijab.
@@ -1095,8 +1151,36 @@ fn ada_kolom_hijab(dapat_diubah: bool, pegawai: &[RosterPegawai]) -> bool {
             .any(|p| p.jenis_kelamin.eq_ignore_ascii_case("P"))
 }
 
-/// Tabel ekspor dari baris yang lolos pencarian, dengan isi yang sedang tampil (`baca`), dalam urutan
-/// dan kolom yang sama dengan tabel di layar. Murni, supaya teruji tanpa peramban.
+/// Siapa saja yang masuk berkas, menurut layar: pegawai aktif, lalu yang dikeluarkan HANYA bila
+/// pemanggil boleh melihat daftarnya (yang lain tak melihatnya, jadi tak menerimanya). Kembaliannya
+/// juga memuat apakah kolom Berhijab ada, dan itu mengikuti tabel di layar, yaitu pegawai aktif saja:
+/// satu-satunya perempuan yang dikeluarkan tak boleh memunculkan kolom yang tak ada di layar.
+fn bahan_ekspor(
+    aktif: &[RosterPegawai],
+    dikeluarkan: &[RosterPegawai],
+    dapat_diubah: bool,
+) -> (Vec<RosterPegawai>, bool) {
+    let semua = aktif
+        .iter()
+        .chain(dikeluarkan.iter().filter(|_| dapat_diubah))
+        .cloned()
+        .collect();
+    (semua, ada_kolom_hijab(dapat_diubah, aktif))
+}
+
+/// Tanda "tidak ada yang perlu diisi" di sel mana pun, di layar DAN di berkas: kolom pakaian milik
+/// gender lain, pilihan hijab bagi pria, dan seluruh isian pegawai yang dikeluarkan. Satu tanda untuk
+/// keduanya supaya tak berpisah; sel yang KOSONG berarti ukuran yang masih harus dikumpulkan.
+const TAK_BERLAKU: &str = "\u{2014}";
+const STATUS_AKTIF: &str = "Aktif";
+const STATUS_DIKELUARKAN: &str = "Dikeluarkan";
+
+/// Tabel ekspor dari semua pegawai yang lolos pencarian, dengan isi yang sedang tampil (`baca`), dalam
+/// urutan dan kolom yang sama dengan layar. `pegawai` memuat yang aktif dan, bila pemanggil boleh
+/// melihatnya, yang dikeluarkan: tabel pegawai aktif dulu, lalu daftar yang dikeluarkan di bawahnya,
+/// seperti di layar. Kolom Status ada bila rosternya punya yang dikeluarkan (bukan bila pencariannya
+/// menemukan mereka), supaya bentuk berkas tak berubah menurut kata kunci. Murni, supaya teruji tanpa
+/// peramban.
 fn tabel_ekspor(
     judul: &str,
     pegawai: &[RosterPegawai],
@@ -1105,6 +1189,7 @@ fn tabel_ekspor(
     kueri: &str,
     baca: impl Fn(&str) -> Option<IsiBaris>,
 ) -> TabelEkspor {
+    let ada_keluar = pegawai.iter().any(|p| p.dikeluarkan);
     let mut kolom: Vec<String> = ["Nama", "NIP", "Jabatan", "Pangkat"]
         .into_iter()
         .map(str::to_string)
@@ -1113,39 +1198,57 @@ fn tabel_ekspor(
     if kolom_hijab {
         kolom.push("Berhijab".to_string());
     }
+    if ada_keluar {
+        kolom.push("Status".to_string());
+    }
     let mut tabel = TabelEkspor::new(judul, kolom);
     let kata = search_terms(kueri);
-    for p in pegawai {
-        if !matches_all(&bahan_pegawai(p), &kata) {
-            continue;
-        }
-        // Tanpa baris hidup (tak seharusnya terjadi), pakai isi di server daripada membuang pegawainya.
-        let isi = baca(&p.nip).unwrap_or_else(|| IsiBaris {
-            nilai: p
-                .ukuran
-                .iter()
-                .map(|u| (u.pakaian_id.clone(), u.ukuran.clone()))
-                .collect(),
-            hijab: p.with_hijab,
-        });
+    let (aktif, keluar): (Vec<&RosterPegawai>, Vec<&RosterPegawai>) = pegawai
+        .iter()
+        .filter(|p| matches_all(&bahan_pegawai(p), &kata))
+        .partition(|p| !p.dikeluarkan);
+    for p in aktif.into_iter().chain(keluar) {
         let mut sel = vec![
             p.nama.clone(),
             p.nip.clone(),
             p.jabatan.clone().unwrap_or_default(),
             p.pangkat.clone().unwrap_or_default(),
         ];
-        sel.extend(
-            pakaian
-                .iter()
-                .map(|i| isi.nilai.get(&i.id).cloned().unwrap_or_default()),
-        );
-        if kolom_hijab {
-            let perempuan = p.jenis_kelamin.eq_ignore_ascii_case("P");
-            sel.push(match (perempuan, isi.hijab) {
-                (false, _) => String::new(),
-                (true, true) => "Ya".to_string(),
-                (true, false) => "Tidak".to_string(),
+        if p.dikeluarkan {
+            // Tak punya isian untuk dikumpulkan: tanda yang sama dengan sel yang tak berlaku.
+            sel.extend(pakaian.iter().map(|_| TAK_BERLAKU.to_string()));
+            if kolom_hijab {
+                sel.push(TAK_BERLAKU.to_string());
+            }
+            sel.push(STATUS_DIKELUARKAN.to_string());
+        } else {
+            // Tanpa baris hidup (tak seharusnya terjadi), pakai isi di server daripada membuang pegawainya.
+            let isi = baca(&p.nip).unwrap_or_else(|| IsiBaris {
+                nilai: p
+                    .ukuran
+                    .iter()
+                    .map(|u| (u.pakaian_id.clone(), u.ukuran.clone()))
+                    .collect(),
+                hijab: p.with_hijab,
             });
+            sel.extend(pakaian.iter().map(|i| {
+                if i.berlaku_untuk(&p.jenis_kelamin) {
+                    isi.nilai.get(&i.id).cloned().unwrap_or_default()
+                } else {
+                    TAK_BERLAKU.to_string()
+                }
+            }));
+            if kolom_hijab {
+                let perempuan = p.jenis_kelamin.eq_ignore_ascii_case("P");
+                sel.push(match (perempuan, isi.hijab) {
+                    (false, _) => TAK_BERLAKU.to_string(),
+                    (true, true) => "Ya".to_string(),
+                    (true, false) => "Tidak".to_string(),
+                });
+            }
+            if ada_keluar {
+                sel.push(STATUS_AKTIF.to_string());
+            }
         }
         tabel.tambah(sel);
     }
@@ -1197,14 +1300,16 @@ fn daftar_pegawai(
     let tabel_tersembunyi = Memo::new(move |_| pencarian.is_active() && cocok_aktif.get() == 0);
     let keluar_tersembunyi = Memo::new(move |_| pencarian.is_active() && cocok_keluar.get() == 0);
     let judul_ekspor = format!("Ukuran pakaian dinas {}", aksi.satker_kode);
-    let (untuk_ekspor, pakaian_ekspor) = (aktif.clone(), pakaian.clone());
+    // Yang diekspor = yang dihitung kotak cari = yang tampil (lihat `bahan_ekspor`).
+    let (untuk_ekspor, kolom_hijab) = bahan_ekspor(&aktif, &dikeluarkan, dapat_diubah);
+    let pakaian_ekspor = pakaian.clone();
     let terlihat = aksi.terlihat.clone();
     let ambil_ekspor = Callback::new(move |()| {
         tabel_ekspor(
             &judul_ekspor,
             &untuk_ekspor,
             &pakaian_ekspor,
-            ada_kolom_hijab(dapat_diubah, &untuk_ekspor),
+            kolom_hijab,
             &pencarian.query().get_untracked(),
             |nip| baca_isian(&terlihat, nip),
         )
@@ -1230,7 +1335,7 @@ fn daftar_pegawai(
                 </div>
                 <ExportBar
                     ambil=ambil_ekspor
-                    nonaktif=Signal::derive(move || cocok_aktif.get() == 0)
+                    nonaktif=Signal::derive(move || total_cocok.get() == 0)
                     testid="pengisian-ekspor"
                 />
             </div>
@@ -1491,6 +1596,8 @@ struct KirimBaris {
     /// Isi yang pernah dicoba dikirim sejak `dasar` dan belum dijawab berhasil: hasilnya tak pasti, karena
     /// server meng-commit sebelum menjawab. Dititipkan bersama suntingan terbaru (lihat `Titipan::dicoba`).
     dicoba: Vec<IsiBaris>,
+    /// Nomor urut percobaan kirim terakhir (`URUTAN`); 0 bila belum pernah mencoba.
+    urutan: u64,
     terbaru: IsiBaris,
     /// Alasan penyimpanan terakhir gagal, bila baris ini kini dalam keadaan gagal. Dipegang di sini
     /// (bukan di sinyal) supaya masih terbaca saat halaman dibongkar dan sinyal barisnya dibuang.
@@ -1521,6 +1628,7 @@ impl KirimBaris {
         // Tiap percobaan dicatat sendiri, juga bila isinya sama dengan yang sebelumnya: yang lama bisa
         // saja tak pasti sementara yang ini ditolak pasti, dan yang ditolak tak boleh menghapus yang lama.
         self.dicoba.push(isi.clone());
+        self.urutan = urutan_berikut();
         isi
     }
 
@@ -1552,6 +1660,7 @@ impl KirimBaris {
             isi: self.terbaru.clone(),
             dasar: self.dasar.clone(),
             dicoba: self.dicoba.clone(),
+            urutan: self.urutan,
             alasan: alasan.clone(),
         })
     }
@@ -1648,7 +1757,7 @@ fn sel_tak_berlaku() -> AnyView {
     view! {
         <td class="px-3 py-2 align-top">
             <span class="text-xs text-slate-600" title="Tidak berlaku untuk pegawai ini">
-                "—"
+                {TAK_BERLAKU}
             </span>
         </td>
     }
@@ -1829,9 +1938,10 @@ fn BarisPegawai(
     // Suntingan yang gagal terkirim sesudah halaman ini ditinggalkan kembali sebagai draf yang bisa
     // dicoba ulang (hanya bila baris ini memang bisa disunting).
     let titipan = if dapat_diubah {
-        ambil_titipan(
+        ambil_titipan_jika_segar(
             &(aksi.pengajuan_id.clone(), aksi.satker_kode.clone()),
             &p.nip,
+            aksi.dimuat,
         )
     } else {
         None
@@ -2290,7 +2400,7 @@ fn BarisPegawai(
                                 }
                                     .into_any()
                             } else {
-                                view! { <span class="text-xs text-slate-600">"—"</span> }.into_any()
+                                view! { <span class="text-xs text-slate-600">{TAK_BERLAKU}</span> }.into_any()
                             }}
                         </td>
                     }
@@ -2367,10 +2477,10 @@ mod isian_langsung_tests {
 
     use super::{
         Antrean, Bentrok, DaftarUkuran, IsiBaris, JejakDraf, KirimBaris, KunciRoster, Penerbangan,
-        Titipan, ada_kolom_hijab, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai, ambil_titipan,
-        bangun_permintaan, baris_boleh_menulis, catatan_bentrok, ditolak_sebelum_commit,
-        pilihan_kolom, pulihkan_draf, roster_masih_menyimpan_sekarang, tabel_ekspor, titip,
-        usulan_untuk_kolom_kosong,
+        Titipan, ada_kolom_hijab, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai,
+        ambil_titipan_jika_segar, bahan_ekspor, bangun_permintaan, baris_boleh_menulis,
+        catatan_bentrok, ditolak_sebelum_commit, pilihan_kolom, pulihkan_draf,
+        roster_masih_menyimpan_sekarang, tabel_ekspor, titip, usulan_untuk_kolom_kosong,
     };
     use crate::api::pakaian_dinas::{PengajuanPakaianItem, RosterPegawai, UkuranPegawaiItem};
 
@@ -2676,6 +2786,7 @@ mod isian_langsung_tests {
             isi: isi(ukuran),
             dasar: IsiBaris::default(),
             dicoba: Vec::new(),
+            urutan: 0,
             alasan: alasan.to_string(),
         }
     }
@@ -2711,6 +2822,84 @@ mod isian_langsung_tests {
             "yang terbaru menang: snapshotnya kumulatif"
         );
         assert_eq!(kembali.isi.nilai.len(), 2);
+    }
+
+    /// Seperti pembukaan roster yang membaca data segar: titipan apa pun lebih tua dari pembacaan itu.
+    fn ambil_titipan(roster: &KunciRoster, nip: &str) -> Option<Titipan> {
+        ambil_titipan_jika_segar(roster, nip, u64::MAX)
+    }
+
+    // ---- Pemulihan hanya dari data yang dibaca SESUDAH percobaan kirim terakhir.
+
+    #[test]
+    fn a_rebuild_from_data_older_than_the_last_attempt_leaves_the_parked_draft_alone() {
+        let a = roster("0200010");
+        let mut t = titipan("tidak menjawab", &[("baju", "M")]);
+        t.urutan = 10;
+        titip(&a, "111", t);
+        assert_eq!(
+            ambil_titipan_jika_segar(&a, "111", 5),
+            None,
+            "data dibaca sebelum percobaan terakhir: bangun ulang saat halaman ditinggalkan"
+        );
+        assert_eq!(
+            ambil_titipan_jika_segar(&a, "111", 10),
+            None,
+            "pembacaan yang bernomor sama bukan SESUDAH percobaan"
+        );
+        assert_eq!(
+            ambil_titipan_jika_segar(&a, "111", 0),
+            None,
+            "nomor pembacaan yang tak diketahui (0) tak pernah memulihkan"
+        );
+        assert!(
+            ambil_titipan_jika_segar(&a, "111", 11).is_some(),
+            "...titipannya masih ada untuk pembukaan roster yang membaca data segar"
+        );
+        assert_eq!(ambil_titipan(&a, "111"), None, "dan habis sekali dipakai");
+    }
+
+    #[test]
+    fn each_attempt_takes_a_later_number_and_the_parked_row_carries_the_last_one() {
+        let mut k = KirimBaris::baru(isi(&[]));
+        assert!(k.ubah(isi(&[("baju", "S")])));
+        k.mulai_kirim();
+        let pertama = k.urutan;
+        assert!(pertama > 0);
+        k.gagal("tidak menjawab".to_string(), &isi(&[]), false);
+        assert!(k.ubah(isi(&[("baju", "M")])));
+        k.mulai_kirim();
+        assert!(k.urutan > pertama, "tiap percobaan bernomor lebih besar");
+        k.gagal("tidak menjawab".to_string(), &isi(&[]), false);
+        assert_eq!(
+            k.untuk_dititipkan().expect("gagal").urutan,
+            k.urutan,
+            "titipan membawa nomor percobaan TERAKHIR"
+        );
+    }
+
+    #[test]
+    fn a_stale_rebuild_does_not_cost_the_attempt_record_a_later_fresh_restore_needs() {
+        // Simpan pertama ter-commit (S) tetapi balasannya hilang; pilihan akhir M. Halaman dibangun ulang
+        // sekali dari data LAMA (kosong) saat ditinggalkan, lalu dibuka lagi dengan data segar (S).
+        let a = roster("0200010");
+        let t = gagal_tanpa_jawaban(isi(&[]), isi(&[("baju", "S")]), isi(&[("baju", "M")]));
+        let urutan = t.urutan;
+        titip(&a, "111", t);
+        // Bangun ulang dari data lama (dibaca sebelum percobaan): titipan tak tersentuh.
+        assert!(ambil_titipan_jika_segar(&a, "111", urutan - 1).is_none());
+        // Pembukaan sungguhan: data segar memuat tulisan tab ini sendiri (S).
+        let t = ambil_titipan_jika_segar(&a, "111", urutan + 1).expect("titipan masih ada");
+        let p = pulihkan_draf(&isi(&[("baju", "S")]), &t.dasar, &t.dicoba, &t.isi);
+        assert_eq!(
+            p.isi.nilai,
+            peta(&[("baju", "M")]),
+            "pilihan akhir ditawarkan lagi"
+        );
+        assert!(
+            p.bentrok.is_empty(),
+            "tulisan sendiri bukan perubahan dari tempat lain"
+        );
     }
 
     // ---- Draf yang dikembalikan hanya boleh membawa kolom yang BENAR-BENAR disunting operator.
@@ -3251,7 +3440,7 @@ mod isian_langsung_tests {
         );
         assert_eq!(
             t.baris[0],
-            ["Budi Santoso", "11", "Jaksa", "", "L", "32", ""]
+            ["Budi Santoso", "11", "Jaksa", "", "L", "32", "—"]
         );
         assert_eq!(t.baris[1], ["Sari Dewi", "22", "", "", "M", "", "Ya"]);
     }
@@ -3292,7 +3481,7 @@ mod isian_langsung_tests {
     }
 
     #[test]
-    fn the_hijab_column_follows_the_screen_and_is_blank_for_men() {
+    fn the_hijab_column_follows_the_screen_and_is_a_dash_for_men() {
         let semua = vec![
             orang("11", "Budi", "L", None),
             orang("22", "Sari", "P", None),
@@ -3304,8 +3493,8 @@ mod isian_langsung_tests {
         assert_eq!(dengan.kolom.last().map(String::as_str), Some("Berhijab"));
         assert_eq!(
             dengan.baris[0].last().map(String::as_str),
-            Some(""),
-            "pria: kosong walau hijab=true"
+            Some("—"),
+            "pria: layar menampilkan tanda tak berlaku, bukan sel kosong, walau hijab=true"
         );
         assert_eq!(dengan.baris[1].last().map(String::as_str), Some("Ya"));
         let tidak = tabel_ekspor("x", &semua, &[a.clone()], true, "", |_| {
@@ -3337,6 +3526,135 @@ mod isian_langsung_tests {
             "tanpa perempuan tak ada kolomnya"
         );
         assert!(!ada_kolom_hijab(true, &[]));
+    }
+
+    #[test]
+    fn a_garment_that_does_not_apply_is_a_dash_not_a_size_still_to_collect() {
+        let baju = item("a", "BAJU", None);
+        let rok = item("b", "ROK", Some("P"));
+        let semua = vec![
+            orang("11", "Budi", "L", None),
+            orang("22", "Sari", "P", None),
+        ];
+        // Server dan layar sama-sama menyimpan "M" untuk rok milik Budi (data lama): tak berlaku, jadi
+        // tak boleh bocor ke berkas.
+        let t = tabel_ekspor("x", &semua, &[baju, rok], false, "", |nip| {
+            Some(match nip {
+                "11" => isi_baris(&[("a", "L"), ("b", "M")], false),
+                _ => isi_baris(&[("a", "S")], false),
+            })
+        });
+        assert_eq!(
+            t.baris[0][5], "—",
+            "Budi: rok tidak berlaku, sama seperti di layar"
+        );
+        assert_eq!(
+            t.baris[1][5], "",
+            "Sari: rok berlaku tetapi belum diisi, itu kosong"
+        );
+        assert_ne!(t.baris[0][5], t.baris[1][5], "dua keadaan yang berbeda");
+    }
+
+    fn dikeluarkan(nip: &str, nama: &str, jk: &str) -> RosterPegawai {
+        RosterPegawai {
+            dikeluarkan: true,
+            ..orang(nip, nama, jk, Some("Analis"))
+        }
+    }
+
+    #[test]
+    fn a_search_that_finds_only_an_excluded_person_still_exports_that_person() {
+        let a = item("a", "BAJU", None);
+        let semua = vec![
+            orang("11", "Budi Santoso", "L", None),
+            dikeluarkan("33", "Nurul Hidayah", "P"),
+        ];
+        let baca = |nip: &str| (nip == "11").then(|| isi_baris(&[("a", "L")], false));
+        let t = tabel_ekspor("x", &semua, &[a], true, "nurul", baca);
+        assert_eq!(
+            t.baris.len(),
+            1,
+            "yang dihitung dan ditampilkan di layar ikut diekspor"
+        );
+        assert_eq!(t.kolom.last().map(String::as_str), Some("Status"));
+        assert_eq!(
+            t.baris[0],
+            ["Nurul Hidayah", "33", "Analis", "", "—", "—", "Dikeluarkan"]
+        );
+    }
+
+    #[test]
+    fn a_search_that_finds_both_lists_the_active_first_and_marks_each() {
+        let a = item("a", "BAJU", None);
+        let semua = vec![
+            dikeluarkan("33", "Sari Santoso", "P"),
+            orang("11", "Budi Santoso", "L", None),
+            orang("22", "Dewi Lestari", "P", None),
+        ];
+        let baca = |nip: &str| (nip != "33").then(|| isi_baris(&[("a", "L")], false));
+        let t = tabel_ekspor("x", &semua, &[a], false, "santoso", baca);
+        assert_eq!(t.baris.len(), 2);
+        // Urutan layar: tabel pegawai aktif dulu, daftar dikeluarkan di bawahnya.
+        assert_eq!(t.baris[0][0], "Budi Santoso");
+        assert_eq!(t.baris[0].last().map(String::as_str), Some("Aktif"));
+        assert_eq!(t.baris[1][0], "Sari Santoso");
+        assert_eq!(t.baris[1].last().map(String::as_str), Some("Dikeluarkan"));
+        assert!(
+            t.baris.iter().all(|b| b.len() == t.kolom.len()),
+            "setiap baris selebar kepalanya"
+        );
+    }
+
+    #[test]
+    fn the_status_column_depends_on_the_roster_not_on_the_search() {
+        let a = item("a", "BAJU", None);
+        let ada_keluar = vec![
+            orang("11", "Budi", "L", None),
+            dikeluarkan("33", "Nurul", "P"),
+        ];
+        let tanpa_keluar = vec![orang("11", "Budi", "L", None)];
+        let baca = |_: &str| Some(isi_baris(&[], false));
+        // Pencarian yang hanya menemukan Budi tetap membawa kolom Status: bentuk berkas tak berubah
+        // menurut kata kuncinya.
+        let budi = tabel_ekspor("x", &ada_keluar, &[a.clone()], false, "budi", baca);
+        assert_eq!(budi.kolom.last().map(String::as_str), Some("Status"));
+        assert_eq!(budi.baris[0].last().map(String::as_str), Some("Aktif"));
+        // Tanpa yang dikeluarkan, kolomnya tak ada (ratusan baris "Aktif" hanya noise).
+        let polos = tabel_ekspor("x", &tanpa_keluar, &[a], false, "", baca);
+        assert!(!polos.kolom.iter().any(|k| k == "Status"));
+        assert_eq!(polos.baris[0].len(), polos.kolom.len());
+    }
+
+    #[test]
+    fn only_someone_who_can_see_the_excluded_list_gets_it_in_the_file() {
+        let aktif = vec![orang("11", "Budi", "L", None)];
+        let keluar = vec![dikeluarkan("33", "Nurul", "P")];
+        let nip = |v: &[RosterPegawai]| v.iter().map(|p| p.nip.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            nip(&bahan_ekspor(&aktif, &keluar, true).0),
+            ["11", "33"],
+            "penyunting: aktif dulu, lalu yang dikeluarkan"
+        );
+        assert_eq!(
+            nip(&bahan_ekspor(&aktif, &keluar, false).0),
+            ["11"],
+            "pembaca tak melihat daftar itu di layar, jadi tak menerimanya"
+        );
+    }
+
+    #[test]
+    fn the_hijab_column_follows_the_screen_table_not_the_excluded_list() {
+        let keluar = vec![dikeluarkan("33", "Nurul", "P")];
+        let hanya_pria = vec![orang("11", "Budi", "L", None)];
+        assert!(
+            !bahan_ekspor(&hanya_pria, &keluar, true).1,
+            "satu-satunya perempuan dikeluarkan: tabel di layar tak punya kolomnya"
+        );
+        let campur = vec![
+            orang("11", "Budi", "L", None),
+            orang("22", "Sari", "P", None),
+        ];
+        assert!(bahan_ekspor(&campur, &keluar, true).1);
     }
 
     #[test]

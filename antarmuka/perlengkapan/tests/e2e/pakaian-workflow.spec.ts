@@ -1774,6 +1774,56 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     expect(galatHalaman, "no error thrown inside the page").toEqual([]);
   });
 
+  test("a search that finds only an excluded employee exports that employee, marked as excluded", async ({
+    page,
+    request,
+  }) => {
+    const { baris } = await buka(page, request);
+    await baris.getByTestId("keluarkan-pegawai").click();
+    await baris.getByTestId("keluarkan-yakin").click();
+    await expect(barisPegawai(page, NIP_OPERATOR_A)).toHaveCount(0, { timeout: 15000 });
+
+    await page.getByTestId("pengisian-cari").fill("jakpus");
+    await expect(page.getByTestId("pengisian-cari-hasil")).toHaveText("1 cocok");
+    for (const id of ["excel", "csv", "pdf"]) {
+      await expect(
+        page.getByTestId(`pengisian-ekspor-${id}`),
+        "the screen counts one match, so there is one row to export",
+      ).toBeEnabled();
+    }
+    const [berkas] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("pengisian-ekspor-csv").click(),
+    ]);
+    const lembar = readFileSync((await berkas.path())!)
+      .toString("utf8")
+      .slice(1)
+      .split("\r\n")
+      .filter(Boolean)
+      .map((l) => l.split(";"));
+    expect(lembar.length, "header + the excluded employee").toBe(2);
+    expect(lembar[0][lembar[0].length - 1]).toBe("Status");
+    expect(lembar[1][1]).toBe(NIP_OPERATOR_A);
+    expect(lembar[1][lembar[1].length - 1]).toBe("Dikeluarkan");
+
+    // Put them back: the roster is shared with the tests that follow.
+    await page.getByTestId("pengisian-dikeluarkan").getByTestId("masukkan-kembali").click();
+    await expect(barisPegawai(page, NIP_OPERATOR_A)).toHaveCount(1, { timeout: 15000 });
+  });
+
+  test("with no table print copy, printing leaves the page alone: QR labels and backup codes print the page itself", async ({
+    page,
+    request,
+  }) => {
+    await buka(page, request);
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator("#area-cetak")).toHaveCount(0);
+    await expect(
+      page.getByTestId("pengisian-tabel"),
+      "the print rules that hide the page apply only while a print copy exists",
+    ).toBeVisible();
+  });
+
   // ── Penyimpanan lama yang masih terbang, dan ketikan yang belum di-commit ───────
   test("reopening the roster waits for an old save still in flight, so it cannot overwrite what is done next", async ({
     page,
@@ -2058,6 +2108,49 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     await page.waitForTimeout(1500);
     expect(put, "nothing was sent").toEqual([]);
     expect((await tersimpan()).ukuran.map((u) => u.ukuran)).toEqual([opsi[0]]);
+  });
+
+  test("a revert whose save timed out while the page was still open is not hidden behind the committed value after leaving and coming back", async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150_000);
+    const { pilihan, opsi, tersimpan } = await buka(page, request);
+    expect(opsi.length).toBeGreaterThan(0);
+    // The server commits the first save at once; its answer reaches the page after the 30 s deadline.
+    let tahan = true;
+    await page.route(`**/pegawai/${NIP_OPERATOR_A}`, async (route) => {
+      if (route.request().method() !== "PUT") return route.continue();
+      const asli = await route.fetch();
+      if (tahan) {
+        tahan = false;
+        await new Promise((r) => setTimeout(r, 33_000));
+      }
+      await route.fulfill({ response: asli }).catch(() => {});
+    });
+
+    // Pick a size, clear it again, and STAY on the page until the row reports the timeout: the page is
+    // rebuilt once more while it is being left, from data read BEFORE that save, and that rebuild must not
+    // use up the parked edit or conclude that nothing is left (the stale data equals the final blank cell).
+    await pilihan.selectOption(opsi[0]);
+    await pilihan.selectOption("");
+    await expect(barisPegawai(page, NIP_OPERATOR_A).locator("[data-status=gagal]")).toBeVisible({ timeout: 45_000 });
+    expect((await tersimpan()).ukuran.map((u) => u.ukuran), "the first save committed; the queued clear was never sent").toEqual([
+      opsi[0],
+    ]);
+
+    await page.getByRole("link", { name: "Kembali ke daftar satker" }).click();
+    await page.goBack();
+    const kembali = barisPegawai(page, NIP_OPERATOR_A);
+    await expect(kembali.locator("[data-status=gagal]"), "the clear is offered again as a retryable draft").toBeVisible({
+      timeout: 40_000,
+    });
+    await expect(kembali.getByTestId("ukuran-pilihan").first(), "the cell shows what the operator last chose").toHaveValue("");
+    await expect(kembali.locator("[data-status=bentrok]")).toHaveCount(0);
+
+    await kembali.getByTestId("coba-lagi").click();
+    await expect(kembali.getByTestId("status-baris")).toHaveText("Tersimpan", { timeout: 20_000 });
+    expect((await tersimpan()).ukuran, "the retry cleared the committed size").toEqual([]);
   });
 
   test("a row that already failed is not lost when the page is left: it comes back as a retryable draft", async ({

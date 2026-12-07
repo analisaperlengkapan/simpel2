@@ -8,8 +8,10 @@ use super::ekspor::TabelEkspor;
 pub const MIME_CSV: &str = "text/csv;charset=utf-8";
 pub const MIME_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-/// `id` elemen yang dipakai untuk mencetak. Aturan cetaknya (menyembunyikan seluruh halaman selain ini)
-/// ada di `styles/` tiap aplikasi: `body > *:not(#area-cetak)`.
+/// `id` elemen yang dipakai untuk mencetak. Aturan cetaknya ada di `styles/` tiap aplikasi: elemen ini
+/// anak PERTAMA `<body>`, dan `#area-cetak ~ *` menyembunyikan semua saudara sesudahnya (aplikasi,
+/// modal, toast). Tanpa elemen ini tak ada yang disembunyikan, sehingga `window.print()` dari tempat
+/// lain (label QR, kode cadangan) tetap mencetak dokumen yang tampil.
 pub const ID_AREA_CETAK: &str = "area-cetak";
 
 /// `2026-12-05`: urut sebagai teks, aman di nama berkas.
@@ -104,9 +106,9 @@ fn pasang_pembersih(window: &web_sys::Window) {
     bersihkan.forget();
 }
 
-/// Cetak tabel sebagai dokumen sendiri: salinan tabel diletakkan di `#area-cetak` (anak langsung
-/// `<body>`), aturan cetak menyembunyikan sisa halaman, lalu dialog cetak dibuka dan pengguna memilih
-/// "Simpan sebagai PDF". Tabel layar (kolom pilihan, kotak isian, gulir) tak pernah ikut tercetak.
+/// Cetak tabel sebagai dokumen sendiri: salinan tabel diletakkan di `#area-cetak` (anak PERTAMA
+/// `<body>`), aturan cetak menyembunyikan saudara-saudaranya, lalu dialog cetak dibuka dan pengguna
+/// memilih "Simpan sebagai PDF". Tabel layar (kolom pilihan, kotak isian, gulir) tak pernah ikut tercetak.
 #[cfg(target_arch = "wasm32")]
 pub fn cetak_tabel(tabel: &TabelEkspor) -> Result<(), String> {
     const GAGAL: &str = "Halaman cetak tidak bisa disiapkan di peramban ini.";
@@ -159,7 +161,11 @@ pub fn cetak_tabel(tabel: &TabelEkspor) -> Result<(), String> {
     }
     tambah(&tabel_el, &isi)?;
     tambah(&area, &tabel_el)?;
-    badan.append_child(&area).map_err(|_| GAGAL.to_string())?;
+    // Di depan semua yang lain: aturan cetak menyembunyikan saudara SESUDAH area ini, jadi urutannya
+    // adalah syarat, bukan selera.
+    badan
+        .insert_before(&area, badan.first_child().as_ref())
+        .map_err(|_| GAGAL.to_string())?;
 
     pasang_pembersih(&window);
     window.print().map_err(|_| GAGAL.to_string())
@@ -185,5 +191,81 @@ mod tests {
     fn outside_a_browser_the_helpers_refuse_instead_of_doing_nothing() {
         assert!(unduh_berkas("a.csv", MIME_CSV, b"x").is_err());
         assert!(cetak_tabel(&TabelEkspor::default()).is_err());
+    }
+
+    /// Semua berkas dengan akhiran `ext` di bawah `dir`, rekursif.
+    fn berkas(dir: &std::path::Path, ext: &str, hasil: &mut Vec<std::path::PathBuf>) {
+        let Ok(isi) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in isi.flatten() {
+            let p = e.path();
+            let nama = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if p.is_dir() {
+                if nama != "node_modules" && nama != "target" && nama != "dist" {
+                    berkas(&p, ext, hasil);
+                }
+            } else if p.extension().is_some_and(|x| x == ext) {
+                hasil.push(p);
+            }
+        }
+    }
+
+    /// Aturan cetak tidak boleh menyembunyikan halaman bila tak ada salinan tabel untuk dicetak:
+    /// `window.print()` juga dipanggil dari tempat lain (label QR, kode cadangan) yang mencetak
+    /// dokumen yang sedang tampil. Cakupan diturunkan dari repo, bukan daftar tulis-tangan: setiap
+    /// aplikasi yang memakai `ExportBar` wajib membawa aturan cetaknya, dan setiap aturan yang ada wajib bersyarat
+    /// (portal membawanya lebih awal walau belum memakai tombolnya).
+    #[test]
+    fn the_print_rules_hide_the_page_only_while_a_table_copy_exists() {
+        let akar = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../antarmuka");
+        let mut aplikasi = 0;
+        for app in std::fs::read_dir(&akar).expect("antarmuka/").flatten() {
+            if !app.path().join("Cargo.toml").exists() {
+                continue;
+            }
+            aplikasi += 1;
+            let nama = app.file_name().to_string_lossy().into_owned();
+            let mut rs = Vec::new();
+            berkas(&app.path().join("src"), "rs", &mut rs);
+            let memakai = rs
+                .iter()
+                .any(|f| std::fs::read_to_string(f).is_ok_and(|t| t.contains("ExportBar")));
+            let mut css = Vec::new();
+            berkas(&app.path().join("styles"), "css", &mut css);
+            let aturan: Vec<String> = css
+                .iter()
+                .filter_map(|f| std::fs::read_to_string(f).ok())
+                .filter(|t| t.contains(&format!("#{ID_AREA_CETAK}")))
+                .collect();
+            assert!(
+                !memakai || !aturan.is_empty(),
+                "{nama}: aplikasi yang memakai ExportBar harus membawa aturan cetak #{ID_AREA_CETAK}, \
+                 kalau tidak tombol PDF mencetak seluruh layar"
+            );
+            for t in &aturan {
+                assert!(
+                    !t.contains(&format!("body > *:not(#{ID_AREA_CETAK})")),
+                    "{nama}: aturan ini menyembunyikan SELURUH halaman walau tak ada salinan tabel, \
+                     sehingga label QR dan kode cadangan tercetak kosong"
+                );
+                assert!(
+                    t.contains(&format!("#{ID_AREA_CETAK} ~ *")),
+                    "{nama}: halaman disembunyikan hanya lewat saudara setelah #{ID_AREA_CETAK}"
+                );
+                for (i, _) in t.match_indices("@page") {
+                    let sesudah = t[i + "@page".len()..].trim_start();
+                    assert!(
+                        !sesudah.starts_with('{'),
+                        "{nama}: `@page` tanpa nama berlaku untuk SETIAP cetakan (potret jadi lanskap); beri nama"
+                    );
+                }
+                assert!(
+                    t.contains("page: tabel"),
+                    "{nama}: #{ID_AREA_CETAK} memakai halaman bernama"
+                );
+            }
+        }
+        assert!(aplikasi >= 2, "antarmuka/ tak terbaca: {aplikasi} aplikasi");
     }
 }

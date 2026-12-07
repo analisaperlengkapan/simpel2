@@ -32,26 +32,30 @@
 }
 
 /* Cetak tabel (`lib_ui::components::data_table`, tombol PDF). Tabel dicetak sebagai dokumen sendiri:
- * `cetak_tabel` meletakkan salinannya di #area-cetak, anak langsung <body>, lalu membuka dialog cetak.
- * Di layar area itu tersembunyi; di kertas SEMUA yang lain disembunyikan, jadi menu, sidebar, kotak
- * isian, dan latar gelap tak ikut tercetak. Hanya kata kunci warna, bukan hex: kertas putih, tinta hitam. */
+ * `cetak_tabel` meletakkan salinannya di #area-cetak, anak PERTAMA <body>, lalu membuka dialog cetak.
+ * Di layar area itu tersembunyi. Di kertas, semua saudara SESUDAHNYA disembunyikan (`~`): menu, sidebar,
+ * kotak isian, dan latar gelap tak ikut tercetak. Aturan ini hanya hidup selama salinan itu ada: tanpa
+ * salinan, `window.print()` dari tempat lain (label QR, kode cadangan) mencetak halaman yang tampil.
+ * Lanskap hanya untuk halaman bernama `tabel`, yang hanya dipakai area ini; `@page` tanpa nama akan
+ * memutar SETIAP cetakan. Hanya kata kunci warna, bukan hex: kertas putih, tinta hitam. */
+@page tabel {
+  size: A4 landscape;
+  margin: 12mm;
+}
 #area-cetak {
   display: none;
 }
 @media print {
-  @page {
-    size: A4 landscape;
-    margin: 12mm;
-  }
-  html,
-  body {
+  html:has(#area-cetak),
+  html:has(#area-cetak) body {
     background: white !important;
   }
-  body > *:not(#area-cetak) {
+  #area-cetak ~ * {
     display: none !important;
   }
   #area-cetak {
     display: block;
+    page: tabel;
     color: black;
     background: white;
     font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
