@@ -5328,6 +5328,7 @@ dependencies = [
  "phosphor-leptos",
  "rand 0.8.8",
  "regex",
+ "roxmltree",
  "send_wrapper",
  "serde",
  "serde-wasm-bindgen",
@@ -5342,6 +5343,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
+ "zip",
 ]
 
 [[package]]
