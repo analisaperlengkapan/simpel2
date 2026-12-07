@@ -41,6 +41,19 @@ const jumlahLogoTerlihat = (page: Page, testid: string) =>
       return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none';
     }).length;
   }, testid);
+/**
+ * Warna latar yang tampil: `background-color` bila buram, kalau tidak warna pertama gradiennya.
+ * Menu kiri berlatar GRADIEN (`background-image`), sehingga `background-color`-nya transparan: dibaca
+ * apa adanya ia selalu "gelap" dan pemeriksaan tema terang gagal (CI #1195), sedangkan pemeriksaan
+ * tema gelap lolos tanpa mengukur apa pun.
+ */
+const latarEfektif = (page: Page, selektor: string) =>
+  page.locator(selektor).first().evaluate((e) => {
+    const cs = getComputedStyle(e);
+    const warna = cs.backgroundColor;
+    if (!/rgba\([^)]*,\s*0\)$/.test(warna) && warna !== 'transparent') return warna;
+    return cs.backgroundImage.match(/rgba?\([^)]*\)/)?.[0] ?? warna;
+  });
 const latar = (page: Page, selektor: string) =>
   page.locator(selektor).first().evaluate((e) => getComputedStyle(e).backgroundColor);
 
@@ -78,7 +91,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
     await expect(tombol).toHaveAccessibleName(/gelap/i);
     expect(kecerahan(await latarBody(page))).toBeGreaterThan(200);
     expect(kecerahan(await latar(page, 'header'))).toBeGreaterThan(200);
-    expect(kecerahan(await latar(page, '#sidebar-utama'))).toBeGreaterThan(200);
+    expect(kecerahan(await latarEfektif(page, '#sidebar-utama'))).toBeGreaterThan(200);
     expect(kecerahan(await latar(page, 'footer'))).toBeGreaterThan(200);
     expect(await logoTerlihat(page, 'logo-header')).toMatch(/simpel-logo-kecil-terang\.png$/);
     expect(await jumlahLogoTerlihat(page, 'logo-header'), 'satu logo terlihat, bukan dua').toBe(1);
@@ -96,7 +109,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
     expect(await page.evaluate((k) => localStorage.getItem(k), KUNCI)).toBe('dark');
     expect(kecerahan(await latarBody(page))).toBeLessThan(60);
     expect(kecerahan(await latar(page, 'header'))).toBeLessThan(60);
-    expect(kecerahan(await latar(page, '#sidebar-utama'))).toBeLessThan(60);
+    expect(kecerahan(await latarEfektif(page, '#sidebar-utama'))).toBeLessThan(60);
     expect(kecerahan(await latar(page, 'footer'))).toBeLessThan(60);
     expect(await logoTerlihat(page, 'logo-header')).toMatch(/simpel-logo-kecil\.png$/);
     expect(await jumlahLogoTerlihat(page, 'logo-header'), 'satu logo terlihat, bukan dua').toBe(1);
