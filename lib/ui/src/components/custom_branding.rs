@@ -23,12 +23,19 @@ pub struct BrandingConfig {
     pub tagline: Option<String>,
 }
 
+/// Logo SIMPEL v2 bawaan untuk permukaan TERANG: tulisan abu-abu gelap, persis berkas aslinya.
+pub const LOGO_BAWAAN_LATAR_TERANG: &str = "/portal/assets/simpel-logo-kecil-terang.png";
+
+/// Logo SIMPEL v2 bawaan untuk permukaan GELAP (header navy): tulisan hampir putih. Di atas putih
+/// tulisannya nyaris tak terlihat (kontras ±1,1:1), jadi jangan dipakai di panel terang.
+pub const LOGO_BAWAAN_LATAR_GELAP: &str = "/portal/assets/simpel-logo-kecil.png";
+
 impl Default for BrandingConfig {
     fn default() -> Self {
         Self {
             unit_name: "Kejaksaan Agung RI".to_string(),
-            logo_url: Some("/portal/assets/simpel-logo-kecil.png".to_string()),
-            logo_dark_url: Some("/portal/assets/simpel-logo-kecil.png".to_string()),
+            logo_url: Some(LOGO_BAWAAN_LATAR_TERANG.to_string()),
+            logo_dark_url: Some(LOGO_BAWAAN_LATAR_GELAP.to_string()),
             primary_color: "#DC2626".to_string(), // Kejaksaan Red
             secondary_color: "#1E40AF".to_string(), // Government Blue
             accent_color: "#F59E0B".to_string(),  // Gold
@@ -250,9 +257,40 @@ pub fn use_branding() -> (Signal<BrandingConfig>, WriteSignal<BrandingConfig>) {
 // BRANDED LOGO COMPONENT
 // ============================================================================
 
+/// Permukaan tempat logo dipasang; menentukan berkas mana yang dipakai.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LogoSurface {
+    /// Mengikuti tema aplikasi (kelas `dark` pada `<html>`, yang juga menggerakkan varian `dark:`
+    /// pada panel di sekelilingnya): `logo_url` di tema terang, `logo_dark_url` di tema gelap.
+    /// Bukan preferensi warna sistem operasi: panel dan logo harus berganti bersama.
+    #[default]
+    FollowTheme,
+    /// Permukaan yang SELALU gelap, mis. navbar navy: selalu `logo_dark_url`, di tema mana pun.
+    Dark,
+}
+
+/// Alamat gambar logo untuk tiap permukaan. `None` bila logo tak dikonfigurasi (tampil huruf awal).
+/// Alamat yang diisi pengguna dipakai apa adanya; hanya bawaan yang berbeda menurut permukaan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogoSources {
+    pub light: String,
+    pub dark: String,
+}
+
+pub fn logo_sources(config: &BrandingConfig) -> Option<LogoSources> {
+    let light = config.logo_url.clone().filter(|u| !u.is_empty())?;
+    let dark = config
+        .logo_dark_url
+        .clone()
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| light.clone());
+    Some(LogoSources { light, dark })
+}
+
 #[component]
 pub fn BrandedLogo(
     #[prop(optional)] size: BrandedLogoSize,
+    #[prop(optional)] surface: LogoSurface,
     #[prop(optional)] class: String,
 ) -> impl IntoView {
     let (branding, _) = use_branding();
@@ -266,35 +304,50 @@ pub fn BrandedLogo(
     .to_string();
 
     let size_class_clone = size_class.clone();
-    let size_class_clone2 = size_class.clone();
 
     view! {
         <div class=format!("flex items-center gap-3 {}", class)>
-            <Show
-                when=move || branding.get().logo_url.is_some()
-                fallback=move || {
+            {move || match logo_sources(&branding.get()) {
+                None => {
                     view! {
                         <div class=format!(
                             "bg-primary text-white font-bold rounded-lg flex items-center justify-center {}",
                             size_class_clone,
-                        )>{move || branding.get().unit_name.chars().next().unwrap_or('K')}</div>
+                        )>{branding.get().unit_name.chars().next().unwrap_or('K')}</div>
+                    }
+                        .into_any()
+                }
+                Some(logo) => {
+                    let alt = format!("{} Logo", branding.get().unit_name);
+                    match surface {
+                        LogoSurface::Dark => {
+                            view! {
+                                <img
+                                    src=logo.dark
+                                    alt=alt
+                                    class=format!("object-contain {}", size_class)
+                                />
+                            }
+                                .into_any()
+                        }
+                        LogoSurface::FollowTheme => {
+                            view! {
+                                <img
+                                    src=logo.light
+                                    alt=alt.clone()
+                                    class=format!("object-contain dark:hidden {}", size_class)
+                                />
+                                <img
+                                    src=logo.dark
+                                    alt=alt
+                                    class=format!("hidden object-contain dark:block {}", size_class)
+                                />
+                            }
+                                .into_any()
+                        }
                     }
                 }
-            >
-                <picture>
-                    // Dark mode logo
-                    <source
-                        srcset=move || branding.get().logo_dark_url.unwrap_or_default()
-                        media="(prefers-color-scheme: dark)"
-                    />
-                    // Light mode logo
-                    <img
-                        src=move || branding.get().logo_url.unwrap_or_default()
-                        alt=move || format!("{} Logo", branding.get().unit_name)
-                        class=format!("object-contain {}", size_class_clone2)
-                    />
-                </picture>
-            </Show>
+            }}
 
             <Show when=move || matches!(size, BrandedLogoSize::Large | BrandedLogoSize::ExtraLarge)>
                 <div class="flex flex-col">
@@ -621,5 +674,60 @@ pub fn BrandingEditor(#[prop(optional)] on_close: Option<Callback<()>>) -> impl 
                 </div>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod logo_tests {
+    use super::*;
+
+    fn config(light: Option<&str>, dark: Option<&str>) -> BrandingConfig {
+        BrandingConfig {
+            logo_url: light.map(str::to_string),
+            logo_dark_url: dark.map(str::to_string),
+            ..BrandingConfig::default()
+        }
+    }
+
+    #[test]
+    fn the_bundled_default_uses_a_different_file_on_each_surface() {
+        let logo = logo_sources(&BrandingConfig::default()).expect("bawaan punya logo");
+        assert_eq!(logo.light, LOGO_BAWAAN_LATAR_TERANG);
+        assert_eq!(logo.dark, LOGO_BAWAAN_LATAR_GELAP);
+        // Berkas latar gelap bertulisan terang: di atas putih nyaris tak terbaca. Harus bukan berkas
+        // yang dipakai di permukaan terang (panel pratinjau editor branding).
+        assert_ne!(logo.light, logo.dark);
+    }
+
+    #[test]
+    fn addresses_a_user_supplied_are_kept_exactly_as_given() {
+        let logo = logo_sources(&config(Some("/x/terang.png"), Some("/x/gelap.png"))).unwrap();
+        assert_eq!(logo.light, "/x/terang.png");
+        assert_eq!(logo.dark, "/x/gelap.png");
+    }
+
+    #[test]
+    fn a_single_user_logo_serves_both_surfaces() {
+        let logo = logo_sources(&config(Some("/x/satu.png"), None)).unwrap();
+        assert_eq!((logo.light.as_str(), logo.dark.as_str()), ("/x/satu.png", "/x/satu.png"));
+        let kosong = logo_sources(&config(Some("/x/satu.png"), Some(""))).unwrap();
+        assert_eq!(kosong.dark, "/x/satu.png", "alamat gelap kosong bukan alamat");
+    }
+
+    #[test]
+    fn no_logo_configured_means_the_initial_letter_badge() {
+        assert_eq!(logo_sources(&config(None, Some("/x/gelap.png"))), None);
+        assert_eq!(logo_sources(&config(Some(""), Some("/x/gelap.png"))), None);
+    }
+
+    #[test]
+    fn both_bundled_files_are_shipped_with_the_portal() {
+        for url in [LOGO_BAWAAN_LATAR_TERANG, LOGO_BAWAAN_LATAR_GELAP] {
+            let berkas = url.trim_start_matches("/portal/");
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../antarmuka/portal")
+                .join(berkas);
+            assert!(path.is_file(), "logo bawaan tak ada: {}", path.display());
+        }
     }
 }

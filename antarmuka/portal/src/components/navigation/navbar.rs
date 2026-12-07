@@ -9,7 +9,7 @@ use crate::features::auth::{AuthService, UserSession};
 use crate::features::profile::page::PegawaiAvatar;
 use leptos::prelude::*;
 use lib_ui::components::{
-    AvatarSize, BrandedLogo, BrandedLogoSize, GlobalSearchBar, NotificationBell,
+    AvatarSize, BrandedLogo, BrandedLogoSize, GlobalSearchBar, LogoSurface, NotificationBell,
 };
 
 /// Main navigation bar with navy/gold Kejaksaan RI branding
@@ -69,7 +69,7 @@ pub fn Navbar(
                     // Brand
                     <div class="flex items-center space-x-4">
                         <a href="/portal" class="flex items-center space-x-3 group">
-                            <BrandedLogo size=BrandedLogoSize::Small />
+                            <BrandedLogo size=BrandedLogoSize::Small surface=LogoSurface::Dark />
                             <div class="hidden md:block">
                                 <h1 class="text-white text-lg font-bold tracking-tight">
                                     "Portal " <span class="text-gold-400">"SIMPEL"</span>
