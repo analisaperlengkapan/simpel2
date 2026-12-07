@@ -767,4 +767,400 @@ mod tests {
         assert_eq!(sel(1, 3), "", "laki-laki: tak ada pilihan hijab");
         assert_eq!(sel(2, 5), "", "belum diisi = kosong");
     }
+
+    fn grup_pilihan(kode: &str, nama: &str) -> UkuranGrup {
+        serde_json::from_value(serde_json::json!({
+            "kode": kode, "nama": nama, "tipe": "PILIHAN", "urutan": 1, "is_active": true
+        }))
+        .unwrap()
+    }
+
+    fn entri_xml(bytes: &[u8], nama: &str) -> String {
+        use std::io::Read;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut teks = String::new();
+        zip.by_name(nama)
+            .unwrap()
+            .read_to_string(&mut teks)
+            .unwrap();
+        teks
+    }
+
+    /// Satu elemen sel (`<c r="E2" ...>...</c>`) dari XML lembar, atau "" bila tak ada.
+    fn sel_xml(lembar: &str, rujukan: &str) -> String {
+        let awal = format!("<c r=\"{rujukan}\"");
+        match lembar.find(&awal) {
+            Some(i) => {
+                let sisa = &lembar[i..];
+                let akhir = sisa
+                    .find("</c>")
+                    .map(|j| j + 4)
+                    .or_else(|| sisa.find("/>").map(|j| j + 2));
+                sisa[..akhir.unwrap_or(sisa.len())].to_string()
+            }
+            None => String::new(),
+        }
+    }
+
+    /// Kolom 1 = Sepatu (ukuran angka), kolom 2 = Baju (ukuran huruf). Budi: sepatu 39, baju L.
+    fn templat_ukuran_angka() -> Vec<u8> {
+        let mut sepatu = item("PDL", "Sepatu", None, None);
+        sepatu.spesifikasi_ukuran_group = "SEPATU".to_string();
+        let baju = item("PDH", "Baju", None, None);
+        let budi = RosterPegawai {
+            nip: "199203142014031001".to_string(),
+            nama: "Budi".to_string(),
+            jabatan: None,
+            pangkat: None,
+            gol_kd: None,
+            eselon: None,
+            jenis_kelamin: "L".to_string(),
+            jenis: None,
+            foto: None,
+            with_hijab: false,
+            hijab_tersimpan: false,
+            ukuran: vec![
+                UkuranPegawaiItem {
+                    pakaian_id: sepatu.id,
+                    ukuran: "39".to_string(),
+                },
+                UkuranPegawaiItem {
+                    pakaian_id: baju.id,
+                    ukuran: "L".to_string(),
+                },
+            ],
+            saran: Vec::new(),
+            sudah_diisi: false,
+            dikeluarkan: false,
+        };
+        let roster = RosterPengisian {
+            pengajuan_satker_id: Uuid::new_v4(),
+            pengajuan_nama: "Pengajuan".to_string(),
+            satker_kode: "0200010".to_string(),
+            satker_nama: None,
+            aktivitas_id: 1000,
+            dapat_diubah: true,
+            roster_snapshot_at: None,
+            pakaian: vec![sepatu, baju],
+            pegawai: vec![budi],
+        };
+        let aturan = HashMap::from([
+            (
+                "SEPATU".to_string(),
+                (
+                    grup_pilihan("SEPATU", "Sepatu"),
+                    ["38", "39", "40"].iter().map(|s| s.to_string()).collect(),
+                ),
+            ),
+            (
+                "BAJU".to_string(),
+                (
+                    grup_pilihan("BAJU", "Baju"),
+                    ["S", "M", "L"].iter().map(|s| s.to_string()).collect(),
+                ),
+            ),
+        ]);
+        buat_template(&roster, &aturan).expect("templat dibuat")
+    }
+
+    /// Daftar pilihan membantu mengisi, bukan penjaga (penjaganya pemeriksaan saat unggah): Excel tak
+    /// boleh MENOLAK isian yang diketik. Jenis "stop" menolak; "warning" bertanya "Lanjutkan?".
+    #[test]
+    fn the_excel_size_list_warns_instead_of_refusing_what_is_typed() {
+        let bytes = templat_ukuran_angka();
+        let lembar = entri_xml(&bytes, "xl/worksheets/sheet1.xml");
+        let validasi: Vec<&str> = lembar
+            .split("<dataValidation ")
+            .skip(1)
+            .filter(|v| v.contains("Daftar Ukuran"))
+            .collect();
+        assert_eq!(
+            validasi.len(),
+            2,
+            "satu daftar per kolom berpilihan: {lembar}"
+        );
+        for v in validasi {
+            let tag = &v[..v.find('>').unwrap()];
+            assert!(
+                tag.contains("errorStyle=\"warning\""),
+                "daftar menolak isian (jenis stop): {tag}"
+            );
+        }
+    }
+
+    /// Angka yang diketik di Excel tersimpan sebagai ANGKA; daftar yang berisi teks "39" tak pernah
+    /// cocok dengannya. Maka entri daftar yang berupa angka ditulis sebagai angka, begitu pula ukuran
+    /// tersimpan di lembar isian.
+    #[test]
+    fn numeric_sizes_are_written_as_numbers_and_letter_sizes_stay_text() {
+        let bytes = templat_ukuran_angka();
+        let daftar = entri_xml(&bytes, "xl/worksheets/sheet2.xml");
+        let a2 = sel_xml(&daftar, "A2");
+        assert!(
+            a2.contains("<v>38</v>") && !a2.contains("t=\"s\""),
+            "entri daftar 38 harus angka: {a2}"
+        );
+        let b2 = sel_xml(&daftar, "B2");
+        assert!(b2.contains("t=\"s\""), "S tetap teks: {b2}");
+
+        let isian = entri_xml(&bytes, "xl/worksheets/sheet1.xml");
+        let sepatu = sel_xml(&isian, "E2");
+        assert!(
+            sepatu.contains("<v>39</v>") && !sepatu.contains("t=\"s\""),
+            "ukuran tersimpan 39 harus angka: {sepatu}"
+        );
+        let baju = sel_xml(&isian, "F2");
+        assert!(baju.contains("t=\"s\""), "L tetap teks: {baju}");
+
+        // Angka berawalan nol adalah teks (`007`): ditulis sebagai angka, nolnya hilang.
+        // Daftar Ukuran ditulis dari kolom pakaian kampanye, tak bergantung pada ada-tidaknya pegawai.
+        let mut roster = RosterPengisian {
+            pengajuan_satker_id: Uuid::new_v4(),
+            pengajuan_nama: "P".to_string(),
+            satker_kode: "1".to_string(),
+            satker_nama: None,
+            aktivitas_id: 1,
+            dapat_diubah: true,
+            roster_snapshot_at: None,
+            pakaian: vec![item("PDH", "Baju", None, None)],
+            pegawai: Vec::new(),
+        };
+        roster.pakaian[0].spesifikasi_ukuran_group = "KODE".to_string();
+        let aturan = HashMap::from([(
+            "KODE".to_string(),
+            (
+                grup_pilihan("KODE", "Kode"),
+                vec!["007".to_string(), "42,5".to_string()],
+            ),
+        )]);
+        let kode = buat_template(&roster, &aturan).expect("templat dibuat");
+        let daftar_kode = entri_xml(&kode, "xl/worksheets/sheet2.xml");
+        assert!(
+            sel_xml(&daftar_kode, "A2").contains("t=\"s\""),
+            "007 harus tetap teks: {}",
+            sel_xml(&daftar_kode, "A2")
+        );
+        let desimal = sel_xml(&daftar_kode, "A3");
+        assert!(
+            desimal.contains("<v>42.5</v>") && !desimal.contains("t=\"s\""),
+            "42,5 ditulis sebagai angka 42.5: {desimal}"
+        );
+
+        // Pembaca tak peduli bentuknya: yang dibaca tetap teks yang sama.
+        let baris = baca_lembar(&bytes).expect("dapat dibaca");
+        assert_eq!(baris[1].sel[4], "39");
+        assert_eq!(baris[1].sel[5], "L");
+    }
+
+    /// Daftar pilihan hanya bahan bagi pilihan Excel: operator tak perlu melihatnya, jadi lembarnya
+    /// disembunyikan. Lembar isian (yang harus terbuka dan aktif) dan Petunjuk tetap terlihat.
+    #[test]
+    fn the_size_list_sheet_is_hidden_and_the_others_are_not() {
+        let bytes = templat_ukuran_angka();
+        let buku = entri_xml(&bytes, "xl/workbook.xml");
+        let tag = |nama: &str| {
+            let awal = buku
+                .find(&format!("<sheet name=\"{nama}\""))
+                .unwrap_or_else(|| panic!("tak ada lembar {nama}: {buku}"));
+            buku[awal..awal + buku[awal..].find("/>").unwrap()].to_string()
+        };
+        assert!(
+            tag("Daftar Ukuran").contains("state=\"hidden\""),
+            "Daftar Ukuran harus tersembunyi: {}",
+            tag("Daftar Ukuran")
+        );
+        assert!(
+            !tag(NAMA_LEMBAR).contains("state="),
+            "lembar isian terlihat"
+        );
+        assert!(!tag("Petunjuk").contains("state="), "Petunjuk terlihat");
+        // Pilihan Excel tetap bekerja dari lembar tersembunyi, dan pembaca tak terganggu olehnya.
+        let isian = entri_xml(&bytes, "xl/worksheets/sheet1.xml");
+        assert!(
+            isian.contains("Daftar Ukuran"),
+            "validasi merujuk lembar daftar"
+        );
+        assert_eq!(baca_lembar(&bytes).unwrap()[1].sel[4], "39");
+    }
+
+    fn kolom_grup(nama: &str, grup: &str) -> PengajuanPakaianItem {
+        let mut i = item("PDH", nama, None, None);
+        i.spesifikasi_ukuran_group = grup.to_string();
+        i
+    }
+
+    fn grup_tipe(kode: &str, tipe: &str) -> UkuranGrup {
+        serde_json::from_value(serde_json::json!({
+            "kode": kode, "nama": kode, "tipe": tipe, "urutan": 1, "is_active": true
+        }))
+        .unwrap()
+    }
+
+    fn pegawai_isi(nip: &str, ukuran: &[(&PengajuanPakaianItem, &str)]) -> RosterPegawai {
+        RosterPegawai {
+            nip: nip.to_string(),
+            nama: format!("Pegawai {nip}"),
+            jabatan: None,
+            pangkat: None,
+            gol_kd: None,
+            eselon: None,
+            jenis_kelamin: "L".to_string(),
+            jenis: None,
+            foto: None,
+            with_hijab: false,
+            hijab_tersimpan: false,
+            ukuran: ukuran
+                .iter()
+                .map(|(i, u)| UkuranPegawaiItem {
+                    pakaian_id: i.id,
+                    ukuran: u.to_string(),
+                })
+                .collect(),
+            saran: Vec::new(),
+            sudah_diisi: false,
+            dikeluarkan: false,
+        }
+    }
+
+    fn roster_dari(
+        pakaian: Vec<PengajuanPakaianItem>,
+        pegawai: Vec<RosterPegawai>,
+    ) -> RosterPengisian {
+        RosterPengisian {
+            pengajuan_satker_id: Uuid::new_v4(),
+            pengajuan_nama: "Putaran".to_string(),
+            satker_kode: "0200010".to_string(),
+            satker_nama: None,
+            aktivitas_id: 1,
+            dapat_diubah: true,
+            roster_snapshot_at: None,
+            pakaian,
+            pegawai,
+        }
+    }
+
+    /// Unduh templat lalu unggah TANPA mengubah apa pun: hasilnya harus "tak ada yang berubah".
+    fn putaran_tanpa_ubah(
+        roster: &RosterPengisian,
+        aturan: &HashMap<String, (UkuranGrup, Vec<String>)>,
+    ) -> (Vec<u8>, crate::pakaian_dinas::excel::impor::HasilPeriksa) {
+        let bytes = buat_template(roster, aturan).expect("templat dibuat");
+        let lembar = baca_lembar(&bytes).expect("templat terbaca");
+        let hasil = crate::pakaian_dinas::excel::impor::periksa_impor(
+            &lembar,
+            baca_penanda(&bytes).as_ref(),
+            roster,
+            aturan,
+        );
+        (bytes, hasil)
+    }
+
+    /// Isian teks bebas dan kolom kampanye lama (tanpa aturan grup) disimpan apa adanya, termasuk
+    /// `12.50`. Ditulis sebagai angka ia menjadi `12.5` dan mengunggah berkas yang tak diubah akan
+    /// menimpa isian yang tersimpan.
+    #[test]
+    fn free_text_and_columns_without_rules_survive_an_unchanged_round_trip() {
+        let teks = kolom_grup("Nama Dada", "NAMA_DADA");
+        let lama = kolom_grup("Kolom Lama", "GRUP_YANG_SUDAH_TIADA");
+        let roster = roster_dari(
+            vec![teks.clone(), lama.clone()],
+            vec![pegawai_isi(
+                "199203142014031001",
+                &[(&teks, "12.50"), (&lama, "12.50")],
+            )],
+        );
+        let aturan = HashMap::from([(
+            "NAMA_DADA".to_string(),
+            (grup_tipe("NAMA_DADA", "TEKS"), Vec::new()),
+        )]);
+        let (bytes, hasil) = putaran_tanpa_ubah(&roster, &aturan);
+        let isian = entri_xml(&bytes, "xl/worksheets/sheet1.xml");
+        assert!(
+            sel_xml(&isian, "E2").contains("t=\"s\"") && sel_xml(&isian, "F2").contains("t=\"s\""),
+            "teks bebas harus tetap teks: {} / {}",
+            sel_xml(&isian, "E2"),
+            sel_xml(&isian, "F2")
+        );
+        assert!(hasil.galat.is_empty(), "galat: {:?}", hasil.galat);
+        assert!(
+            hasil.diubah.is_empty(),
+            "berkas yang tak diubah menimpa isian tersimpan: {:?}",
+            hasil.diubah
+        );
+        assert_eq!(hasil.tetap, 1);
+    }
+
+    /// Dua label yang sama nilainya (`39` dan `39.0`) adalah dua pilihan yang berbeda. Keduanya
+    /// ditulis sebagai angka akan sama-sama menjadi `39`, dan pilihan `39.0` yang tersimpan
+    /// berubah menjadi `39` saat berkas yang tak diubah diunggah.
+    #[test]
+    fn two_labels_of_equal_value_stay_two_choices_in_an_unchanged_round_trip() {
+        let sepatu = kolom_grup("Sepatu", "SEPATU");
+        let roster = roster_dari(
+            vec![sepatu.clone()],
+            vec![
+                pegawai_isi("199203142014031001", &[(&sepatu, "39.0")]),
+                pegawai_isi("199203142014031002", &[(&sepatu, "39")]),
+                pegawai_isi("199203142014031003", &[(&sepatu, "40")]),
+            ],
+        );
+        let aturan = HashMap::from([(
+            "SEPATU".to_string(),
+            (
+                grup_tipe("SEPATU", "PILIHAN"),
+                ["39", "39.0", "40"].iter().map(|s| s.to_string()).collect(),
+            ),
+        )]);
+        let (bytes, hasil) = putaran_tanpa_ubah(&roster, &aturan);
+        let daftar = entri_xml(&bytes, "xl/worksheets/sheet2.xml");
+        assert!(
+            sel_xml(&daftar, "A2").contains("t=\"s\"")
+                && sel_xml(&daftar, "A3").contains("t=\"s\""),
+            "label yang bentrok tetap teks di daftar: {} / {}",
+            sel_xml(&daftar, "A2"),
+            sel_xml(&daftar, "A3")
+        );
+        assert!(
+            !sel_xml(&daftar, "A4").contains("t=\"s\""),
+            "yang tak bentrok (40) tetap angka: {}",
+            sel_xml(&daftar, "A4")
+        );
+        assert!(hasil.galat.is_empty(), "galat: {:?}", hasil.galat);
+        assert!(
+            hasil.diubah.is_empty(),
+            "pilihan tersimpan berubah tanpa disentuh: {:?}",
+            hasil.diubah
+        );
+        assert_eq!(hasil.tetap, 3);
+    }
+
+    /// Pilihan yang tak bentrok tetap bisa diketik sebagai angka: putaran biasa tak berubah.
+    #[test]
+    fn plain_numeric_choices_still_round_trip_unchanged() {
+        let sepatu = kolom_grup("Sepatu", "SEPATU");
+        let roster = roster_dari(
+            vec![sepatu.clone()],
+            vec![pegawai_isi("199203142014031001", &[(&sepatu, "42,5")])],
+        );
+        let aturan = HashMap::from([(
+            "SEPATU".to_string(),
+            (
+                grup_tipe("SEPATU", "PILIHAN"),
+                ["39", "42,5"].iter().map(|s| s.to_string()).collect(),
+            ),
+        )]);
+        let (bytes, hasil) = putaran_tanpa_ubah(&roster, &aturan);
+        let isian = entri_xml(&bytes, "xl/worksheets/sheet1.xml");
+        assert!(
+            sel_xml(&isian, "E2").contains("<v>42.5</v>"),
+            "{}",
+            sel_xml(&isian, "E2")
+        );
+        assert!(
+            hasil.diubah.is_empty() && hasil.galat.is_empty(),
+            "{:?} {:?}",
+            hasil.diubah,
+            hasil.galat
+        );
+    }
 }
