@@ -38,12 +38,16 @@ pub fn validasi_ukuran(
         .iter()
         .find(|u| u.eq_ignore_ascii_case(nilai))
         // Excel menyimpan `39` yang diketik sebagai ANGKA, dan `42,5` sebagai 42.5: sama nilainya
-        // dengan entri daftar, walau penulisannya lain.
+        // dengan entri daftar, walau penulisannya lain. Hanya bila nilai itu menunjuk SATU entri:
+        // bila dua entri sama nilainya (`42,5` dan `42.50`), memilih yang pertama diam-diam
+        // menukar pilihan seseorang; label yang persis sama sudah menang di atas.
         .or_else(|| {
             let angka = angka_ukuran(nilai)?;
-            daftar
+            let mut cocok = daftar
                 .iter()
-                .find(|u| angka_ukuran(u).as_deref() == Some(angka.as_str()))
+                .filter(|u| angka_ukuran(u).as_deref() == Some(angka.as_str()));
+            let satu = cocok.next()?;
+            cocok.next().is_none().then_some(satu)
         })
         .cloned()
         .ok_or_else(|| format!("ukuran \"{nilai}\" tidak ada di daftar grup {}", grup.kode))
@@ -219,5 +223,24 @@ mod tests {
         // Panjang seperti NIP bukan ukuran: tak boleh dipaksa jadi angka (presisi f64 hanya 15 digit).
         assert_eq!(angka_ukuran("199203142014031001"), None);
         assert_eq!(angka_ukuran("1,1234567"), None);
+    }
+
+    /// Bila dua entri daftar sama nilainya (`42,5` dan `42.50`), angka yang diketik tak menunjuk satu
+    /// pilihan: tak boleh diam-diam memilih yang pertama. Label yang persis sama tetap menang.
+    #[test]
+    fn a_number_that_fits_two_list_entries_is_refused_unless_a_label_matches_exactly() {
+        let g = grup("PILIHAN");
+        let kembar = vec!["42,5".to_string(), "42.50".to_string(), "40".to_string()];
+        assert!(
+            validasi_ukuran(&g, &kembar, "42.5").is_err(),
+            "ambigu diterima"
+        );
+        assert!(
+            validasi_ukuran(&g, &kembar, "42,50").is_err(),
+            "ambigu diterima"
+        );
+        assert_eq!(validasi_ukuran(&g, &kembar, "42,5").unwrap(), "42,5");
+        assert_eq!(validasi_ukuran(&g, &kembar, "42.50").unwrap(), "42.50");
+        assert_eq!(validasi_ukuran(&g, &kembar, "40.0").unwrap(), "40");
     }
 }
