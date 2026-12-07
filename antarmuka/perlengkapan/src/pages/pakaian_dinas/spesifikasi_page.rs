@@ -31,6 +31,7 @@ use crate::features::pakaian_dinas::api::{UkuranGrup, fetch_ukuran_grup};
 use crate::features::pakaian_dinas::gambar_referensi::{
     GambarReferensi, PemilikGambar, PengelolaGambar, PetunjukGambar,
 };
+use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar, search_haystack};
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::{CARET_DOWN, CARET_RIGHT, LIST, PLUS, TRASH, WARNING_CIRCLE};
 
@@ -55,6 +56,34 @@ fn label_of(table: &[(&str, &str)], code: &str) -> String {
         .find(|(k, _)| *k == code)
         .map(|(_, v)| (*v).to_string())
         .unwrap_or_else(|| code.to_string())
+}
+
+/// Kepala kolom berkas ekspor: kolom data tabelnya, tanpa Gambar dan Aksi (bukan teks).
+const KOLOM_SPESIFIKASI: [&str; 4] = ["Nama", "Grup Ukuran", "Gender", "Keterangan"];
+
+/// Satu spesifikasi sebagai baris tabel. Yang dicari persis yang tertulis di layar: nama, grup, gender,
+/// keterangan. Subspesifikasi tak ikut: ia dimuat saat barisnya dibuka, bukan bersama daftar ini.
+/// Keterangan kosong ditulis kosong di berkas; "-" di layar akan dinetralkan menjadi `'-`.
+fn baris_tabel_spesifikasi(item: &SpesifikasiPakaianDinas, grup: &str) -> BarisTabel {
+    let gender = label_of(&GENDERS, &item.gender);
+    let keterangan = item.deskripsi.clone().unwrap_or_default();
+    BarisTabel::new(
+        search_haystack([
+            Some(item.nama.as_str()),
+            Some(grup),
+            Some(gender.as_str()),
+            Some(keterangan.as_str()),
+        ]),
+        [item.nama.clone(), grup.to_string(), gender, keterangan],
+    )
+}
+
+/// Judul berkas: menyebut jenisnya, karena tiap jenis punya daftar sendiri.
+fn judul_ekspor(items: &[SpesifikasiPakaianDinas]) -> String {
+    match items.iter().find_map(|i| i.jenis_pakaian_nama.as_deref()) {
+        Some(jenis) if !jenis.trim().is_empty() => format!("Spesifikasi {}", jenis.trim()),
+        _ => "Spesifikasi pakaian dinas".to_string(),
+    }
 }
 
 async fn query_spesifikasi(
@@ -95,6 +124,8 @@ pub fn SpesifikasiPage() -> impl IntoView {
     // Only one row's subspesifikasi is expanded at a time; the table stays
     // readable and only the open row fetches.
     let terbuka = RwSignal::new(Option::<String>::None);
+    // Di tingkat halaman: daftar dimuat ulang tiap tambah, hapus, atau ganti gambar, kueri bertahan.
+    let pencarian = TableSearch::new();
 
     let client: QueryClient = expect_context();
     let data = client.local_resource(query_spesifikasi, move || (jenis_id(), refresh.get()));
@@ -280,6 +311,22 @@ pub fn SpesifikasiPage() -> impl IntoView {
                             .into_iter()
                             .map(|g| (g.kode, g.nama))
                             .collect();
+                        let grup: Vec<String> = items
+                            .iter()
+                            .map(|item| {
+                                nama_grup
+                                    .get(&item.ukuran_group)
+                                    .cloned()
+                                    .unwrap_or_else(|| item.ukuran_group.clone())
+                            })
+                            .collect();
+                        let judul = judul_ekspor(&items);
+                        let baris: Vec<BarisTabel> = items
+                            .iter()
+                            .zip(&grup)
+                            .map(|(item, grup)| baris_tabel_spesifikasi(item, grup))
+                            .collect();
+                        let bahan: Vec<String> = baris.iter().map(|b| b.bahan.clone()).collect();
                         if items.is_empty() {
                             view! {
                                 <EmptyState
@@ -293,6 +340,18 @@ pub fn SpesifikasiPage() -> impl IntoView {
                             view! {
                                 <SectionCard title="Daftar Spesifikasi">
                                     {boleh_gambar.then(|| view! { <PetunjukGambar /> })}
+                                    <div class="mb-4">
+                                        <TableToolbar
+                                            search=pencarian
+                                            judul=judul
+                                            kolom=KOLOM_SPESIFIKASI.map(str::to_string).to_vec()
+                                            baris=baris
+                                            placeholder="Cari spesifikasi"
+                                            noun="spesifikasi"
+                                            testid_cari="spesifikasi-cari"
+                                            testid_ekspor="spesifikasi-ekspor"
+                                        />
+                                    </div>
                                     <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
                                         <div class="overflow-x-auto">
                                             <table
@@ -331,12 +390,19 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                                 <tbody class="divide-y divide-tinta/[0.04]">
                                                     {items
                                                         .into_iter()
-                                                        .map(|item| {
-                                                            let grup = nama_grup
-                                                                .get(&item.ukuran_group)
-                                                                .cloned()
-                                                                .unwrap_or_else(|| item.ukuran_group.clone());
-                                                            baris_spesifikasi(item, grup, is_admin, boleh_gambar, terbuka, refresh)
+                                                        .zip(grup)
+                                                        .zip(bahan)
+                                                        .map(|((item, grup), bahan)| {
+                                                            let cocok = pencarian.row_matches(bahan);
+                                                            baris_spesifikasi(
+                                                                item,
+                                                                grup,
+                                                                is_admin,
+                                                                boleh_gambar,
+                                                                terbuka,
+                                                                refresh,
+                                                                cocok,
+                                                            )
                                                         })
                                                         .collect_view()}
                                                 </tbody>
@@ -362,6 +428,7 @@ fn baris_spesifikasi(
     boleh_gambar: bool,
     terbuka: RwSignal<Option<String>>,
     refresh: RwSignal<i32>,
+    cocok: Memo<bool>,
 ) -> AnyView {
     let id = item.id.clone();
     let id_toggle = id.clone();
@@ -380,7 +447,7 @@ fn baris_spesifikasi(
         move || terbuka.with(|v| id_sv.with_value(|id| v.as_deref() == Some(id.as_str())));
 
     view! {
-        <tr class="transition hover:bg-tinta/[0.02]">
+        <tr class="transition hover:bg-tinta/[0.02]" class:hidden=move || !cocok.get()>
             <td class="px-4 py-3 text-sm text-slate-100">
                 <button
                     type="button"
@@ -460,7 +527,7 @@ fn baris_spesifikasi(
             </Show>
         </tr>
         <Show when=is_open>
-            <tr>
+            <tr class:hidden=move || !cocok.get()>
                 <td colspan=move || if is_admin { "6" } else { "5" } class="bg-tinta/[0.015] px-4 py-4">
                     <SubSpesifikasiPanel spesifikasi_id=id.clone() is_admin=is_admin />
                 </td>
@@ -625,5 +692,85 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
                 </Show>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KOLOM_SPESIFIKASI, baris_tabel_spesifikasi, judul_ekspor};
+    use crate::api::pakaian_dinas::SpesifikasiPakaianDinas;
+    use lib_ui::components::data_table::{matches_all, search_terms, tabel_tersaring};
+
+    fn spek(nama: &str, gender: &str, deskripsi: Option<&str>) -> SpesifikasiPakaianDinas {
+        SpesifikasiPakaianDinas {
+            id: "9f1c2d3e-0000-4000-8000-000000000001".to_string(),
+            jenis_pakaian_dinas_id: "j1".to_string(),
+            nama: nama.to_string(),
+            gender: gender.to_string(),
+            ukuran_group: "BAJU".to_string(),
+            deskripsi: deskripsi.map(str::to_string),
+            is_active: true,
+            jenis_pakaian_nama: Some("PDH".to_string()),
+            created_at: String::new(),
+            updated_at: String::new(),
+            gambar_versi: None,
+        }
+    }
+
+    #[test]
+    fn a_row_carries_the_text_columns_of_the_screen_with_the_group_and_gender_labels() {
+        let b =
+            baris_tabel_spesifikasi(&spek("Kemeja", "L", Some("Lengan panjang")), "Baju atasan");
+        assert_eq!(b.sel.len(), KOLOM_SPESIFIKASI.len());
+        assert_eq!(
+            b.sel,
+            ["Kemeja", "Baju atasan", "Laki-laki", "Lengan panjang"]
+        );
+    }
+
+    #[test]
+    fn a_missing_description_is_an_empty_cell_not_a_dash() {
+        // "-" di layar; di berkas "-" di awal sel dinetralkan menjadi `'-`.
+        let b = baris_tabel_spesifikasi(&spek("Kemeja", "SEMUA", None), "Baju atasan");
+        assert_eq!(b.sel[2], "Semua");
+        assert_eq!(b.sel[3], "");
+    }
+
+    #[test]
+    fn the_name_group_gender_and_description_are_searched_but_not_the_id() {
+        let b =
+            baris_tabel_spesifikasi(&spek("Kemeja", "P", Some("Lengan panjang")), "Baju atasan");
+        let cocok = |q: &str| matches_all(&b.bahan, &search_terms(q));
+        assert!(cocok("kemeja"));
+        assert!(cocok("atasan"), "label grup yang tampil, bukan kodenya");
+        assert!(cocok("perempuan"), "label gender yang tampil, bukan P");
+        assert!(cocok("lengan panjang"));
+        assert!(!cocok("9f1c2d3e"), "id bukan bahan cari");
+    }
+
+    #[test]
+    fn the_file_holds_what_the_search_leaves_visible() {
+        let baris = vec![
+            baris_tabel_spesifikasi(&spek("Kemeja", "L", None), "Baju atasan"),
+            baris_tabel_spesifikasi(&spek("Celana", "L", None), "Celana panjang"),
+            baris_tabel_spesifikasi(&spek("Rok", "P", None), "Rok"),
+        ];
+        let t = tabel_tersaring("x", KOLOM_SPESIFIKASI, &baris, "laki-laki");
+        assert_eq!(
+            t.baris.iter().map(|b| b[0].as_str()).collect::<Vec<_>>(),
+            ["Kemeja", "Celana"]
+        );
+    }
+
+    #[test]
+    fn the_file_name_says_which_jenis_the_list_is_of() {
+        assert_eq!(
+            judul_ekspor(&[spek("Kemeja", "L", None)]),
+            "Spesifikasi PDH"
+        );
+        let mut tanpa = spek("Kemeja", "L", None);
+        tanpa.jenis_pakaian_nama = None;
+        assert_eq!(judul_ekspor(&[tanpa]), "Spesifikasi pakaian dinas");
+        assert_eq!(judul_ekspor(&[]), "Spesifikasi pakaian dinas");
     }
 }

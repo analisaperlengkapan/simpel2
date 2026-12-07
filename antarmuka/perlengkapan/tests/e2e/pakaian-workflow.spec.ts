@@ -179,6 +179,62 @@ test.describe("Pakaian Dinas — master spesifikasi & subspesifikasi", () => {
     await expect(row).toHaveCount(0, { timeout: 20000 });
   });
 
+  // Daftar spesifikasi satu jenis: kotak cari dan ekspor di atasnya. Barisnya punya laci (subspesifikasi):
+  // baris yang disembunyikan pencarian membawa lacinya, dan berkasnya memuat yang tampil.
+  test("spesifikasi are searched and exported, and a hidden row takes its open drawer with it", async ({
+    page,
+    request,
+  }) => {
+    const galatHalaman: string[] = [];
+    page.on("pageerror", (e) => galatHalaman.push(String(e)));
+    const id = await jenisPdh(request);
+    await page.goto(`${BASE}/pakaian-dinas/jenis/${id}/spesifikasi`, { waitUntil: "domcontentloaded" });
+
+    const tabel = page.getByTestId("spesifikasi-tabel");
+    const tampak = tabel.locator("tbody tr:visible");
+    const cari = page.getByTestId("spesifikasi-cari");
+    await expect(tabel).toBeVisible({ timeout: 20000 });
+    const awal = await tampak.count();
+    expect(awal, "the three simpelv1 rows at least").toBeGreaterThanOrEqual(3);
+    const unduh = async (idTombol: string) => {
+      const [berkas] = await Promise.all([page.waitForEvent("download"), page.getByTestId(idTombol).click()]);
+      return { nama: berkas.suggestedFilename(), isi: readFileSync((await berkas.path())!) };
+    };
+    const lembar = (b: Buffer) => b.toString("utf8").slice(1).split("\r\n").filter(Boolean).map((l) => l.split(";"));
+
+    // Open the drawer of the Celana row, then search for something else: row AND drawer go.
+    await tabel.locator("tbody tr", { has: page.getByRole("button", { name: "Celana", exact: true }) }).getByRole("button", { name: "Celana", exact: true }).click();
+    const laci = tabel.getByText("Subspesifikasi", { exact: true });
+    await expect(laci).toBeVisible({ timeout: 20000 });
+    await cari.fill("sepatu");
+    const hasil = page.getByTestId("spesifikasi-cari-hasil");
+    await expect(hasil).toHaveText(/^\d+ cocok$/);
+    const cocok = Number((await hasil.textContent())!.replace(/\D/g, ""));
+    expect(cocok).toBeGreaterThanOrEqual(1);
+    await expect(tampak, "the Celana drawer left with its row").toHaveCount(cocok);
+    for (const teks of await tampak.allTextContents()) {
+      expect(teks.toLowerCase(), "every row left shows the word").toContain("sepatu");
+    }
+    await expect(laci).toBeHidden();
+
+    // The file is what is left, in the columns of the screen, named after the jenis.
+    const csv = await unduh("spesifikasi-ekspor-csv");
+    expect(csv.nama).toMatch(/^Spesifikasi-PDH_\d{4}-\d{2}-\d{2}\.csv$/);
+    const baris = lembar(csv.isi);
+    expect(baris[0]).toEqual(["Nama", "Grup Ukuran", "Gender", "Keterangan"]);
+    expect(baris.length - 1, "as many rows as the box counts").toBe(cocok);
+
+    // Nothing found: said so, the buttons are off, and one click on the message brings everything back.
+    await cari.fill("zzzz");
+    await expect(page.getByTestId("spesifikasi-cari-kosong")).toBeVisible();
+    await expect(page.getByTestId("spesifikasi-ekspor-csv")).toBeDisabled();
+    await page.getByTestId("spesifikasi-cari-kosong").getByRole("button", { name: "Hapus pencarian" }).click();
+    await expect(tampak, "every row is back, and the drawer that was left open returns with its row").toHaveCount(awal + 1);
+    await expect(laci).toBeVisible();
+    expect(lembar((await unduh("spesifikasi-ekspor-csv")).isi).length - 1, "the whole list again").toBe(awal);
+    expect(galatHalaman, "no error thrown inside the page").toEqual([]);
+  });
+
 });
 
 // ── Pengisian: the head the workflow never had ─────────────────────────────
@@ -1088,6 +1144,117 @@ test.describe("Pakaian Dinas — bulk actions for an account holding both valida
     await page.goto(`${BASE}/dashboard`, { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("progres-pakaian-dashboard")).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("progres-pakaian-kegiatan").first()).toHaveAttribute("href", /\/satker$/);
+    await ctx.close();
+  });
+
+  // Tabel wilayah di panel progres: kotak cari dan ekspor di atasnya. Jawaban `/progres` disimulasikan
+  // dengan 12 wilayah: lipatan awal 8 baris ("Tampilkan semua") baru terlihat bila wilayahnya lebih dari
+  // 8, dan staging hanya punya segelintir.
+  test("the wilayah progress table is searched and exported: the fold of eight rows hides nothing from the search or the file", async ({
+    browser,
+    request,
+  }) => {
+    const { pengajuanId } = await kampanyeDuaSatker(request);
+    const ctx = await browser.newContext({ storageState: storageStatePath("admin") });
+    const page = await ctx.newPage();
+    const galatHalaman: string[] = [];
+    page.on("pageerror", (e) => galatHalaman.push(String(e)));
+    const wilayah = Array.from({ length: 12 }, (_, i) => ({
+      wilayah_code: `W${i + 1}`,
+      wilayah_nama: `Kejati Uji ${String(i + 1).padStart(2, "0")}`,
+      satker_total: 3,
+      tanpa_pegawai: 0,
+      belum_mengajukan: 2,
+      di_wilayah: 1,
+      di_pusat: 0,
+      selesai: 0,
+      // Wilayah ke-3 tanpa pegawai: persennya kosong, bukan "-" (yang dibaca lembar kerja sebagai rumus).
+      pegawai_total: i === 2 ? 0 : 20,
+      pegawai_terisi: i === 2 ? 0 : i,
+    }));
+    await page.route(`**/pakaian-dinas/pengajuan/${pengajuanId}/progres`, (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: {
+            ringkasan: {
+              satker_total: 36,
+              tanpa_pegawai: 0,
+              belum_mengajukan: 24,
+              di_wilayah: 12,
+              di_pusat: 0,
+              selesai: 0,
+              pegawai_total: 220,
+              pegawai_terisi: 66,
+            },
+            per_wilayah: wilayah,
+            tertinggal: [],
+          },
+        },
+      }),
+    );
+    await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker`, { waitUntil: "domcontentloaded" });
+
+    const tabel = page.getByTestId("progres-wilayah");
+    const tampak = tabel.locator("tbody tr:visible");
+    const cari = page.getByTestId("progres-wilayah-cari");
+    await expect(tabel).toBeVisible({ timeout: 20000 });
+    await expect(tampak, "folded to the first eight").toHaveCount(8);
+    const unduh = async (id: string) => {
+      const [berkas] = await Promise.all([page.waitForEvent("download"), page.getByTestId(id).click()]);
+      return { nama: berkas.suggestedFilename(), isi: readFileSync((await berkas.path())!) };
+    };
+    const lembar = (b: Buffer) => b.toString("utf8").slice(1).split("\r\n").filter(Boolean).map((l) => l.split(";"));
+
+    // The file is the whole list, not the eight rows on show.
+    const semua = await unduh("progres-wilayah-ekspor-csv");
+    expect(semua.nama).toMatch(/^Progres-pakaian-dinas-per-wilayah_\d{4}-\d{2}-\d{2}\.csv$/);
+    const dasar = lembar(semua.isi);
+    expect(dasar[0], "the screen's two figure columns come apart so they can be summed").toEqual([
+      "Wilayah", "Satker", "Belum mengajukan", "Di wilayah", "Di pusat", "Selesai",
+      "Pegawai sudah mengisi", "Pegawai di roster", "Terisi (%)",
+    ]);
+    expect(dasar.length, "header + 12 wilayah").toBe(13);
+    expect(dasar[12], "the twelfth, below the fold").toEqual(["Kejati Uji 12", "3", "2", "1", "0", "0", "11", "20", "55%"]);
+    expect(dasar[3][8], "no employees: empty, not a dash a spreadsheet would run").toBe("");
+
+    // A wilayah below the fold is found: while searching, the fold does not apply.
+    await cari.fill("uji 12");
+    await expect(tampak).toHaveCount(1);
+    await expect(tampak.first()).toContainText("Kejati Uji 12");
+    await expect(page.getByTestId("progres-wilayah-cari-hasil")).toHaveText("1 cocok");
+    await expect(page.getByTestId("progres-wilayah-semua"), "the show-all button is moot while searching").toBeHidden();
+    const sempit = lembar((await unduh("progres-wilayah-ekspor-csv")).isi);
+    expect(sempit.length, "header + the one match").toBe(2);
+    expect(sempit[1][0]).toBe("Kejati Uji 12");
+    // The figures are not searched: 55% and 11 are in the row, not in its search text.
+    await cari.fill("55");
+    await expect(page.getByTestId("progres-wilayah-cari-kosong")).toBeVisible();
+    for (const id of ["excel", "csv", "pdf"]) {
+      await expect(page.getByTestId(`progres-wilayah-ekspor-${id}`)).toBeDisabled();
+    }
+
+    // Excel: a real .xlsx came down from the page; a panic inside it would have given nothing.
+    await cari.fill("");
+    await expect(tampak).toHaveCount(8);
+    const excel = await unduh("progres-wilayah-ekspor-excel");
+    expect(excel.isi.subarray(0, 2).toString("latin1"), "an xlsx is a zip").toBe("PK");
+
+    // PDF: the print copy holds the searched rows, all twelve with an empty search.
+    await page.evaluate(() => {
+      (window as unknown as { __cetak: number[] }).__cetak = [];
+      window.print = () => {
+        const a = document.getElementById("area-cetak");
+        (window as unknown as { __cetak: number[] }).__cetak.push(a ? a.querySelectorAll("tbody tr").length : -1);
+      };
+    });
+    await page.getByTestId("progres-wilayah-ekspor-pdf").click();
+    expect((await page.evaluate(() => (window as unknown as { __cetak: number[] }).__cetak))[0]).toBe(12);
+
+    // Folding still works with an empty search.
+    await page.getByTestId("progres-wilayah-semua").click();
+    await expect(tampak).toHaveCount(12);
+    expect(galatHalaman, "no error thrown inside the page").toEqual([]);
     await ctx.close();
   });
 

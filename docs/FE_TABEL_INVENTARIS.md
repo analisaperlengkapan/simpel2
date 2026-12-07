@@ -6,7 +6,7 @@ bertahap, satu modul per PR; tabel baru atau yang disentuh perubahan memenuhinya
 
 Komponen standar: `lib_ui::components::data_table`. Komponen tabel lama (`components::display::Table`,
 `components::data_table_v2`) tak punya pengguna dan akan digantikan.
-Sudah ada: `TableSearch`/`SearchBox`/`SearchEmpty` (pencarian) dan `ExportBar`/`TabelEkspor` (Excel, CSV, PDF). Menyusul: `DataTable<T>`.
+Sudah ada: `TableSearch`/`SearchBox`/`SearchEmpty` (pencarian), `ExportBar`/`TabelEkspor` (Excel, CSV, PDF), dan `TableToolbar`/`BarisTabel` (keduanya sekaligus untuk tabel baca-saja). Menyusul: `DataTable<T>` yang juga menggambar tabelnya.
 
 Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarmuka/portal/src lib/ui/src`
 (42 tag; nomor baris bisa bergeser). Kolom **Jenis** dan **Mode** diisi saat modul itu diaudit:
@@ -28,10 +28,10 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 | `perlengkapan: components/kebutuhan_bmn_satker.rs:1291` | ? | ? | belum | belum |
 | `perlengkapan: components/kebutuhan_bmn_satker.rs:842` | ? | ? | belum | belum |
 | `perlengkapan: components/laporan_kebutuhan_bmn.rs:262` | ? | ? | belum | belum |
-| `perlengkapan: components/pakaian_dinas_jenis_list.rs:225` | ? | ? | belum | belum |
-| `perlengkapan: components/pakaian_dinas_laporan.rs:1089` | ? | ? | belum | belum |
-| `perlengkapan: components/pakaian_dinas_laporan.rs:901` | ? | ? | belum | belum |
-| `perlengkapan: components/pakaian_dinas_progres.rs:213` | ? | ? | belum | belum |
+| `perlengkapan: components/pakaian_dinas_jenis_list.rs:302` | data | **server** (20 per halaman) | belum | belum. Menunggu PR mode server: parameter `q` di `GET /pakaian-dinas/jenis`, berkas dari server, dan catatan audit |
+| `perlengkapan: components/pakaian_dinas_laporan.rs:1089` (daftar pegawai) | data | **server** (20 per halaman) | belum | Excel dan PDF dari server sudah ada (tombol Cetak di halaman); belum ada CSV dan parameter `q`. Menunggu PR mode server |
+| `perlengkapan: components/pakaian_dinas_laporan.rs:901` (rekap ukuran) | matriks | — | dikecualikan | dikecualikan. Satu tabel kecil per grup pakaian (laki-laki, perempuan, jumlah × ukuran), bukan daftar rekaman, tak ada yang dicari; seluruh laporan sudah punya Excel dan PDF dari server dengan filter yang sama |
+| `perlengkapan: components/pakaian_dinas_progres.rs:213` (wilayah) | data | klien (seluruh wilayah termuat) | **ya**: nama wilayah (PR-2) | **ya**: Excel, CSV, PDF lewat `TableToolbar`, semua wilayah yang cocok termasuk yang terlipat. Daftar "Satker paling tertinggal" di bawahnya adalah panel peringkat pendek (`<ul>`), bukan daftar lengkap: yang lengkap ada di halaman satker dan pengisian |
 | `perlengkapan: components/pemakaian_bmn_monitoring.rs:233` | ? | ? | belum | belum |
 | `perlengkapan: components/pemakaian_bmn_monitoring.rs:418` | ? | ? | belum | belum |
 | `perlengkapan: components/pemakaian_bmn_monitoring.rs:578` | ? | ? | belum | belum |
@@ -44,7 +44,7 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 | `perlengkapan: pages/bank_aset/sebaran_page.rs:172` | ? | ? | belum | belum |
 | `perlengkapan: pages/bank_aset/sebaran_page.rs:343` | ? | ? | belum | belum |
 | `perlengkapan: pages/dashboard_panels.rs:176` | ? | ? | belum | belum |
-| `perlengkapan: pages/pakaian_dinas/spesifikasi_page.rs:298` | ? | ? | belum | belum |
+| `perlengkapan: pages/pakaian_dinas/spesifikasi_page.rs:298` | data | klien (100 per jenis sekali muat) | **ya**: nama, grup, gender, keterangan (PR-2) | **ya**: Excel, CSV, PDF lewat `TableToolbar`; kolom Gambar dan Aksi bukan teks sehingga tak ikut. Subspesifikasi dimuat saat baris dibuka, jadi tak ikut dicari maupun diekspor |
 | `perlengkapan: pages/pemakaian_bmn/detail_page.rs:375` | ? | ? | belum | belum |
 | `perlengkapan: pages/pemakaian_bmn/list_page.rs:438` | ? | ? | belum | belum |
 | `perlengkapan: pages/penghapusan_bmn/detail_page.rs:307` | ? | ? | belum | belum |

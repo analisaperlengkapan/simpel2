@@ -14,6 +14,7 @@
 
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
+use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar, search_haystack};
 
 use crate::api::{AppError, aktivitas_label};
 use crate::components::layout::{ErrorState, LoadingState, SectionCard};
@@ -154,14 +155,57 @@ fn ringkasan_kegiatan(r: ProgresRingkasan) -> impl IntoView {
     }
 }
 
-fn baris_wilayah(w: ProgresWilayah) -> impl IntoView {
+/// Nama wilayah seperti tampil di layar; satker di luar Kejati tak punya wilayah.
+fn nama_wilayah(w: &ProgresWilayah) -> String {
+    w.wilayah_nama
+        .clone()
+        .unwrap_or_else(|| "Di luar Kejati (pusat)".to_string())
+}
+
+/// Kolom berkas ekspor tabel wilayah. Angka tahap dan pegawai dipecah dari dua kolom layar supaya bisa
+/// dijumlahkan di lembar kerja; yang di layar "12 / 15 (80%)" menjadi tiga sel.
+const KOLOM_WILAYAH: [&str; 9] = [
+    "Wilayah",
+    "Satker",
+    "Belum mengajukan",
+    "Di wilayah",
+    "Di pusat",
+    "Selesai",
+    "Pegawai sudah mengisi",
+    "Pegawai di roster",
+    "Terisi (%)",
+];
+
+/// Satu wilayah sebagai baris tabel. Yang dicari hanya namanya: angka pendek cocok di mana-mana. Sel
+/// "Terisi (%)" kosong, bukan "-" seperti di layar, bila belum ada pegawai: "-" di awal sel dibaca
+/// lembar kerja sebagai rumus dan dinetralkan menjadi `'-`.
+fn baris_tabel_wilayah(w: &ProgresWilayah) -> BarisTabel {
+    let r = &w.ringkasan;
+    let nama = nama_wilayah(w);
+    BarisTabel::new(
+        search_haystack([Some(nama.as_str())]),
+        [
+            nama,
+            r.satker_total.to_string(),
+            r.belum_mengajukan.to_string(),
+            r.di_wilayah.to_string(),
+            r.di_pusat.to_string(),
+            r.selesai.to_string(),
+            r.pegawai_terisi.to_string(),
+            r.pegawai_total.to_string(),
+            persen(r.pegawai_terisi, r.pegawai_total)
+                .map(|p| format!("{p}%"))
+                .unwrap_or_default(),
+        ],
+    )
+}
+
+fn baris_wilayah(w: ProgresWilayah, sembunyi: Signal<bool>) -> impl IntoView {
+    let nama = nama_wilayah(&w);
     let r = w.ringkasan;
-    let nama = w
-        .wilayah_nama
-        .unwrap_or_else(|| "Di luar Kejati (pusat)".to_string());
     let pegawai = teks_terisi(r.pegawai_terisi, r.pegawai_total);
     view! {
-        <tr class="border-t border-tinta/[0.04] align-top">
+        <tr class="border-t border-tinta/[0.04] align-top" class:hidden=move || sembunyi.get()>
             <td class="py-2 pr-3 text-sm text-slate-200">
                 {nama}
                 // The stage column is hidden below `sm`; the breakdown must not disappear with it,
@@ -204,42 +248,60 @@ fn baris_wilayah(w: ProgresWilayah) -> impl IntoView {
     }
 }
 
-fn tabel_wilayah(wilayah: Vec<ProgresWilayah>) -> impl IntoView {
+fn tabel_wilayah(wilayah: Vec<ProgresWilayah>, pencarian: TableSearch) -> impl IntoView {
     let semua = RwSignal::new(false);
     let jumlah = wilayah.len();
-    let wilayah = StoredValue::new(wilayah);
+    let baris: Vec<BarisTabel> = wilayah.iter().map(baris_tabel_wilayah).collect();
+    let bahan: Vec<String> = baris.iter().map(|b| b.bahan.clone()).collect();
+    // Semua baris ada di halaman, yang tak cocok atau terlipat hanya disembunyikan. Selama mencari,
+    // lipatan "tampilkan semua" tidak berlaku: wilayah yang dicari bisa saja ada di bawah baris ke-8.
+    let isi = wilayah
+        .into_iter()
+        .zip(bahan)
+        .enumerate()
+        .map(|(i, (w, bahan))| {
+            let cocok = pencarian.row_matches(bahan);
+            let sembunyi = Signal::derive(move || {
+                !cocok.get() || (i >= WILAYAH_AWAL && !semua.get() && !pencarian.is_active())
+            });
+            baris_wilayah(w, sembunyi)
+        })
+        .collect_view();
     view! {
-        <div data-testid="progres-wilayah" class="overflow-x-auto">
-            <table class="w-full text-left">
-                <thead>
-                    <tr class="text-xs text-slate-500">
-                        <th class="pb-2 pr-3 font-medium">"Wilayah"</th>
-                        <th class="pb-2 pr-3 font-medium">"Satker"</th>
-                        <th class="hidden pb-2 pr-3 font-medium sm:table-cell">
-                            "Belum / Wilayah / Pusat / Selesai"
-                        </th>
-                        <th class="pb-2 font-medium">"Pegawai sudah mengisi"</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {move || {
-                        let batas = if semua.get() { usize::MAX } else { WILAYAH_AWAL };
-                        wilayah
-                            .get_value()
-                            .into_iter()
-                            .take(batas)
-                            .map(baris_wilayah)
-                            .collect_view()
-                    }}
-                </tbody>
-            </table>
+        <div data-testid="progres-wilayah" class="space-y-3">
+            <TableToolbar
+                search=pencarian
+                judul="Progres pakaian dinas per wilayah"
+                kolom=KOLOM_WILAYAH.map(str::to_string).to_vec()
+                baris=baris
+                placeholder="Cari wilayah"
+                noun="wilayah"
+                testid_cari="progres-wilayah-cari"
+                testid_ekspor="progres-wilayah-ekspor"
+            />
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="text-xs text-slate-500">
+                            <th class="pb-2 pr-3 font-medium">"Wilayah"</th>
+                            <th class="pb-2 pr-3 font-medium">"Satker"</th>
+                            <th class="hidden pb-2 pr-3 font-medium sm:table-cell">
+                                "Belum / Wilayah / Pusat / Selesai"
+                            </th>
+                            <th class="pb-2 font-medium">"Pegawai sudah mengisi"</th>
+                        </tr>
+                    </thead>
+                    <tbody>{isi}</tbody>
+                </table>
+            </div>
             {(jumlah > WILAYAH_AWAL)
                 .then(|| {
                     view! {
                         <button
                             type="button"
                             data-testid="progres-wilayah-semua"
-                            class="mt-2 text-xs text-gold-300 hover:underline"
+                            class="text-xs text-gold-300 hover:underline"
+                            class:hidden=move || pencarian.is_active()
                             on:click=move |_| semua.update(|v| *v = !*v)
                         >
                             {move || {
@@ -292,7 +354,7 @@ fn baris_tertinggal(pengajuan_id: String, s: ProgresSatker) -> impl IntoView {
     }
 }
 
-fn isi_panel(pengajuan_id: String, p: ProgresPakaianDinas) -> AnyView {
+fn isi_panel(pengajuan_id: String, p: ProgresPakaianDinas, pencarian: TableSearch) -> AnyView {
     if p.ringkasan.satker_total == 0 {
         return ().into_any();
     }
@@ -305,7 +367,7 @@ fn isi_panel(pengajuan_id: String, p: ProgresPakaianDinas) -> AnyView {
         <SectionCard title="Progres Kegiatan">
             <div data-testid="progres-kegiatan" class="space-y-5">
                 {ringkasan_kegiatan(ringkasan)}
-                {(!per_wilayah.is_empty()).then(|| tabel_wilayah(per_wilayah))}
+                {(!per_wilayah.is_empty()).then(|| tabel_wilayah(per_wilayah, pencarian))}
                 {(!tertinggal.is_empty())
                     .then(|| {
                         view! {
@@ -365,6 +427,8 @@ pub fn PakaianDinasProgres(
 ) -> impl IntoView {
     let client: QueryClient = expect_context();
     let progres = client.local_resource(query_progres, move || (pengajuan_id.get(), refresh.get()));
+    // Di tingkat panel, bukan di dalam tabel yang dibangun ulang tiap data dimuat: kueri bertahan.
+    let pencarian = TableSearch::new();
     view! {
         <div class="mb-4">
             <Suspense fallback=move || view! { <LoadingState /> }>
@@ -373,7 +437,7 @@ pub fn PakaianDinasProgres(
                     // Monitoring is an addition to the page, not the page: a failure is said
                     // once, in place, and the satker list below keeps working.
                     Some(Err(e)) => view! { <ErrorState error=e /> }.into_any(),
-                    Some(Ok(p)) => isi_panel(pengajuan_id.get_untracked(), p),
+                    Some(Ok(p)) => isi_panel(pengajuan_id.get_untracked(), p, pencarian),
                 }}
             </Suspense>
         </div>
@@ -382,7 +446,75 @@ pub fn PakaianDinasProgres(
 
 #[cfg(test)]
 mod tests {
-    use super::{lebar, teks_terisi};
+    use super::{KOLOM_WILAYAH, baris_tabel_wilayah, lebar, teks_terisi};
+    use crate::features::pakaian_dinas::api::{ProgresRingkasan, ProgresWilayah};
+    use lib_ui::components::data_table::{matches_all, search_terms, tabel_tersaring};
+
+    fn wilayah(nama: Option<&str>, terisi: i64, total: i64) -> ProgresWilayah {
+        ProgresWilayah {
+            wilayah_code: None,
+            wilayah_nama: nama.map(str::to_string),
+            ringkasan: ProgresRingkasan {
+                satker_total: 12,
+                belum_mengajukan: 5,
+                di_wilayah: 4,
+                di_pusat: 2,
+                selesai: 1,
+                pegawai_terisi: terisi,
+                pegawai_total: total,
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn an_export_row_has_one_cell_per_column_and_splits_the_figures_of_the_screen() {
+        let b = baris_tabel_wilayah(&wilayah(Some("Kejati Bali"), 12, 15));
+        assert_eq!(b.sel.len(), KOLOM_WILAYAH.len());
+        assert_eq!(
+            b.sel,
+            ["Kejati Bali", "12", "5", "4", "2", "1", "12", "15", "80%"]
+        );
+    }
+
+    #[test]
+    fn a_wilayah_without_employees_has_an_empty_percentage_not_a_dash() {
+        // "-" opens a cell with a formula sign; the file must not hold what a spreadsheet would run.
+        let b = baris_tabel_wilayah(&wilayah(Some("Kejati Bali"), 0, 0));
+        assert_eq!(b.sel.last().map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn a_satker_outside_any_kejati_is_named_as_the_screen_names_it() {
+        let b = baris_tabel_wilayah(&wilayah(None, 1, 2));
+        assert_eq!(b.sel[0], "Di luar Kejati (pusat)");
+        assert_eq!(b.sel[8], "50%");
+    }
+
+    #[test]
+    fn only_the_name_is_searched_not_the_figures() {
+        let b = baris_tabel_wilayah(&wilayah(Some("Kejati Jawa Barat"), 12, 15));
+        let cocok = |q: &str| matches_all(&b.bahan, &search_terms(q));
+        assert!(cocok("jawa barat"));
+        assert!(!cocok("12"), "angka bukan bahan cari");
+        assert!(!cocok("80"), "persen bukan bahan cari");
+    }
+
+    #[test]
+    fn the_file_holds_every_wilayah_that_matches_even_below_the_folded_rows() {
+        let semua: Vec<_> = (1..=12)
+            .map(|i| baris_tabel_wilayah(&wilayah(Some(&format!("Kejati Nomor {i}")), 1, 2)))
+            .collect();
+        let t = tabel_tersaring("Progres", KOLOM_WILAYAH, &semua, "");
+        assert_eq!(
+            t.baris.len(),
+            12,
+            "lipatan awal 8 baris adalah tampilan, bukan saringan"
+        );
+        let satu = tabel_tersaring("Progres", KOLOM_WILAYAH, &semua, "nomor 12");
+        assert_eq!(satu.baris.len(), 1);
+        assert_eq!(satu.baris[0][0], "Kejati Nomor 12");
+    }
 
     #[test]
     fn the_figure_says_the_whole_and_the_share() {
