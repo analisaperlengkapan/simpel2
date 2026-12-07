@@ -49,7 +49,6 @@ use crate::features::pakaian_dinas::api::{
     keterangan_ukuran, masukkan_kembali_pegawai, peta_pengisian,
 };
 use crate::features::pakaian_dinas::excel_ukuran::ExcelPengisian;
-use crate::features::pakaian_dinas::gambar_referensi::{GambarReferensi, PemilikGambar};
 use lib_ui::components::data_table::{SearchBox, SearchEmpty, TableSearch, search_haystack};
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::use_toast::use_toast;
@@ -1267,41 +1266,30 @@ const KEPALA_NAMA: &str = "px-3 py-3 text-left align-bottom text-xs font-medium 
 const KEPALA_JABATAN: &str = "hidden px-3 py-3 text-left align-bottom text-xs font-medium \
                               text-slate-400 md:table-cell";
 
-/// Kepala satu kolom ukuran: gambar rujukannya, judul, dan cara mengukur (petunjuk grup) bila ada.
-/// Cara mengukur berlaku untuk seluruh kolom, jadi ditulis sekali di sini, bukan di tiap baris.
+/// Kepala satu kolom ukuran: judul dan cara mengukur (petunjuk grup) bila ada. Tanpa gambar rujukan
+/// (permintaan pengguna): kotak gambar yang kosong di tiap kolom hanya memakan tempat. Cara mengukur
+/// berlaku untuk seluruh kolom, jadi ditulis sekali di sini, bukan di tiap baris.
 fn kepala_kolom(item: &PengajuanPakaianItem, daftar: &DaftarUkuran) -> AnyView {
     let judul = item.judul();
     let petunjuk = daftar
         .petunjuk_grup(&item.spesifikasi_ukuran_group)
         .map(str::to_string);
-    let alt = format!("Gambar {judul}");
     view! {
         <th class=KEPALA>
-            <div class="flex items-center gap-2">
-                <GambarReferensi
-                    pemilik=PemilikGambar::Spesifikasi
-                    id=item.spesifikasi_id.clone()
-                    versi=item.gambar_versi.clone()
-                    alt=alt
-                    ukuran="h-10 w-10"
-                />
-                <div class="min-w-0">
-                    <p class="text-slate-200">{judul}</p>
-                    {petunjuk
-                        .map(|d| {
-                            let utuh = d.clone();
-                            view! {
-                                <p
-                                    data-testid="ukuran-petunjuk-grup"
-                                    class="mt-1 max-w-[14rem] font-normal line-clamp-2"
-                                    title=utuh
-                                >
-                                    {d}
-                                </p>
-                            }
-                        })}
-                </div>
-            </div>
+            <p class="text-slate-200">{judul}</p>
+            {petunjuk
+                .map(|d| {
+                    let utuh = d.clone();
+                    view! {
+                        <p
+                            data-testid="ukuran-petunjuk-grup"
+                            class="mt-1 max-w-[14rem] font-normal line-clamp-2"
+                            title=utuh
+                        >
+                            {d}
+                        </p>
+                    }
+                })}
         </th>
     }
     .into_any()

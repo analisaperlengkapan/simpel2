@@ -3094,7 +3094,7 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
     }
   });
 
-  test("spesifikasi: dipasang dari halaman spesifikasi dan tampil di kepala kolom tabel pengisian operator", async ({
+  test("spesifikasi: gambar dipasang dari halaman spesifikasi, dan kepala kolom tabel pengisian operator tidak menampilkannya", async ({
     page,
     request,
     browser,
@@ -3133,7 +3133,8 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
       expect((await request.get(jalan, { headers: auth })).status()).toBe(200);
 
       const { pengajuanId } = await kampanyeBaru(request);
-      // Operator yang mengisi ukuran melihat apa yang dimaksud kolomnya, di kepala kolom tabel.
+      // Gambar itu ada di halaman spesifikasi, tetapi kepala kolom tabel pengisian tak lagi memuat gambar
+      // (permintaan pengguna): kotak gambar tak membantu pengisi dan memakan tempat di tiap kolom.
       const ctx = await browser.newContext({ storageState: storageStatePath("operator_a") });
       const halaman = await ctx.newPage();
       try {
@@ -3141,9 +3142,12 @@ test.describe("Gambar referensi — validator pusat mengatur, semua peran meliha
           waitUntil: "domcontentloaded",
         });
         await expect(halaman.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
-        const img = halaman.getByTestId("pengisian-tabel").locator("thead").getByTestId("gambar-referensi").first();
-        await expect(img).toBeVisible({ timeout: 20000 });
-        await tungguTerdekode(img);
+        const kepala = halaman.getByTestId("pengisian-tabel").locator("thead");
+        await expect(kepala.locator("th").first()).toBeVisible({ timeout: 20000 });
+        await expect(
+          kepala.locator("img, [data-testid=gambar-referensi], [data-testid=gambar-kosong]"),
+          "the column header carries no reference image, set or not",
+        ).toHaveCount(0);
       } finally {
         await ctx.close();
       }
