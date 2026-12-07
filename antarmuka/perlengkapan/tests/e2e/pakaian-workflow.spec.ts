@@ -2677,14 +2677,8 @@ test.describe("Referensi Ukuran — admin manages groups and sizes", () => {
       await expect(baris).toHaveCount(1, { timeout: 20000 });
       await expect(baris, "the table names the group, not its code").toContainText(namaGrup);
 
-      // ...and the employee's own Ukuran page offers it with the list in the saved order.
-      await page.goto(`${BASE}/pakaian-dinas/ukuran`, { waitUntil: "domcontentloaded" });
-      const kolom = page.locator(`[data-spesifikasi="${namaSpek}"]`);
-      await expect(kolom).toHaveCount(1, { timeout: 20000 });
-      const opsi = await kolom
-        .locator("option")
-        .evaluateAll((o) => (o as HTMLOptionElement[]).map((x) => x.value).filter((v) => v !== ""));
-      expect(opsi).toEqual(["41", "40"]);
+      // The order every fill-in screen offers is the one asserted above from the server: the employee's own
+      // "Ukuran" page used to show it in a select too, and was removed (size entry is the operator's).
 
       // A group the specification still uses is refused, with the reason on screen.
       await page.goto(`${BASE}/pakaian-dinas/referensi-ukuran`, { waitUntil: "domcontentloaded" });
