@@ -13,7 +13,7 @@ use lib_ui::components::floating::Popover;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::format_iso_local;
 use lib_ui::utils::notification_url::resolve_action_url;
-use phosphor_leptos::{BELL, LIST};
+use phosphor_leptos::{BELL, LIST, SIDEBAR_SIMPLE};
 use wasm_bindgen::JsCast;
 
 use crate::APP_VERSION;
@@ -22,14 +22,37 @@ use crate::api::notifikasi::{
     NotifikasiItem, fetch_unread_count, list_notifikasi, mark_all_read, mark_read,
 };
 use crate::components::profile_menu::ProfileMenu;
+use crate::components::sidebar::simpan_sidebar_tersembunyi;
 use crate::routes;
 
 #[component]
-pub fn AppHeader(#[prop(into)] on_toggle_sidebar: Callback<()>) -> impl IntoView {
+pub fn AppHeader(
+    #[prop(into)] on_toggle_sidebar: Callback<()>,
+    tersembunyi: RwSignal<bool>,
+) -> impl IntoView {
+    let ganti_tersembunyi = move |_| {
+        tersembunyi.update(|t| *t = !*t);
+        simpan_sidebar_tersembunyi(tersembunyi.get_untracked());
+    };
     view! {
         <header class="sticky top-0 z-50 border-b border-white/[0.06] bg-surface-panel">
             <div class="flex h-14 items-center justify-between px-5">
                 <div class="flex items-center gap-3">
+                    <button
+                        type="button"
+                        data-testid="sidebar-ganti"
+                        on:click=ganti_tersembunyi
+                        class="focus-ring hidden h-10 w-10 items-center justify-center rounded-md text-slate-400 hover:text-slate-100 lg:inline-flex"
+                        aria-label=move || {
+                            if tersembunyi.get() { "Tampilkan menu" } else { "Sembunyikan menu" }
+                        }
+                        aria-controls="sidebar-utama"
+                        aria-expanded=move || (!tersembunyi.get()).to_string()
+                    >
+                        <span class="text-xl">
+                            <AppIcon icon=SIDEBAR_SIMPLE />
+                        </span>
+                    </button>
                     <button
                         type="button"
                         on:click=move |_| on_toggle_sidebar.run(())

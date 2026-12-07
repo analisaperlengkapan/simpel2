@@ -108,6 +108,8 @@ pub fn App() -> impl IntoView {
     provide_meta_context();
 
     let sidebar_open = RwSignal::new(false);
+    // Layar lebar: sidebar bisa disembunyikan; pilihan diingat per peramban.
+    let sidebar_tersembunyi = RwSignal::new(components::sidebar::muat_sidebar_tersembunyi());
     let (user_session, set_user_session) = signal(AuthService::load_session());
 
     // Global session context — any child can access via use_context()
@@ -168,6 +170,8 @@ pub fn App() -> impl IntoView {
                     let main_class = move || {
                         if is_login_page() {
                             "flex-1 overflow-y-auto p-0"
+                        } else if sidebar_tersembunyi.get() {
+                            "flex-1 overflow-y-auto p-6"
                         } else {
                             "flex-1 overflow-y-auto p-6 lg:ml-[250px]"
                         }
@@ -188,7 +192,7 @@ pub fn App() -> impl IntoView {
                                             sidebar_open.update(|o| *o = !*o)
                                         });
                                         view! {
-                                            <AppHeader on_toggle_sidebar=toggle />
+                                            <AppHeader on_toggle_sidebar=toggle tersembunyi=sidebar_tersembunyi />
                                             <IntegrasiHealthBanner />
                                         }
                                     })
@@ -199,7 +203,7 @@ pub fn App() -> impl IntoView {
                                     if is_login_page() {
                                         ().into_any()
                                     } else {
-                                        view! { <Sidebar sidebar_open=sidebar_open /> }.into_any()
+                                        view! { <Sidebar sidebar_open=sidebar_open tersembunyi=sidebar_tersembunyi /> }.into_any()
                                     }
                                 }} <main class=main_class>
                                     <Routes fallback=move || view! { <NotFound /> }.into_any()>
