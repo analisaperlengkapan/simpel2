@@ -1086,3 +1086,88 @@ async fn pengecualian_yang_selesai_selagi_impor_menunggu_kunci_tak_dihidupkan_ke
 
     teardown_test_db(&db_name).await;
 }
+
+#[tokio::test]
+async fn kampanye_tanpa_pilihan_hijab_tak_menjadikan_saran_profil_sebuah_jawaban() {
+    // Profil pegawai menyarankan Y. Pada kampanye yang menawarkan hijab, saran itu hanya tampil di
+    // layar; pada kampanye TANPA pilihan hijab ia tak punya tempat, dan mengunggah ukuran saja
+    // tak boleh menuliskannya diam-diam sebagai jawaban kampanye ini (bahannya `with_hijab` roster
+    // yang berasal dari profil, bukan dari berkas).
+    let (app, db, db_name) = setup_test_app().await;
+    tambah_pegawai_satker_a(&db).await;
+    let klien = db.pool().get().await.unwrap();
+    klien
+        .execute(
+            "INSERT INTO perlengkapan.pegawai_pakaian_dinas (nip, with_hijab) VALUES ($1, true)",
+            &[&NIP_Z],
+        )
+        .await
+        .unwrap();
+    let server = TestServer::new(app);
+    let (pengajuan_id, _pakaian) = buat_kampanye(&server).await;
+    // Kampanye ini dibuat dari jenis yang tak menawarkan hijab (tandanya dibekukan di pakaiannya).
+    let id: uuid::Uuid = pengajuan_id.parse().unwrap();
+    klien
+        .execute(
+            "UPDATE perlengkapan.pengajuan_pakaian_dinas_pakaian
+             SET jenis_ada_pilihan_hijab = false WHERE pengajuan_id = $1",
+            &[&id],
+        )
+        .await
+        .unwrap();
+
+    let templat = unduh(&server, &pengajuan_id).await;
+    assert_eq!(
+        templat.baris[0].sel,
+        ["NIP", "Nama", "Jenis Kelamin", "Pakaian Dinas"],
+        "tanpa pilihan hijab tak ada kolomnya"
+    );
+    let isi: Vec<Vec<String>> = templat
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let mut sel = b.sel.clone();
+            if i > 0 && sel.first().map(String::as_str) == Some(NIP_Z) {
+                sel.resize(4, String::new());
+                sel[3] = "L".to_string();
+            }
+            sel
+        })
+        .collect();
+    let r = unggah(
+        &server,
+        &pengajuan_id,
+        SATKER_A,
+        "operator_satker",
+        OPERATOR,
+        &berkas(&templat, &isi),
+        "file",
+    )
+    .await;
+    let hasil = r.json::<Value>()["data"].clone();
+    assert_eq!(hasil["diterapkan"], true, "{hasil}");
+
+    let r = get(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/pegawai"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    let roster = r.json::<Value>()["data"].clone();
+    let p = roster["pegawai"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["nip"] == NIP_Z)
+        .expect("pegawai ada di roster")
+        .clone();
+    assert_eq!(p["ukuran"][0]["ukuran"], "L", "ukurannya tersimpan");
+    assert_eq!(
+        p["with_hijab"], false,
+        "saran profil tak menjadi jawaban pada kampanye tanpa pilihan hijab: {p}"
+    );
+
+    teardown_test_db(&db_name).await;
+}

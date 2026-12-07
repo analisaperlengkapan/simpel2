@@ -134,7 +134,7 @@ export default defineConfig({
       name: 'perlengkapan-pakaian',
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
-      testMatch: ['**/pakaian-workflow.spec.ts'],
+      testMatch: ['**/pakaian-workflow.spec.ts', '**/jenis-hijab.spec.ts'],
     },
     // F-E2E E-3 — Pengelolaan BMN: Penghapusan full workflow (operator submit
     // → wilayah forward → pusat verify + Generate Konsep SK + PDF download)

@@ -237,6 +237,16 @@ impl PakaianDinasService {
         self.repository.create_jenis(request).await
     }
 
+    pub async fn set_jenis_ada_pilihan_hijab(
+        &self,
+        id: Uuid,
+        ada_pilihan_hijab: bool,
+    ) -> AppResult<JenisPakaianDinas> {
+        self.repository
+            .set_jenis_ada_pilihan_hijab(id, ada_pilihan_hijab)
+            .await
+    }
+
     pub async fn update_jenis(
         &self,
         id: Uuid,
