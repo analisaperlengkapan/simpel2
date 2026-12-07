@@ -762,13 +762,19 @@ mod logo_tests {
     fn a_custom_dark_url_alone_is_used_by_the_dark_surface_in_both_themes() {
         let c = config(Some(LOGO_BAWAAN_LATAR_TERANG), Some("/x/gelap.png"));
         let logo = logo_sources_for(&c, LogoSurface::Dark).unwrap();
-        assert_eq!((logo.light.as_str(), logo.dark.as_str()), ("/x/gelap.png", "/x/gelap.png"));
+        assert_eq!(
+            (logo.light.as_str(), logo.dark.as_str()),
+            ("/x/gelap.png", "/x/gelap.png")
+        );
     }
 
     #[test]
     fn following_the_theme_is_unchanged_by_the_dark_surface_rule() {
         let c = config(Some("/x/terang.png"), Some("/x/gelap.png"));
-        assert_eq!(logo_sources_for(&c, LogoSurface::FollowTheme), logo_sources(&c));
+        assert_eq!(
+            logo_sources_for(&c, LogoSurface::FollowTheme),
+            logo_sources(&c)
+        );
     }
 
     #[test]
