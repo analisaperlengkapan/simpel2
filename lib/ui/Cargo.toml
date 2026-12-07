@@ -79,6 +79,8 @@ cfg_aliases = "0.2"
 
 # Dev dependencies untuk testing dan development
 [dev-dependencies]
+zip = { workspace = true }
+roxmltree = "0.21"
 wasm-bindgen-test = { workspace = true }
 console_error_panic_hook = { workspace = true }
 tokio-test = { workspace = true }

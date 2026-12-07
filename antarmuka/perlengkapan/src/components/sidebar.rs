@@ -20,6 +20,57 @@ use lib_core::authz::Capability;
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use phosphor_leptos::CARET_RIGHT;
 
+// ═══════════════════════════════════════
+// Sembunyikan / tampilkan sidebar (layar lebar)
+// ═══════════════════════════════════════
+
+/// Kunci localStorage pilihan "sidebar disembunyikan". Hanya kenyamanan per peramban: bila
+/// penyimpanan tak bisa dibaca atau ditulis (jendela pribadi, data situs diblokir), sidebar tetap
+/// bekerja dan pilihannya hanya berlaku selama halaman terbuka.
+pub const KUNCI_SIDEBAR_TERSEMBUNYI: &str = "simpel_sidebar_tersembunyi";
+
+/// Nilai tersimpan menjadi pilihan. Hanya `"1"` berarti tersembunyi: nilai kosong, rusak, atau
+/// bukan dari kita membuat sidebar tampil, keadaan yang selalu bisa dipakai.
+pub fn tersembunyi_dari(nilai: Option<&str>) -> bool {
+    nilai == Some("1")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn penyimpanan() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+/// Pilihan terakhir pengguna, atau tampil bila tak ada atau tak terbaca.
+pub fn muat_sidebar_tersembunyi() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let nilai =
+            penyimpanan().and_then(|p| p.get_item(KUNCI_SIDEBAR_TERSEMBUNYI).ok().flatten());
+        tersembunyi_dari(nilai.as_deref())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
+/// Simpan pilihan; kegagalan menulis diabaikan (lihat `KUNCI_SIDEBAR_TERSEMBUNYI`).
+pub fn simpan_sidebar_tersembunyi(tersembunyi: bool) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(p) = penyimpanan() {
+            let _ = p.set_item(
+                KUNCI_SIDEBAR_TERSEMBUNYI,
+                if tersembunyi { "1" } else { "0" },
+            );
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = tersembunyi;
+    }
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // Helper: section header
 // ══════════════════════════════════════════════════════════════════════
@@ -240,14 +291,18 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
 // ══════════════════════════════════════════════════════════════════════
 
 #[component]
-pub fn Sidebar(sidebar_open: RwSignal<bool>) -> impl IntoView {
+pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> impl IntoView {
     let location = use_location();
     view! {
         <div
+            id="sidebar-utama"
             class=move || {
                 format!(
-                    "transition-transform duration-300 transform lg:translate-x-0 lg:static lg:inset-0 {}",
+                    "transition-transform duration-300 transform lg:translate-x-0 lg:static lg:inset-0 {} {}",
                     if sidebar_open.get() { "translate-x-0" } else { "-translate-x-full" },
+                    // `!` karena gaya inline `display: flex` di bawah mengalahkan kelas biasa.
+                    // Hanya di layar lebar: di layar kecil sidebar adalah panel yang dibuka tombol menu.
+                    if tersembunyi.get() { "lg:!hidden" } else { "" },
                 )
             }
             style="position: fixed; inset-y: 0; left: 0; z-index: 40; width: 250px; background: linear-gradient(180deg, #0c1425 0%, #0f172a 40%, #0c1425 100%); border-right: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; overflow: hidden;"
@@ -462,5 +517,20 @@ mod tests {
         assert!(gaya_isi_grup(false).contains("max-height: 0"));
         assert!(gaya_isi_grup(true).contains("visibility: visible"));
         assert!(!gaya_isi_grup(true).contains("visibility: hidden"));
+    }
+
+    #[test]
+    fn only_the_stored_one_hides_the_sidebar() {
+        assert!(tersembunyi_dari(Some("1")));
+        for lain in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("true"),
+            Some("2"),
+            Some(" 1"),
+        ] {
+            assert!(!tersembunyi_dari(lain), "{lain:?} menyembunyikan sidebar");
+        }
     }
 }
