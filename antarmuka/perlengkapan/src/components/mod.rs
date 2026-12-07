@@ -19,7 +19,6 @@ pub mod pakaian_dinas_pengajuan_list;
 pub mod pakaian_dinas_pengisian;
 pub mod pakaian_dinas_progres;
 pub mod pakaian_dinas_satker;
-pub mod pakaian_dinas_ukuran;
 pub mod panduan;
 pub mod pemakaian_bmn_form;
 pub mod pemakaian_bmn_monitoring;

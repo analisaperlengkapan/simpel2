@@ -398,9 +398,9 @@ layouts as guards (Next.js-style `layout.tsx`). The shape:
 
 For a route that needs **session context** to render (e.g. derive
 NIP/name from the JWT instead of receiving as a prop), use a wrapper
-component — see
-`antarmuka/perlengkapan/src/lib.rs::UkuranPegawaiCurrentUser` for the
-canonical pattern.
+component that reads `expect_context::<ReadSignal<Option<UserSession>>>()`
+(the same value the guards in `components/guards.rs` check) and passes what
+the page needs as props. Never hard-code an identity in the route.
 
 ### 2. Consume a new backend endpoint
 

@@ -266,26 +266,6 @@ pub struct ValidatorActionRequest {
     pub tahap: Option<String>,
 }
 
-/// Pegawai Pakaian Dinas (Employee uniform sizes).
-///
-/// A deliberate SUBSET of the backend entity of the same name (`entities.rs:381`):
-/// serde ignores unknown fields, so the reporting columns this page never reads
-/// (pangkat/jabatan/eselon/kode_satker/…) are left out and the DTO stays tolerant
-/// of backend additions. Every field below must exist upstream — the previous
-/// version invented `id`/`pegawai_id`/`pegawai_nama`/`pegawai_nip`/`created_at`,
-/// all non-Option, so the fetch failed and the form never prefilled (#117).
-/// The employee is keyed by `nip`, taken from the JWT, not by a surrogate id.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct PegawaiPakaianDinas {
-    pub nip: String,
-    pub nama: Option<String>,
-    pub ukuran_baju: Option<String>,
-    pub ukuran_celana: Option<String>,
-    pub ukuran_sepatu: Option<String>,
-    #[serde(default)]
-    pub with_hijab: bool,
-}
-
 /// Report: Rekap Ukuran (Size summary)
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct LaporanRekapUkuran {
@@ -1084,51 +1064,6 @@ pub async fn process_validator_action_bulk(
     Err(crate::api::AppError::Unknown(
         "Server-side stub".to_string(),
     ))
-}
-
-// --- Pegawai Ukuran ---
-
-#[cfg(target_arch = "wasm32")]
-pub async fn fetch_pegawai_ukuran(
-    // Kept for QueryClient cache-keying. The backend resolves the pegawai
-    // from the NIP claim inside the JWT, so the value is not sent on the
-    // wire — but caching `()` would collide across users on shared devices.
-    _pegawai_id: String,
-) -> Result<ApiResponse<Option<PegawaiPakaianDinas>>, crate::api::AppError> {
-    use crate::api::client::get_auth_token;
-    use gloo_net::http::Request;
-
-    let url = "/api/v1/perlengkapan/pakaian-dinas/ukuran-pakaian-pegawai";
-
-    let token = get_auth_token().ok_or_else(|| {
-        crate::api::AppError::network("No authentication token found".to_string())
-    })?;
-    let resp = Request::get(url)
-        .header("Authorization", &format!("Bearer {}", token))
-        .send()
-        .await?;
-
-    if !resp.ok() {
-        // The server's own words, by status — not "connection failed" for a
-        // refusal that came back perfectly well.
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(crate::api::AppError::from_status(status, &body));
-    }
-
-    let result: ApiResponse<Option<PegawaiPakaianDinas>> = resp.json().await?;
-    Ok(result)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub async fn fetch_pegawai_ukuran(
-    _pegawai_id: String,
-) -> Result<ApiResponse<Option<PegawaiPakaianDinas>>, crate::api::AppError> {
-    Ok(ApiResponse {
-        success: true,
-        data: None,
-        message: "Server-side stub".to_string(),
-    })
 }
 
 // --- Pegawai by Satker (from MySIMKARI) ---

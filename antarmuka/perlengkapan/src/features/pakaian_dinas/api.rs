@@ -44,25 +44,6 @@ impl UkuranGrup {
     }
 }
 
-/// Satu kolom pakaian yang ditawarkan di halaman Ukuran pegawai, dengan isiannya.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct UkuranProfilItem {
-    pub spesifikasi_id: String,
-    pub jenis_pakaian_nama: String,
-    pub spesifikasi_nama: String,
-    pub ukuran_group: String,
-    pub tipe: String,
-    pub gender: String,
-    #[serde(default)]
-    pub ukuran: Option<String>,
-}
-
-impl UkuranProfilItem {
-    pub fn is_teks(&self) -> bool {
-        self.tipe.eq_ignore_ascii_case(UkuranGrup::TIPE_TEKS)
-    }
-}
-
 #[derive(Clone, Debug, Serialize)]
 pub struct CreateUkuranGrupRequest {
     pub kode: String,
@@ -99,18 +80,6 @@ pub struct UbahUkuranDeskripsiRequest {
 #[derive(Clone, Debug, Serialize)]
 pub struct UrutkanUkuranRequest {
     pub ukuran: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct UkuranProfilInput {
-    pub spesifikasi_id: String,
-    pub ukuran: String,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct SimpanUkuranProfilRequest {
-    pub ukuran: Vec<UkuranProfilInput>,
-    pub with_hijab: Option<bool>,
 }
 
 /// Pembungkus `{success,data,message}` yang dikembalikan pembuatan/pembaruan; isinya tak dipakai
@@ -251,21 +220,6 @@ pub async fn impor_ukuran_excel(
     Ok(r.data)
 }
 
-/// Profil ukuran milik pemanggil (NIP dari klaim): satu entri per kolom pakaian aktif.
-pub async fn fetch_ukuran_profil() -> AppResult<Vec<UkuranProfilItem>> {
-    let r: Bungkus<Vec<UkuranProfilItem>> = api_get("/pakaian-dinas/ukuran-profil").await?;
-    Ok(r.data)
-}
-
-/// Simpan profil; yang dikembalikan adalah keadaan terbaru seluruh kolom.
-pub async fn simpan_ukuran_profil(
-    request: &SimpanUkuranProfilRequest,
-) -> AppResult<Vec<UkuranProfilItem>> {
-    let r: Bungkus<Vec<UkuranProfilItem>> =
-        api_put("/pakaian-dinas/ukuran-profil", request).await?;
-    Ok(r.data)
-}
-
 /// Daftar ukuran per kode grup (huruf besar), terurut menurut `urutan`. Satu permintaan untuk
 /// seluruh master (puluhan baris) mengalahkan satu permintaan per grup, dan grup baru dari
 /// referensi ikut tanpa mengubah kode.
@@ -304,18 +258,6 @@ pub fn keterangan_grup(grup: &[UkuranGrup]) -> HashMap<String, String> {
             (!d.is_empty()).then(|| (g.kode.to_uppercase(), d.to_string()))
         })
         .collect()
-}
-
-/// Ikon (nama Font Awesome yang dikenal `icon_from_fa_class`) dan kelas warnanya untuk sebuah
-/// grup. Grup baru dari referensi yang tak dikenal mendapat penggaris netral, bukan ikon tanda tanya.
-pub fn ikon_grup(kode: &str) -> &'static str {
-    match kode.to_uppercase().as_str() {
-        "BAJU" => "fas fa-tshirt text-info-400",
-        "CELANA" => "fas fa-male text-success-400",
-        "SEPATU" => "fas fa-shoe-prints text-gold-400",
-        "NAMA_DADA" => "fas fa-user-tag text-gold-400",
-        _ => "fas fa-ruler text-slate-300",
-    }
 }
 
 /// Pre-flight readiness for a workflow move. Mirrors backend
