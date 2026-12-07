@@ -41,7 +41,7 @@ const FORBIDDEN = /Akses Ditolak/i;
  * timeout as the specs that already pass — nav-access.spec.ts:46 and
  * pengelolaan-workflow.spec.ts:54.
  */
-const shell = (page: Page) => page.locator('header').getByText('SIMPEL').first();
+const shell = (page: Page) => page.locator('header').getByTestId('logo-simpel');
 
 /** Expand a collapsed sidebar group, then click the real nav link by href. */
 async function clickSidebarLink(page: Page, group: string, href: string) {

@@ -5,7 +5,7 @@
  * authenticated app shell for an authorized user — catching unregistered routes,
  * WASM crashes, and auth/guard misconfig.
  *
- * Signal: `app_chrome.rs` renders a sticky <header> containing "SIMPEL" on every
+ * Signal: `app_chrome.rs` renders a sticky <header> containing the SIMPEL logo link on every
  * authenticated route (the AuthenticatedLayout wrapper), so it's a stable,
  * data-independent reachability marker — no FE→BE call required. Deep per-feature
  * WORKFLOWS (create→submit→approve state machines, SK generation, exports) are the
@@ -45,7 +45,7 @@ const ADMIN_ROUTES = [
 const LOGIN = /login/i;
 const FORBIDDEN = /Akses Ditolak/i;
 const shell = (page: import('@playwright/test').Page) =>
-  page.locator('header').getByText('SIMPEL').first();
+  page.locator('header').getByTestId('logo-simpel');
 
 test.describe('Route coverage — admin user reaches every module', () => {
   test.use({ storageState: storageStatePath('admin') });

@@ -19,7 +19,7 @@ const BASE = '/perlengkapan/simpel';
 const API = `${PERLENGKAPAN_API_URL}/api/v1/perlengkapan`;
 const PAGE = `${BASE}/admin/status-sinkronisasi`;
 const FORBIDDEN = /Akses Ditolak/i;
-const shell = (page: Page) => page.locator('header').getByText('SIMPEL').first();
+const shell = (page: Page) => page.locator('header').getByTestId('logo-simpel');
 
 interface SyncStatusEntry {
   sumber: string;

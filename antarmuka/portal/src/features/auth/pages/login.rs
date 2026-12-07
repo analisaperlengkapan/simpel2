@@ -307,14 +307,12 @@ pub fn LoginPage(
             <div class="max-w-md mx-auto">
                 // Logo dan Header
                 <div class="text-center mb-6">
-                    <div class="relative w-24 h-24 sm:w-28 sm:h-28 mx-auto mb-4 animate-float">
-                        <div class="absolute inset-0 bg-gold-400/20 blur-2xl rounded-full"></div>
-                        <img
-                            src="/portal/assets/kejaksaan-logo.png"
-                            alt="Logo Kejaksaan RI"
-                            class="relative w-full h-full object-contain drop-shadow-xl"
-                        />
-                    </div>
+                    <img
+                        src="/portal/assets/simpel-logo.png"
+                        alt="SIMPEL v2"
+                        data-testid="logo-login"
+                        class="mx-auto mb-4 block h-14 w-auto sm:h-16"
+                    />
                     <h1 class="text-2xl font-bold text-white">
                         "Masuk ke " <span class="text-gold-400">"SIMPEL"</span>
                     </h1>

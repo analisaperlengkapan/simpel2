@@ -293,6 +293,9 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
 #[component]
 pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> impl IntoView {
     let location = use_location();
+    // Sidebar menutupi seluruh tinggi layar dan header yang menempel (57px) menimpa bagian atasnya,
+    // jadi bagian atas sidebar tak pernah terlihat: dulu berisi logo dan nama, kini hanya penyangga
+    // setinggi header supaya menu tak tertutup. Logo ada di header.
     view! {
         <div
             id="sidebar-utama"
@@ -307,27 +310,11 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> imp
             }
             style="position: fixed; inset-y: 0; left: 0; z-index: 40; width: 250px; background: linear-gradient(180deg, #0c1425 0%, #0f172a 40%, #0c1425 100%); border-right: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; overflow: hidden;"
         >
-            // ── Brand ────────────────────────────────────────────
-            <div style="padding: 20px 18px 16px; border-bottom: 1px solid rgba(255,255,255,0.05);">
-                <A
-                    href=routes::path::DASHBOARD
-                    attr:style="display: flex; align-items: center; gap: 12px; text-decoration: none;"
-                >
-                    <img
-                        src=crate::assets::LOGO
-                        alt="Kejaksaan RI"
-                        style="width: 36px; height: 36px; object-fit: contain;"
-                    />
-                    <div>
-                        <div style="font-size: 1rem; font-weight: 800; color: #ffffff; letter-spacing: 0.03em; line-height: 1;">
-                            "SIMPEL"
-                        </div>
-                        <div style="font-size: 0.6rem; color: #7b8ba1; margin-top: 2px; letter-spacing: 0.05em; text-transform: uppercase;">
-                            "Manajemen Perlengkapan"
-                        </div>
-                    </div>
-                </A>
-            </div>
+            // ── Penyangga ────────────────────────────────────────
+            <div
+                aria-hidden="true"
+                style="height: 64px; flex-shrink: 0; border-bottom: 1px solid rgba(255,255,255,0.05);"
+            ></div>
 
             // ── Navigation ───────────────────────────────────────
             <nav style="flex: 1; overflow-y: auto; padding: 8px 0;">
