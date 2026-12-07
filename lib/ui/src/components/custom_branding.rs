@@ -265,7 +265,9 @@ pub enum LogoSurface {
     /// Bukan preferensi warna sistem operasi: panel dan logo harus berganti bersama.
     #[default]
     FollowTheme,
-    /// Permukaan yang SELALU gelap, mis. navbar navy: selalu `logo_dark_url`, di tema mana pun.
+    /// Permukaan yang selalu gelap, mis. navbar navy. Memakai logo latar gelap, di tema mana pun, KECUALI
+    /// pengguna mengisi `logo_url` sendiri: isian itu tetap berlaku di tema terang dan `logo_dark_url`
+    /// di tema gelap, supaya kedua isian editor bekerja sesuai labelnya (lihat [`logo_sources_for`]).
     Dark,
 }
 
@@ -285,6 +287,30 @@ pub fn logo_sources(config: &BrandingConfig) -> Option<LogoSources> {
         .filter(|u| !u.is_empty())
         .unwrap_or_else(|| light.clone());
     Some(LogoSources { light, dark })
+}
+
+/// Alamat gambar untuk `surface`. `FollowTheme` = [`logo_sources`] apa adanya.
+///
+/// `Dark` (navbar navy): berkas bawaan untuk permukaan terang bertulisan gelap dan tak terbaca di
+/// atas navy, jadi bila `logo_url` masih bawaan, tema terang pun memakai logo latar gelap. Bila
+/// pengguna mengisi `logo_url` sendiri, isian itu dihormati di tema terang: ia yang tahu logonya
+/// terbaca di navbar, dan mengabaikannya membuat kolom "Logo URL (Light Mode)" tak berfungsi.
+pub fn logo_sources_for(config: &BrandingConfig, surface: LogoSurface) -> Option<LogoSources> {
+    let dasar = logo_sources(config)?;
+    match surface {
+        LogoSurface::FollowTheme => Some(dasar),
+        LogoSurface::Dark => {
+            let isian_terang = config
+                .logo_url
+                .as_deref()
+                .filter(|u| !u.is_empty() && *u != LOGO_BAWAAN_LATAR_TERANG)
+                .map(str::to_string);
+            Some(LogoSources {
+                light: isian_terang.unwrap_or_else(|| dasar.dark.clone()),
+                dark: dasar.dark,
+            })
+        }
+    }
 }
 
 #[component]
@@ -307,7 +333,7 @@ pub fn BrandedLogo(
 
     view! {
         <div class=format!("flex items-center gap-3 {}", class)>
-            {move || match logo_sources(&branding.get()) {
+            {move || match logo_sources_for(&branding.get(), surface) {
                 None => {
                     view! {
                         <div class=format!(
@@ -317,35 +343,26 @@ pub fn BrandedLogo(
                     }
                         .into_any()
                 }
+                Some(logo) if logo.light == logo.dark => {
+                    let alt = format!("{} Logo", branding.get().unit_name);
+                    view! { <img src=logo.dark alt=alt class=format!("object-contain {}", size_class) /> }
+                        .into_any()
+                }
                 Some(logo) => {
                     let alt = format!("{} Logo", branding.get().unit_name);
-                    match surface {
-                        LogoSurface::Dark => {
-                            view! {
-                                <img
-                                    src=logo.dark
-                                    alt=alt
-                                    class=format!("object-contain {}", size_class)
-                                />
-                            }
-                                .into_any()
-                        }
-                        LogoSurface::FollowTheme => {
-                            view! {
-                                <img
-                                    src=logo.light
-                                    alt=alt.clone()
-                                    class=format!("object-contain dark:hidden {}", size_class)
-                                />
-                                <img
-                                    src=logo.dark
-                                    alt=alt
-                                    class=format!("hidden object-contain dark:block {}", size_class)
-                                />
-                            }
-                                .into_any()
-                        }
+                    view! {
+                        <img
+                            src=logo.light
+                            alt=alt.clone()
+                            class=format!("object-contain dark:hidden {}", size_class)
+                        />
+                        <img
+                            src=logo.dark
+                            alt=alt
+                            class=format!("hidden object-contain dark:block {}", size_class)
+                        />
                     }
+                        .into_any()
                 }
             }}
 
@@ -718,6 +735,34 @@ mod logo_tests {
     fn no_logo_configured_means_the_initial_letter_badge() {
         assert_eq!(logo_sources(&config(None, Some("/x/gelap.png"))), None);
         assert_eq!(logo_sources(&config(Some(""), Some("/x/gelap.png"))), None);
+    }
+
+    #[test]
+    fn a_dark_surface_keeps_the_bundled_dark_logo_in_both_themes_by_default() {
+        let logo = logo_sources_for(&BrandingConfig::default(), LogoSurface::Dark).unwrap();
+        assert_eq!(logo.light, LOGO_BAWAAN_LATAR_GELAP);
+        assert_eq!(logo.dark, LOGO_BAWAAN_LATAR_GELAP);
+    }
+
+    #[test]
+    fn a_custom_light_url_is_honoured_on_the_dark_surface_in_the_light_theme() {
+        let c = config(Some("/x/terang.png"), Some(LOGO_BAWAAN_LATAR_GELAP));
+        let logo = logo_sources_for(&c, LogoSurface::Dark).unwrap();
+        assert_eq!(logo.light, "/x/terang.png");
+        assert_eq!(logo.dark, LOGO_BAWAAN_LATAR_GELAP);
+    }
+
+    #[test]
+    fn a_custom_dark_url_alone_is_used_by_the_dark_surface_in_both_themes() {
+        let c = config(Some(LOGO_BAWAAN_LATAR_TERANG), Some("/x/gelap.png"));
+        let logo = logo_sources_for(&c, LogoSurface::Dark).unwrap();
+        assert_eq!((logo.light.as_str(), logo.dark.as_str()), ("/x/gelap.png", "/x/gelap.png"));
+    }
+
+    #[test]
+    fn following_the_theme_is_unchanged_by_the_dark_surface_rule() {
+        let c = config(Some("/x/terang.png"), Some("/x/gelap.png"));
+        assert_eq!(logo_sources_for(&c, LogoSurface::FollowTheme), logo_sources(&c));
     }
 
     #[test]
