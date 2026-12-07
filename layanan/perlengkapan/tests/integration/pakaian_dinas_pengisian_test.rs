@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 type Headers = Vec<(reqwest::header::HeaderName, reqwest::header::HeaderValue)>;
 
-const ADMIN: &str = "00000000-0000-0000-0000-000000000003";
+pub(crate) const ADMIN: &str = "00000000-0000-0000-0000-000000000003";
 pub(crate) const OPERATOR: &str = "00000000-0000-0000-0000-000000000001";
 pub(crate) const PUSAT: &str = "00000000-0000-0000-0000-000000000002";
 pub(crate) const SATKER_A: &str = "SKR001";

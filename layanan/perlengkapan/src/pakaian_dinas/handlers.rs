@@ -195,6 +195,24 @@ pub async fn update_jenis_pakaian(
     )))
 }
 
+/// PUT /pakaian-dinas/jenis/{id}/pilihan-hijab — hanya tanda hijab (admin).
+pub async fn set_pilihan_hijab_jenis(
+    State(service): State<PakaianDinasService>,
+    Path(id): Path<Uuid>,
+    claims: Claims,
+    Json(request): Json<SetPilihanHijabJenisRequest>,
+) -> Result<Json<ApiResponse<JenisPakaianDinas>>, AppError> {
+    claims.require_admin()?;
+    let item = service
+        .set_jenis_ada_pilihan_hijab(id, request.ada_pilihan_hijab)
+        .await?;
+
+    Ok(Json(ApiResponse::success(
+        item,
+        "Pilihan hijab jenis pakaian dinas berhasil diperbarui".to_string(),
+    )))
+}
+
 pub async fn delete_jenis_pakaian(
     State(service): State<PakaianDinasService>,
     Path(id): Path<Uuid>,

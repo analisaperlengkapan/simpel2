@@ -131,6 +131,7 @@ mod validation_tests {
             nama: "PDH".to_string(),
             deskripsi: Some("Pakaian Dinas Harian".to_string()),
             is_active: true,
+            ada_pilihan_hijab: None,
         };
         assert!(request.validate().is_ok());
     }
@@ -141,6 +142,7 @@ mod validation_tests {
             nama: "".to_string(),
             deskripsi: None,
             is_active: true,
+            ada_pilihan_hijab: None,
         };
         assert!(request.validate().is_err());
     }
