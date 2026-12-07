@@ -4,7 +4,7 @@
 //!   Dashboard (single link)
 //!   Bank Aset (Daftar Aset, Cetak QR)
 //!   Kebutuhan BMN (Daftar, Buat Baru, Laporan)
-//!   Pakaian Dinas (Jenis, Pengajuan, Ukuran, Laporan)
+//!   Pakaian Dinas (Jenis, Pengajuan, Referensi Ukuran, Laporan)
 //!   Pengelolaan BMN (Pemakaian BMN, Penghapusan)
 //!   Analitik (Analisis Kebutuhan)
 //!   Admin (Pengguna, Otorisasi, Audit Log, Master Data, Template Dokumen,

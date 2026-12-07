@@ -150,8 +150,8 @@ Jika pengajuan dikembalikan untuk revisi:
    - Beberapa kolom berupa **isian teks**, bukan pilihan, misalnya **Nama Dada**
      (paling banyak 100 karakter). Tulis persis seperti yang akan dicetak, lalu
      pindah ke kolom lain atau tekan Enter.
-   - Bila pegawai sudah mengisi ukurannya sendiri di **Pakaian Dinas → Ukuran**,
-     di bawah namanya muncul **"Pakai ukuran tercatat"**. Satu klik mengisi
+   - Bila ukuran pegawai sudah tercatat di profilnya (mis. dari data awal yang
+     diimpor), di bawah namanya muncul **"Pakai ukuran tercatat"**. Satu klik mengisi
      semua kolom yang masih kosong pada baris itu dari ukuran tersebut. Ukuran
      tidak terisi sendiri: yang tersimpan hanya yang Anda pilih atau klik.
    - Untuk pegawai perempuan, centang **"Berhijab"** jika diperlukan

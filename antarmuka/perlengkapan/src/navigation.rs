@@ -101,11 +101,6 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
                 label: "Pengajuan",
             },
             NavItem {
-                href: routes::path::PAKAIAN_UKURAN,
-                icon: "fas fa-ruler",
-                label: "Ukuran",
-            },
-            NavItem {
                 href: routes::path::PAKAIAN_REFERENSI_UKURAN,
                 icon: "fas fa-ruler",
                 label: "Referensi Ukuran",

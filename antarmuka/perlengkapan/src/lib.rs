@@ -61,7 +61,6 @@ use components::pakaian_dinas_laporan::PakaianDinasLaporan;
 use components::pakaian_dinas_pengajuan_list::PakaianDinasPengajuanList;
 use components::pakaian_dinas_pengisian::PakaianDinasPengisian;
 use components::pakaian_dinas_satker::PakaianDinasSatkerDetail;
-use components::pakaian_dinas_ukuran::UkuranPegawai;
 use components::panduan::PanduanPengguna;
 use components::pemakaian_bmn_form::PemakaianBmnForm;
 use components::pemakaian_bmn_monitoring::PemakaianBmnMonitoring;
@@ -69,34 +68,6 @@ use components::penghapusan_form::PenghapusanForm;
 
 // ── Version ──────────────────────────────────────────────────────────────
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Route view for `/pakaian-dinas/ukuran` — the "my own size" page.
-///
-/// The previous declaration hard-coded `pegawai_id="0"`, which made the
-/// page render someone else's identity and broke the per-user cache.
-/// Here we read the live `UserSession` from context (the same value the
-/// guards check) and project NIP/name straight from the JWT claims.
-#[component]
-fn UkuranPegawaiCurrentUser() -> impl IntoView {
-    let session = expect_context::<ReadSignal<Option<features::auth::UserSession>>>();
-    move || match session.get() {
-        Some(s) => {
-            let nip = s.nip.clone().unwrap_or_default();
-            // Use the authenc user_id as the QueryClient cache key — it is
-            // unique per identity and never empty, so we never collide
-            // across two pegawai sharing a workstation.
-            let cache_key = s.user_id.clone();
-            view! { <UkuranPegawai pegawai_id=cache_key pegawai_nama=s.name.clone() pegawai_nip=nip /> }
-            .into_any()
-        }
-        None => view! {
-            <div class="p-6 text-center text-slate-300">
-                "Sesi tidak tersedia. Silakan login kembali."
-            </div>
-        }
-        .into_any(),
-    }
-}
 
 // ═════════════════════════════════════════════════════════════════════════
 // Root App — routes grouped by auth level using ParentRoute layout guards
@@ -324,10 +295,6 @@ pub fn App() -> impl IntoView {
                                                     "/pakaian-dinas/pengajuan/:pengajuan_id/satker/:satker_code/isi"
                                                 )
                                                 view=PakaianDinasPengisian
-                                            />
-                                            <Route
-                                                path=path!("/pakaian-dinas/ukuran")
-                                                view=UkuranPegawaiCurrentUser
                                             />
                                             <Route
                                                 path=path!("/pakaian-dinas/referensi-ukuran")
