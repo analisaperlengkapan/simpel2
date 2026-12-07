@@ -10,7 +10,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { teksTakTerbaca } from './helpers/kontras';
 
-const BASE = '/perlengkapan/simpel/';
+// Tanpa garis miring penutup: gerbang cakupan rute memakai SATU peta konstanta untuk seluruh spek, jadi
+// nilai `BASE` yang berbeda di berkas ini menimpa yang dipakai spek lain dan merusak cakupan mereka.
+const BASE = '/perlengkapan/simpel';
 const KUNCI = 'simpelv2_theme';
 
 /** Kecerahan 0..255 dari string `rgb(r, g, b)`; transparan dihitung gelap. */
@@ -44,7 +46,7 @@ async function buka(page: Page, path: string, tersimpan?: 'light' | 'dark') {
       }
     }, [KUNCI, tersimpan]);
   }
-  await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE}/${path}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('tema-ganti')).toBeVisible({ timeout: 30_000 });
 }
 
@@ -98,7 +100,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
         },
       });
     });
-    await page.goto(BASE + 'dashboard', { waitUntil: 'domcontentloaded' });
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   });
 
@@ -128,7 +130,7 @@ test.describe('Perlengkapan — halaman masuk mengikuti tema', () => {
   for (const mode of ['light', 'dark'] as const) {
     test(`halaman masuk (tema ${mode})`, async ({ page }) => {
       await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [KUNCI, mode]);
-      await page.goto(BASE + 'login', { waitUntil: 'domcontentloaded' });
+      await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
       await expect(page.locator('html')).toHaveAttribute('data-theme', mode);
       const judul = page.locator('h1').first();
       await expect(judul).toBeVisible({ timeout: 30_000 });
