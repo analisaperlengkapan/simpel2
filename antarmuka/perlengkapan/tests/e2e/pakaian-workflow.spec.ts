@@ -1806,6 +1806,12 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     expect(lembar[1][1]).toBe(NIP_OPERATOR_A);
     expect(lembar[1][lembar[1].length - 1]).toBe("Dikeluarkan");
 
+    // The word in the Status column finds the same row: type what the file says.
+    await page.getByTestId("pengisian-cari").fill("dikeluarkan");
+    await expect(page.getByTestId("pengisian-cari-hasil")).toHaveText("1 cocok");
+    await expect(page.getByTestId("pengisian-ekspor-csv")).toBeEnabled();
+    await expect(page.getByTestId("pengisian-dikeluarkan").getByTestId("masukkan-kembali")).toBeVisible();
+
     // Put them back: the roster is shared with the tests that follow.
     await page.getByTestId("pengisian-dikeluarkan").getByTestId("masukkan-kembali").click();
     await expect(barisPegawai(page, NIP_OPERATOR_A)).toHaveCount(1, { timeout: 15000 });

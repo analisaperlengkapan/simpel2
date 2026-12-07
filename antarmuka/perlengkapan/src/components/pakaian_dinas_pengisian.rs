@@ -1097,6 +1097,7 @@ fn halaman(
                             pencarian,
                             terlihat: IsianTerlihat::default(),
                             dimuat,
+                            status_dicari: false,
                         },
                         terisi_peta,
                     )}
@@ -1124,6 +1125,9 @@ struct AksiRoster {
     terlihat: IsianTerlihat,
     /// Nomor urut pembacaan data roster ini (`DIMUAT`); 0 bila tak diketahui.
     dimuat: u64,
+    /// Kata status ikut dalam bahan cari baris. Diisi `daftar_pegawai` dari rosternya, bukan oleh
+    /// pembuat `AksiRoster`.
+    status_dicari: bool,
 }
 
 /// Sinyal isi satu baris: ukuran per pakaian dan pilihan berhijab.
@@ -1175,6 +1179,16 @@ const TAK_BERLAKU: &str = "\u{2014}";
 const STATUS_AKTIF: &str = "Aktif";
 const STATUS_DIKELUARKAN: &str = "Dikeluarkan";
 
+/// Kata status satu pegawai: sel kolom Status di berkas DAN bahan cari, dari satu sumber supaya yang
+/// diketik pengguna dan yang tertulis di berkas tak berpisah.
+fn status_pegawai(p: &RosterPegawai) -> &'static str {
+    if p.dikeluarkan {
+        STATUS_DIKELUARKAN
+    } else {
+        STATUS_AKTIF
+    }
+}
+
 /// Tabel ekspor dari semua pegawai yang lolos pencarian, dengan isi yang sedang tampil (`baca`), dalam
 /// urutan dan kolom yang sama dengan layar. `pegawai` memuat yang aktif dan, bila pemanggil boleh
 /// melihatnya, yang dikeluarkan: tabel pegawai aktif dulu, lalu daftar yang dikeluarkan di bawahnya,
@@ -1205,7 +1219,7 @@ fn tabel_ekspor(
     let kata = search_terms(kueri);
     let (aktif, keluar): (Vec<&RosterPegawai>, Vec<&RosterPegawai>) = pegawai
         .iter()
-        .filter(|p| matches_all(&bahan_pegawai(p), &kata))
+        .filter(|p| matches_all(&bahan_pegawai(p, ada_keluar), &kata))
         .partition(|p| !p.dikeluarkan);
     for p in aktif.into_iter().chain(keluar) {
         let mut sel = vec![
@@ -1220,7 +1234,7 @@ fn tabel_ekspor(
             if kolom_hijab {
                 sel.push(TAK_BERLAKU.to_string());
             }
-            sel.push(STATUS_DIKELUARKAN.to_string());
+            sel.push(status_pegawai(p).to_string());
         } else {
             // Tanpa baris hidup (tak seharusnya terjadi), pakai isi di server daripada membuang pegawainya.
             let isi = baca(&p.nip).unwrap_or_else(|| IsiBaris {
@@ -1247,7 +1261,7 @@ fn tabel_ekspor(
                 });
             }
             if ada_keluar {
-                sel.push(STATUS_AKTIF.to_string());
+                sel.push(status_pegawai(p).to_string());
             }
         }
         tabel.tambah(sel);
@@ -1255,14 +1269,25 @@ fn tabel_ekspor(
     tabel
 }
 
-/// Bahan pencarian satu pegawai: nama, NIP, jabatan, pangkat. Ukuran tidak ikut, lihat
+/// Status ikut dicari tepat selama kolom Status ada di berkas: daftar yang dikeluarkan tampil (hanya
+/// untuk yang bisa menyunting) dan roster memilikinya. Sama dengan syarat `bahan_ekspor` menyertakan
+/// yang dikeluarkan; testnya menjaga keduanya tak berpisah.
+fn status_ikut_dicari(dapat_diubah: bool, jumlah_dikeluarkan: usize) -> bool {
+    dapat_diubah && jumlah_dikeluarkan > 0
+}
+
+/// Bahan pencarian satu pegawai: nama, NIP, jabatan, pangkat, dan, bila `dengan_status`, kata statusnya
+/// (`Aktif` / `Dikeluarkan`, lihat `status_pegawai`). Status ikut dicari tepat selama kolom Status ada
+/// di berkas, yaitu saat daftar yang dikeluarkan tampil dan roster memilikinya: yang diketik orang
+/// ("dikeluarkan") menemukan baris yang sama dengan yang tertulis di kolom itu. Ukuran tidak ikut, lihat
 /// `search_haystack`: baris tak boleh lenyap dari bawah tangan operator tepat saat ukurannya diubah.
-fn bahan_pegawai(p: &RosterPegawai) -> String {
+fn bahan_pegawai(p: &RosterPegawai, dengan_status: bool) -> String {
     search_haystack([
         Some(p.nama.as_str()),
         Some(p.nip.as_str()),
         p.jabatan.as_deref(),
         p.pangkat.as_deref(),
+        dengan_status.then(|| status_pegawai(p)),
     ])
 }
 
@@ -1283,8 +1308,20 @@ fn daftar_pegawai(
     // Pencarian menyembunyikan baris, tidak membuatnya ulang: baris memegang suntingan dan status
     // simpan yang tak boleh dibuang. Yang dihitung dan yang ditampilkan berasal dari penyaring yang sama.
     let pencarian = aksi.pencarian;
-    let bahan_aktif: Vec<String> = aktif.iter().map(bahan_pegawai).collect();
-    let bahan_keluar: Vec<String> = dikeluarkan.iter().map(bahan_pegawai).collect();
+    // Status ikut dicari selama kolom Status ada di berkas (lihat `bahan_pegawai`).
+    let status_dicari = status_ikut_dicari(dapat_diubah, jumlah_dikeluarkan);
+    let aksi = AksiRoster {
+        status_dicari,
+        ..aksi
+    };
+    let bahan_aktif: Vec<String> = aktif
+        .iter()
+        .map(|p| bahan_pegawai(p, status_dicari))
+        .collect();
+    let bahan_keluar: Vec<String> = dikeluarkan
+        .iter()
+        .map(|p| bahan_pegawai(p, status_dicari))
+        .collect();
     let cocok_aktif = Memo::new(move |_| pencarian.count_matching(&bahan_aktif));
     // Daftar dikeluarkan hanya dirender untuk yang bisa menyunting: yang tak dirender tak boleh ikut
     // dihitung, kalau tidak pembaca melihat "1 cocok" tanpa hasil dan tanpa pesan.
@@ -1374,7 +1411,9 @@ fn daftar_pegawai(
 fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
     let nip = p.nip.clone();
     let gerbang = aksi.gerbang;
-    let cocok = aksi.pencarian.row_matches(bahan_pegawai(&p));
+    let cocok = aksi
+        .pencarian
+        .row_matches(bahan_pegawai(&p, aksi.status_dicari));
     let diblok = Memo::new(move |_| !gerbang.aksi_daftar_boleh_mulai());
     let on_click = move |_| {
         if !gerbang.aksi_daftar_boleh_mulai_sekarang() {
@@ -2003,7 +2042,9 @@ fn BarisPegawai(
     let gerbang = aksi.gerbang;
     let tertunda = gerbang.tertunda;
     let boleh = Memo::new(move |_| gerbang.baris_boleh_menulis());
-    let cocok = aksi.pencarian.row_matches(bahan_pegawai(&p));
+    let cocok = aksi
+        .pencarian
+        .row_matches(bahan_pegawai(&p, aksi.status_dicari));
     // Pembanding draf adalah yang tersimpan di server, bukan titipan yang dikembalikan.
     let draf = DrafBaris::baru(p.nip.clone(), nilai_server, gerbang.draf);
     if ada_draf {
@@ -2477,10 +2518,11 @@ mod isian_langsung_tests {
 
     use super::{
         Antrean, Bentrok, DaftarUkuran, IsiBaris, JejakDraf, KirimBaris, KunciRoster, Penerbangan,
-        Titipan, ada_kolom_hijab, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai,
-        ambil_titipan_jika_segar, bahan_ekspor, bangun_permintaan, baris_boleh_menulis,
-        catatan_bentrok, ditolak_sebelum_commit, pilihan_kolom, pulihkan_draf,
-        roster_masih_menyimpan_sekarang, tabel_ekspor, titip, usulan_untuk_kolom_kosong,
+        TabelEkspor, Titipan, ada_kolom_hijab, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai,
+        ambil_titipan_jika_segar, bahan_ekspor, bahan_pegawai, bangun_permintaan,
+        baris_boleh_menulis, catatan_bentrok, ditolak_sebelum_commit, matches_all, pilihan_kolom,
+        pulihkan_draf, roster_masih_menyimpan_sekarang, search_terms, status_ikut_dicari,
+        tabel_ekspor, titip, usulan_untuk_kolom_kosong,
     };
     use crate::api::pakaian_dinas::{PengajuanPakaianItem, RosterPegawai, UkuranPegawaiItem};
 
@@ -3655,6 +3697,140 @@ mod isian_langsung_tests {
             orang("22", "Sari", "P", None),
         ];
         assert!(bahan_ekspor(&campur, &keluar, true).1);
+    }
+
+    fn nama_baris(t: &TabelEkspor) -> Vec<String> {
+        t.baris.iter().map(|b| b[0].clone()).collect()
+    }
+
+    #[test]
+    fn the_status_word_finds_the_people_the_status_column_names() {
+        let a = item("a", "BAJU", None);
+        let semua = vec![
+            orang("11", "Budi Santoso", "L", None),
+            dikeluarkan("33", "Nurul Hidayah", "P"),
+        ];
+        let baca = |nip: &str| (nip == "11").then(|| isi_baris(&[], false));
+        let cari = |kueri: &str| {
+            nama_baris(&tabel_ekspor(
+                "x",
+                &semua,
+                std::slice::from_ref(&a),
+                false,
+                kueri,
+                baca,
+            ))
+        };
+        assert_eq!(cari("dikeluarkan"), ["Nurul Hidayah"]);
+        assert_eq!(
+            cari("DIKELUARKAN"),
+            ["Nurul Hidayah"],
+            "huruf besar tak dibedakan"
+        );
+        assert_eq!(cari("aktif"), ["Budi Santoso"]);
+        assert_eq!(
+            cari("nurul dikeluarkan"),
+            ["Nurul Hidayah"],
+            "setiap kata harus ada"
+        );
+        assert!(cari("budi dikeluarkan").is_empty());
+    }
+
+    #[test]
+    fn the_status_is_searched_only_while_the_status_column_is_shown() {
+        let a = item("a", "BAJU", None);
+        let budi = orang("11", "Budi Santoso", "L", None);
+        let baca = |_: &str| Some(isi_baris(&[], false));
+        // Roster tanpa yang dikeluarkan: tak ada kolom Status, jadi "aktif" tak mengenali siapa pun.
+        let polos = tabel_ekspor(
+            "x",
+            std::slice::from_ref(&budi),
+            std::slice::from_ref(&a),
+            false,
+            "aktif",
+            baca,
+        );
+        assert!(polos.baris.is_empty());
+        // Pembaca tak menerima daftar yang dikeluarkan (lihat `bahan_ekspor`): kolomnya tak ada pula.
+        let (untuk_pembaca, _) = bahan_ekspor(&[budi], &[dikeluarkan("33", "Nurul", "P")], false);
+        let pembaca = tabel_ekspor(
+            "x",
+            &untuk_pembaca,
+            std::slice::from_ref(&a),
+            false,
+            "aktif",
+            baca,
+        );
+        assert!(pembaca.baris.is_empty());
+    }
+
+    #[test]
+    fn the_status_word_is_in_the_search_text_only_when_asked_for() {
+        let nurul = dikeluarkan("33", "Nurul Hidayah", "P");
+        let budi = orang("11", "Budi Santoso", "L", None);
+        assert!(bahan_pegawai(&nurul, true).ends_with("dikeluarkan"));
+        assert!(bahan_pegawai(&budi, true).ends_with("aktif"));
+        assert!(!bahan_pegawai(&nurul, false).contains("dikeluarkan"));
+        assert!(!bahan_pegawai(&budi, false).contains("aktif"));
+    }
+
+    #[test]
+    fn the_status_is_searched_only_while_the_status_column_exists() {
+        assert!(status_ikut_dicari(true, 1));
+        assert!(
+            !status_ikut_dicari(true, 0),
+            "tak ada yang dikeluarkan: tak ada kolom Status"
+        );
+        assert!(
+            !status_ikut_dicari(false, 3),
+            "pembaca tak melihat daftar yang dikeluarkan"
+        );
+    }
+
+    #[test]
+    fn a_status_query_gives_the_same_rows_on_screen_and_in_the_file() {
+        let a = item("a", "BAJU", None);
+        let aktif = vec![
+            orang("11", "Budi Santoso", "L", None),
+            orang("22", "Sari Dewi", "P", None),
+        ];
+        let keluar = vec![dikeluarkan("33", "Nurul Hidayah", "P")];
+        let baca = |nip: &str| (nip != "33").then(|| isi_baris(&[], false));
+        for dapat_diubah in [true, false] {
+            let dicari = status_ikut_dicari(dapat_diubah, keluar.len());
+            let (untuk_berkas, _) = bahan_ekspor(&aktif, &keluar, dapat_diubah);
+            for kueri in [
+                "",
+                "dikeluarkan",
+                "aktif",
+                "nurul dikeluarkan",
+                "budi aktif",
+                "budi dikeluarkan",
+                "zzz",
+            ] {
+                let kata = search_terms(kueri);
+                // Layar: tabel pegawai aktif, lalu daftar yang dikeluarkan bila tampil; ditapis oleh
+                // penyaring yang sama yang menghitung dan menyembunyikan baris.
+                let layar: Vec<String> = aktif
+                    .iter()
+                    .chain(keluar.iter().filter(|_| dapat_diubah))
+                    .filter(|p| matches_all(&bahan_pegawai(p, dicari), &kata))
+                    .map(|p| p.nama.clone())
+                    .collect();
+                let berkas = nama_baris(&tabel_ekspor(
+                    "x",
+                    &untuk_berkas,
+                    std::slice::from_ref(&a),
+                    false,
+                    kueri,
+                    baca,
+                ));
+                assert_eq!(
+                    layar, berkas,
+                    "dapat_diubah={dapat_diubah}, kueri={kueri:?}"
+                );
+            }
+        }
     }
 
     #[test]
