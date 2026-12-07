@@ -37,8 +37,46 @@ pub fn validasi_ukuran(
     daftar
         .iter()
         .find(|u| u.eq_ignore_ascii_case(nilai))
+        // Excel menyimpan `39` yang diketik sebagai ANGKA, dan `42,5` sebagai 42.5: sama nilainya
+        // dengan entri daftar, walau penulisannya lain.
+        .or_else(|| {
+            let angka = angka_ukuran(nilai)?;
+            daftar
+                .iter()
+                .find(|u| angka_ukuran(u).as_deref() == Some(angka.as_str()))
+        })
         .cloned()
         .ok_or_else(|| format!("ukuran \"{nilai}\" tidak ada di daftar grup {}", grup.kode))
+}
+
+/// Bentuk pembanding sebuah ukuran yang berupa angka desimal sederhana: hanya angka dan paling banyak
+/// satu pemisah desimal (`.` atau `,`), tanpa tanda, eksponen, atau nol di depan (`007` adalah teks),
+/// dengan nol di belakang pecahan dibuang (`39,0` menjadi `39`). `None` bila bukan angka seperti itu.
+/// Sengaja sempit: `1e1`, `inf`, `NaN`, `0x27`, dan angka Arab bukan ukuran.
+pub fn angka_ukuran(teks: &str) -> Option<String> {
+    let t = teks.trim();
+    let (bulat, pecahan) = match t.split_once(['.', ',']) {
+        Some((b, p)) => (b, Some(p)),
+        None => (t, None),
+    };
+    let angka = |s: &str, maks: usize| {
+        !s.is_empty() && s.len() <= maks && s.bytes().all(|c| c.is_ascii_digit())
+    };
+    if !angka(bulat, 9) || (bulat.len() > 1 && bulat.starts_with('0')) {
+        return None;
+    }
+    match pecahan {
+        None => Some(bulat.to_string()),
+        Some(p) if angka(p, 6) => {
+            let p = p.trim_end_matches('0');
+            Some(if p.is_empty() {
+                bulat.to_string()
+            } else {
+                format!("{bulat}.{p}")
+            })
+        }
+        Some(_) => None,
+    }
 }
 
 /// Normalkan kode grup: HURUF BESAR, spasi menjadi `_`, hanya huruf, angka, dan `_`.
@@ -117,5 +155,69 @@ mod tests {
         assert_eq!(normalisasi_kode_grup("sepatu-pdl"), Ok("SEPATU_PDL".into()));
         assert!(normalisasi_kode_grup("").is_err());
         assert!(normalisasi_kode_grup("topi;DROP").is_err());
+    }
+
+    fn daftar_sepatu() -> Vec<String> {
+        ["38", "39", "40", "42.5"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+    }
+
+    /// Excel menyimpan angka yang diketik sebagai angka (`39`, `42.5`), bukan teks. Nilai yang sama
+    /// dengan satu entri daftar harus dikenali, dan yang tersimpan adalah penulisan daftar.
+    #[test]
+    fn a_number_typed_in_excel_matches_the_list_entry_it_equals() {
+        let g = grup("PILIHAN");
+        let d = daftar_sepatu();
+        assert_eq!(validasi_ukuran(&g, &d, "39").unwrap(), "39");
+        assert_eq!(validasi_ukuran(&g, &d, "39.0").unwrap(), "39");
+        assert_eq!(validasi_ukuran(&g, &d, "39,0").unwrap(), "39");
+        assert_eq!(validasi_ukuran(&g, &d, "42,5").unwrap(), "42.5");
+        // Daftar yang ditulis dengan koma desimal, angka yang diketik dengan titik.
+        let koma = vec!["42,5".to_string()];
+        assert_eq!(validasi_ukuran(&g, &koma, "42.5").unwrap(), "42,5");
+    }
+
+    #[test]
+    fn numeric_tolerance_lets_nothing_else_in() {
+        let g = grup("PILIHAN");
+        let d = daftar_sepatu();
+        for salah in [
+            "1e1", "inf", "NaN", "039", "+39", "39 40", "3 9", "39.5", "0x27", "-39", "39.", ".5",
+            "39,5,1",
+        ] {
+            assert!(
+                validasi_ukuran(&g, &d, salah).is_err(),
+                "{salah:?} diterima"
+            );
+        }
+        // Penulisan dengan angka nol di depan adalah teks, bukan angka: hanya cocok persis.
+        let nol = vec!["007".to_string()];
+        assert_eq!(validasi_ukuran(&g, &nol, "007").unwrap(), "007");
+        assert!(validasi_ukuran(&g, &nol, "7").is_err());
+        // Daftar huruf tak berubah: tak peka huruf besar/kecil, tetap penulisan daftar.
+        assert_eq!(validasi_ukuran(&g, &daftar(), "xl").unwrap(), "XL");
+    }
+
+    #[test]
+    fn only_plain_decimal_numbers_get_a_comparison_form() {
+        let ok = |t: &str, k: &str| assert_eq!(angka_ukuran(t).as_deref(), Some(k), "{t:?}");
+        ok("39", "39");
+        ok(" 39 ", "39");
+        ok("39,0", "39");
+        ok("39.00", "39");
+        ok("42,50", "42.5");
+        ok("0", "0");
+        ok("0,5", "0.5");
+        for bukan in [
+            "", " ", "007", "00", "+1", "-1", "1e1", "inf", "NaN", "39.", ".5", "1.2.3", "XL",
+            "38/39", "1 2",
+        ] {
+            assert_eq!(angka_ukuran(bukan), None, "{bukan:?}");
+        }
+        // Panjang seperti NIP bukan ukuran: tak boleh dipaksa jadi angka (presisi f64 hanya 15 digit).
+        assert_eq!(angka_ukuran("199203142014031001"), None);
+        assert_eq!(angka_ukuran("1,1234567"), None);
     }
 }
