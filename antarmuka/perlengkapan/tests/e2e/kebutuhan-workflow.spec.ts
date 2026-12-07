@@ -65,9 +65,9 @@ async function beStatusKode(request: APIRequestContext, satkerRowId: string): Pr
   return row!.status_kode;
 }
 
-/** The authenticated app shell mounts a sticky <header> containing "SIMPEL". */
+/** The authenticated app shell mounts a sticky <header> containing the SIMPEL logo link. */
 const shell = (page: import('@playwright/test').Page) =>
-  page.locator('header').getByText('SIMPEL').first();
+  page.locator('header').getByTestId('logo-simpel');
 
 async function openSatker(page: import('@playwright/test').Page, satkerId: string) {
   await page.goto(`${BASE}/kebutuhan-bmn/satker/${satkerId}`, { waitUntil: 'domcontentloaded' });

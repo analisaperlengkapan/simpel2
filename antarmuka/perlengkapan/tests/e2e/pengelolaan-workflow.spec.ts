@@ -53,8 +53,8 @@ const userFor = (key: string) => {
   return u;
 };
 
-/** The authenticated app shell mounts a sticky <header> containing "SIMPEL". */
-const shell = (page: import("@playwright/test").Page) => page.locator("header").getByText("SIMPEL").first();
+/** The authenticated app shell mounts a sticky <header> containing the SIMPEL logo link. */
+const shell = (page: import("@playwright/test").Page) => page.locator('header').getByTestId('logo-simpel');
 
 async function openDetail(page: import("@playwright/test").Page, id: string) {
   await page.goto(`${BASE}/pengelolaan/penghapusan/detail/${id}`, {
