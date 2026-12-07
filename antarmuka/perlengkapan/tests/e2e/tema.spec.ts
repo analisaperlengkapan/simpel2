@@ -59,9 +59,11 @@ const latar = (page: Page, selektor: string) =>
 
 async function buka(page: Page, path: string, tersimpan?: 'light' | 'dark') {
   if (tersimpan) {
+    // Hanya bila belum ada: skrip ini jalan di SETIAP pemuatan (termasuk reload), dan menulis terus-menerus
+    // menimpa pilihan dari tombol, sehingga "tema diingat" gagal karena tesnya sendiri.
     await page.addInitScript(([k, v]) => {
       try {
-        localStorage.setItem(k, v);
+        if (localStorage.getItem(k) === null) localStorage.setItem(k, v);
       } catch {
         /* penyimpanan diblokir: halaman harus tetap tampil */
       }
