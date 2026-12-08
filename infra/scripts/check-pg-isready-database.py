@@ -122,8 +122,21 @@ def argumen(sisa: str) -> list[str]:
             elif ada:
                 token.append("".join(kata))
                 kata, ada = [], False
-            while i + 1 < len(sisa) and not sisa[i + 1].isspace():
-                i += 1
+            # Operator dan sasarannya dibaca TERPISAH, dan pemisah perintah sesudahnya dibiarkan untuk
+            # putaran luar: `>/dev/null; psql -d x` memberi `-d` kepada psql, bukan kepada pg_isready
+            # (review #1203: pemindaian lama menelan `;` bersama `/dev/null`).
+            j = i + 1
+            while j < len(sisa) and sisa[j] in "<>":
+                j += 1
+            if j < len(sisa) and sisa[j] == "&":  # penggandaan fd: `>&1`, `>&2`, `>&-`
+                j += 1
+                while j < len(sisa) and (sisa[j].isdigit() or sisa[j] == "-"):
+                    j += 1
+            while j < len(sisa) and sisa[j].isspace():
+                j += 1
+            while j < len(sisa) and not sisa[j].isspace() and sisa[j] not in ";|&]":
+                j += 1
+            i = j - 1
         else:
             kata.append(c)
             ada = True
@@ -182,6 +195,13 @@ KASUS = [
     ("# pg_isready tanpa argumen itu salah", 0, "hanya disebut di komentar"),
     ("echo pg_isready-x -U u", 0, "bagian dari kata lain"),
     ("pg_isready -U u && echo \"-d\"", 1, "-d sesudah && bukan opsi pg_isready"),
+    ("pg_isready >/dev/null; psql -d postgres", 1, "pemisah menempel pada sasaran pengalihan (review #1203)"),
+    ("pg_isready -U u 2>&1; psql -d postgres", 1, "2>&1 lalu titik koma, -d milik perintah berikutnya"),
+    ("pg_isready -U u >/dev/null && psql -d postgres", 1, "pemisah && sesudah pengalihan"),
+    ("pg_isready -U u > /dev/null; psql -d postgres", 1, "pengalihan dengan spasi lalu titik koma"),
+    ("pg_isready -d postgres >/dev/null 2>&1; psql", 0, "-d milik pg_isready sebelum dua pengalihan"),
+    ("pg_isready -d postgres 2>&1 | tee log", 0, "-d sebelum pengalihan dan pipa"),
+    ("pg_isready -U u 2>&1 -d postgres", 0, "-d sesudah 2>&1 tetap argumen pg_isready (shell mengizinkannya)"),
 ]
 
 
