@@ -20,6 +20,9 @@ pub fn TableToolbar(
     judul: String,
     #[prop(into)] kolom: Vec<String>,
     baris: Vec<BarisTabel>,
+    /// Indeks kolom (mulai 0) berisi angka untuk dijumlahkan; di Excel ditulis sebagai angka, bukan teks.
+    #[prop(optional, into)]
+    kolom_angka: Vec<usize>,
     /// Mis. "Cari nama wilayah".
     #[prop(into)]
     placeholder: String,
@@ -41,7 +44,9 @@ pub fn TableToolbar(
     });
     let ambil = Callback::new(move |()| -> TabelEkspor {
         let kueri = search.query().get_untracked();
-        baris.with_value(|b| tabel_tersaring(&judul, kolom.iter().cloned(), b, &kueri))
+        baris
+            .with_value(|b| tabel_tersaring(&judul, kolom.iter().cloned(), b, &kueri))
+            .dengan_kolom_angka(kolom_angka.iter().copied())
     });
     let tidak_ada = Memo::new(move |_| search.is_active() && cocok.get() == 0);
     view! {

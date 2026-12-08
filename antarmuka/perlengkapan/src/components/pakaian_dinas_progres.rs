@@ -176,6 +176,10 @@ const KOLOM_WILAYAH: [&str; 9] = [
     "Terisi (%)",
 ];
 
+/// Semua kolom selain nama wilayah adalah angka untuk dijumlahkan; di Excel ditulis sebagai angka, karena
+/// teks diabaikan `SUM`. Persennya bilangan polos ("80", kepala kolomnya sudah bilang persen), bukan "80%".
+const KOLOM_ANGKA_WILAYAH: [usize; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+
 /// Satu wilayah sebagai baris tabel. Yang dicari hanya namanya: angka pendek cocok di mana-mana. Sel
 /// "Terisi (%)" kosong, bukan "-" seperti di layar, bila belum ada pegawai: "-" di awal sel dibaca
 /// lembar kerja sebagai rumus dan dinetralkan menjadi `'-`.
@@ -194,7 +198,7 @@ fn baris_tabel_wilayah(w: &ProgresWilayah) -> BarisTabel {
             r.pegawai_terisi.to_string(),
             r.pegawai_total.to_string(),
             persen(r.pegawai_terisi, r.pegawai_total)
-                .map(|p| format!("{p}%"))
+                .map(|p| p.to_string())
                 .unwrap_or_default(),
         ],
     )
@@ -273,6 +277,7 @@ fn tabel_wilayah(wilayah: Vec<ProgresWilayah>, pencarian: TableSearch) -> impl I
                 search=pencarian
                 judul="Progres pakaian dinas per wilayah"
                 kolom=KOLOM_WILAYAH.map(str::to_string).to_vec()
+                kolom_angka=KOLOM_ANGKA_WILAYAH.to_vec()
                 baris=baris
                 placeholder="Cari wilayah"
                 noun="wilayah"
@@ -473,7 +478,7 @@ mod tests {
         assert_eq!(b.sel.len(), KOLOM_WILAYAH.len());
         assert_eq!(
             b.sel,
-            ["Kejati Bali", "12", "5", "4", "2", "1", "12", "15", "80%"]
+            ["Kejati Bali", "12", "5", "4", "2", "1", "12", "15", "80"]
         );
     }
 
@@ -488,7 +493,7 @@ mod tests {
     fn a_satker_outside_any_kejati_is_named_as_the_screen_names_it() {
         let b = baris_tabel_wilayah(&wilayah(None, 1, 2));
         assert_eq!(b.sel[0], "Di luar Kejati (pusat)");
-        assert_eq!(b.sel[8], "50%");
+        assert_eq!(b.sel[8], "50");
     }
 
     #[test]

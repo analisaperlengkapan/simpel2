@@ -235,6 +235,70 @@ test.describe("Pakaian Dinas — master spesifikasi & subspesifikasi", () => {
     expect(galatHalaman, "no error thrown inside the page").toEqual([]);
   });
 
+  // Satu jenis bisa punya lebih dari satu halaman spesifikasi (layanannya tak membatasi jumlahnya). Daftar
+  // ini dicari dan diekspor di browser, jadi halaman harus memuat SEMUA halaman: kalau tidak, pencarian
+  // melaporkan "tidak ada" untuk baris di halaman dua dan berkas ekspor kehilangan baris itu tanpa kabar.
+  // Jawaban server disimulasikan (101 baris, urut nama, "Topi Upacara" terakhir = halaman dua).
+  test("a jenis with more than one page of spesifikasi is searched and exported whole, the match on page two included", async ({
+    page,
+    request,
+  }) => {
+    const galatHalaman: string[] = [];
+    page.on("pageerror", (e) => galatHalaman.push(String(e)));
+    const id = await jenisPdh(request);
+    const nama = [...Array.from({ length: 100 }, (_, i) => `Pakaian ${String(i + 1).padStart(3, "0")}`), "Topi Upacara"];
+    const baris = (n: string, i: number) => ({
+      id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      jenis_pakaian_dinas_id: id,
+      nama: n,
+      gender: "SEMUA",
+      ukuran_group: "BAJU",
+      deskripsi: null,
+      is_active: true,
+      jenis_pakaian_nama: "PDH",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      gambar_versi: null,
+    });
+    const diminta: number[] = [];
+    await page.route(/\/pakaian-dinas\/spesifikasi\?/, (route) => {
+      const halaman = Number(new URL(route.request().url()).searchParams.get("page"));
+      diminta.push(halaman);
+      const potong = nama.slice((halaman - 1) * 100, halaman * 100);
+      return route.fulfill({
+        json: {
+          success: true,
+          data: potong.map((n, i) => baris(n, (halaman - 1) * 100 + i)),
+          total: nama.length,
+          page: halaman,
+          per_page: 100,
+          total_pages: 2,
+          message: "",
+        },
+      });
+    });
+    await page.goto(`${BASE}/pakaian-dinas/jenis/${id}/spesifikasi`, { waitUntil: "domcontentloaded" });
+
+    const tampak = page.getByTestId("spesifikasi-tabel").locator("tbody tr:visible");
+    await expect(tampak, "both pages are in the table").toHaveCount(101, { timeout: 20000 });
+    expect(diminta.sort(), "page one, then page two").toEqual([1, 2]);
+    const unduh = async () => {
+      const [berkas] = await Promise.all([page.waitForEvent("download"), page.getByTestId("spesifikasi-ekspor-csv").click()]);
+      return readFileSync((await berkas.path())!).toString("utf8").slice(1).split("\r\n").filter(Boolean).map((l) => l.split(";"));
+    };
+
+    await page.getByTestId("spesifikasi-cari").fill("topi upacara");
+    await expect(page.getByTestId("spesifikasi-cari-hasil")).toHaveText("1 cocok");
+    await expect(tampak).toHaveCount(1);
+    const satu = await unduh();
+    expect(satu.length, "header + the match that is on page two").toBe(2);
+    expect(satu[1][0]).toBe("Topi Upacara");
+
+    await page.getByTestId("spesifikasi-cari").fill("");
+    expect((await unduh()).length - 1, "the file holds all 101, not the first 100").toBe(101);
+    expect(galatHalaman, "no error thrown inside the page").toEqual([]);
+  });
+
 });
 
 // ── Pengisian: the head the workflow never had ─────────────────────────────
@@ -1215,7 +1279,7 @@ test.describe("Pakaian Dinas — bulk actions for an account holding both valida
       "Pegawai sudah mengisi", "Pegawai di roster", "Terisi (%)",
     ]);
     expect(dasar.length, "header + 12 wilayah").toBe(13);
-    expect(dasar[12], "the twelfth, below the fold").toEqual(["Kejati Uji 12", "3", "2", "1", "0", "0", "11", "20", "55%"]);
+    expect(dasar[12], "the twelfth, below the fold").toEqual(["Kejati Uji 12", "3", "2", "1", "0", "0", "11", "20", "55"]);
     expect(dasar[3][8], "no employees: empty, not a dash a spreadsheet would run").toBe("");
 
     // A wilayah below the fold is found: while searching, the fold does not apply.
@@ -1239,6 +1303,13 @@ test.describe("Pakaian Dinas — bulk actions for an account holding both valida
     await expect(tampak).toHaveCount(8);
     const excel = await unduh("progres-wilayah-ekspor-excel");
     expect(excel.isi.subarray(0, 2).toString("latin1"), "an xlsx is a zip").toBe("PK");
+    // The counts are numbers in the sheet: text is ignored by SUM, so a column written as text adds up to
+    // zero. (The zip is stored without compression, so the sheet's XML is readable in the bytes.)
+    const xml = excel.isi.toString("latin1");
+    expect(xml, "the satker count of the first wilayah is a number").toContain('<c r="B2" s="0"><v>3</v></c>');
+    expect((xml.match(/<c r="B\d+" s="0"><v>/g) ?? []).length, "every wilayah's count, none left as text").toBe(12);
+    expect(xml, "the wilayah name stays text").toContain('<c r="A2" s="0" t="inlineStr">');
+    expect(xml, "no employees: an empty text cell, not a made-up zero").toContain('<c r="I4" s="0" t="inlineStr">');
 
     // PDF: the print copy holds the searched rows, all twelve with an empty search.
     await page.evaluate(() => {

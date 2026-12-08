@@ -86,11 +86,25 @@ fn judul_ekspor(items: &[SpesifikasiPakaianDinas]) -> String {
     }
 }
 
+/// Baris per permintaan; server membatasi satu halaman.
+const PER_HALAMAN: i32 = 100;
+
+/// SEMUA spesifikasi satu jenis, bukan halaman pertama. Daftar ini dicari dan diekspor di browser, yang
+/// hanya benar bila seluruh baris sudah termuat; layanannya tak membatasi jumlah spesifikasi per jenis,
+/// jadi satu halaman 100 baris akan memotong jenis yang punya lebih banyak tanpa kabar (pencarian
+/// melaporkan "tidak ada", berkas ekspor kehilangan baris). Satu permintaan gagal membatalkan semuanya:
+/// daftar separuh jalan lebih buruk daripada pesan galat.
 async fn query_spesifikasi(
     key: (String, i32),
 ) -> Result<PaginatedResponse<SpesifikasiPakaianDinas>, crate::api::AppError> {
     let (jenis_id, _trigger) = key;
-    fetch_spesifikasi_pakaian(1, 100, Some(jenis_id)).await
+    let mut hasil = fetch_spesifikasi_pakaian(1, PER_HALAMAN, Some(jenis_id.clone())).await?;
+    for halaman in 2..=hasil.total_pages {
+        let lanjut =
+            fetch_spesifikasi_pakaian(halaman, PER_HALAMAN, Some(jenis_id.clone())).await?;
+        hasil.data.extend(lanjut.data);
+    }
+    Ok(hasil)
 }
 
 async fn query_subspesifikasi(
