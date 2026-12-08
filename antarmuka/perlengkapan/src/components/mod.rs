@@ -10,6 +10,7 @@ pub mod kebutuhan_bmn_detail;
 pub mod kebutuhan_bmn_form;
 pub mod kebutuhan_bmn_list;
 pub mod kebutuhan_bmn_satker;
+pub mod kebutuhan_bmn_tabel;
 pub mod laporan_kebutuhan_bmn;
 pub mod layout;
 pub mod logo;

@@ -24,6 +24,7 @@
  *   S3 0300010 @2005 → validator_pusat: Setujui                        (→2006)
  * Real per-role JWTs come from `auth.setup.ts` storageState.
  */
+import { readFileSync } from 'node:fs';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import {
   apiLogin,
@@ -295,5 +296,167 @@ test.describe('Kebutuhan BMN — object-level satker scoping (#93)', () => {
       const resp = await detail(request, accessToken, id);
       expect(resp.status(), `validator_pusat reads satker ${label}`).toBe(200);
     }
+  });
+});
+
+// ── Tabel: pencarian dan ekspor ─────────────────────────────────────────────
+// Tiga tabel Kebutuhan BMN yang datanya termuat penuh (satker di halaman detail, daftar barang dan analisis per
+// barang di halaman satker) punya kotak cari dan ekspor di atasnya. Jawaban API disimulasikan: tes ini tentang
+// tampilan dan isi berkas, bukan tentang data seed, dan tak menulis apa pun.
+test.describe('Kebutuhan BMN — search and export of the tables', () => {
+  test.use({ storageState: storageStatePath('admin') });
+  const API = '**/api/v1/perlengkapan/kebutuhan-bmn';
+  const waktu = '2026-01-01T00:00:00Z';
+  const satkerJson = (id: string, kode: string, nama: string | null, status: number, prioritas: number) => ({
+    id, pengajuan_id: 'p-uji', satker_id: kode, satker_nama: nama, status_kode: status, prioritas,
+    created_at: waktu, updated_at: waktu,
+  });
+  const lembar = (b: Buffer) =>
+    b.toString('utf8').slice(1).split('\r\n').filter(Boolean).map((l) => l.split(';'));
+
+  test('the satker table of a pengajuan is searched by name and status word, and exported with its priority as a number', async ({ page }) => {
+    const galat: string[] = [];
+    page.on('pageerror', (e) => galat.push(String(e)));
+    const satkers = [
+      satkerJson('s1', '0200010', 'Kejaksaan Negeri Bandung', 2001, 2),
+      satkerJson('s2', '0200020', 'Kejaksaan Negeri Bogor', 2006, 1),
+      satkerJson('s3', '0300010', null, 2006, 3),
+    ];
+    await page.route(new RegExp('/api/v1/perlengkapan/kebutuhan-bmn/pengajuan/p-uji$'), (route) =>
+      route.fulfill({
+        json: {
+          success: true, message: '',
+          data: {
+            id: 'p-uji', nama: 'Kebutuhan BMN 2027', deskripsi: null, tahun: 2027, tgl_mulai: '2026-01-01',
+            tgl_selesai: '2026-12-31', pilihan_satker: 'semua', id_jenis_asset: [], is_appv_daskrimti: false,
+            status_kode: 2001, created_by: null, updated_by: null, created_at: waktu, updated_at: waktu, version: 1,
+            assets: [], satkers, allowed_transitions: [],
+          },
+        },
+      }),
+    );
+    await page.goto(`${BASE}/kebutuhan-bmn/detail/p-uji`, { waitUntil: 'domcontentloaded' });
+
+    const tampak = page.locator('table tbody tr:visible');
+    await expect(tampak).toHaveCount(3, { timeout: 20000 });
+    const unduh = async (id: string) => {
+      const [berkas] = await Promise.all([page.waitForEvent('download'), page.getByTestId(id).click()]);
+      return { nama: berkas.suggestedFilename(), isi: readFileSync((await berkas.path())!) };
+    };
+
+    // The name; a satker with no name is shown, searched and exported by its code.
+    await page.getByTestId('kebutuhan-satker-cari').fill('bogor');
+    await expect(page.getByTestId('kebutuhan-satker-cari-hasil')).toHaveText('1 cocok');
+    await expect(tampak).toHaveCount(1);
+    await page.getByTestId('kebutuhan-satker-cari').fill('0300010');
+    await expect(tampak, 'the unnamed satker is found by its code').toHaveCount(1);
+
+    // The status word on the screen finds the rows that carry it, and the file says the same word.
+    await page.getByTestId('kebutuhan-satker-cari').fill('');
+    const kata = (await tampak.nth(1).locator('td').nth(1).innerText()).trim();
+    await page.getByTestId('kebutuhan-satker-cari').fill(kata);
+    await expect(tampak, `two satker are '${kata}'`).toHaveCount(2);
+    const csv = await unduh('kebutuhan-satker-ekspor-csv');
+    expect(csv.nama).toMatch(/^Satker-pada-kebutuhan-BMN_\d{4}-\d{2}-\d{2}\.csv$/);
+    const baris = lembar(csv.isi);
+    expect(baris[0]).toEqual(['Nama Satker', 'Status', 'Prioritas']);
+    expect(baris.slice(1).map((b) => b[1]), 'every exported row carries the word searched').toEqual([kata, kata]);
+    expect(baris.map((b) => b[0]), 'the unnamed satker is named by its code in the file').toContain('0300010');
+
+    // Excel: the priority is a number a spreadsheet can sort and add, the name stays text.
+    await page.getByTestId('kebutuhan-satker-cari').fill('');
+    const excel = await unduh('kebutuhan-satker-ekspor-excel');
+    const xml = excel.isi.toString('latin1');
+    expect(xml).toContain('<c r="C2" s="0"><v>2</v></c>');
+    expect(xml).toContain('<c r="A2" s="0" t="inlineStr">');
+    expect((await unduh('kebutuhan-satker-ekspor-csv')).isi.toString('utf8').slice(1).split('\r\n').filter(Boolean).length, 'header + 3 satker').toBe(4);
+    expect(galat, 'no error thrown inside the page').toEqual([]);
+  });
+
+  test('goods and the analysis of one satker are searched and exported, the count columns as numbers, and a hidden row takes its drawer', async ({ page }) => {
+    const galat: string[] = [];
+    page.on('pageerror', (e) => galat.push(String(e)));
+    const sid = 'satker-uji';
+    const satker = satkerJson(sid, '0200010', 'Kejaksaan Negeri Bandung', 2001, 1);
+    const barang = (id: string, nama: string, kode: string | null, jumlah: number, satuan: string, setuju: number, alasan: string | null, prioritas: number) => ({
+      id, pengajuan_satker_id: sid, nama, kode_barang: kode, jumlah, satuan, jml_setuju: setuju, alasan, keterangan: null,
+      prioritas, skor: 0, file_pendukung: null, existing_count: 0, existing_condition: null, created_by: null, updated_by: null,
+      created_at: waktu, updated_at: waktu,
+    });
+    const daftar = [
+      barang('b1', 'Laptop', '3.10.01.02.001', 5, 'unit', 3, 'Peremajaan', 1),
+      barang('b2', 'Printer', null, 77, 'unit', 0, null, 2),
+      barang('b3', 'Meja Kerja', '3.10.02.01.005', 10, 'buah', 10, 'Pegawai baru', 3),
+    ];
+    await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}$`), (route) =>
+      route.fulfill({ json: { success: true, message: '', data: { ...satker, barang_list: daftar, total_barang: 3, total_jumlah: 17 } } }),
+    );
+    await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}/aktivitas`), (route) =>
+      route.fulfill({ json: { success: true, message: '', data: [] } }),
+    );
+    const aset = (n: string, nama: string) => ({ no_aset: n, nama_aset: nama, kondisi: 'Baik', lokasi: null });
+    await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}/analisis`), (route) =>
+      route.fulfill({
+        json: {
+          success: true, message: '',
+          data: {
+            satker, data_pegawai: null, integrasi_sync: null, is_snapshot: false, snapshot_at: null,
+            summary: { total_diminta: 17, total_existing: 2, total_gap: 15, kelayakan_persen: 11.8 },
+            barang_list: [
+              { ...daftar[0], existing_assets: [aset('A1', 'Laptop kantor'), aset('A2', 'Laptop lama')], gap: 3, recommendation: 'Ajukan pengadaan' },
+              { ...daftar[1], existing_assets: [], gap: 2, recommendation: 'Ajukan pengadaan' },
+              { ...daftar[2], existing_assets: [], gap: -2, recommendation: 'Kebutuhan terpenuhi' },
+            ],
+          },
+        },
+      }),
+    );
+    await page.goto(`${BASE}/kebutuhan-bmn/satker/${sid}`, { waitUntil: 'domcontentloaded' });
+    const unduh = async (id: string) => {
+      const [berkas] = await Promise.all([page.waitForEvent('download'), page.getByTestId(id).click()]);
+      return { nama: berkas.suggestedFilename(), isi: readFileSync((await berkas.path())!) };
+    };
+
+    // ── Daftar barang
+    const tampak = page.locator('table tbody tr:visible');
+    await expect(tampak).toHaveCount(3, { timeout: 20000 });
+    await page.getByTestId('kebutuhan-barang-cari').fill('laptop');
+    await expect(page.getByTestId('kebutuhan-barang-cari-hasil')).toHaveText('1 cocok');
+    const satu = lembar((await unduh('kebutuhan-barang-ekspor-csv')).isi);
+    expect(satu[0]).toEqual(['Nama Barang', 'Kode', 'Jumlah', 'Satuan', 'Disetujui', 'Prioritas', 'Alasan']);
+    expect(satu[1], 'quantity and unit come apart, so the quantity is a number').toEqual(['Laptop', '3.10.01.02.001', '5', 'unit', '3', '1', 'Peremajaan']);
+    // 77 is the quantity of the printer and appears in no text of any row: a figure is not searched.
+    await page.getByTestId('kebutuhan-barang-cari').fill('77');
+    await expect(page.getByTestId('kebutuhan-barang-cari-kosong'), 'a figure is not searched').toBeVisible();
+    await page.getByTestId('kebutuhan-barang-cari').fill('');
+    const semua = lembar((await unduh('kebutuhan-barang-ekspor-csv')).isi);
+    expect(semua.length, 'header + 3 goods').toBe(4);
+    expect(semua[2].slice(0, 2), 'an empty code is an empty cell, not a dash').toEqual(['Printer', '']);
+    const xml = (await unduh('kebutuhan-barang-ekspor-excel')).isi.toString('latin1');
+    expect(xml, 'the quantity is a number').toContain('<c r="C2" s="0"><v>5</v></c>');
+    expect(xml, 'the approved count is a number').toContain('<c r="E4" s="0"><v>10</v></c>');
+    expect(xml, 'a missing code stays an empty text cell').toContain('<c r="B3" s="0" t="inlineStr">');
+
+    // ── Analisis kelayakan
+    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    const analisis = page.getByTestId('kebutuhan-analisis-cari');
+    await expect(analisis).toBeVisible({ timeout: 20000 });
+    const buka = page.getByText('Lihat aset existing dari SIMAN');
+    await expect(buka, 'only the laptop has existing assets').toHaveCount(1);
+    await expect(buka).toBeVisible();
+    await analisis.fill('meja');
+    await expect(page.getByTestId('kebutuhan-analisis-cari-hasil')).toHaveText('1 cocok');
+    await expect(buka, 'the laptop row and its drawer left together').toBeHidden();
+    const hasil = lembar((await unduh('kebutuhan-analisis-ekspor-csv')).isi);
+    expect(hasil[0]).toEqual(['Nama Barang', 'Diminta', 'Existing (SIMAN)', 'Gap', 'Rekomendasi']);
+    expect(hasil[1], 'a surplus is a plain negative number').toEqual(['Meja Kerja', '10', '0', '-2', 'Kebutuhan terpenuhi']);
+    await analisis.fill('pengadaan');
+    await expect(page.getByTestId('kebutuhan-analisis-cari-hasil'), 'the recommendation text is searched').toHaveText('2 cocok');
+    await analisis.fill('');
+    const sheet = (await unduh('kebutuhan-analisis-ekspor-excel')).isi.toString('latin1');
+    expect(sheet).toContain('<c r="D2" s="0"><v>3</v></c>');
+    expect(sheet, 'the existing count is a number').toContain('<c r="C2" s="0"><v>2</v></c>');
+    expect(sheet, 'a negative gap is a number').toContain('<c r="D4" s="0"><v>-2</v></c>');
+    expect(galat, 'no error thrown inside the page').toEqual([]);
   });
 });

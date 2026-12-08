@@ -8,11 +8,15 @@ use crate::api::{
     WorkflowTransitionRequest, delete_kebutuhan_bmn, fetch_kebutuhan_bmn_detail,
     transition_kebutuhan_bmn_status,
 };
+use crate::components::kebutuhan_bmn_tabel::{
+    KOLOM_ANGKA_SATKER, KOLOM_SATKER, baris_satker, label_status, nama_satker,
+};
 use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::routes;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_params_map;
+use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar};
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::{ARROW_LEFT, BUILDING, EYE, PENCIL_SIMPLE, TRASH, WARNING_CIRCLE};
 
@@ -30,6 +34,8 @@ pub fn KebutuhanBmnDetail() -> impl IntoView {
     let (show_delete_modal, set_show_delete_modal) = signal(false);
     let (transition_comment, set_transition_comment) = signal(String::new());
     let (action_error, set_action_error) = signal::<Option<String>>(None);
+    // Di tingkat komponen: detail dimuat ulang setelah tiap perpindahan status, kueri bertahan.
+    let pencarian_satker = TableSearch::new();
 
     // Load detail data
     let load_data = move |pengajuan_id: String| {
@@ -148,9 +154,9 @@ pub fn KebutuhanBmnDetail() -> impl IntoView {
                             satkers,
                             transitioning,
                             handle_transition,
-                            transition_comment,
-                            set_transition_comment,
+                            (transition_comment, set_transition_comment),
                             set_show_delete_modal,
+                            pencarian_satker,
                         )
                         .into_any()
                 } else {
@@ -194,10 +200,11 @@ fn render_detail(
     satkers: ReadSignal<Vec<PengajuanKebutuhanBmnSatker>>,
     transitioning: ReadSignal<bool>,
     handle_transition: impl Fn(i32) + Copy + Send + Sync + 'static,
-    transition_comment: ReadSignal<String>,
-    set_transition_comment: WriteSignal<String>,
+    komentar: (ReadSignal<String>, WriteSignal<String>),
     set_show_delete_modal: WriteSignal<bool>,
+    pencarian_satker: TableSearch,
 ) -> impl IntoView {
+    let (transition_comment, set_transition_comment) = komentar;
     let pengajuan = d.pengajuan.clone();
     let status = KebutuhanBmnStatus::from_code(pengajuan.status_kode);
     let badge_class = status
@@ -331,7 +338,7 @@ fn render_detail(
                         }
                             .into_any()
                     } else {
-                        render_satker_table(s).into_any()
+                        render_satker_table(s, pencarian_satker).into_any()
                     }
                 }}
             </SectionCard>
@@ -349,8 +356,26 @@ fn transition_btn_class(status_kode: i32) -> &'static str {
 }
 
 /// Renders the satker table rows.
-fn render_satker_table(satkers: Vec<PengajuanKebutuhanBmnSatker>) -> impl IntoView {
+fn render_satker_table(
+    satkers: Vec<PengajuanKebutuhanBmnSatker>,
+    pencarian: TableSearch,
+) -> impl IntoView {
+    let baris: Vec<BarisTabel> = satkers.iter().map(baris_satker).collect();
+    let bahan: Vec<String> = baris.iter().map(|b| b.bahan.clone()).collect();
     view! {
+        <div class="mb-4">
+            <TableToolbar
+                search=pencarian
+                judul="Satker pada kebutuhan BMN"
+                kolom=KOLOM_SATKER.map(str::to_string).to_vec()
+                kolom_angka=KOLOM_ANGKA_SATKER.to_vec()
+                baris=baris
+                placeholder="Cari satker"
+                noun="satker"
+                testid_cari="kebutuhan-satker-cari"
+                testid_ekspor="kebutuhan-satker-ekspor"
+            />
+        </div>
         <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-tinta/[0.04]">
@@ -373,26 +398,29 @@ fn render_satker_table(satkers: Vec<PengajuanKebutuhanBmnSatker>) -> impl IntoVi
                     <tbody>
                         {satkers
                             .into_iter()
+                            .zip(bahan)
                             .enumerate()
-                            .map(|(idx, satker)| {
+                            .map(|(idx, (satker, bahan))| {
+                                let cocok = pencarian.row_matches(bahan);
                                 let status = KebutuhanBmnStatus::from_code(satker.status_kode);
                                 let badge_class = status
                                     .map(|s| s.badge_class())
                                     .unwrap_or(
                                         "bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25",
                                     );
-                                let status_label = status.map(|s| s.label()).unwrap_or("Unknown");
+                                let status_label = label_status(satker.status_kode);
                                 let satker_id = satker.id.clone();
-                                let nm = satker
-                                    .satker_nama
-                                    .unwrap_or_else(|| satker.satker_id.clone());
+                                let nm = nama_satker(&satker);
                                 let bg = if idx % 2 == 0 {
                                     "bg-transparent"
                                 } else {
                                     "bg-tinta/[0.015]"
                                 };
                                 view! {
-                                    <tr class=format!("border-b border-tinta/[0.04] {}", bg)>
+                                    <tr
+                                        class=format!("border-b border-tinta/[0.04] {}", bg)
+                                        class:hidden=move || !cocok.get()
+                                    >
                                         <td class="px-4 py-3 text-sm font-medium text-slate-200">
                                             {nm}
                                         </td>

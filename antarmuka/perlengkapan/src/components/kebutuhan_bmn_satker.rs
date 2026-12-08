@@ -12,6 +12,10 @@ use crate::api::{
     fetch_satker_with_barang, kebutuhan_validator_pusat_keputusan,
     kebutuhan_validator_wilayah_action, submit_kebutuhan_satker_to_wilayah,
 };
+use crate::components::kebutuhan_bmn_tabel::{
+    KOLOM_ANALISIS, KOLOM_ANGKA_ANALISIS, KOLOM_ANGKA_BARANG, KOLOM_BARANG, baris_analisis,
+    baris_barang,
+};
 use crate::components::layout::{FormField, LoadingState, PageLayout, SectionCard};
 use crate::components::reference_picker::KodefikasiPicker;
 use crate::components::workflow_ui::{StepStatus, WorkflowStep, WorkflowTimeline};
@@ -19,6 +23,7 @@ use crate::features::auth::AuthService;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_params_map;
+use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar};
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::{
@@ -135,6 +140,9 @@ fn gap_class(gap: i32, jumlah: i32) -> &'static str {
 
 #[component]
 pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
+    // Di tingkat komponen: halaman dimuat ulang tiap tambah, hapus, atau perpindahan status; kueri bertahan.
+    let pencarian_barang = TableSearch::new();
+    let pencarian_analisis = TableSearch::new();
     let params = use_params_map();
     let satker_id = Memo::new(move |_| params.read().get("satker_id").clone().unwrap_or_default());
 
@@ -500,6 +508,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                 let satker = data.satker.clone();
                 let barang_list = data.barang_list.clone();
                 let has_barang = !barang_list.is_empty();
+                let baris_barang_store = StoredValue::new(
+                    barang_list.iter().map(baris_barang).collect::<Vec<BarisTabel>>(),
+                );
                 let barang_list_store = StoredValue::new(barang_list);
                 let status = KebutuhanBmnStatus::from_code(satker.status_kode);
                 let badge_class = status
@@ -837,6 +848,19 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                         }
                                     }
                                 >
+                                    <div class="mb-4">
+                                        <TableToolbar
+                                            search=pencarian_barang
+                                            judul="Daftar barang kebutuhan satker"
+                                            kolom=KOLOM_BARANG.map(str::to_string).to_vec()
+                                            kolom_angka=KOLOM_ANGKA_BARANG.to_vec()
+                                            baris=baris_barang_store.get_value()
+                                            placeholder="Cari barang"
+                                            noun="barang"
+                                            testid_cari="kebutuhan-barang-cari"
+                                            testid_ekspor="kebutuhan-barang-ekspor"
+                                        />
+                                    </div>
                                     <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
                                         <div class="overflow-x-auto">
                                             <table class="min-w-full divide-y divide-tinta/[0.04]">
@@ -871,8 +895,13 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                         key=|b| b.id.clone()
                                                         children=move |barang: PengajuanKebutuhanBmnBarang| {
                                                             let barang_id = barang.id.clone();
+                                                            let cocok = pencarian_barang
+                                                                .row_matches(baris_barang(&barang).bahan);
                                                             view! {
-                                                                <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
+                                                                <tr
+                                                                    class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]"
+                                                                    class:hidden=move || !cocok.get()
+                                                                >
                                                                     <td class="px-4 py-3 text-sm font-medium text-slate-200">
                                                                         {barang.nama.clone()}
                                                                     </td>
@@ -923,6 +952,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                         .get()
                                         .map(|a| {
                                             let sync_data = a.integrasi_sync.clone();
+                                            let baris_analisis_store = StoredValue::new(
+                                                a.barang_list.iter().map(baris_analisis).collect::<Vec<BarisTabel>>(),
+                                            );
                                             let barang_items = StoredValue::new(a.barang_list.clone());
                                             let is_snapshot = a.is_snapshot;
                                             let snapshot_at = a.snapshot_at.clone();
@@ -1081,6 +1113,19 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             }
                                                         })} // Gap analysis table
                                                     <SectionCard title="Detail Analisis per Barang">
+                                                        <div class="mb-4">
+                                                            <TableToolbar
+                                                                search=pencarian_analisis
+                                                                judul="Analisis kebutuhan per barang"
+                                                                kolom=KOLOM_ANALISIS.map(str::to_string).to_vec()
+                                                                kolom_angka=KOLOM_ANGKA_ANALISIS.to_vec()
+                                                                baris=baris_analisis_store.get_value()
+                                                                placeholder="Cari barang"
+                                                                noun="barang"
+                                                                testid_cari="kebutuhan-analisis-cari"
+                                                                testid_ekspor="kebutuhan-analisis-ekspor"
+                                                            />
+                                                        </div>
                                                         <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
                                                             <div class="overflow-x-auto">
                                                                 <table class="min-w-full divide-y divide-tinta/[0.04]">
@@ -1112,9 +1157,14 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                 let gc = gap_class(item.gap, item.barang.jumlah);
                                                                                 let existing_count = item.existing_assets.len();
                                                                                 let has_existing = existing_count > 0;
+                                                                                let cocok = pencarian_analisis
+                                                                                    .row_matches(baris_analisis(&item).bahan);
 
                                                                                 view! {
-                                                                                    <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
+                                                                                    <tr
+                                                                                        class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]"
+                                                                                        class:hidden=move || !cocok.get()
+                                                                                    >
                                                                                         <td class="px-4 py-3">
                                                                                             <div class="text-sm font-medium text-slate-200">
                                                                                                 {item.barang.nama.clone()}
@@ -1152,7 +1202,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                     <Show when=move || {
                                                                                         !item_store.with_value(|i| i.existing_assets.is_empty())
                                                                                     }>
-                                                                                        <tr class="bg-tinta/[0.015]">
+                                                                                        <tr
+                                                                                            class="bg-tinta/[0.015]"
+                                                                                            class:hidden=move || !cocok.get()
+                                                                                        >
                                                                                             <td colspan="5" class="p-2">
                                                                                                 <details class="cursor-pointer">
                                                                                                     <summary class="text-xs font-medium text-info-400">
