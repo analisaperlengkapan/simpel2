@@ -41,7 +41,14 @@ const ukurHeader = (page: Page) =>
       .map((e) => (e.textContent || '').trim().slice(0, 20))
       .filter(Boolean);
     const h1 = nav.querySelector('h1');
+    const logo = nav.querySelector('a[href="/portal"]');
+    const cari = nav.querySelector('input');
+    const nama = nav.querySelector('p.truncate');
     return {
+      // Tepi kiri isi header: harus sejajar dengan tepi halaman (padding), bukan terdorong ke tengah.
+      kiri: logo ? Math.round(logo.getBoundingClientRect().left) : -1,
+      lebarCari: cari ? Math.round(cari.getBoundingClientRect().width) : 0,
+      namaTampak: !!nama && nama.getBoundingClientRect().width > 0,
       tinggi: Math.round(rb.height),
       meluap: [...new Set(meluap)],
       judulTinggi: h1 ? Math.round(h1.getBoundingClientRect().height) : 0,
@@ -74,6 +81,13 @@ test.describe('Portal — header', () => {
       expect(ukuran.meluap, `elements outside the bar: ${ukuran.meluap.join(' | ')}`).toEqual([]);
       expect(ukuran.judulTinggi, 'the title is one line').toBeLessThanOrEqual(30);
       expect(ukuran.gulirSamping, 'no sideways scroll').toBe(false);
+      // Sejajar dengan halaman: dalam `container` isi header mulai di (lebar - 1024..1280)/2 + 16, yaitu 96 px
+      // pada 1440 dan 336 px pada 1920, sementara sidebar dan isi halaman mulai di tepi.
+      expect(ukuran.kiri, 'the header content starts at the page edge, in line with the sidebar').toBeLessThanOrEqual(32);
+      // Kolom cari tetap bisa dipakai (nama pengguna yang selalu tampil menyempitkannya sampai tak terbaca).
+      expect(ukuran.lebarCari, 'the search box stays usable').toBeGreaterThanOrEqual(100);
+      // Di bawah 1280 px kartu pengguna hanya avatar (nama ada di tooltip); dari 1280 px nama tampil lengkap.
+      expect(ukuran.namaTampak, lebar >= 1280 ? 'the name shows from 1280 px' : 'the name is in the tooltip below 1280 px').toBe(lebar >= 1280);
     });
   }
 
