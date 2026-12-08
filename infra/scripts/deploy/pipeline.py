@@ -529,6 +529,13 @@ def since_flag(since: str) -> str:
     return f"--since={since}"
 
 
+def pod_is_gone(ns: str, name: str) -> bool:
+    """True only when the API server itself answers NotFound for the pod. Anything else (it exists,
+    access denied, the server unreachable) is "not known to be gone"."""
+    proc = sh(["kubectl", "-n", ns, "get", "pod", name, "-o", "name"], check=False)
+    return proc.returncode != 0 and "NotFound" in (proc.stderr or "")
+
+
 def logscan(env: str, since: str) -> list[str]:
     ns = ENVS[env]["namespace"]
     problems, error_groups = [], {}
@@ -536,8 +543,14 @@ def logscan(env: str, since: str) -> list[str]:
         name = p["metadata"]["name"]
         proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False)
         if proc.returncode != 0:
+            # A pod the cluster says is GONE has no log to read: a rolling upgrade terminates the old
+            # ReplicaSet's pods while this scan runs (v0.1.2 was rolled back from production once for
+            # exactly that). Only that case is skipped.
+            if pod_is_gone(ns, name):
+                log(f"logscan: {name} no longer exists (replaced during the rollout); nothing to read")
+                continue
             # Fail closed: a log that could not be read (access denied, an unreachable kubelet) must not
-            # pass for a clean one.
+            # pass for a clean one, and neither must a pod whose existence cannot be read.
             problems.append(f"{name}: its log could not be read (exit {proc.returncode}: {(proc.stderr or '').strip()[-120:]})")
             continue
         out = proc.stdout or ""

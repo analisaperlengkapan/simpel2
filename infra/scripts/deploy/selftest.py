@@ -370,6 +370,23 @@ def run(script: Path) -> int:
     unread = base_scenario(kubectl=[{"match": ["logs"], "rc": 1, "err": "forbidden: cannot get pods/log"}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", unread)
     check(p.returncode == 1 and "helm rollback" in calls, "a log that could not be read fails the deploy (fail closed)", p.stdout[-300:])
+    # ...but a pod that is GONE has no log to read. A rolling upgrade terminates the old ReplicaSet's pods while
+    # the scan runs: v0.1.2 was rolled back from production once because the scan listed such a pod and then
+    # asked for a log that went with it ("pods ... not found"). Only a pod the cluster itself says is gone is
+    # skipped; one that exists, or whose existence cannot be read, still fails closed.
+    nf = 'Error from server (NotFound): pods "authenc-2" not found'
+    gone = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "err": nf},
+                                  {"match": ["get", "pod", "authenc-2"], "rc": 1, "err": nf}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", gone)
+    check(p.returncode == 0 and "helm rollback" not in calls, "a pod that vanished during the rollout does not fail the log scan", p.stdout[-400:])
+    exists = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "err": "forbidden: cannot get pods/log"},
+                                    {"match": ["get", "pod", "authenc-2"], "rc": 0, "out": "pod/authenc-2\n"}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", exists)
+    check(p.returncode == 1 and "helm rollback" in calls, "a pod that still exists but whose log cannot be read still fails the deploy", p.stdout[-300:])
+    unsure = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "err": nf},
+                                    {"match": ["get", "pod", "authenc-2"], "rc": 1, "err": "Unable to connect to the server: connection refused"}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", unsure)
+    check(p.returncode == 1 and "helm rollback" in calls, "a pod whose existence cannot be read is not assumed gone", p.stdout[-300:])
     # the cluster cannot be read while the ROLLBACK is verified: a person is needed, with the dump named
     sc = base_scenario(kubectl=[{"match": ["get", "deploy,sts"], "when": "rolled", "rc": 1, "err": "connection refused"}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", sc, broken=True)
