@@ -388,7 +388,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
       barang('b2', 'Printer', null, 77, 'unit', 0, null, 2),
       barang('b3', 'Meja Kerja', '3.10.02.01.005', 10, 'buah', 10, 'Pegawai baru', 3),
     ];
-    await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}$`), (route) =>
+    await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}(\\?.*)?$`), (route) =>
       route.fulfill({ json: { success: true, message: '', data: { ...satker, barang_list: daftar, total_barang: 3, total_jumlah: 17 } } }),
     );
     await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}/aktivitas`), (route) =>
@@ -457,6 +457,169 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     expect(sheet).toContain('<c r="D2" s="0"><v>3</v></c>');
     expect(sheet, 'the existing count is a number').toContain('<c r="C2" s="0"><v>2</v></c>');
     expect(sheet, 'a negative gap is a number').toContain('<c r="D4" s="0"><v>-2</v></c>');
+    expect(galat, 'no error thrown inside the page').toEqual([]);
+  });
+  // Dua cacat yang ditemukan review #1198, keduanya di halaman satker.
+  const barangJson = (id: string, sid: string, nama: string, jumlah: number) => ({
+    id, pengajuan_satker_id: sid, nama, kode_barang: null, jumlah, satuan: 'unit', jml_setuju: 0, alasan: null,
+    keterangan: null, prioritas: 1, skor: 0, file_pendukung: null, existing_count: 0, existing_condition: null,
+    created_by: null, updated_by: null, created_at: waktu, updated_at: waktu,
+  });
+  const analisisJson = (satker: unknown, daftar: ReturnType<typeof barangJson>[]) => ({
+    satker, data_pegawai: null, integrasi_sync: null, is_snapshot: false, snapshot_at: null,
+    summary: { total_diminta: daftar.reduce((a, b) => a + b.jumlah, 0), total_existing: 0, total_gap: 0, kelayakan_persen: 0 },
+    barang_list: daftar.map((b) => ({ ...b, existing_assets: [], gap: b.jumlah, recommendation: 'Ajukan pengadaan' })),
+  });
+
+  // Jawaban satker berhalaman (20 baris bila tak diminta lain), seperti servernya; total_jumlah hanya menjumlah
+  // halaman yang dikirim. Barang ke-21 ("Printer") ada di halaman dua.
+  test('a satker with more goods than one page is loaded whole, so search, export and the total reach the 21st', async ({ page }) => {
+    const galat: string[] = [];
+    page.on('pageerror', (e) => galat.push(String(e)));
+    const sid = 'satker-banyak';
+    const satker = satkerJson(sid, '0200010', 'Kejaksaan Negeri Bandung', 2001, 1);
+    const nama = [...Array.from({ length: 20 }, (_, i) => `Barang ${String(i + 1).padStart(2, '0')}`), 'Printer'];
+    const daftar = nama.map((n, i) => barangJson(`b${i + 1}`, sid, n, i + 1));
+    await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}(\\?.*)?$`), (route) => {
+      const u = new URL(route.request().url());
+      const per = Number(u.searchParams.get('per_page') ?? 20);
+      const hal = Number(u.searchParams.get('page') ?? 1);
+      const potong = daftar.slice((hal - 1) * per, hal * per);
+      return route.fulfill({
+        json: { success: true, message: '', data: { ...satker, barang_list: potong, total_barang: daftar.length, total_jumlah: potong.reduce((a, b) => a + b.jumlah, 0) } },
+      });
+    });
+    await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}/aktivitas`), (route) =>
+      route.fulfill({ json: { success: true, message: '', data: [] } }),
+    );
+    await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}/analisis`), (route) =>
+      route.fulfill({ json: { success: true, message: '', data: analisisJson(satker, daftar) } }),
+    );
+    await page.goto(`${BASE}/kebutuhan-bmn/satker/${sid}`, { waitUntil: 'domcontentloaded' });
+
+    const tampak = page.locator('table tbody tr:visible');
+    await expect(tampak, 'all 21 goods, not the 20 of the first page').toHaveCount(21, { timeout: 20000 });
+    // 1 + 2 + ... + 21 = 231. The server summed only the page it sent (210); the card must say 231.
+    await expect(page.getByText('Total Jumlah Diminta', { exact: true }).locator('xpath=..')).toContainText('231');
+    await page.getByTestId('kebutuhan-barang-cari').fill('printer');
+    await expect(page.getByTestId('kebutuhan-barang-cari-hasil'), 'the 21st is found').toHaveText('1 cocok');
+    const unduh = async () => {
+      const [berkas] = await Promise.all([page.waitForEvent('download'), page.getByTestId('kebutuhan-barang-ekspor-csv').click()]);
+      return lembar(readFileSync((await berkas.path())!));
+    };
+    const satu = await unduh();
+    expect(satu.length, 'header + the match that is on page two').toBe(2);
+    expect(satu[1][0]).toBe('Printer');
+    await page.getByTestId('kebutuhan-barang-cari').fill('');
+    expect((await unduh()).length - 1, 'the file holds all 21, not 20').toBe(21);
+    expect(galat, 'no error thrown inside the page').toEqual([]);
+  });
+
+  // Operator menghapus barang di tab Daftar Barang lalu membuka tab Analisis TANPA memuat ulang halaman: analisis
+  // yang lama tak boleh diekspor. Jawaban analisis kedua sengaja lambat: selama itu tab harus berkata "memuat",
+  // bukan memperlihatkan tabel lama beserta tombol ekspornya.
+  test('an analysis export taken after deleting goods, without a reload, no longer holds the deleted goods', async ({ page }) => {
+    const galat: string[] = [];
+    page.on('pageerror', (e) => galat.push(String(e)));
+    const sid = 'satker-ubah';
+    const satker = satkerJson(sid, '0200010', 'Kejaksaan Negeri Bandung', 2001, 1);
+    let daftar = [barangJson('b1', sid, 'Laptop', 5), barangJson('b2', sid, 'Printer', 2), barangJson('b3', sid, 'Meja Kerja', 10)];
+    let muatAnalisis = 0;
+    const dasar = '/api/v1/perlengkapan/kebutuhan-bmn';
+    await page.route(new RegExp(`${dasar}/satker/${sid}(\\?.*)?$`), (route) =>
+      route.fulfill({
+        json: { success: true, message: '', data: { ...satker, barang_list: daftar, total_barang: daftar.length, total_jumlah: daftar.reduce((a, b) => a + b.jumlah, 0) } },
+      }),
+    );
+    await page.route(new RegExp(`${dasar}/satker/${sid}/aktivitas`), (route) => route.fulfill({ json: { success: true, message: '', data: [] } }));
+    await page.route(new RegExp(`${dasar}/satker/${sid}/analisis`), async (route) => {
+      muatAnalisis += 1;
+      if (muatAnalisis >= 2) await new Promise((r) => setTimeout(r, 2500));
+      await route.fulfill({ json: { success: true, message: '', data: analisisJson(satker, daftar) } });
+    });
+    await page.route(new RegExp(`${dasar}/barang/b2$`), (route) => {
+      daftar = daftar.filter((b) => b.id !== 'b2');
+      return route.fulfill({ json: { success: true, message: '', data: null } });
+    });
+    await page.goto(`${BASE}/kebutuhan-bmn/satker/${sid}`, { waitUntil: 'domcontentloaded' });
+
+    // The analysis is loaded once, with the printer in it.
+    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await expect(page.getByTestId('kebutuhan-analisis-cari')).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: /Daftar Barang/ }).click();
+
+    // Delete the printer from the goods tab.
+    const tampak = page.locator('table tbody tr:visible');
+    await expect(tampak).toHaveCount(3);
+    await tampak.filter({ hasText: 'Printer' }).locator('button').click();
+    await expect(tampak, 'the printer is gone from the goods tab').toHaveCount(2, { timeout: 20000 });
+
+    // The analysis is being reloaded: no table, no export buttons, only the word that says so.
+    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await expect(page.getByTestId('analisis-memuat')).toBeVisible();
+    await expect(page.getByTestId('kebutuhan-analisis-ekspor-csv'), 'no export of the old analysis while it reloads').toHaveCount(0);
+
+    // When the fresh one arrives, the export holds what is left.
+    await expect(page.getByTestId('kebutuhan-analisis-cari')).toBeVisible({ timeout: 20000 });
+    const [berkas] = await Promise.all([page.waitForEvent('download'), page.getByTestId('kebutuhan-analisis-ekspor-csv').click()]);
+    const baris = lembar(readFileSync((await berkas.path())!));
+    expect(baris.map((b) => b[0]), 'the deleted goods are not in the file').toEqual(['Nama Barang', 'Laptop', 'Meja Kerja']);
+    expect(muatAnalisis, 'the analysis was fetched again after the change').toBeGreaterThanOrEqual(2);
+    expect(galat, 'no error thrown inside the page').toEqual([]);
+  });
+  // Dua perubahan beruntun memuat analisis dua kali. Jawaban pertama (potret lama, lambat) datang SESUDAH yang kedua
+  // (potret baru): ia tak boleh menimpanya, kalau tidak berkas ekspor memuat barang yang sudah dihapus.
+  test('a slow analysis answer that arrives after a newer one does not overwrite it', async ({ page }) => {
+    const galat: string[] = [];
+    page.on('pageerror', (e) => galat.push(String(e)));
+    const sid = 'satker-balap';
+    const satker = satkerJson(sid, '0200010', 'Kejaksaan Negeri Bandung', 2001, 1);
+    let daftar = [barangJson('b1', sid, 'Laptop', 5), barangJson('b2', sid, 'Printer', 2), barangJson('b3', sid, 'Meja Kerja', 10)];
+    let muat = 0;
+    let lambatSelesai!: () => void;
+    const lambat = new Promise<void>((r) => (lambatSelesai = r));
+    const dasar = '/api/v1/perlengkapan/kebutuhan-bmn';
+    await page.route(new RegExp(`${dasar}/satker/${sid}(\\?.*)?$`), (route) =>
+      route.fulfill({
+        json: { success: true, message: '', data: { ...satker, barang_list: daftar, total_barang: daftar.length, total_jumlah: 0 } },
+      }),
+    );
+    await page.route(new RegExp(`${dasar}/satker/${sid}/aktivitas`), (route) => route.fulfill({ json: { success: true, message: '', data: [] } }));
+    await page.route(new RegExp(`${dasar}/satker/${sid}/analisis`), async (route) => {
+      muat += 1;
+      const nomor = muat;
+      const potret = [...daftar]; // the answer is the state AT REQUEST TIME, as a real server would give
+      if (nomor === 2) await new Promise((r) => setTimeout(r, 3000));
+      await route.fulfill({ json: { success: true, message: '', data: analisisJson(satker, potret) } });
+      if (nomor === 2) lambatSelesai();
+    });
+    await page.route(new RegExp(`${dasar}/barang/(b2|b3)$`), (route) => {
+      const id = route.request().url().split('/').pop();
+      daftar = daftar.filter((b) => b.id !== id);
+      return route.fulfill({ json: { success: true, message: '', data: null } });
+    });
+    await page.goto(`${BASE}/kebutuhan-bmn/satker/${sid}`, { waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await expect(page.getByTestId('kebutuhan-analisis-cari')).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: /Daftar Barang/ }).click();
+
+    const tampak = page.locator('table tbody tr:visible');
+    await expect(tampak).toHaveCount(3);
+    await tampak.filter({ hasText: 'Printer' }).locator('button').click(); // analysis request no. 2: slow, still holds the meja
+    await expect(tampak).toHaveCount(2, { timeout: 20000 });
+    await tampak.filter({ hasText: 'Meja Kerja' }).locator('button').click(); // analysis request no. 3: fast, only the laptop
+    await expect(tampak).toHaveCount(1, { timeout: 20000 });
+
+    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await expect(page.getByTestId('kebutuhan-analisis-cari')).toBeVisible({ timeout: 20000 });
+    await lambat; // the old answer has now been delivered to the page
+    await page.waitForTimeout(500);
+    const [berkas] = await Promise.all([page.waitForEvent('download'), page.getByTestId('kebutuhan-analisis-ekspor-csv').click()]);
+    expect(
+      lembar(readFileSync((await berkas.path())!)).map((b) => b[0]),
+      'the late, old answer did not bring the meja back',
+    ).toEqual(['Nama Barang', 'Laptop']);
     expect(galat, 'no error thrown inside the page').toEqual([]);
   });
 });

@@ -152,6 +152,14 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
     let (satker_data, set_satker_data) = signal::<Option<SatkerWithBarangResponse>>(None);
     let (aktivitas, set_aktivitas) = signal::<Vec<PengajuanKebutuhanBmnAktivitas>>(vec![]);
     let (analisis, set_analisis) = signal::<Option<AnalisisKelayakanResponse>>(None);
+    // Analisis basi sejak satker diubah sampai jawaban segar tiba. Isi lamanya TIDAK dikosongkan:
+    // penjaga keputusan validator (`is_validator_decision_blocked`) membacanya, dan mengosongkannya sesaat
+    // akan membuka penjaga itu. Tabnya menampilkan "memuat" atau galatnya, jadi tak ada ekspor yang basi.
+    let analisis_basi = RwSignal::new(false);
+    let analisis_galat = RwSignal::new(None::<String>);
+    // Jawaban yang datang terlambat tak boleh menimpa yang lebih baru (dua perubahan beruntun).
+    let versi_data = RwSignal::new(0u32);
+    let versi_analisis = RwSignal::new(0u32);
 
     // UI state
     let (active_tab, set_active_tab) = signal("barang");
@@ -195,9 +203,15 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
     let load_data = move |sid: String| {
         set_loading.set(true);
         set_error.set(None);
+        let saya = versi_data.get_untracked() + 1;
+        versi_data.set(saya);
 
         spawn_local(async move {
-            match fetch_satker_with_barang(&sid).await {
+            let hasil = fetch_satker_with_barang(&sid).await;
+            if versi_data.get_untracked() != saya {
+                return;
+            }
+            match hasil {
                 Ok(response) => {
                     set_satker_data.set(Some(response.data));
                 }
@@ -220,20 +234,39 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
     // Load analisis
     let load_analisis = move |sid: String| {
+        analisis_basi.set(true);
+        analisis_galat.set(None);
+        let saya = versi_analisis.get_untracked() + 1;
+        versi_analisis.set(saya);
         spawn_local(async move {
-            if let Ok(response) = fetch_satker_analisis(&sid).await {
-                set_analisis.set(Some(response.data));
+            let hasil = fetch_satker_analisis(&sid).await;
+            if versi_analisis.get_untracked() != saya {
+                return;
+            }
+            match hasil {
+                Ok(response) => {
+                    set_analisis.set(Some(response.data));
+                    analisis_basi.set(false);
+                }
+                Err(e) => analisis_galat.set(Some(e.user_message())),
             }
         });
+    };
+
+    // Semua yang tampil di halaman ini berasal dari satker yang sama: tiap perubahan (tambah atau hapus
+    // barang, perpindahan status) memuat ulang ketiganya. Memuat ulang hanya sebagian membuat tab
+    // analisis, dan berkas ekspornya, memuat barang yang sudah dihapus atau melewatkan yang baru.
+    let muat_ulang = move |sid: String| {
+        load_data(sid.clone());
+        load_aktivitas(sid.clone());
+        load_analisis(sid);
     };
 
     // Initial load
     Effect::new(move || {
         let sid = satker_id.get();
         if !sid.is_empty() {
-            load_data(sid.clone());
-            load_aktivitas(sid.clone());
-            load_analisis(sid);
+            muat_ulang(sid);
         }
     });
 
@@ -261,7 +294,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                     set_new_jumlah.set(1);
                     set_new_alasan.set(None);
                     set_show_add_barang.set(false);
-                    load_data(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => {
                     set_error.set(Some(e.user_message()));
@@ -276,7 +309,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
         let sid = satker_id.get();
         spawn_local(async move {
             match delete_kebutuhan_bmn_barang(&barang_id).await {
-                Ok(_) => load_data(sid),
+                Ok(_) => muat_ulang(sid),
                 Err(e) => set_error.set(Some(e.user_message())),
             }
         });
@@ -333,8 +366,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
             };
             match submit_kebutuhan_satker_to_wilayah(&sid, request).await {
                 Ok(_) => {
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -353,8 +385,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
             };
             match kebutuhan_validator_wilayah_action(&sid, request).await {
                 Ok(_) => {
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -375,8 +406,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                 Ok(_) => {
                     set_show_return_modal.set(false);
                     set_return_catatan.set(String::new());
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -414,8 +444,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                 Ok(_) => {
                     set_override_enabled.set(false);
                     set_override_reason.set(String::new());
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -457,8 +486,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                     set_reject_alasan.set(String::new());
                     set_override_enabled.set(false);
                     set_override_reason.set(String::new());
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -948,6 +976,30 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                         <Show when=move || active_tab.get() == "analisis">
                             <div>
                                 {move || {
+                                    if analisis_basi.get() {
+                                        return match analisis_galat.get() {
+                                            Some(pesan) => {
+                                                view! {
+                                                    <p
+                                                        role="alert"
+                                                        data-testid="analisis-galat"
+                                                        class="py-8 text-center text-sm text-danger-300"
+                                                    >
+                                                        {format!("Analisis tidak dapat dimuat: {pesan}. Muat ulang halaman untuk mencoba lagi.")}
+                                                    </p>
+                                                }
+                                                    .into_any()
+                                            }
+                                            None => {
+                                                view! {
+                                                    <div data-testid="analisis-memuat">
+                                                        <LoadingState message="Memuat analisis...".to_string() />
+                                                    </div>
+                                                }
+                                                    .into_any()
+                                            }
+                                        };
+                                    }
                                     analisis
                                         .get()
                                         .map(|a| {
