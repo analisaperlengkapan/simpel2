@@ -542,17 +542,10 @@ def logscan(env: str, since: str) -> list[str]:
     for p in long_running_pods(ns):
         name = p["metadata"]["name"]
         proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False)
-        if proc.returncode != 0:
-            # A pod the cluster says is GONE has no log to read: a rolling upgrade terminates the old
-            # ReplicaSet's pods while this scan runs (v0.1.2 was rolled back from production once for
-            # exactly that). Only that case is skipped.
-            if pod_is_gone(ns, name):
-                log(f"logscan: {name} no longer exists (replaced during the rollout); nothing to read")
-                continue
-            # Fail closed: a log that could not be read (access denied, an unreachable kubelet) must not
-            # pass for a clean one, and neither must a pod whose existence cannot be read.
-            problems.append(f"{name}: its log could not be read (exit {proc.returncode}: {(proc.stderr or '').strip()[-120:]})")
-            continue
+        # Whatever kubectl wrote is scanned FIRST, whether or not the command then failed. `--all-containers`
+        # reads the containers one after another, so a pod with a sidecar can hand back the first container's
+        # lines and fail on the next; throwing those lines away because the exit code was not zero would let
+        # a FATAL in them through (found in review of #1203).
         out = proc.stdout or ""
         for why, line in scan_text(out):
             problems.append(f"{name}: {why}: {line}")
@@ -560,6 +553,17 @@ def logscan(env: str, since: str) -> list[str]:
             if re.search(r"\bERROR\b", line):
                 k = normalise(line)
                 error_groups[k] = error_groups.get(k, 0) + 1
+        if proc.returncode != 0:
+            # A pod the cluster says is GONE has no more log to read: a rolling upgrade terminates the old
+            # ReplicaSet's pods while this scan runs (v0.1.2 was rolled back from production once for
+            # exactly that). The NotFound excuses the read that FAILED, not the findings above. Only that
+            # case is skipped.
+            if pod_is_gone(ns, name):
+                log(f"logscan: {name} no longer exists (replaced during the rollout); the part of its log that was returned has been scanned")
+                continue
+            # Fail closed: a log that could not be read (access denied, an unreachable kubelet) must not
+            # pass for a clean one, and neither must a pod whose existence cannot be read.
+            problems.append(f"{name}: its log could not be read (exit {proc.returncode}: {(proc.stderr or '').strip()[-120:]})")
     if error_groups:
         top = sorted(error_groups.items(), key=lambda kv: -kv[1])[:12]
         summary("#### ERROR lines by message (informational)\n\n| count | message |\n|---:|---|\n" + "\n".join(f"| {n} | `{m}` |" for m, n in top))

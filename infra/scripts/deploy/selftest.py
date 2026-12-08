@@ -379,6 +379,25 @@ def run(script: Path) -> int:
                                   {"match": ["get", "pod", "authenc-2"], "rc": 1, "err": nf}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", gone)
     check(p.returncode == 0 and "helm rollback" not in calls, "a pod that vanished during the rollout does not fail the log scan", p.stdout[-400:])
+    # ...but the lines kubectl ALREADY returned are a log like any other. `--all-containers` reads the containers
+    # one after another, so a pod with a sidecar can hand back the first container's lines and then fail on the
+    # next one: skipping the whole read throws those lines away, and a FATAL in them no longer stops the release
+    # (review of #1203). The NotFound excuses the read that failed, not the findings of the reads that worked.
+    partial = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "out": "FATAL: write failed\n", "err": nf},
+                                     {"match": ["get", "pod", "authenc-2"], "rc": 1, "err": nf}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", partial)
+    check(p.returncode == 1 and "helm rollback" in calls and "FATAL" in p.stdout,
+          "a FATAL already returned by a pod that then vanished still fails the deploy", p.stdout[-400:])
+    clean_partial = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "out": "INFO started\n", "err": nf},
+                                           {"match": ["get", "pod", "authenc-2"], "rc": 1, "err": nf}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", clean_partial)
+    check(p.returncode == 0 and "helm rollback" not in calls,
+          "a clean partial log from a pod that then vanished does not fail the deploy", p.stdout[-400:])
+    partial_exists = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "out": "FATAL: write failed\n", "err": "forbidden: cannot get pods/log"},
+                                            {"match": ["get", "pod", "authenc-2"], "rc": 0, "out": "pod/authenc-2\n"}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", partial_exists)
+    check(p.returncode == 1 and "FATAL" in p.stdout,
+          "a pod that still exists reports the FATAL it returned, not only that its log could not be read", p.stdout[-400:])
     exists = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "err": "forbidden: cannot get pods/log"},
                                     {"match": ["get", "pod", "authenc-2"], "rc": 0, "out": "pod/authenc-2\n"}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", exists)
