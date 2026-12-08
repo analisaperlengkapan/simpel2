@@ -27,44 +27,178 @@ Ini sudah terjadi dua kali, dan keduanya dengan penyebab yang sama:
 
 CAKUPAN DITURUNKAN, BUKAN DAFTAR TULIS TANGAN: guard ini memindai SEMUA berkas di bawah `templates/`
 (bukan lima nama berkas yang dihafal), jadi `pg_isready` baru di tempat baru ikut terjaga pada hari ia
-ditambahkan. Baris komentar tidak dihitung, supaya prosa penjelasan yang menyebut `pg_isready` tak
-menjadi temuan.
+ditambahkan. Yang diperiksa adalah PERINTAH shell yang sebenarnya, bukan baris teks: baris yang diakhiri
+backslash disambung (blok skalar YAML pada hook db-create melintasi beberapa baris), komentar shell
+dipotong dengan memperhatikan kutip, dan argumennya di-token per pemanggilan sampai pemisah perintah.
+`-d` harus datang BERSAMA nilainya dalam pemanggilan yang sama. (Review #1203: versi pertama memeriksa baris
+fisik, jadi `-d` di baris sambungan ditolak padahal shell meneruskannya, dan `# TODO: tambah -d` lolos.)
 
 Sengaja TIDAK memakai PyYAML: image runner ARC tak menyediakannya dan itu sudah menjatuhkan job lain.
 
-Pakai: python3 infra/scripts/check-pg-isready-database.py
+Pakai: python3 infra/scripts/check-pg-isready-database.py   (`--self-test` menjalankan kasus ujinya)
 """
 import pathlib
 import re
 import sys
 
 TEMPLATES = pathlib.Path("infra/helm/simpel/templates")
-SEBUT_DB = re.compile(r"(?<![\w-])-d(?:\s|=|\"|')|--dbname")
+KATA = re.compile(r"(?<![\w-])pg_isready(?![\w-])")
 
 
-def tanpa_komentar(teks: str) -> str:
-    """Buang komentar Go-template `{{/* ... */}}` dan baris komentar YAML."""
+def baris_logis(teks: str) -> list[tuple[int, str]]:
+    """(nomor baris fisik pertama, perintah) setelah menyiapkan teks template untuk dibaca sebagai shell.
+
+    Yang dilakukan: komentar Go-template dibuang; aksi `{{ ... }}` (yang boleh memuat `|`) diganti satu kata
+    `TPL`; baris komentar YAML dibuang; dan baris yang diakhiri `\\` DISAMBUNG dengan baris berikutnya,
+    karena itulah yang dilakukan shell. Satu perintah bisa melintasi beberapa baris fisik (blok skalar YAML
+    pada hook db-create); memeriksa baris fisik satu per satu menolak `-d` yang dipindah ke baris sambungan
+    (temuan review #1203).
+    """
     teks = re.sub(r"\{\{-?\s*/\*.*?\*/\s*-?\}\}", "", teks, flags=re.S)
-    return "\n".join("" if l.lstrip().startswith("#") else l for l in teks.split("\n"))
+    teks = re.sub(r"\{\{.*?\}\}", "TPL", teks, flags=re.S)
+    hasil, saat_ini, mulai = [], "", 0
+    for no, baris in enumerate(teks.split("\n"), 1):
+        if baris.lstrip().startswith("#") and not saat_ini:
+            continue
+        akhiran = len(baris) - len(baris.rstrip("\\"))
+        sambung = akhiran % 2 == 1
+        if not saat_ini:
+            mulai = no
+        saat_ini += (baris[:-1] if sambung else baris) + (" " if sambung else "")
+        if not sambung:
+            hasil.append((mulai, saat_ini))
+            saat_ini = ""
+    if saat_ini:
+        hasil.append((mulai, saat_ini))
+    return hasil
 
 
-def temuan(teks: str) -> list[tuple[int, str]]:
-    """(nomor baris, isi baris) tiap pemanggilan `pg_isready` yang tak menyebut database."""
+def tanpa_komentar_shell(perintah: str) -> str:
+    """Potong komentar shell: `#` di awal kata di luar kutip sampai akhir baris."""
+    kutip, awal_kata = None, True
+    for i, c in enumerate(perintah):
+        if kutip:
+            if c == kutip:
+                kutip = None
+            continue
+        if c in "'\"":
+            kutip, awal_kata = c, False
+        elif c == "#" and awal_kata:
+            return perintah[:i]
+        else:
+            awal_kata = c.isspace()
+    return perintah
+
+
+def argumen(sisa: str) -> list[str]:
+    """Argumen SATU pemanggilan: token yang sadar kutip, berhenti di pemisah perintah (`;`, `&&`, `||`, `|`,
+    `&`), di penutup daftar flow YAML (`]`), atau di komentar. Pengalihan (`>/dev/null`, `2>&1`) bukan argumen."""
+    token, kata, ada, kutip, i = [], [], False, None, 0
+    while i < len(sisa):
+        c = sisa[i]
+        if kutip:
+            if c == kutip:
+                kutip = None
+            else:
+                kata.append(c)
+            i += 1
+            continue
+        if c in "'\"":
+            kutip, ada = c, True
+        elif c == "\\" and i + 1 < len(sisa):
+            kata.append(sisa[i + 1])
+            ada = True
+            i += 1
+        elif c.isspace():
+            if ada:
+                token.append("".join(kata))
+            kata, ada = [], False
+        elif c in ";|&]":
+            break
+        elif c in "<>":
+            # Pengalihan: angka di depannya (`2>&1`) dan seluruh sasarannya bukan argumen.
+            if not ada or "".join(kata).isdigit():
+                kata, ada = [], False
+            elif ada:
+                token.append("".join(kata))
+                kata, ada = [], False
+            while i + 1 < len(sisa) and not sisa[i + 1].isspace():
+                i += 1
+        else:
+            kata.append(c)
+            ada = True
+        i += 1
+    if ada:
+        token.append("".join(kata))
+    return token
+
+
+def menyebut_database(token: list[str]) -> bool:
+    """Ada opsi database beserta nilainya: `-d nilai`, `-dnilai`, `--dbname nilai`, atau `--dbname=nilai`."""
+    for i, t in enumerate(token):
+        if t in ("-d", "--dbname"):
+            if i + 1 < len(token) and token[i + 1] and not token[i + 1].startswith("-"):
+                return True
+        elif t.startswith("--dbname="):
+            if len(t) > len("--dbname="):
+                return True
+        elif t.startswith("-d") and not t.startswith("--") and len(t) > 2:
+            return True
+    return False
+
+
+def panggilan(teks: str) -> list[tuple[int, str, list[str]]]:
+    """Tiap pemanggilan `pg_isready` yang BUKAN bagian komentar: (baris, isi perintah, argumennya)."""
     out = []
-    for no, baris in enumerate(tanpa_komentar(teks).split("\n"), 1):
-        # `{{ ... | quote }}` memuat `|` yang BUKAN pemisah perintah shell: ganti dulu seluruh aksi template.
-        baris = re.sub(r"\{\{.*?\}\}", "TPL", baris)
-        # Hanya PEMANGGILAN: kata itu sebagai perintah, bukan bagian dari nama lain.
-        for m in re.finditer(r"(?<![\w-])pg_isready(?![\w-])", baris):
-            sisa = baris[m.end():]
-            # Argumen berhenti di pemisah perintah berikutnya.
-            sisa = re.split(r"\s*(?:;|&&|\|\||\|)\s*|>\s*/dev/null|\n", sisa, maxsplit=1)[0]
-            if not SEBUT_DB.search(" " + sisa):
-                out.append((no, baris.strip()))
+    for no, perintah in baris_logis(teks):
+        perintah = tanpa_komentar_shell(perintah)
+        for m in KATA.finditer(perintah):
+            out.append((no, perintah.strip(), argumen(perintah[m.end():])))
     return out
 
 
+def temuan(teks: str) -> list[tuple[int, str]]:
+    """(nomor baris, perintah) tiap pemanggilan `pg_isready` yang tak menyebut database lewat opsi `-d`."""
+    return [(no, perintah) for no, perintah, token in panggilan(teks) if not menyebut_database(token)]
+
+
+# Kasus uji: (teks template, jumlah temuan yang diharapkan). Dua bentuk yang dikeluhkan review #1203 ada di sini.
+KASUS = [
+    ("until pg_isready -h postgres -U u -d postgres >/dev/null 2>&1; do sleep 2; done", 0, "bentuk biasa"),
+    ("pg_isready -h postgres -U u >/dev/null 2>&1", 1, "tanpa -d"),
+    ("pg_isready -h postgres \\\n    -d postgres", 0, "-d pada baris sambungan (shell tetap meneruskannya)"),
+    ("pg_isready -h postgres -U u \\\n    >/dev/null", 1, "baris sambungan tanpa -d"),
+    ('pg_isready -h postgres -U "$PGUSER" # TODO: tambah -d postgres', 1, "-d hanya di komentar shell"),
+    ('pg_isready -U "x -d y"', 1, "-d di dalam string berkutip bukan opsi"),
+    ("pg_isready -U u -d", 1, "-d tanpa nilai"),
+    ("pg_isready -U u -d >/dev/null", 1, "-d diikuti pengalihan, bukan nilai"),
+    ("pg_isready --dbname=postgres -U u", 0, "--dbname=nilai"),
+    ("pg_isready -dpostgres -U u", 0, "-dnilai menempel"),
+    ("pg_isready -U u | grep -d x", 1, "-d milik perintah lain sesudah pipa"),
+    ("pg_isready -U u; psql -d postgres", 1, "-d milik perintah lain sesudah titik koma"),
+    ("pg_isready -U {{ .Values.a | quote }} -d postgres", 0, "aksi template berpipa"),
+    ("command: [/bin/sh, -c, pg_isready -U \"$U\" -d \"$DB\"]", 0, "daftar flow YAML"),
+    ("command: [/bin/sh, -c, pg_isready -U \"$U\"]", 1, "daftar flow YAML tanpa -d"),
+    ("# pg_isready tanpa argumen itu salah", 0, "hanya disebut di komentar"),
+    ("echo pg_isready-x -U u", 0, "bagian dari kata lain"),
+    ("pg_isready -U u && echo \"-d\"", 1, "-d sesudah && bukan opsi pg_isready"),
+]
+
+
+def uji_mandiri() -> int:
+    gagal = 0
+    for teks, harap, nama in KASUS:
+        dapat = len(temuan(teks))
+        ok = dapat == harap
+        gagal += not ok
+        print(f"  {'ok  ' if ok else 'FAIL'} {nama}" + ("" if ok else f" (harap {harap}, dapat {dapat})"))
+    print("SELF-TEST " + ("OK" if not gagal else f"GAGAL: {gagal} kasus"))
+    return 1 if gagal else 0
+
+
 def main() -> int:
+    if "--self-test" in sys.argv:
+        return uji_mandiri()
     if not TEMPLATES.is_dir():
         sys.stderr.write(f"tidak menemukan {TEMPLATES} — jalankan dari root repo\n")
         return 1
@@ -74,7 +208,7 @@ def main() -> int:
         if not path.is_file() or path.suffix not in {".yaml", ".yml", ".tpl"}:
             continue
         teks = path.read_text()
-        jumlah += len(re.findall(r"(?<![\w-])pg_isready(?![\w-])", tanpa_komentar(teks)))
+        jumlah += len(panggilan(teks))
         for no, baris in temuan(teks):
             buruk.append((path, no, baris))
 
