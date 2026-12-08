@@ -183,9 +183,9 @@ module.exports = {
         '2xs': ['0.68rem', { lineHeight: '1rem' }],
       },
       boxShadow: {
-        'card':    'var(--sombra-card)',
-        'panel':   'var(--sombra-panel)',
-        'overlay': 'var(--sombra-overlay)',
+        'card':    'var(--bayangan-card)',
+        'panel':   'var(--bayangan-panel)',
+        'overlay': 'var(--bayangan-overlay)',
       },
       borderRadius: {
         'xl2': '1.125rem',

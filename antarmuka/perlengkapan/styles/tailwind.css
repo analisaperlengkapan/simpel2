@@ -92,9 +92,9 @@
     --hero-chip: 6 21 35; /* navy-950 */
     --hero-gradien: linear-gradient(to bottom right, #102a43, #1e3a5f, #020617);
 
-    --sombra-card:    0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 12px rgba(0, 0, 0, 0.35);
-    --sombra-panel:   0 24px 64px rgba(0, 0, 0, 0.55);
-    --sombra-overlay: 0 32px 96px rgba(0, 0, 0, 0.70);
+    --bayangan-card:    0 1px 2px rgba(0, 0, 0, 0.25), 0 4px 12px rgba(0, 0, 0, 0.35);
+    --bayangan-panel:   0 24px 64px rgba(0, 0, 0, 0.55);
+    --bayangan-overlay: 0 32px 96px rgba(0, 0, 0, 0.70);
 
     --surface-base:   #0f172a;
     --surface-raised: #111c36;
@@ -195,9 +195,9 @@
     --hero-chip: 255 255 255;
     --hero-gradien: linear-gradient(to bottom right, #ffffff, #e9eff7, #d7e3f1);
 
-    --sombra-card:    0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(15, 23, 42, 0.08);
-    --sombra-panel:   0 24px 64px rgba(15, 23, 42, 0.18);
-    --sombra-overlay: 0 32px 96px rgba(15, 23, 42, 0.28);
+    --bayangan-card:    0 1px 2px rgba(15, 23, 42, 0.08), 0 4px 12px rgba(15, 23, 42, 0.08);
+    --bayangan-panel:   0 24px 64px rgba(15, 23, 42, 0.18);
+    --bayangan-overlay: 0 32px 96px rgba(15, 23, 42, 0.28);
 
     --surface-base:   #f1f5f9;
     --surface-raised: #ffffff;
