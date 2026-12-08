@@ -3,6 +3,13 @@
 # Scope the scan to OUR source so HIGH/CRITICAL findings are signal, not noise.
 # The job is advisory (non-blocking) but fails red on findings to stay visible —
 # so the findings it does surface must be ours and actionable.
+# Batas waktu SELURUH pemindaian, termasuk unduh basis data kerentanan dan bundel pemeriksaan misconfig.
+# Bawaan Trivy 5 menit. Pada 2026-12-08 unduh bundel itu menggantung sekitar 4,5 menit (lalu jatuh ke pemeriksaan
+# bawaan) dan seluruh job mati dengan "context deadline exceeded", tanpa satu temuan pun: merah karena jaringan,
+# bukan karena kode. Job ini terlihat merah di PR dan di main walau tak memblokir merge, jadi merah palsu membuat
+# merah sungguhan tak dipercaya. Batas job-nya 30 menit (security.yml); 20 menit memberi ruang dan tetap berujung.
+timeout: 20m
+
 scan:
   # Build artifacts + third-party trees we neither author nor ship from source.
   # - target/**           : cargo build output (e.g. a vendored rdkafka Dockerfile)
@@ -12,7 +19,11 @@ scan:
   # - infra/helm/**       : Helm charts are gated by kube-linter (security.yml). Trivy's
   #                         misconfig scanner cannot even render them (charts require
   #                         kubeVersion >=1.27; trivy assumes an old API) → pure noise.
+  # - .cache              : cache Trivy sendiri (trivy-action menaruhnya di dalam ruang kerja: basis data
+  #                         kerentanan 144 MB dan bundel pemeriksaan). Bukan kode kita; menelusurinya
+  #                         membuang waktu dan bisa melaporkan isi basis data sebagai temuan.
   skip-dirs:
+    - ".cache"
     - "**/node_modules"
     - "**/vendor"
     - "target"
