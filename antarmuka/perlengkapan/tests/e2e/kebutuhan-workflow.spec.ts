@@ -622,4 +622,104 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     ).toEqual(['Nama Barang', 'Laptop']);
     expect(galat, 'no error thrown inside the page').toEqual([]);
   });
+  // Meninggalkan halaman satker membuang sinyal-sinyal komponennya, tetapi tidak membatalkan pekerjaan `spawn_local`
+  // yang sudah berjalan. Membaca sinyal yang sudah dibuang MENGHENTIKAN program (panik) di dalam callback peramban;
+  // yang benar adalah membuang jawaban yang terlambat diam-diam. Halaman dimasuki dari halaman detail (navigasi
+  // dalam aplikasi) lalu ditinggalkan dengan "Kembali": dengan `goto` langsung tak ada komponen yang dibuang.
+  const masukSatkerDariDetail = async (page: import('@playwright/test').Page, sid: string, daftarAwal: ReturnType<typeof barangJson>[]) => {
+    const dasar = '/api/v1/perlengkapan/kebutuhan-bmn';
+    const satker = satkerJson(sid, '0200010', 'Kejaksaan Negeri Bandung', 2001, 1);
+    let daftar = [...daftarAwal];
+    const tahan = { satker: null as Promise<void> | null, analisis: null as Promise<void> | null, hapus: null as Promise<void> | null };
+    let muatSatker = 0;
+    let muatAnalisis = 0;
+    await page.route(new RegExp(`${dasar}/pengajuan/p-uji$`), (route) =>
+      route.fulfill({
+        json: {
+          success: true, message: '',
+          data: {
+            id: 'p-uji', nama: 'Kebutuhan BMN 2027', deskripsi: null, tahun: 2027, tgl_mulai: '2026-01-01', tgl_selesai: '2026-12-31',
+            pilihan_satker: 'semua', id_jenis_asset: [], is_appv_daskrimti: false, status_kode: 2001, created_by: null, updated_by: null,
+            created_at: waktu, updated_at: waktu, version: 1, assets: [], satkers: [satker], allowed_transitions: [],
+          },
+        },
+      }),
+    );
+    await page.route(new RegExp(`${dasar}/satker/${sid}(\\?.*)?$`), async (route) => {
+      muatSatker += 1;
+      const potret = [...daftar];
+      if (muatSatker >= 2 && tahan.satker) await tahan.satker;
+      await route.fulfill({
+        json: { success: true, message: '', data: { ...satker, barang_list: potret, total_barang: potret.length, total_jumlah: 0 } },
+      });
+    });
+    await page.route(new RegExp(`${dasar}/satker/${sid}/aktivitas`), (route) => route.fulfill({ json: { success: true, message: '', data: [] } }));
+    await page.route(new RegExp(`${dasar}/satker/${sid}/analisis`), async (route) => {
+      muatAnalisis += 1;
+      const potret = [...daftar];
+      if (muatAnalisis >= 2 && tahan.analisis) await tahan.analisis;
+      await route.fulfill({ json: { success: true, message: '', data: analisisJson(satker, potret) } });
+    });
+    await page.route(new RegExp(`${dasar}/barang/[a-z0-9]+$`), async (route) => {
+      const id = route.request().url().split('/').pop();
+      if (tahan.hapus) await tahan.hapus;
+      daftar = daftar.filter((b) => b.id !== id);
+      await route.fulfill({ json: { success: true, message: '', data: null } });
+    });
+    const rusak: string[] = [];
+    page.on('pageerror', (e) => rusak.push(`pageerror: ${e}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error' && /panicked|unreachable|already been disposed/i.test(m.text())) rusak.push(`console: ${m.text().slice(0, 160)}`);
+    });
+    await page.goto(`${BASE}/kebutuhan-bmn/detail/p-uji`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: 'Detail' }).click(); // in-app navigation: the satker page mounts
+    await expect(page.locator('table tbody tr:visible')).toHaveCount(daftarAwal.length, { timeout: 20000 });
+    return { tahan, rusak, diminta: () => ({ satker: muatSatker, analisis: muatAnalisis }) };
+  };
+  const tigaBarang = () => [barangJson('b1', 's-nav', 'Laptop', 5), barangJson('b2', 's-nav', 'Printer', 2), barangJson('b3', 's-nav', 'Meja Kerja', 10)];
+  const lepasLagi = () => {
+    let lepas!: () => void;
+    const janji = new Promise<void>((r) => (lepas = r));
+    return { janji, lepas };
+  };
+
+  test('an analysis answer that arrives after the user left the satker page is dropped quietly', async ({ page }) => {
+    const { tahan, rusak } = await masukSatkerDariDetail(page, 's-nav', tigaBarang());
+    const analisis = lepasLagi();
+    tahan.analisis = analisis.janji; // the refresh after the delete will not answer until released
+    await page.locator('table tbody tr:visible').filter({ hasText: 'Printer' }).locator('button').click();
+    await expect(page.locator('table tbody tr:visible'), 'the goods table is back while the analysis is still pending').toHaveCount(2, { timeout: 20000 });
+    await page.getByRole('button', { name: 'Kembali' }).click();
+    await expect(page.getByTestId('kebutuhan-satker-cari'), 'back on the detail page').toBeVisible({ timeout: 20000 });
+    analisis.lepas();
+    await page.waitForTimeout(1000);
+    expect(rusak, 'the late answer was dropped, not read from a disposed signal').toEqual([]);
+  });
+
+  test('a delete that finishes after the user left the satker page does not start a reload', async ({ page }) => {
+    const { tahan, rusak, diminta } = await masukSatkerDariDetail(page, 's-nav', tigaBarang());
+    const hapus = lepasLagi();
+    tahan.hapus = hapus.janji; // the server answers the delete only when released
+    await page.locator('table tbody tr:visible').filter({ hasText: 'Printer' }).locator('button').click();
+    await page.getByRole('button', { name: 'Kembali' }).click();
+    await expect(page.getByTestId('kebutuhan-satker-cari'), 'back on the detail page').toBeVisible({ timeout: 20000 });
+    const sebelum = diminta();
+    hapus.lepas();
+    await page.waitForTimeout(1000);
+    expect(rusak, 'the finished delete did not reload into a disposed page').toEqual([]);
+    expect(diminta(), 'and it asked the server for nothing: no goods, no analysis').toEqual(sebelum);
+  });
+
+  test('a goods answer that arrives after the user left the satker page is dropped quietly', async ({ page }) => {
+    const { tahan, rusak } = await masukSatkerDariDetail(page, 's-nav', tigaBarang());
+    const satker = lepasLagi();
+    tahan.satker = satker.janji;
+    await page.locator('table tbody tr:visible').filter({ hasText: 'Printer' }).locator('button').click();
+    await page.waitForTimeout(500); // the delete has answered; the reload of the goods is now held
+    await page.goBack();
+    await expect(page.getByTestId('kebutuhan-satker-cari'), 'back on the detail page').toBeVisible({ timeout: 20000 });
+    satker.lepas();
+    await page.waitForTimeout(1000);
+    expect(rusak, 'the late goods answer was dropped, not read from a disposed signal').toEqual([]);
+  });
 });

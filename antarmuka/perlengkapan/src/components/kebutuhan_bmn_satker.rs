@@ -25,6 +25,7 @@ use leptos::task::spawn_local;
 use leptos_router::hooks::use_params_map;
 use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar};
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
+use lib_ui::hooks::LatestOnly;
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::{
     ARROW_COUNTER_CLOCKWISE, ARROW_LEFT, ARROW_RIGHT, CHECK, CHECK_CIRCLE, DATABASE, FAST_FORWARD,
@@ -157,9 +158,13 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
     // akan membuka penjaga itu. Tabnya menampilkan "memuat" atau galatnya, jadi tak ada ekspor yang basi.
     let analisis_basi = RwSignal::new(false);
     let analisis_galat = RwSignal::new(None::<String>);
-    // Jawaban yang datang terlambat tak boleh menimpa yang lebih baru (dua perubahan beruntun).
-    let versi_data = RwSignal::new(0u32);
-    let versi_analisis = RwSignal::new(0u32);
+    // Jawaban yang datang terlambat tak boleh menimpa yang lebih baru (dua perubahan beruntun), dan tak boleh
+    // menyentuh halaman yang sudah ditinggalkan. `LatestOnly` melakukan keduanya: pada penjaga yang sudah
+    // dibuang (halaman ditinggalkan) tiketnya tak pernah berlaku. Jangan membaca sinyal dengan `get` atau
+    // `get_untracked` sesudah `await`: sinyal komponen ini sudah dibuang bila halaman ditinggalkan, dan membacanya
+    // menghentikan program; `set` pada sinyal yang dibuang diam saja.
+    let terbaru_data = LatestOnly::new();
+    let terbaru_analisis = LatestOnly::new();
 
     // UI state
     let (active_tab, set_active_tab) = signal("barang");
@@ -201,14 +206,17 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
     // Load satker data
     let load_data = move |sid: String| {
+        let tiket = terbaru_data.ticket();
+        // Halaman sudah ditinggalkan (mis. simpan selesai sesudah pindah halaman): tak ada yang perlu dimuat.
+        if !terbaru_data.is_current(tiket) {
+            return;
+        }
         set_loading.set(true);
         set_error.set(None);
-        let saya = versi_data.get_untracked() + 1;
-        versi_data.set(saya);
 
         spawn_local(async move {
             let hasil = fetch_satker_with_barang(&sid).await;
-            if versi_data.get_untracked() != saya {
+            if !terbaru_data.is_current(tiket) {
                 return;
             }
             match hasil {
@@ -234,13 +242,15 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
     // Load analisis
     let load_analisis = move |sid: String| {
+        let tiket = terbaru_analisis.ticket();
+        if !terbaru_analisis.is_current(tiket) {
+            return;
+        }
         analisis_basi.set(true);
         analisis_galat.set(None);
-        let saya = versi_analisis.get_untracked() + 1;
-        versi_analisis.set(saya);
         spawn_local(async move {
             let hasil = fetch_satker_analisis(&sid).await;
-            if versi_analisis.get_untracked() != saya {
+            if !terbaru_analisis.is_current(tiket) {
                 return;
             }
             match hasil {
