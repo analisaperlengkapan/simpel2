@@ -119,6 +119,47 @@ test.describe('Portal — header', () => {
     expect(ukuran.meluap).toEqual([]);
   });
 
+  // The editor takes a separate address for each theme, and BOTH pictures are loaded (CSS only hides the
+  // unused one), so a broken dark address raises its error while the light theme is on screen. The first
+  // version recorded the failed PAIR and replaced both pictures, taking the working light logo with it
+  // (review of #1204). The light address here is a real file that is not the bundled light default, so
+  // the dark navbar surface honours it in the light theme.
+  test('a broken address for one theme leaves the working logo of the other theme alone', async ({ page }) => {
+    await page.evaluate(
+      ([kunci]) => {
+        localStorage.setItem(
+          kunci,
+          JSON.stringify({
+            unit_name: 'Kejaksaan Agung RI',
+            logo_url: '/portal/assets/simpel-logo-kecil.png',
+            logo_dark_url: '/portal/assets/tidak-ada.png',
+            primary_color: '#DC2626',
+            secondary_color: '#1E40AF',
+            accent_color: '#F59E0B',
+            tagline: null,
+          }),
+        );
+      },
+      [KUNCI_BRANDING],
+    );
+    await page.goto(`${PORTAL_URL}/portal/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('nav h1')).toBeVisible({ timeout: 30000 });
+    const gambar = page.locator('nav a[href="/portal"] [data-testid="logo-gambar"]');
+    const huruf = page.locator('nav a[href="/portal"] [data-testid="logo-huruf"]');
+    // The broken dark address has raised its error and been replaced by the badge of the dark side...
+    await expect(huruf).toHaveCount(1, { timeout: 15000 });
+    // ...in the light theme the working light logo is what is on screen, and the badge is not.
+    await page.evaluate(() => document.documentElement.classList.remove('dark'));
+    await expect(gambar).toHaveAttribute('src', /simpel-logo-kecil\.png$/);
+    await expect(gambar, 'the light logo survives its neighbour failing').toBeVisible();
+    await expect(huruf, 'the dark side badge stays hidden in the light theme').toBeHidden();
+    // In the dark theme it is the other way round.
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    await expect(huruf).toBeVisible();
+    await expect(huruf).toHaveText('K');
+    await expect(gambar).toBeHidden();
+  });
+
   test('the old bundled logo stored by an earlier version becomes the SIMPEL v2 logo', async ({ page }) => {
     await page.evaluate(
       ([kunci, lama]) => {
