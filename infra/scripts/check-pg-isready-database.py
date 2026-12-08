@@ -128,14 +128,15 @@ def argumen(sisa: str) -> list[str]:
             j = i + 1
             while j < len(sisa) and sisa[j] in "<>":
                 j += 1
-            if j < len(sisa) and sisa[j] == "&":  # penggandaan fd: `>&1`, `>&2`, `>&-`
+            if j < len(sisa) and sisa[j] == "&":  # penggandaan fd: `>&1`, `>&2`, `>&-` (tanpa sasaran berkas)
                 j += 1
                 while j < len(sisa) and (sisa[j].isdigit() or sisa[j] == "-"):
                     j += 1
-            while j < len(sisa) and sisa[j].isspace():
-                j += 1
-            while j < len(sisa) and not sisa[j].isspace() and sisa[j] not in ";|&]":
-                j += 1
+            else:
+                while j < len(sisa) and sisa[j].isspace():
+                    j += 1
+                while j < len(sisa) and not sisa[j].isspace() and sisa[j] not in ";|&]":
+                    j += 1
             i = j - 1
         else:
             kata.append(c)
