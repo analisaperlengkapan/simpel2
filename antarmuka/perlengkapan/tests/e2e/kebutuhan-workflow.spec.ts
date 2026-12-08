@@ -422,6 +422,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     await expect(tampak).toHaveCount(3, { timeout: 20000 });
     await page.getByTestId('kebutuhan-barang-cari').fill('laptop');
     await expect(page.getByTestId('kebutuhan-barang-cari-hasil')).toHaveText('1 cocok');
+    await expect(tampak, 'the two other goods leave the screen, not only the count').toHaveCount(1);
     const satu = lembar((await unduh('kebutuhan-barang-ekspor-csv')).isi);
     expect(satu[0]).toEqual(['Nama Barang', 'Kode', 'Jumlah', 'Satuan', 'Disetujui', 'Prioritas', 'Alasan']);
     expect(satu[1], 'quantity and unit come apart, so the quantity is a number').toEqual(['Laptop', '3.10.01.02.001', '5', 'unit', '3', '1', 'Peremajaan']);
@@ -429,6 +430,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     await page.getByTestId('kebutuhan-barang-cari').fill('77');
     await expect(page.getByTestId('kebutuhan-barang-cari-kosong'), 'a figure is not searched').toBeVisible();
     await page.getByTestId('kebutuhan-barang-cari').fill('');
+    await expect(tampak, 'clearing the search brings all three back').toHaveCount(3);
     const semua = lembar((await unduh('kebutuhan-barang-ekspor-csv')).isi);
     expect(semua.length, 'header + 3 goods').toBe(4);
     expect(semua[2].slice(0, 2), 'an empty code is an empty cell, not a dash').toEqual(['Printer', '']);
@@ -471,19 +473,24 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     barang_list: daftar.map((b) => ({ ...b, existing_assets: [], gap: b.jumlah, recommendation: 'Ajukan pengadaan' })),
   });
 
-  // Jawaban satker berhalaman (20 baris bila tak diminta lain), seperti servernya; total_jumlah hanya menjumlah
-  // halaman yang dikirim. Barang ke-21 ("Printer") ada di halaman dua.
-  test('a satker with more goods than one page is loaded whole, so search, export and the total reach the 21st', async ({ page }) => {
+  // Jawaban satker berhalaman, seperti servernya: `per_page` yang diminta dihormati (bawaan 20) dan total_jumlah
+  // hanya menjumlah halaman yang dikirim. Aplikasi meminta 200 per halaman (`BARANG_PER_HALAMAN` di
+  // `kebutuhan_bmn_api.rs`), jadi barang ke-201 ("Printer") baru ada di halaman dua. Dengan hanya 21 barang,
+  // seluruhnya sudah tiba di halaman pertama dan perulangan halaman tak pernah dijalankan di peramban
+  // (mutasi KC6 dan KC7 selamat).
+  test('a satker with more goods than one page is loaded whole, so search, export and the total reach the 201st', async ({ page }) => {
     const galat: string[] = [];
     page.on('pageerror', (e) => galat.push(String(e)));
     const sid = 'satker-banyak';
     const satker = satkerJson(sid, '0200010', 'Kejaksaan Negeri Bandung', 2001, 1);
-    const nama = [...Array.from({ length: 20 }, (_, i) => `Barang ${String(i + 1).padStart(2, '0')}`), 'Printer'];
+    const nama = [...Array.from({ length: 200 }, (_, i) => `Barang ${String(i + 1).padStart(3, '0')}`), 'Printer'];
     const daftar = nama.map((n, i) => barangJson(`b${i + 1}`, sid, n, i + 1));
+    const halamanDiminta: number[] = [];
     await page.route(new RegExp(`/api/v1/perlengkapan/kebutuhan-bmn/satker/${sid}(\\?.*)?$`), (route) => {
       const u = new URL(route.request().url());
       const per = Number(u.searchParams.get('per_page') ?? 20);
       const hal = Number(u.searchParams.get('page') ?? 1);
+      halamanDiminta.push(hal);
       const potong = daftar.slice((hal - 1) * per, hal * per);
       return route.fulfill({
         json: { success: true, message: '', data: { ...satker, barang_list: potong, total_barang: daftar.length, total_jumlah: potong.reduce((a, b) => a + b.jumlah, 0) } },
@@ -498,11 +505,12 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     await page.goto(`${BASE}/kebutuhan-bmn/satker/${sid}`, { waitUntil: 'domcontentloaded' });
 
     const tampak = page.locator('table tbody tr:visible');
-    await expect(tampak, 'all 21 goods, not the 20 of the first page').toHaveCount(21, { timeout: 20000 });
-    // 1 + 2 + ... + 21 = 231. The server summed only the page it sent (210); the card must say 231.
-    await expect(page.getByText('Total Jumlah Diminta', { exact: true }).locator('xpath=..')).toContainText('231');
+    await expect(tampak, 'all 201 goods, not the 200 of the first page').toHaveCount(201, { timeout: 20000 });
+    expect(halamanDiminta, 'the second page was asked for').toContain(2);
+    // 1 + 2 + ... + 201 = 20301. The server summed only the page it sent (20100); the card must say 20301.
+    await expect(page.getByText('Total Jumlah Diminta', { exact: true }).locator('xpath=..')).toContainText('20301');
     await page.getByTestId('kebutuhan-barang-cari').fill('printer');
-    await expect(page.getByTestId('kebutuhan-barang-cari-hasil'), 'the 21st is found').toHaveText('1 cocok');
+    await expect(page.getByTestId('kebutuhan-barang-cari-hasil'), 'the 201st is found').toHaveText('1 cocok');
     const unduh = async () => {
       const [berkas] = await Promise.all([page.waitForEvent('download'), page.getByTestId('kebutuhan-barang-ekspor-csv').click()]);
       return lembar(readFileSync((await berkas.path())!));
@@ -511,7 +519,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     expect(satu.length, 'header + the match that is on page two').toBe(2);
     expect(satu[1][0]).toBe('Printer');
     await page.getByTestId('kebutuhan-barang-cari').fill('');
-    expect((await unduh()).length - 1, 'the file holds all 21, not 20').toBe(21);
+    expect((await unduh()).length - 1, 'the file holds all 201, not 200').toBe(201);
     expect(galat, 'no error thrown inside the page').toEqual([]);
   });
 
