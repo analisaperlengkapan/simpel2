@@ -609,6 +609,15 @@ jobs:
       - name: Hook migrasi jalan sebelum rollout, bukan sesudah
         shell: bash
         run: python3 ./infra/scripts/check-migrate-hook-lifecycle.py
+      # Setiap `pg_isready` wajib menyebut database lewat `-d`. Tanpa itu server mencatat
+      # `FATAL: database "<user>" does not exist` tiap panggilan, dan pindai log deploy menolak setiap FATAL:
+      # v0.1.2 dibatalkan dari produksi lewat satu baris seperti itu dari Job hook. Probe postgres sudah
+      # benar sejak rc48; keempat hook tidak, dan tak ada yang menjaga tempat-tempat itu.
+      - name: pg_isready selalu menyebut database
+        shell: bash
+        run: |
+          python3 ./infra/scripts/check-pg-isready-database.py
+          python3 ./infra/scripts/check-pg-isready-database.py --self-test
 
       # Gerbang yang memblokir PR tak boleh me-lint lebih sedikit daripada
       # gerbang nightly yang tak memblokir apa pun. Lihat skripnya untuk
