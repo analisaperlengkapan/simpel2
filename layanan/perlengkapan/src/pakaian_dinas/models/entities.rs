@@ -437,6 +437,10 @@ pub struct PengajuanSatker {
     // Joined fields
     pub satker_nama: Option<String>,
     pub satker_kode: Option<String>,
+    /// Kejaksaan Tinggi penaung (`integrasi.v_satker_wilayah`); kosong untuk satker di luar semua Kejati
+    /// (Kejagung dan unit pusat). Dipakai filter berjenjang Wilayah, lalu Satker, di laporan.
+    pub wilayah_code: Option<String>,
+    pub wilayah_nama: Option<String>,
     pub aktivitas_label: Option<String>,
     pub total_pegawai: Option<i64>,
     /// Employees the roster expects a size from (excluded people not counted).
@@ -459,6 +463,8 @@ impl PengajuanSatker {
             updated_at: row.get("updated_at"),
             satker_nama: row.try_get("satker_nama").ok(),
             satker_kode: row.try_get("satker_kode").ok(),
+            wilayah_code: row.try_get("wilayah_code").ok(),
+            wilayah_nama: row.try_get("wilayah_nama").ok(),
             aktivitas_label: row.try_get("aktivitas_label").ok(),
             total_pegawai: row.try_get("total_pegawai").ok(),
             pegawai_roster: None,

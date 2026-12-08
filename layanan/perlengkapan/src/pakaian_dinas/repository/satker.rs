@@ -111,9 +111,11 @@ impl PakaianDinasRepository {
                 &format!(
                     r#"
                 SELECT ps.*, s.nama_satker as satker_nama, s.kode_satker as satker_kode,
+                       w.wilayah_code, w.wilayah_nama,
                        (SELECT COUNT(*) FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai WHERE pengajuan_satker_id = ps.id) as total_pegawai
                 FROM perlengkapan.pengajuan_pakaian_dinas_satker ps
                 LEFT JOIN integrasi.mysimkari_satker s ON ps.satker_id = s.kode_satker
+                LEFT JOIN integrasi.v_satker_wilayah w ON w.kode_satker = ps.satker_id
                 WHERE ps.pengajuan_id = $1{filter_sql}{scope_sql}
                 ORDER BY s.nama_satker ASC NULLS LAST, ps.satker_id ASC
                 LIMIT $2 OFFSET $3

@@ -138,6 +138,8 @@ pub(crate) enum JenisPakaianPredicate {
 pub struct LaporanFilterLabels {
     pub satker: Option<String>,
     pub jenis_pakaian: Option<String>,
+    /// Nama Kejaksaan Tinggi penaung (atau "Di luar Kejati (pusat)").
+    pub wilayah: Option<String>,
 }
 
 /// What [`push_laporan_filters`] bound, for callers that need to reference a
@@ -189,10 +191,37 @@ pub(crate) fn push_laporan_filters(
         params.push(Box::new(satker_id.clone()));
         idx += 1;
     }
+    // Wilayah (Kejati penaung) memakai definisi lingkup yang sama dengan `scope` di atas, jadi satu
+    // sumber kebenaran untuk "satker ini di bawah Kejati mana". Ia MEMPERSEMPIT bersama `satker_id`;
+    // lingkup pemanggil sudah dipasang lebih dulu dan tak bisa diperluas dari sini.
+    if let Some(ref wilayah) = filter.wilayah {
+        let wilayah = wilayah.trim();
+        if wilayah.eq_ignore_ascii_case(WILAYAH_PUSAT) {
+            sql.push_str(
+                " AND NOT EXISTS (SELECT 1 FROM integrasi.v_satker_wilayah vw \
+                 WHERE vw.kode_satker = ps.satker_id)",
+            );
+        } else if let Some(cond) =
+            SatkerScope::WilayahKode(wilayah.to_string()).push_condition("ps.satker_id", params)
+        {
+            sql.push_str(&format!(" AND {cond}"));
+            idx = params.len() + 1;
+        }
+    }
+    // Eselon dibandingkan menurut TINGKAT. MySIMKARI menyimpan "IV/a", "III/b", dan seterusnya, serta
+    // kosong atau NULL untuk yang bukan pejabat struktural; kesamaan teks `= 'IV'` tak pernah cocok dengan
+    // "IV/a". "Non Eselon" tak mengikat nilai: ia syarat, bukan isian.
     if let Some(ref eselon) = filter.eselon {
-        sql.push_str(&format!(" AND psp.eselon = ${idx}"));
-        params.push(Box::new(eselon.clone()));
-        idx += 1;
+        let eselon = eselon.trim();
+        if eselon.eq_ignore_ascii_case(ESELON_NON) {
+            sql.push_str(" AND COALESCE(btrim(psp.eselon), '') = ''");
+        } else {
+            sql.push_str(&format!(
+                " AND upper(split_part(btrim(psp.eselon), '/', 1)) = upper(${idx})"
+            ));
+            params.push(Box::new(eselon.to_string()));
+            idx += 1;
+        }
     }
     if let Some(ref jenis) = filter.jenis {
         sql.push_str(&format!(" AND psp.jenis = ${idx}"));
@@ -427,7 +456,10 @@ impl PakaianDinasRepository {
         filter: &LaporanFilter,
     ) -> AppResult<LaporanFilterLabels> {
         let mut labels = LaporanFilterLabels::default();
-        if filter.satker_id.is_none() && filter.jenis_pakaian_id.is_none() {
+        if filter.satker_id.is_none()
+            && filter.jenis_pakaian_id.is_none()
+            && filter.wilayah.is_none()
+        {
             return Ok(labels);
         }
 
@@ -449,6 +481,24 @@ impl PakaianDinasRepository {
                 row.map(|r| r.get::<_, String>("nama_satker"))
                     .unwrap_or_else(|| satker_id.clone()),
             );
+        }
+
+        if let Some(ref wilayah) = filter.wilayah {
+            let kode = wilayah.trim();
+            labels.wilayah = Some(if kode.eq_ignore_ascii_case(WILAYAH_PUSAT) {
+                "Di luar Kejati (pusat)".to_string()
+            } else {
+                let row = client
+                    .query_opt(
+                        "SELECT wilayah_nama FROM integrasi.v_satker_wilayah \
+                         WHERE wilayah_code = $1 LIMIT 1",
+                        &[&kode],
+                    )
+                    .await
+                    .map_err(|e| bad_request(&e.to_string()))?;
+                row.map(|r| r.get::<_, String>("wilayah_nama"))
+                    .unwrap_or_else(|| kode.to_string())
+            });
         }
 
         if let Some(jenis_pakaian_id) = filter.jenis_pakaian_id {
@@ -811,6 +861,23 @@ impl PakaianDinasRepository {
             return satker_name(code).await;
         }
         let wilayah = match scope {
+            // Wilayah yang dipilih di filter menamai kepala laporan; lingkup pemanggil tetap sudah
+            // membatasi barisnya, jadi pilihan di luar lingkupnya hanya menghasilkan laporan kosong.
+            _ if filter
+                .wilayah
+                .as_deref()
+                .is_some_and(|w| !w.trim().eq_ignore_ascii_case(WILAYAH_PUSAT)) =>
+            {
+                let kode = filter.wilayah.as_deref().unwrap_or_default().trim();
+                client
+                    .query_opt(
+                        "SELECT wilayah_nama FROM integrasi.v_satker_wilayah \
+                         WHERE wilayah_code = $1 LIMIT 1",
+                        &[&kode],
+                    )
+                    .await
+                    .map_err(|e| bad_request(&e.to_string()))?
+            }
             SatkerScope::Wilayah(code) => client
                 .query_opt(
                     "SELECT wilayah_nama FROM integrasi.v_satker_wilayah WHERE kode_satker = $1",

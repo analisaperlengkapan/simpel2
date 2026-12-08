@@ -328,6 +328,28 @@ seluruh-catatan tak berubah kontraknya, dan `is_active` yang tak disebut di sana
 
 **Response:** Binary file download (PDF or Excel)
 
+### Filter laporan Pakaian Dinas
+
+`GET /pakaian-dinas/laporan/rekap-ukuran`, `GET /pakaian-dinas/laporan/daftar-pegawai`, dan
+`GET /pakaian-dinas/laporan/cetak` memakai SATU rangkaian filter (satu fungsi di server, jadi layar dan
+berkas ekspor tak bisa menjawab pertanyaan yang berbeda). Semuanya mempersempit; tak satu pun memperluas
+lingkup peran pemanggil.
+
+- `pengajuan_id` (uuid, wajib)
+- `satker_id` (string): `kode_satker` MySIMKARI
+- `wilayah` (string): Kejaksaan Tinggi penaung (`wilayah_code`), atau `pusat` untuk satker yang tak berada di
+  bawah Kejati mana pun. Bersama `satker_id` keduanya berlaku (AND).
+- `jenis_pakaian_id` (uuid): jenis pakaian pada pengajuan
+- `jenis_kelamin` (string): `L` atau `P`
+- `eselon` (string): TINGKAT `I`, `II`, `III`, `IV`, `V` (tak membedakan huruf; cocok dengan "IV/a", "III/b",
+  dan seterusnya karena yang dibandingkan bagian sebelum `/`), atau `non_eselon` untuk pegawai tanpa eselon
+  (kosong atau NULL di MySIMKARI)
+- `jenis` (string): `0` Jaksa, `1` Tata Usaha
+
+`GET /pakaian-dinas/pengajuan/{id}/satker` menyertakan `wilayah_code` dan `wilayah_nama` tiap satker (kosong
+untuk satker di luar semua Kejati), sehingga pilihan Wilayah dan Satker di layar dapat diturunkan dari satu
+daftar yang sudah dibatasi lingkup pemanggil.
+
 ---
 
 ## Pemakaian BMN API

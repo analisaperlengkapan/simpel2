@@ -233,3 +233,122 @@ fn a_wilayah_scope_resolves_through_the_shared_view() {
     assert!(sql.contains("integrasi.v_satker_wilayah"), "sql: {sql}");
     assert!(!sql.contains("mysimkari_satker"), "sql: {sql}");
 }
+
+// ── Eselon: tingkat, bukan kesamaan teks; dan "Non Eselon" ────────────────
+
+/// MySIMKARI menyimpan eselon sebagai tingkat DAN sub-tingkat ("IV/a", "III/b"), dan menyimpan NULL atau
+/// kosong untuk yang bukan pejabat struktural. Filter lama membandingkan `psp.eselon = 'IV'`, jadi
+/// "Eselon IV" tak pernah cocok dengan "IV/a" (data contoh: 1.740 pegawai "IV/a", 2 "IV"). Yang dibandingkan
+/// kini tingkatnya: bagian sebelum "/", tanpa spasi dan tanpa membedakan huruf besar.
+#[test]
+fn eselon_compares_the_level_before_the_slash_not_the_whole_text() {
+    let filter = LaporanFilter {
+        eselon: Some("IV".to_string()),
+        ..Default::default()
+    };
+    let (sql, next, _) = build(&filter, JenisPakaianPredicate::Column);
+    assert!(
+        sql.contains("upper(split_part(btrim(psp.eselon), '/', 1)) = upper($2)"),
+        "sql: {sql}"
+    );
+    assert!(
+        !sql.contains("psp.eselon = $"),
+        "the whole-text equality is what made IV miss IV/a: {sql}"
+    );
+    assert_eq!(next, 3, "the level is one bound value");
+}
+
+#[test]
+fn non_eselon_means_an_empty_or_missing_eselon_and_binds_nothing() {
+    let filter = LaporanFilter {
+        eselon: Some("non_eselon".to_string()),
+        ..Default::default()
+    };
+    let (sql, next, _) = build(&filter, JenisPakaianPredicate::Column);
+    assert!(
+        sql.contains("COALESCE(btrim(psp.eselon), '') = ''"),
+        "sql: {sql}"
+    );
+    assert!(
+        !sql.contains("non_eselon"),
+        "the keyword must not reach the SQL text: {sql}"
+    );
+    assert_eq!(next, 2, "the keyword is a condition, not a value");
+}
+
+#[test]
+fn non_eselon_is_recognised_whatever_its_case() {
+    let filter = LaporanFilter {
+        eselon: Some("NON_ESELON".to_string()),
+        ..Default::default()
+    };
+    let (sql, _, _) = build(&filter, JenisPakaianPredicate::Column);
+    assert!(
+        sql.contains("COALESCE(btrim(psp.eselon), '') = ''"),
+        "sql: {sql}"
+    );
+}
+
+// ── Wilayah: Kejaksaan Tinggi penaung, lewat view bersama ─────────────────
+
+#[test]
+fn a_wilayah_filter_narrows_through_the_shared_view_with_a_bound_code() {
+    let filter = LaporanFilter {
+        wilayah: Some("0100000".to_string()),
+        ..Default::default()
+    };
+    let (sql, next, _) = build(&filter, JenisPakaianPredicate::Column);
+    assert!(sql.contains("integrasi.v_satker_wilayah"), "sql: {sql}");
+    assert!(sql.contains("wilayah_code = $2"), "sql: {sql}");
+    assert!(!sql.contains("0100000"), "the code must be bound: {sql}");
+    assert_eq!(next, 3);
+}
+
+/// Placeholder tak bisa diperiksa tipe: wilayah, eselon, dan jenis yang berurutan harus mengikat `$2`, `$3`,
+/// `$4`, bukan dua nilai pada indeks yang sama. Bila blok wilayah lupa memajukan indeks, filter sesudahnya
+/// mengikat nilainya ke tempat yang salah, dan laporan menjawab pertanyaan lain tanpa galat apa pun.
+#[test]
+fn the_filters_after_the_wilayah_keep_their_own_placeholders() {
+    let filter = LaporanFilter {
+        wilayah: Some("10".to_string()),
+        eselon: Some("IV".to_string()),
+        jenis: Some("0".to_string()),
+        ..Default::default()
+    };
+    let (sql, next, _) = build(&filter, JenisPakaianPredicate::Column);
+    assert!(sql.contains("wilayah_code = $2"), "sql: {sql}");
+    assert!(sql.contains("= upper($3)"), "sql: {sql}");
+    assert!(sql.contains("psp.jenis = $4"), "sql: {sql}");
+    assert_eq!(next, 5);
+}
+
+#[test]
+fn the_pusat_wilayah_is_the_satker_the_view_does_not_place_under_any_kejati() {
+    let filter = LaporanFilter {
+        wilayah: Some("pusat".to_string()),
+        ..Default::default()
+    };
+    let (sql, next, _) = build(&filter, JenisPakaianPredicate::Column);
+    assert!(sql.contains("NOT EXISTS"), "sql: {sql}");
+    assert!(sql.contains("integrasi.v_satker_wilayah"), "sql: {sql}");
+    assert_eq!(next, 2, "the keyword is a condition, not a value");
+}
+
+/// Wilayah dan satker saling mempersempit (AND), dan keduanya mempersempit lingkup pemanggil; tak ada yang
+/// bisa memperluas. Memilih satker dari wilayah lain daripada wilayah terpilih menghasilkan nol baris.
+#[test]
+fn wilayah_and_satker_both_narrow_and_neither_widens_the_scope() {
+    let filter = LaporanFilter {
+        wilayah: Some("0100000".to_string()),
+        satker_id: Some("0200010".to_string()),
+        ..Default::default()
+    };
+    let (sql, next, _) = build_scoped(
+        &filter,
+        JenisPakaianPredicate::Column,
+        &SatkerScope::Satker("02.28".to_string()),
+    );
+    assert_eq!(sql.matches("ps.satker_id = $").count(), 2, "sql: {sql}");
+    assert!(sql.contains("wilayah_code = $4"), "sql: {sql}");
+    assert_eq!(next, 5);
+}
