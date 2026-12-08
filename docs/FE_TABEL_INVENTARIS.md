@@ -21,13 +21,13 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 | `perlengkapan: components/pakaian_dinas_pengisian.rs` (pengisian ukuran) | data | klien | **ya** (PR #1180) | **ya**: Excel, CSV, PDF (cetak) lewat `ExportBar` (PR-1); templat Excel unduh/unggah terpisah (#1179) |
 | `perlengkapan: components/analisis_list.rs:66` | ? | ? | belum | belum |
 | `perlengkapan: components/helpdesk.rs:318` | ? | ? | belum | belum |
-| `perlengkapan: components/kebutuhan_bmn_detail.rs:356` | ? | ? | belum | belum |
-| `perlengkapan: components/kebutuhan_bmn_list.rs:243` | ? | ? | belum | belum |
-| `perlengkapan: components/kebutuhan_bmn_satker.rs:1086` | ? | ? | belum | belum |
-| `perlengkapan: components/kebutuhan_bmn_satker.rs:1250` | ? | ? | belum | belum |
-| `perlengkapan: components/kebutuhan_bmn_satker.rs:1291` | ? | ? | belum | belum |
-| `perlengkapan: components/kebutuhan_bmn_satker.rs:842` | ? | ? | belum | belum |
-| `perlengkapan: components/laporan_kebutuhan_bmn.rs:262` | ? | ? | belum | belum |
+| `perlengkapan: components/kebutuhan_bmn_detail.rs:356` (satker pada pengajuan) | data | klien (satker ikut jawaban detail) | **ya**: nama satker, kata status (PR-3) | **ya**: Excel, CSV, PDF lewat `TableToolbar`; Prioritas ditulis sebagai angka |
+| `perlengkapan: components/kebutuhan_bmn_list.rs:243` (daftar pengajuan) | data | **server** (20 per halaman) | **ya**, di server (`search`, ditunda 300 ms) | belum. Menunggu PR mode server: berkas dari server dengan filter tahun, status, dan `search` yang sama |
+| `perlengkapan: components/kebutuhan_bmn_satker.rs:1086` (analisis per barang) | data | klien | **ya**: nama barang, teks rekomendasi (PR-3) | **ya**: Excel, CSV, PDF lewat `TableToolbar`; Diminta, Existing, Gap angka (Gap tanpa "+"). Daftar aset di laci tiap baris tak ikut dicari maupun diekspor |
+| `perlengkapan: components/kebutuhan_bmn_satker.rs:1250` (rekap per eselon) | panel | — | dikecualikan | dikecualikan. Rekap MySIMKARI beberapa baris (satu per eselon), bukan daftar rekaman; angkanya sudah ada di kartu ringkasan |
+| `perlengkapan: components/kebutuhan_bmn_satker.rs:1291` (rekap per golongan) | panel | — | dikecualikan | dikecualikan, alasan sama dengan rekap per eselon di atasnya |
+| `perlengkapan: components/kebutuhan_bmn_satker.rs:842` (daftar barang) | data | klien (semua halaman barang dimuat dulu; server hanya memberi 20 per halaman) | **ya**: nama, kode, satuan, alasan (PR-3) | **ya**: Excel, CSV, PDF lewat `TableToolbar`; "5 unit" dipecah menjadi Jumlah dan Satuan, Jumlah, Disetujui, Prioritas ditulis sebagai angka |
+| `perlengkapan: components/laporan_kebutuhan_bmn.rs:262` | data | klien (rekap termuat penuh menurut filter) | belum | Excel dan PDF dari server sudah ada (tombol di halaman, dengan filter tahun dan status); belum ada CSV dan pencarian. Dilengkapi bersama PR mode server supaya satu halaman tak punya dua perangkat ekspor |
 | `perlengkapan: components/pakaian_dinas_jenis_list.rs:302` | data | **server** (20 per halaman) | belum | belum. Menunggu PR mode server: parameter `q` di `GET /pakaian-dinas/jenis`, berkas dari server, dan catatan audit |
 | `perlengkapan: components/pakaian_dinas_laporan.rs:1089` (daftar pegawai) | data | **server** (20 per halaman) | belum | Excel dan PDF dari server sudah ada (tombol Cetak di halaman); belum ada CSV dan parameter `q`. Menunggu PR mode server |
 | `perlengkapan: components/pakaian_dinas_laporan.rs:901` (rekap ukuran) | matriks | — | dikecualikan | dikecualikan. Satu tabel kecil per grup pakaian (laki-laki, perempuan, jumlah × ukuran), bukan daftar rekaman, tak ada yang dicari; seluruh laporan sudah punya Excel dan PDF dari server dengan filter yang sama |

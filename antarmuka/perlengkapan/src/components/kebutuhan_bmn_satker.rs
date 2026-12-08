@@ -12,6 +12,10 @@ use crate::api::{
     fetch_satker_with_barang, kebutuhan_validator_pusat_keputusan,
     kebutuhan_validator_wilayah_action, submit_kebutuhan_satker_to_wilayah,
 };
+use crate::components::kebutuhan_bmn_tabel::{
+    KOLOM_ANALISIS, KOLOM_ANGKA_ANALISIS, KOLOM_ANGKA_BARANG, KOLOM_BARANG, baris_analisis,
+    baris_barang,
+};
 use crate::components::layout::{FormField, LoadingState, PageLayout, SectionCard};
 use crate::components::reference_picker::KodefikasiPicker;
 use crate::components::workflow_ui::{StepStatus, WorkflowStep, WorkflowTimeline};
@@ -19,7 +23,9 @@ use crate::features::auth::AuthService;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_params_map;
+use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar};
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
+use lib_ui::hooks::LatestOnly;
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::{
     ARROW_COUNTER_CLOCKWISE, ARROW_LEFT, ARROW_RIGHT, CHECK, CHECK_CIRCLE, DATABASE, FAST_FORWARD,
@@ -135,6 +141,9 @@ fn gap_class(gap: i32, jumlah: i32) -> &'static str {
 
 #[component]
 pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
+    // Di tingkat komponen: halaman dimuat ulang tiap tambah, hapus, atau perpindahan status; kueri bertahan.
+    let pencarian_barang = TableSearch::new();
+    let pencarian_analisis = TableSearch::new();
     let params = use_params_map();
     let satker_id = Memo::new(move |_| params.read().get("satker_id").clone().unwrap_or_default());
 
@@ -144,6 +153,18 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
     let (satker_data, set_satker_data) = signal::<Option<SatkerWithBarangResponse>>(None);
     let (aktivitas, set_aktivitas) = signal::<Vec<PengajuanKebutuhanBmnAktivitas>>(vec![]);
     let (analisis, set_analisis) = signal::<Option<AnalisisKelayakanResponse>>(None);
+    // Analisis basi sejak satker diubah sampai jawaban segar tiba. Isi lamanya TIDAK dikosongkan:
+    // penjaga keputusan validator (`is_validator_decision_blocked`) membacanya, dan mengosongkannya sesaat
+    // akan membuka penjaga itu. Tabnya menampilkan "memuat" atau galatnya, jadi tak ada ekspor yang basi.
+    let analisis_basi = RwSignal::new(false);
+    let analisis_galat = RwSignal::new(None::<String>);
+    // Jawaban yang datang terlambat tak boleh menimpa yang lebih baru (dua perubahan beruntun), dan tak boleh
+    // menyentuh halaman yang sudah ditinggalkan. `LatestOnly` melakukan keduanya: pada penjaga yang sudah
+    // dibuang (halaman ditinggalkan) tiketnya tak pernah berlaku. Jangan membaca sinyal dengan `get` atau
+    // `get_untracked` sesudah `await`: sinyal komponen ini sudah dibuang bila halaman ditinggalkan, dan membacanya
+    // menghentikan program; `set` pada sinyal yang dibuang diam saja.
+    let terbaru_data = LatestOnly::new();
+    let terbaru_analisis = LatestOnly::new();
 
     // UI state
     let (active_tab, set_active_tab) = signal("barang");
@@ -185,11 +206,20 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
     // Load satker data
     let load_data = move |sid: String| {
+        let tiket = terbaru_data.ticket();
+        // Halaman sudah ditinggalkan (mis. simpan selesai sesudah pindah halaman): tak ada yang perlu dimuat.
+        if !terbaru_data.is_current(tiket) {
+            return;
+        }
         set_loading.set(true);
         set_error.set(None);
 
         spawn_local(async move {
-            match fetch_satker_with_barang(&sid).await {
+            let hasil = fetch_satker_with_barang(&sid).await;
+            if !terbaru_data.is_current(tiket) {
+                return;
+            }
+            match hasil {
                 Ok(response) => {
                     set_satker_data.set(Some(response.data));
                 }
@@ -212,20 +242,41 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
     // Load analisis
     let load_analisis = move |sid: String| {
+        let tiket = terbaru_analisis.ticket();
+        if !terbaru_analisis.is_current(tiket) {
+            return;
+        }
+        analisis_basi.set(true);
+        analisis_galat.set(None);
         spawn_local(async move {
-            if let Ok(response) = fetch_satker_analisis(&sid).await {
-                set_analisis.set(Some(response.data));
+            let hasil = fetch_satker_analisis(&sid).await;
+            if !terbaru_analisis.is_current(tiket) {
+                return;
+            }
+            match hasil {
+                Ok(response) => {
+                    set_analisis.set(Some(response.data));
+                    analisis_basi.set(false);
+                }
+                Err(e) => analisis_galat.set(Some(e.user_message())),
             }
         });
+    };
+
+    // Semua yang tampil di halaman ini berasal dari satker yang sama: tiap perubahan (tambah atau hapus
+    // barang, perpindahan status) memuat ulang ketiganya. Memuat ulang hanya sebagian membuat tab
+    // analisis, dan berkas ekspornya, memuat barang yang sudah dihapus atau melewatkan yang baru.
+    let muat_ulang = move |sid: String| {
+        load_data(sid.clone());
+        load_aktivitas(sid.clone());
+        load_analisis(sid);
     };
 
     // Initial load
     Effect::new(move || {
         let sid = satker_id.get();
         if !sid.is_empty() {
-            load_data(sid.clone());
-            load_aktivitas(sid.clone());
-            load_analisis(sid);
+            muat_ulang(sid);
         }
     });
 
@@ -253,7 +304,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                     set_new_jumlah.set(1);
                     set_new_alasan.set(None);
                     set_show_add_barang.set(false);
-                    load_data(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => {
                     set_error.set(Some(e.user_message()));
@@ -268,7 +319,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
         let sid = satker_id.get();
         spawn_local(async move {
             match delete_kebutuhan_bmn_barang(&barang_id).await {
-                Ok(_) => load_data(sid),
+                Ok(_) => muat_ulang(sid),
                 Err(e) => set_error.set(Some(e.user_message())),
             }
         });
@@ -325,8 +376,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
             };
             match submit_kebutuhan_satker_to_wilayah(&sid, request).await {
                 Ok(_) => {
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -345,8 +395,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
             };
             match kebutuhan_validator_wilayah_action(&sid, request).await {
                 Ok(_) => {
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -367,8 +416,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                 Ok(_) => {
                     set_show_return_modal.set(false);
                     set_return_catatan.set(String::new());
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -406,8 +454,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                 Ok(_) => {
                     set_override_enabled.set(false);
                     set_override_reason.set(String::new());
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -449,8 +496,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                     set_reject_alasan.set(String::new());
                     set_override_enabled.set(false);
                     set_override_reason.set(String::new());
-                    load_data(sid.clone());
-                    load_aktivitas(sid);
+                    muat_ulang(sid);
                 }
                 Err(e) => set_error.set(Some(e.user_message())),
             }
@@ -500,6 +546,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                 let satker = data.satker.clone();
                 let barang_list = data.barang_list.clone();
                 let has_barang = !barang_list.is_empty();
+                let baris_barang_store = StoredValue::new(
+                    barang_list.iter().map(baris_barang).collect::<Vec<BarisTabel>>(),
+                );
                 let barang_list_store = StoredValue::new(barang_list);
                 let status = KebutuhanBmnStatus::from_code(satker.status_kode);
                 let badge_class = status
@@ -837,6 +886,19 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                         }
                                     }
                                 >
+                                    <div class="mb-4">
+                                        <TableToolbar
+                                            search=pencarian_barang
+                                            judul="Daftar barang kebutuhan satker"
+                                            kolom=KOLOM_BARANG.map(str::to_string).to_vec()
+                                            kolom_angka=KOLOM_ANGKA_BARANG.to_vec()
+                                            baris=baris_barang_store.get_value()
+                                            placeholder="Cari barang"
+                                            noun="barang"
+                                            testid_cari="kebutuhan-barang-cari"
+                                            testid_ekspor="kebutuhan-barang-ekspor"
+                                        />
+                                    </div>
                                     <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
                                         <div class="overflow-x-auto">
                                             <table class="min-w-full divide-y divide-tinta/[0.04]">
@@ -871,8 +933,13 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                         key=|b| b.id.clone()
                                                         children=move |barang: PengajuanKebutuhanBmnBarang| {
                                                             let barang_id = barang.id.clone();
+                                                            let cocok = pencarian_barang
+                                                                .row_matches(baris_barang(&barang).bahan);
                                                             view! {
-                                                                <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
+                                                                <tr
+                                                                    class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]"
+                                                                    class:hidden=move || !cocok.get()
+                                                                >
                                                                     <td class="px-4 py-3 text-sm font-medium text-slate-200">
                                                                         {barang.nama.clone()}
                                                                     </td>
@@ -919,10 +986,37 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                         <Show when=move || active_tab.get() == "analisis">
                             <div>
                                 {move || {
+                                    if analisis_basi.get() {
+                                        return match analisis_galat.get() {
+                                            Some(pesan) => {
+                                                view! {
+                                                    <p
+                                                        role="alert"
+                                                        data-testid="analisis-galat"
+                                                        class="py-8 text-center text-sm text-danger-300"
+                                                    >
+                                                        {format!("Analisis tidak dapat dimuat: {pesan}. Muat ulang halaman untuk mencoba lagi.")}
+                                                    </p>
+                                                }
+                                                    .into_any()
+                                            }
+                                            None => {
+                                                view! {
+                                                    <div data-testid="analisis-memuat">
+                                                        <LoadingState message="Memuat analisis...".to_string() />
+                                                    </div>
+                                                }
+                                                    .into_any()
+                                            }
+                                        };
+                                    }
                                     analisis
                                         .get()
                                         .map(|a| {
                                             let sync_data = a.integrasi_sync.clone();
+                                            let baris_analisis_store = StoredValue::new(
+                                                a.barang_list.iter().map(baris_analisis).collect::<Vec<BarisTabel>>(),
+                                            );
                                             let barang_items = StoredValue::new(a.barang_list.clone());
                                             let is_snapshot = a.is_snapshot;
                                             let snapshot_at = a.snapshot_at.clone();
@@ -1081,6 +1175,19 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             }
                                                         })} // Gap analysis table
                                                     <SectionCard title="Detail Analisis per Barang">
+                                                        <div class="mb-4">
+                                                            <TableToolbar
+                                                                search=pencarian_analisis
+                                                                judul="Analisis kebutuhan per barang"
+                                                                kolom=KOLOM_ANALISIS.map(str::to_string).to_vec()
+                                                                kolom_angka=KOLOM_ANGKA_ANALISIS.to_vec()
+                                                                baris=baris_analisis_store.get_value()
+                                                                placeholder="Cari barang"
+                                                                noun="barang"
+                                                                testid_cari="kebutuhan-analisis-cari"
+                                                                testid_ekspor="kebutuhan-analisis-ekspor"
+                                                            />
+                                                        </div>
                                                         <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
                                                             <div class="overflow-x-auto">
                                                                 <table class="min-w-full divide-y divide-tinta/[0.04]">
@@ -1112,9 +1219,14 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                 let gc = gap_class(item.gap, item.barang.jumlah);
                                                                                 let existing_count = item.existing_assets.len();
                                                                                 let has_existing = existing_count > 0;
+                                                                                let cocok = pencarian_analisis
+                                                                                    .row_matches(baris_analisis(&item).bahan);
 
                                                                                 view! {
-                                                                                    <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
+                                                                                    <tr
+                                                                                        class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]"
+                                                                                        class:hidden=move || !cocok.get()
+                                                                                    >
                                                                                         <td class="px-4 py-3">
                                                                                             <div class="text-sm font-medium text-slate-200">
                                                                                                 {item.barang.nama.clone()}
@@ -1152,7 +1264,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                     <Show when=move || {
                                                                                         !item_store.with_value(|i| i.existing_assets.is_empty())
                                                                                     }>
-                                                                                        <tr class="bg-tinta/[0.015]">
+                                                                                        <tr
+                                                                                            class="bg-tinta/[0.015]"
+                                                                                            class:hidden=move || !cocok.get()
+                                                                                        >
                                                                                             <td colspan="5" class="p-2">
                                                                                                 <details class="cursor-pointer">
                                                                                                     <summary class="text-xs font-medium text-info-400">

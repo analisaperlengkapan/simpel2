@@ -149,20 +149,63 @@ pub async fn transition_kebutuhan_bmn_status(
     ))
 }
 
+/// Barang per permintaan. Server menerima sampai 1000 per halaman; 200 menjaga satu jawaban tetap kecil.
+const BARANG_PER_HALAMAN: i32 = 200;
+
+/// Satu halaman barang satker. Tanpa `page` dan `per_page` server memberi halaman pertama dengan 20 baris.
 #[cfg(target_arch = "wasm32")]
-pub async fn fetch_satker_with_barang(
+async fn fetch_satker_barang_halaman(
     satker_id: &str,
+    page: i32,
+    per_page: i32,
 ) -> Result<ApiResponse<SatkerWithBarangResponse>, crate::api::AppError> {
-    auth_get_json(&format!("{}/satker/{}", KEBUTUHAN_BMN_BASE, satker_id)).await
+    auth_get_json(&format!(
+        "{}/satker/{}?page={}&per_page={}",
+        KEBUTUHAN_BMN_BASE, satker_id, page, per_page
+    ))
+    .await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn fetch_satker_with_barang(
+async fn fetch_satker_barang_halaman(
     _satker_id: &str,
+    _page: i32,
+    _per_page: i32,
 ) -> Result<ApiResponse<SatkerWithBarangResponse>, crate::api::AppError> {
     Err(crate::api::AppError::Unknown(
         "Server-side stub".to_string(),
     ))
+}
+
+/// Halaman sesudah yang pertama, bila `total` baris dibagi `per_halaman`. Kosong bila semuanya sudah di
+/// halaman pertama.
+pub fn halaman_tersisa(total: i64, per_halaman: i32) -> std::ops::RangeInclusive<i32> {
+    let per = i64::from(per_halaman.max(1));
+    let jumlah = (total.max(0) + per - 1) / per;
+    2..=i32::try_from(jumlah).unwrap_or(i32::MAX)
+}
+
+/// Satker dengan SEMUA barangnya. Halaman ini mencari dan mengekspor barang di browser, jadi seluruh barang
+/// harus termuat: satu halaman 20 baris membuat barang ke-21 tak pernah cocok dengan pencarian dan tak masuk
+/// berkas. Satu permintaan yang gagal membatalkan semuanya (daftar separuh jalan lebih buruk daripada galat).
+///
+/// `total_jumlah` dari server hanya menjumlah barang pada halaman yang ia kirim, jadi dihitung ulang dari
+/// seluruh barang; kalau tidak kartu "Total Jumlah Diminta" salah untuk satker dengan lebih dari satu halaman.
+pub async fn fetch_satker_with_barang(
+    satker_id: &str,
+) -> Result<ApiResponse<SatkerWithBarangResponse>, crate::api::AppError> {
+    let mut hasil = fetch_satker_barang_halaman(satker_id, 1, BARANG_PER_HALAMAN).await?;
+    for halaman in halaman_tersisa(hasil.data.total_barang, BARANG_PER_HALAMAN) {
+        let lanjut = fetch_satker_barang_halaman(satker_id, halaman, BARANG_PER_HALAMAN).await?;
+        hasil.data.barang_list.extend(lanjut.data.barang_list);
+    }
+    hasil.data.total_jumlah = jumlah_semua_barang(&hasil.data.barang_list);
+    Ok(hasil)
+}
+
+/// Jumlah yang diminta di seluruh barang.
+pub fn jumlah_semua_barang(barang: &[crate::api::PengajuanKebutuhanBmnBarang]) -> i64 {
+    barang.iter().map(|b| i64::from(b.jumlah)).sum()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -477,4 +520,63 @@ pub async fn export_rekap_laporan(
         KEBUTUHAN_BMN_BASE, q, sep, format
     ))
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{halaman_tersisa, jumlah_semua_barang};
+    use crate::api::PengajuanKebutuhanBmnBarang;
+
+    fn barang(jumlah: i32) -> PengajuanKebutuhanBmnBarang {
+        serde_json::from_value(serde_json::json!({
+            "id": "b", "pengajuan_satker_id": "s", "nama": "x", "kode_barang": null, "jumlah": jumlah,
+            "satuan": "unit", "jml_setuju": 0, "alasan": null, "keterangan": null, "prioritas": 1,
+            "skor": 0.0, "file_pendukung": null, "existing_count": 0, "existing_condition": null,
+            "created_by": null, "updated_by": null, "created_at": "", "updated_at": ""
+        }))
+        .expect("barang minimal")
+    }
+
+    #[test]
+    fn a_satker_that_fits_one_page_asks_for_no_more() {
+        assert_eq!(halaman_tersisa(0, 200).count(), 0);
+        assert_eq!(halaman_tersisa(1, 200).count(), 0);
+        assert_eq!(
+            halaman_tersisa(200, 200).count(),
+            0,
+            "tepat satu halaman penuh"
+        );
+    }
+
+    #[test]
+    fn one_row_past_a_full_page_asks_for_the_next_page() {
+        assert_eq!(halaman_tersisa(21, 20).collect::<Vec<_>>(), [2]);
+        assert_eq!(halaman_tersisa(201, 200).collect::<Vec<_>>(), [2]);
+        assert_eq!(halaman_tersisa(1000, 200).collect::<Vec<_>>(), [2, 3, 4, 5]);
+        assert_eq!(
+            halaman_tersisa(1001, 200).collect::<Vec<_>>(),
+            [2, 3, 4, 5, 6]
+        );
+    }
+
+    #[test]
+    fn a_nonsense_total_or_page_size_cannot_loop_forever_or_panic() {
+        assert_eq!(halaman_tersisa(-5, 200).count(), 0);
+        assert!(
+            halaman_tersisa(10, 0).count() <= 10,
+            "per_halaman 0 diperlakukan 1"
+        );
+    }
+
+    #[test]
+    fn the_total_quantity_covers_every_page_not_the_one_the_server_summed() {
+        let semua: Vec<_> = (1..=21).map(barang).collect();
+        assert_eq!(jumlah_semua_barang(&semua), 231);
+        assert_eq!(
+            jumlah_semua_barang(&semua[..20]),
+            210,
+            "yang dijumlah server: halaman pertama"
+        );
+        assert_eq!(jumlah_semua_barang(&[]), 0);
+    }
 }
