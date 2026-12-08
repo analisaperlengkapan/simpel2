@@ -634,7 +634,27 @@ global:
   # sekali di awal), sehingga umur suite tak lagi dibatasi 15 menit. Hanya infrastruktur uji; isi rilis,
   # migrasi, dan chart sama dengan rc1 dan rc2. Dibuktikan terhadap staging: sesi kedaluwarsa tanpa
   # penyegaran dialihkan ke /login, dengan penyegaran 8 sesi diperbarui dan tes lulus.
-  imageTag: v0.1.1-rc3
+  #
+  # v0.1.1-rc3 menetap di staging dan dipromosikan menjadi produksi `v0.1.1` (Helm produksi revisi 9).
+  #
+  # v0.1.2-rc1 = v0.1.1 + semua yang masuk sejak itu (#1185-#1200), dan calon rilis yang diteruskan ke
+  # PRODUKSI sebagai `v0.1.2`. Isi: #1187-#1190 dan #1192 tabel pengisian ukuran Pakaian Dinas (draf yang
+  # dititipkan tak terpakai dari data basi, Excel ukuran bertipe angka, kepala tabel hanya nama kolom, menu
+  # Ukuran dihapus); #1188, #1197, #1198 pencarian dan ekspor Excel, CSV, PDF di tabel pengisian ukuran,
+  # progres wilayah, spesifikasi, dan tiga tabel Kebutuhan BMN (satker, barang, analisis), lewat komponen
+  # bersama `TableToolbar`; #1193 menu kiri bisa disembunyikan; #1194 logo SIMPEL v2; #1195 tema terang dan
+  # gelap dengan tombol di kepala halaman; #1196 pilihan hijab mengikuti jenis pakaian; #1185 dan #1186 alamat
+  # verifikasi produksi yang terjangkau runner; #1191 dependensi; #1199 dan #1200 hanya CI dan nama token CSS.
+  #
+  # SATU migrasi perlengkapan, ADITIF: V023 (dua kolom boolean berbawaan `true` pada jenis pakaian dan
+  # pakaian kampanye), berjalan saat perlengkapan mulai. Satu perubahan server: #1196 menambah endpoint saklar
+  # hijab per jenis dan bidang `ada_pilihan_hijab` pada jenis. `helm rollback` ke v0.1.1-rc3 aman tanpa
+  # restore database: kolom baru dibiarkan, kode lama tak menyebutnya, dan runner memakai `abort_missing = false`.
+  #
+  # Yang perlu dilihat di staging: tombol tema (terang, gelap) di kepala halaman Perlengkapan; jenis
+  # pakaian dengan dan tanpa pilihan hijab (kolom Berhijab muncul atau tidak); kotak cari dan tombol Excel,
+  # CSV, PDF di atas tabel Progres per wilayah, Spesifikasi, dan ketiga tabel Kebutuhan BMN; menu kiri.
+  imageTag: v0.1.2-rc1
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
