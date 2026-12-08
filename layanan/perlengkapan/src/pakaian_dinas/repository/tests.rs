@@ -1,5 +1,7 @@
 use crate::pakaian_dinas::models::*;
-use crate::pakaian_dinas::repository::laporan::{JenisPakaianPredicate, push_laporan_filters};
+use crate::pakaian_dinas::repository::laporan::{
+    JenisPakaianPredicate, nama_atau_kode, push_filter_satker, push_laporan_filters,
+};
 use crate::shared::satker_scope::SatkerScope;
 use tokio_postgres::types::ToSql;
 use uuid::Uuid;
@@ -351,4 +353,94 @@ fn wilayah_and_satker_both_narrow_and_neither_widens_the_scope() {
     assert_eq!(sql.matches("ps.satker_id = $").count(), 2, "sql: {sql}");
     assert!(sql.contains("wilayah_code = $4"), "sql: {sql}");
     assert_eq!(next, 5);
+}
+
+// ── Predikat tingkat SATKER KERJA: satu helper untuk baris pegawai, daftar satker, dan cakupan ──────────
+
+fn bangun_satker(filter: &LaporanFilter, scope: &SatkerScope) -> (String, usize) {
+    let mut sql = String::from("WHERE ps.pengajuan_id = $1");
+    let mut params: Vec<Box<dyn ToSql + Sync + Send>> = vec![Box::new(Uuid::nil())];
+    push_filter_satker(&mut sql, &mut params, filter, scope);
+    (sql, params.len() + 1)
+}
+
+/// Daftar satker dan kalimat cakupan di kepala ekspor dulu hanya mengenal lingkup dan `satker_id`, jadi
+/// mengekspor satu wilayah dengan "Semua Satker" mencetak satker wilayah lain sebagai kosong dan
+/// menghitungnya dalam cakupan (temuan review #1205). Ketiga kueri kini memakai SATU helper ini.
+#[test]
+fn the_satker_helper_applies_scope_satker_and_wilayah_in_that_order() {
+    let filter = LaporanFilter {
+        satker_id: Some("0200010".to_string()),
+        wilayah: Some("10".to_string()),
+        ..Default::default()
+    };
+    let (sql, next) = bangun_satker(&filter, &SatkerScope::Satker("02.28".to_string()));
+    assert!(sql.contains("ps.satker_id = $2"), "scope first: {sql}");
+    assert!(sql.contains("ps.satker_id = $3"), "then the satker: {sql}");
+    assert!(sql.contains("wilayah_code = $4"), "then the wilayah: {sql}");
+    assert_eq!(next, 5);
+}
+
+#[test]
+fn the_satker_helper_adds_nothing_for_an_empty_filter_and_an_unrestricted_scope() {
+    let (sql, next) = bangun_satker(&LaporanFilter::default(), &SatkerScope::All);
+    assert_eq!(sql, "WHERE ps.pengajuan_id = $1");
+    assert_eq!(next, 2);
+}
+
+/// Daftar satker dan cakupan tak membaca baris pegawai (`psp`) dan item pakaian (`pp`), jadi satu
+/// predikat tingkat pegawai di helper ini akan menjadi pengenal tak dikenal di kueri-kueri itu, atau
+/// menyaring satker yang belum punya pegawai.
+#[test]
+fn the_satker_helper_never_mentions_an_employee_level_column() {
+    let filter = LaporanFilter {
+        satker_id: Some("0200010".to_string()),
+        wilayah: Some("pusat".to_string()),
+        jenis_kelamin: Some("L".to_string()),
+        eselon: Some("IV".to_string()),
+        jenis: Some("0".to_string()),
+        jenis_pakaian_id: Some(Uuid::from_u128(7)),
+        ..Default::default()
+    };
+    let (sql, _) = bangun_satker(&filter, &SatkerScope::All);
+    for kolom in ["psp.", "pp.", "pux.", "eselon", "jenis_kelamin"] {
+        assert!(!sql.contains(kolom), "{kolom} in {sql}");
+    }
+    assert!(
+        sql.contains("ps.satker_id = $2") && sql.contains("NOT EXISTS"),
+        "{sql}"
+    );
+}
+
+#[test]
+fn the_employee_filters_are_the_satker_helper_plus_the_employee_predicates() {
+    let filter = LaporanFilter {
+        satker_id: Some("0200010".to_string()),
+        wilayah: Some("10".to_string()),
+        eselon: Some("IV".to_string()),
+        ..Default::default()
+    };
+    let (sql_pegawai, _, _) = build(&filter, JenisPakaianPredicate::Column);
+    let (sql_satker, _) = bangun_satker(&filter, &SatkerScope::All);
+    let tambahan = sql_pegawai.strip_prefix(sql_satker.as_str());
+    assert!(
+        tambahan.is_some_and(|t| t.contains("upper(split_part")),
+        "the employee query must START with exactly the satker predicates: {sql_pegawai}"
+    );
+}
+
+// ── Nama yang boleh kosong ─────────────────────────────────────────────────────────────────────────────
+
+/// `wilayah_nama` dan `nama_satker` boleh NULL (MySIMKARI mengirim satker tanpa nama dan view menurunkan
+/// nama wilayah dari baris Kejati itu). Membacanya sebagai `String` membuat proses MATI (profil rilis
+/// `panic = "abort"`), tepat pada ekspor wilayah yang pilihannya dibuat berlabel kode di layar.
+#[test]
+fn a_missing_or_blank_name_falls_back_to_the_code() {
+    assert_eq!(nama_atau_kode(None, "10"), "10");
+    assert_eq!(nama_atau_kode(Some(String::new()), "10"), "10");
+    assert_eq!(nama_atau_kode(Some("   ".to_string()), "10"), "10");
+    assert_eq!(
+        nama_atau_kode(Some(" KEJATI JAWA BARAT ".to_string()), "10"),
+        "KEJATI JAWA BARAT"
+    );
 }

@@ -153,6 +153,76 @@ pub(crate) struct LaporanFilterSql {
     pub jenis_pakaian_idx: Option<usize>,
 }
 
+/// Predikat tingkat SATKER KERJA atas baris `ps` (`pengajuan_pakaian_dinas_satker`), dan hanya itu: lingkup
+/// peran pemanggil, lalu `satker_id`, lalu `wilayah` (Kejati penaung, atau `pusat`). Semuanya MEMPERSEMPIT;
+/// lingkup dipasang lebih dulu dan tak bisa diperluas oleh dua yang lain.
+///
+/// Dipakai TIGA kueri: baris pegawai (lewat [`push_laporan_filters`]), daftar satker (judul blok dan baris
+/// rekap), dan cakupan di kepala ekspor. Tiga kueri itu harus menjawab tentang satker yang SAMA; ketika dua
+/// di antaranya hanya mengenal lingkup dan `satker_id`, mengekspor satu wilayah dengan "Semua Satker"
+/// mencetak satker wilayah lain sebagai kosong dan menghitungnya dalam kalimat cakupan (temuan review
+/// #1205). Sengaja TANPA predikat tingkat pegawai (eselon, jenis kelamin, ...): satker yang belum punya
+/// pegawai yang cocok tetap satker pengajuan, dan kueri daftar satker dan cakupan tak membaca `psp`.
+pub(crate) fn push_filter_satker(
+    sql: &mut String,
+    params: &mut Vec<Box<dyn ToSql + Sync + Send>>,
+    filter: &LaporanFilter,
+    scope: &SatkerScope,
+) {
+    if let Some(cond) = scope.push_condition("ps.satker_id", params) {
+        sql.push_str(&format!(" AND {cond}"));
+    }
+    if let Some(ref satker_id) = filter.satker_id {
+        params.push(Box::new(satker_id.clone()));
+        sql.push_str(&format!(" AND ps.satker_id = ${}", params.len()));
+    }
+    // Wilayah (Kejati penaung) memakai definisi lingkup yang sama dengan `scope`, jadi satu sumber
+    // kebenaran untuk "satker ini di bawah Kejati mana".
+    if let Some(ref wilayah) = filter.wilayah {
+        let wilayah = wilayah.trim();
+        if wilayah.eq_ignore_ascii_case(WILAYAH_PUSAT) {
+            sql.push_str(
+                " AND NOT EXISTS (SELECT 1 FROM integrasi.v_satker_wilayah vw \
+                 WHERE vw.kode_satker = ps.satker_id)",
+            );
+        } else if let Some(cond) =
+            SatkerScope::WilayahKode(wilayah.to_string()).push_condition("ps.satker_id", params)
+        {
+            sql.push_str(&format!(" AND {cond}"));
+        }
+    }
+}
+
+/// Nama untuk ditampilkan: namanya bila ada dan tidak kosong, selain itu kodenya. `nama_satker` dan
+/// `wilayah_nama` boleh NULL (MySIMKARI mengirim satker tanpa nama, dan view menurunkan nama wilayah dari
+/// baris Kejati itu). Membacanya sebagai `String` membuat proses MATI (profil rilis `panic = "abort"`)
+/// pada ekspor wilayah yang pilihannya sengaja dibuat berlabel kode di layar (temuan review #1205).
+pub(crate) fn nama_atau_kode(nama: Option<String>, kode: &str) -> String {
+    nama.map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| kode.to_string())
+}
+
+/// Nama Kejati menurut `wilayah_code`, atau kodenya bila namanya tak ada. SATU tempat untuk label filter
+/// dan judul laporan, supaya keduanya tak bisa berselisih.
+pub(crate) async fn nama_wilayah<C: deadpool_postgres::GenericClient>(
+    client: &C,
+    kode: &str,
+) -> AppResult<String> {
+    let row = client
+        .query_opt(
+            "SELECT wilayah_nama FROM integrasi.v_satker_wilayah \
+             WHERE wilayah_code = $1 LIMIT 1",
+            &[&kode],
+        )
+        .await
+        .map_err(|e| bad_request(&e.to_string()))?;
+    Ok(nama_atau_kode(
+        row.and_then(|r| r.get::<_, Option<String>>("wilayah_nama")),
+        kode,
+    ))
+}
+
 /// Appends the shared laporan filters to `sql` as bound parameters.
 ///
 /// Every laporan query goes through here on purpose. When each call site kept
@@ -177,36 +247,15 @@ pub(crate) fn push_laporan_filters(
     // `scope` is in this signature rather than at the six query sites for the
     // same reason `filter` is: this function exists because those sites had
     // already drifted apart once.
-    if let Some(cond) = scope.push_condition("ps.satker_id", params) {
-        sql.push_str(&format!(" AND {cond}"));
-        idx = params.len() + 1;
-    }
+    // Predikat tingkat SATKER KERJA (lingkup, `satker_id`, `wilayah`) dipasang SATU helper, yang juga dipakai
+    // daftar satker dan cakupan di kepala ekspor: dulu keduanya hanya mengenal lingkup dan `satker_id`, jadi
+    // mengekspor satu wilayah mencetak satker wilayah lain sebagai kosong dan menghitungnya dalam cakupan.
+    push_filter_satker(sql, params, filter, scope);
+    idx = params.len() + 1;
     if let Some(ref jk) = filter.jenis_kelamin {
         sql.push_str(&format!(" AND psp.jenis_kelamin = ${idx}"));
         params.push(Box::new(jk.clone()));
         idx += 1;
-    }
-    if let Some(ref satker_id) = filter.satker_id {
-        sql.push_str(&format!(" AND ps.satker_id = ${idx}"));
-        params.push(Box::new(satker_id.clone()));
-        idx += 1;
-    }
-    // Wilayah (Kejati penaung) memakai definisi lingkup yang sama dengan `scope` di atas, jadi satu
-    // sumber kebenaran untuk "satker ini di bawah Kejati mana". Ia MEMPERSEMPIT bersama `satker_id`;
-    // lingkup pemanggil sudah dipasang lebih dulu dan tak bisa diperluas dari sini.
-    if let Some(ref wilayah) = filter.wilayah {
-        let wilayah = wilayah.trim();
-        if wilayah.eq_ignore_ascii_case(WILAYAH_PUSAT) {
-            sql.push_str(
-                " AND NOT EXISTS (SELECT 1 FROM integrasi.v_satker_wilayah vw \
-                 WHERE vw.kode_satker = ps.satker_id)",
-            );
-        } else if let Some(cond) =
-            SatkerScope::WilayahKode(wilayah.to_string()).push_condition("ps.satker_id", params)
-        {
-            sql.push_str(&format!(" AND {cond}"));
-            idx = params.len() + 1;
-        }
     }
     // Eselon dibandingkan menurut TINGKAT. MySIMKARI menyimpan "IV/a", "III/b", dan seterusnya, serta
     // kosong atau NULL untuk yang bukan pejabat struktural; kesamaan teks `= 'IV'` tak pernah cocok dengan
@@ -477,10 +526,10 @@ impl PakaianDinasRepository {
                 )
                 .await
                 .map_err(|e| bad_request(&e.to_string()))?;
-            labels.satker = Some(
-                row.map(|r| r.get::<_, String>("nama_satker"))
-                    .unwrap_or_else(|| satker_id.clone()),
-            );
+            labels.satker = Some(nama_atau_kode(
+                row.and_then(|r| r.get::<_, Option<String>>("nama_satker")),
+                satker_id,
+            ));
         }
 
         if let Some(ref wilayah) = filter.wilayah {
@@ -488,16 +537,7 @@ impl PakaianDinasRepository {
             labels.wilayah = Some(if kode.eq_ignore_ascii_case(WILAYAH_PUSAT) {
                 "Di luar Kejati (pusat)".to_string()
             } else {
-                let row = client
-                    .query_opt(
-                        "SELECT wilayah_nama FROM integrasi.v_satker_wilayah \
-                         WHERE wilayah_code = $1 LIMIT 1",
-                        &[&kode],
-                    )
-                    .await
-                    .map_err(|e| bad_request(&e.to_string()))?;
-                row.map(|r| r.get::<_, String>("wilayah_nama"))
-                    .unwrap_or_else(|| kode.to_string())
+                nama_wilayah(&client, kode).await?
             });
         }
 
@@ -642,13 +682,7 @@ impl PakaianDinasRepository {
                        LEFT JOIN integrasi.mysimkari_satker s ON ps.satker_id = s.kode_satker \
                        WHERE ps.pengajuan_id = $1"
                 .to_string();
-        if let Some(cond) = scope.push_condition("ps.satker_id", &mut params) {
-            sql.push_str(&format!(" AND {cond}"));
-        }
-        if let Some(ref satker_id) = filter.satker_id {
-            params.push(Box::new(satker_id.clone()));
-            sql.push_str(&format!(" AND ps.satker_id = ${}", params.len()));
-        }
+        push_filter_satker(&mut sql, &mut params, filter, scope);
         sql.push_str(" ORDER BY ps.satker_id");
         let refs: Vec<&(dyn ToSql + Sync)> =
             params.iter().map(|b| &**b as &(dyn ToSql + Sync)).collect();
@@ -804,13 +838,7 @@ impl PakaianDinasRepository {
              FROM perlengkapan.pengajuan_pakaian_dinas_satker ps \
              WHERE ps.pengajuan_id = $1"
         );
-        if let Some(cond) = scope.push_condition("ps.satker_id", &mut params) {
-            sql.push_str(&format!(" AND {cond}"));
-        }
-        if let Some(ref satker_id) = filter.satker_id {
-            params.push(Box::new(satker_id.clone()));
-            sql.push_str(&format!(" AND ps.satker_id = ${}", params.len()));
-        }
+        push_filter_satker(&mut sql, &mut params, filter, scope);
         let refs: Vec<&(dyn ToSql + Sync)> =
             params.iter().map(|b| &**b as &(dyn ToSql + Sync)).collect();
         let row = client
@@ -847,10 +875,11 @@ impl PakaianDinasRepository {
                     )
                     .await
                     .map_err(|e| bad_request(&e.to_string()))?;
-                AppResult::Ok(
-                    row.map(|r| r.get::<_, String>("nama_satker"))
-                        .unwrap_or(code),
-                )
+                // `nama_satker` boleh NULL: namanya, atau kodenya (lihat `nama_atau_kode`).
+                AppResult::Ok(nama_atau_kode(
+                    row.and_then(|r| r.get::<_, Option<String>>("nama_satker")),
+                    &code,
+                ))
             }
         };
         let one_satker = filter.satker_id.clone().or(match scope {
@@ -860,43 +889,39 @@ impl PakaianDinasRepository {
         if let Some(code) = one_satker {
             return satker_name(code).await;
         }
-        let wilayah = match scope {
+        let wilayah: Option<String> = match scope {
             // Wilayah yang dipilih di filter menamai kepala laporan; lingkup pemanggil tetap sudah
             // membatasi barisnya, jadi pilihan di luar lingkupnya hanya menghasilkan laporan kosong.
+            // Namanya dibaca lewat `nama_wilayah`, yang SAMA dengan label filter di kepala ekspor.
             _ if filter
                 .wilayah
                 .as_deref()
                 .is_some_and(|w| !w.trim().eq_ignore_ascii_case(WILAYAH_PUSAT)) =>
             {
                 let kode = filter.wilayah.as_deref().unwrap_or_default().trim();
-                client
+                Some(nama_wilayah(&client, kode).await?)
+            }
+            SatkerScope::Wilayah(code) => {
+                let row = client
                     .query_opt(
-                        "SELECT wilayah_nama FROM integrasi.v_satker_wilayah \
-                         WHERE wilayah_code = $1 LIMIT 1",
-                        &[&kode],
+                        "SELECT wilayah_code, wilayah_nama FROM integrasi.v_satker_wilayah \
+                         WHERE kode_satker = $1",
+                        &[code],
                     )
                     .await
-                    .map_err(|e| bad_request(&e.to_string()))?
+                    .map_err(|e| bad_request(&e.to_string()))?;
+                row.map(|r| {
+                    nama_atau_kode(
+                        r.get::<_, Option<String>>("wilayah_nama"),
+                        &r.get::<_, String>("wilayah_code"),
+                    )
+                })
             }
-            SatkerScope::Wilayah(code) => client
-                .query_opt(
-                    "SELECT wilayah_nama FROM integrasi.v_satker_wilayah WHERE kode_satker = $1",
-                    &[code],
-                )
-                .await
-                .map_err(|e| bad_request(&e.to_string()))?,
-            SatkerScope::WilayahKode(kode) => client
-                .query_opt(
-                    "SELECT wilayah_nama FROM integrasi.v_satker_wilayah \
-                     WHERE wilayah_code = $1 LIMIT 1",
-                    &[kode],
-                )
-                .await
-                .map_err(|e| bad_request(&e.to_string()))?,
+            SatkerScope::WilayahKode(kode) => Some(nama_wilayah(&client, kode).await?),
             _ => None,
         };
-        if let Some(row) = wilayah {
-            return Ok(format!("WILAYAH {}", row.get::<_, String>("wilayah_nama")));
+        if let Some(nama) = wilayah {
+            return Ok(format!("WILAYAH {nama}"));
         }
         let pusat = satker_name(PUSAT_SATKER_CODE.to_string()).await?;
         Ok(if pusat == PUSAT_SATKER_CODE {
