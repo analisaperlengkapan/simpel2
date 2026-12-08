@@ -12,9 +12,12 @@
 //! - **Sel yang bisa dibaca sebagai rumus dinetralkan.** Pegawai, jabatan, dan catatan adalah masukan
 //!   manusia; sel yang diawali `=`, `+`, `-`, `@`, tab, atau CR akan dijalankan Excel sebagai rumus
 //!   ("CSV injection"). Awalan `'` membuatnya teks. Sel yang murni angka dibiarkan.
-//! - **Excel menulis semua sel sebagai teks.** NIP 18 digit dan nomor lain tidak boleh berubah jadi angka
-//!   ilmiah (`1,99E+17`); jenis kolom pun tak diketahui di sini. Sel teks (`inlineStr`) tidak pernah
-//!   dijalankan sebagai rumus, jadi XLSX tak butuh penetral.
+//! - **Excel menulis sel sebagai teks, kecuali kolom yang dinyatakan angka.** NIP 18 digit dan nomor lain
+//!   tidak boleh berubah jadi angka ilmiah (`1,99E+17`), dan jenis kolom tak bisa ditebak dari isinya, jadi
+//!   bawaannya teks. Teks (`inlineStr`) tak pernah dijalankan sebagai rumus, jadi XLSX tak butuh penetral.
+//!   Tetapi teks tak bisa dijumlahkan: `SUM` mengabaikannya dan memberi 0. Kolom yang memang untuk
+//!   dijumlahkan (jumlah satker, pegawai) dinyatakan lewat [`TabelEkspor::dengan_kolom_angka`]; di kolom itu
+//!   sel yang murni angka (lihat [`angka_murni`]) ditulis sebagai angka, yang lain tetap teks.
 //! - **Penulis XLSX buatan sendiri, bukan `rust_xlsxwriter`.** Di WASM pustaka itu menambah ±1,7 MB
 //!   (530 KB terkompresi, diukur 2026-12-05 dengan `Cargo.lock` repo dan profil rilis) karena membawa
 //!   `zip` + `zopfli` + `flate2`, dan juga panik di `wasm32-unknown-unknown` tanpa fiturnya (std tak punya
@@ -29,6 +32,9 @@ pub struct TabelEkspor {
     pub judul: String,
     pub kolom: Vec<String>,
     pub baris: Vec<Vec<String>>,
+    /// Indeks kolom (mulai 0) yang berisi angka untuk dijumlahkan; di XLSX sel murni-angka di kolom ini
+    /// ditulis sebagai angka. Kosong (bawaan) = semua teks.
+    pub kolom_angka: Vec<usize>,
 }
 
 impl TabelEkspor {
@@ -40,7 +46,14 @@ impl TabelEkspor {
             judul: judul.into(),
             kolom: kolom.into_iter().map(Into::into).collect(),
             baris: Vec::new(),
+            kolom_angka: Vec::new(),
         }
+    }
+
+    /// Nyatakan kolom yang berisi angka untuk dijumlahkan (indeks mulai 0). Hanya mengubah XLSX.
+    pub fn dengan_kolom_angka(mut self, kolom: impl IntoIterator<Item = usize>) -> Self {
+        self.kolom_angka = kolom.into_iter().collect();
+        self
     }
 
     /// Tambah satu baris. Baris yang lebih pendek dari kepala diisi sel kosong, yang lebih panjang
@@ -175,6 +188,28 @@ fn escape_xml(teks: &str) -> String {
     keluar
 }
 
+/// Bilangan polos yang aman ditulis sebagai angka di lembar kerja: tanda minus opsional, digit, dan
+/// bagian pecahan opsional dengan titik. Selebihnya tetap teks: nol di depan ("007") akan hilang, lebih dari
+/// 15 digit kehilangan ketelitian di Excel (NIP), dan "1.250.000" atau "80%" bukan bilangan polos.
+pub fn angka_murni(sel: &str) -> Option<&str> {
+    let s = sel.trim();
+    let isi = s.strip_prefix('-').unwrap_or(s);
+    let (bulat, pecahan) = match isi.split_once('.') {
+        Some((b, p)) => (b, Some(p)),
+        None => (isi, None),
+    };
+    let digit = |t: &str| !t.is_empty() && t.bytes().all(|c| c.is_ascii_digit());
+    let sah = digit(bulat)
+        && pecahan.is_none_or(digit)
+        && (bulat.len() == 1 || !bulat.starts_with('0'))
+        && bulat.len() + pecahan.map_or(0, str::len) <= 15;
+    sah.then_some(s)
+}
+
+fn sel_angka_xlsx(ref_sel: &str, gaya: u8, nilai: &str) -> String {
+    format!("<c r=\"{ref_sel}\" s=\"{gaya}\"><v>{nilai}</v></c>")
+}
+
 fn sel_xlsx(ref_sel: &str, gaya: u8, teks: &str) -> String {
     let potong: String = teks.chars().take(MAKS_SEL).collect();
     format!(
@@ -217,7 +252,16 @@ fn lembar_xlsx(tabel: &TabelEkspor) -> String {
         let nomor = r + 2;
         xml.push_str(&format!("<row r=\"{nomor}\">"));
         for (c, sel) in baris.iter().enumerate() {
-            xml.push_str(&sel_xlsx(&format!("{}{nomor}", huruf_kolom(c)), 0, sel));
+            let ref_sel = format!("{}{nomor}", huruf_kolom(c));
+            match tabel
+                .kolom_angka
+                .contains(&c)
+                .then(|| angka_murni(sel))
+                .flatten()
+            {
+                Some(angka) => xml.push_str(&sel_angka_xlsx(&ref_sel, 0, angka)),
+                None => xml.push_str(&sel_xlsx(&ref_sel, 0, sel)),
+            }
         }
         xml.push_str("</row>");
     }
@@ -672,12 +716,142 @@ mod tests {
         assert_eq!(crc32(b""), 0);
     }
 
+    /// Sel lembar pertama sebagai `(ref, tipe, isi)`; tipe `"inlineStr"` untuk teks, `"n"` untuk angka
+    /// (atribut `t` tak ada = angka, bawaan OOXML).
+    fn sel_bertipe(bytes: &[u8]) -> Vec<(String, String, String)> {
+        let xml = isi_zip(bytes, "xl/worksheets/sheet1.xml");
+        let dok = roxmltree::Document::parse(&xml).expect("sheet1.xml adalah XML sah");
+        dok.descendants()
+            .filter(|n| n.has_tag_name("c"))
+            .map(|c| {
+                let isi = c
+                    .descendants()
+                    .find(|n| n.has_tag_name("v") || n.has_tag_name("t"))
+                    .and_then(|n| n.text())
+                    .unwrap_or("")
+                    .to_string();
+                (
+                    c.attribute("r").unwrap().to_string(),
+                    c.attribute("t").unwrap_or("n").to_string(),
+                    isi,
+                )
+            })
+            .collect()
+    }
+
+    fn jenis_sel(bytes: &[u8], ref_sel: &str) -> (String, String) {
+        sel_bertipe(bytes)
+            .into_iter()
+            .find(|(r, _, _)| r == ref_sel)
+            .map(|(_, t, i)| (t, i))
+            .unwrap_or_else(|| panic!("sel {ref_sel} tidak ada"))
+    }
+
+    #[test]
+    fn a_declared_numeric_column_is_written_as_numbers_a_spreadsheet_can_add() {
+        let mut t = TabelEkspor::new("Progres", ["Wilayah", "Satker"]).dengan_kolom_angka([1]);
+        t.tambah(["Kejati Bali", "3"]);
+        t.tambah(["Kejati Jawa Timur", "5"]);
+        let bytes = xlsx(&t).expect("xlsx");
+        assert_eq!(jenis_sel(&bytes, "B2"), ("n".into(), "3".into()));
+        assert_eq!(jenis_sel(&bytes, "B3"), ("n".into(), "5".into()));
+        assert_eq!(
+            jenis_sel(&bytes, "A2").0,
+            "inlineStr",
+            "kolom yang tak dinyatakan angka tetap teks"
+        );
+        assert_eq!(
+            jenis_sel(&bytes, "B1").0,
+            "inlineStr",
+            "kepala kolom angka tetap teks"
+        );
+    }
+
+    #[test]
+    fn a_numeric_column_keeps_what_is_not_a_plain_number_as_text() {
+        let mut t = TabelEkspor::new("x", ["Angka"]).dengan_kolom_angka([0]);
+        for sel in [
+            "0",
+            "-4",
+            "3.5",
+            "",
+            "-",
+            "007",
+            "1.250.000",
+            "80%",
+            "12abc",
+            "1e5",
+            "199203142014031001",
+            "3,5",
+            " 7 ",
+        ] {
+            t.tambah([sel]);
+        }
+        let bytes = xlsx(&t).expect("xlsx");
+        let tipe = |n: usize| jenis_sel(&bytes, &format!("A{}", n + 2)).0;
+        let angka = ["0", "-4", "3.5"];
+        for (i, sel) in [
+            "0",
+            "-4",
+            "3.5",
+            "",
+            "-",
+            "007",
+            "1.250.000",
+            "80%",
+            "12abc",
+            "1e5",
+            "199203142014031001",
+            "3,5",
+            " 7 ",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let seharusnya = if angka.contains(sel) || *sel == " 7 " {
+                "n"
+            } else {
+                "inlineStr"
+            };
+            assert_eq!(tipe(i), seharusnya, "sel {sel:?}");
+        }
+        assert_eq!(
+            jenis_sel(&bytes, "A12").1,
+            "199203142014031001",
+            "NIP utuh sebagai teks, bukan 1,99E+17"
+        );
+        assert_eq!(
+            jenis_sel(&bytes, "A14"),
+            ("n".into(), "7".into()),
+            "spasi tepi dipangkas"
+        );
+    }
+
+    #[test]
+    fn a_table_without_numeric_columns_is_text_only_whatever_its_cells_look_like() {
+        // Jaring pengaman NIP: tanpa pernyataan eksplisit, angka yang kebetulan panjang tak disentuh.
+        let bytes = xlsx(&contoh()).expect("xlsx");
+        assert!(sel_bertipe(&bytes).iter().all(|(_, t, _)| t == "inlineStr"));
+        let mut angka = TabelEkspor::new("x", ["Jumlah"]);
+        angka.tambah(["12"]);
+        assert_eq!(jenis_sel(&xlsx(&angka).expect("xlsx"), "A2").0, "inlineStr");
+    }
+
+    #[test]
+    fn numeric_columns_do_not_change_the_csv() {
+        let mut t = TabelEkspor::new("x", ["Wilayah", "Satker"]);
+        t.tambah(["Bali", "3"]);
+        let tanpa = csv(&t);
+        assert_eq!(csv(&t.clone().dengan_kolom_angka([1])), tanpa);
+    }
+
     #[test]
     fn a_table_beyond_one_excel_sheet_is_refused_with_a_sentence() {
         let lebar = TabelEkspor {
             judul: "x".into(),
             kolom: vec![String::new(); MAKS_KOLOM + 1],
             baris: Vec::new(),
+            kolom_angka: Vec::new(),
         };
         assert!(xlsx(&lebar).unwrap_err().contains("batas"));
     }
