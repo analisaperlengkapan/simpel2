@@ -82,7 +82,11 @@ export default defineConfig({
     {
       name: 'portal-core',
       use: { ...devices['Desktop Chrome'] },
-      testMatch: ['**/portal-core-workflow.spec.ts', '**/portal-notification-bell.spec.ts'],
+      testMatch: [
+        '**/portal-core-workflow.spec.ts',
+        '**/portal-notification-bell.spec.ts',
+        '**/portal-header.spec.ts',
+      ],
     },
     {
       name: 'portal-cross-app',

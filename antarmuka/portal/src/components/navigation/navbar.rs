@@ -55,6 +55,11 @@ pub fn Navbar(
         }
     };
 
+    // Tata letak header: tingginya tetap 64 px, jadi isinya TIDAK BOLEH membungkus. Kontainernya selebar
+    // halaman (bukan `container`, yang menyempit ke 1024 px di bawah 1280 px dan menjepit judul, tautan,
+    // pencarian, dan kartu pengguna ke dalam satu baris sehingga judul dan nama terbungkus tiga baris dan
+    // meluap). Dari `xl` nama, peran, dan label "Keluar" tampil; di bawahnya avatar dan ikon saja (nama ada di
+    // tooltip), dan teks selalu `whitespace-nowrap`/`truncate`.
     view! {
         <nav
             class="bg-gradient-to-r from-navy-800 via-navy-700 to-navy-800 dark:from-navy-900 dark:via-navy-800 dark:to-navy-900 shadow-2xl sticky top-0 z-50"
@@ -64,17 +69,17 @@ pub fn Navbar(
             // Gold accent top border
             <div class="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-gold-400 via-gold-500 to-gold-400"></div>
 
-            <div class="container mx-auto px-4">
-                <div class="flex items-center justify-between h-16">
+            <div class="w-full px-4 lg:px-6">
+                <div class="flex items-center justify-between h-16 gap-3">
                     // Brand
-                    <div class="flex items-center space-x-4">
+                    <div class="flex items-center space-x-4 shrink-0">
                         <a href="/portal" class="flex items-center space-x-3 group">
                             <BrandedLogo size=BrandedLogoSize::Small surface=LogoSurface::Dark />
-                            <div class="hidden md:block">
-                                <h1 class="text-white text-lg font-bold tracking-tight">
+                            <div class="hidden md:block whitespace-nowrap">
+                                <h1 class="text-white text-lg font-bold tracking-tight leading-tight">
                                     "Portal " <span class="text-gold-400">"SIMPEL"</span>
                                 </h1>
-                                <p class="text-navy-200 text-xs font-medium">
+                                <p class="text-navy-200 text-xs font-medium leading-tight">
                                     "Kejaksaan Agung RI"
                                 </p>
                             </div>
@@ -82,7 +87,7 @@ pub fn Navbar(
                     </div>
 
                     // Desktop Navigation
-                    <div class="hidden lg:flex items-center flex-1 justify-center space-x-1 mx-8">
+                    <div class="hidden lg:flex items-center flex-1 min-w-0 justify-center space-x-1 mx-2 xl:mx-8">
                         {user_session
                             .as_ref()
                             .map(|_| {
@@ -101,7 +106,7 @@ pub fn Navbar(
                                                 }
                                             })
                                             .collect_view()} // Global Search
-                                        <div class="flex-1 max-w-md ml-2">
+                                        <div class="flex-1 min-w-0 max-w-md ml-2">
                                             <GlobalSearchBar />
                                         </div>
                                     </>
@@ -110,7 +115,7 @@ pub fn Navbar(
                     </div>
 
                     // Right Side Actions
-                    <div class="flex items-center space-x-1.5">
+                    <div class="flex items-center space-x-1.5 shrink-0">
                         // Notification Bell
                         {user_session.as_ref().map(|_| view! { <NotificationBell /> })}
 
@@ -151,6 +156,7 @@ pub fn Navbar(
                         {user_session
                             .clone()
                             .map(|session| {
+                                let nama_pengguna = session.name.clone();
                                 view! {
                                     <>
                                         // Session role activation — renders only when the
@@ -159,12 +165,15 @@ pub fn Navbar(
                                         <RoleSwitcher session=session.clone() />
 
                                         // User Info
-                                        <div class="hidden md:flex items-center space-x-3 px-3 py-1.5 rounded-lg text-white bg-white/10 border border-white/5">
-                                            <div class="text-right">
-                                                <p class="text-sm font-semibold leading-tight">
-                                                    {session.name}
+                                        <div
+                                            class="hidden md:flex items-center space-x-3 px-3 py-1.5 rounded-lg text-white bg-white/10 border border-white/5"
+                                            title=nama_pengguna.clone()
+                                        >
+                                            <div class="hidden xl:block text-right min-w-0 max-w-[14rem]">
+                                                <p class="text-sm font-semibold leading-tight truncate">
+                                                    {nama_pengguna.clone()}
                                                 </p>
-                                                <p class="text-xs text-gold-300">
+                                                <p class="text-xs text-gold-300 leading-tight truncate">
                                                     {session.role.display_name()}
                                                 </p>
                                             </div>
@@ -190,6 +199,7 @@ pub fn Navbar(
                                             on:click=handle_logout_click
                                             class="hidden md:flex items-center gap-2 px-3 py-2 rounded-lg text-navy-200 hover:text-white hover:bg-red-600/80 transition-all duration-200 text-sm font-medium"
                                             title="Keluar dari sistem"
+                                            aria-label="Keluar"
                                         >
                                             <svg
                                                 class="w-4 h-4"
@@ -204,7 +214,7 @@ pub fn Navbar(
                                                     d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
                                                 />
                                             </svg>
-                                            <span>"Keluar"</span>
+                                            <span class="hidden xl:inline">"Keluar"</span>
                                         </button>
                                     </>
                                 }
@@ -390,10 +400,10 @@ fn MobileMenuItem(item: PortalMenuItem, set_mobile_open: WriteSignal<bool>) -> i
 
 fn topbar_link_class(href: &'static str) -> String {
     if current_path().starts_with(href) {
-        "px-4 py-2 rounded-lg text-white bg-white/15 transition-all duration-200 font-medium text-sm"
+        "px-3 xl:px-4 py-2 rounded-lg text-white bg-white/15 transition-all duration-200 font-medium text-sm whitespace-nowrap"
             .to_string()
     } else {
-        "px-4 py-2 rounded-lg text-navy-100 hover:text-white hover:bg-white/10 transition-all duration-200 font-medium text-sm"
+        "px-3 xl:px-4 py-2 rounded-lg text-navy-100 hover:text-white hover:bg-white/10 transition-all duration-200 font-medium text-sm whitespace-nowrap"
             .to_string()
     }
 }
