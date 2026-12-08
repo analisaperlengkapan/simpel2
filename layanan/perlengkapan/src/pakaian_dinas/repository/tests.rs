@@ -26,7 +26,7 @@ fn build_scoped(
 ) -> (String, usize, Option<usize>) {
     let mut sql = String::from("WHERE ps.pengajuan_id = $1");
     let mut params: Vec<Box<dyn ToSql + Sync + Send>> = vec![Box::new(Uuid::nil())];
-    let built = push_laporan_filters(&mut sql, &mut params, filter, 2, mode, scope);
+    let built = push_laporan_filters(&mut sql, &mut params, filter, mode, scope);
     // One bound value per placeholder, always — a mismatch here is the bug that
     // makes tokio-postgres fail at bind time rather than at compile time.
     assert_eq!(params.len(), built.next_idx - 1);

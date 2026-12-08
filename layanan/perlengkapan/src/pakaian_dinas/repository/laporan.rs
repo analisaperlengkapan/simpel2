@@ -234,7 +234,6 @@ pub(crate) fn push_laporan_filters(
     sql: &mut String,
     params: &mut Vec<Box<dyn ToSql + Sync + Send>>,
     filter: &LaporanFilter,
-    mut idx: usize,
     jenis_pakaian: JenisPakaianPredicate,
     scope: &SatkerScope,
 ) -> LaporanFilterSql {
@@ -251,7 +250,8 @@ pub(crate) fn push_laporan_filters(
     // daftar satker dan cakupan di kepala ekspor: dulu keduanya hanya mengenal lingkup dan `satker_id`, jadi
     // mengekspor satu wilayah mencetak satker wilayah lain sebagai kosong dan menghitungnya dalam cakupan.
     push_filter_satker(sql, params, filter, scope);
-    idx = params.len() + 1;
+    // Penomoran placeholder dilanjutkan dari parameter yang SUDAH terikat (pemanggil tak perlu menghitungnya).
+    let mut idx = params.len() + 1;
     if let Some(ref jk) = filter.jenis_kelamin {
         sql.push_str(&format!(" AND psp.jenis_kelamin = ${idx}"));
         params.push(Box::new(jk.clone()));
@@ -348,7 +348,6 @@ impl PakaianDinasRepository {
             &mut query,
             &mut params,
             filter,
-            2,
             JenisPakaianPredicate::Column,
             scope,
         );
@@ -389,7 +388,6 @@ impl PakaianDinasRepository {
             &mut where_clause,
             &mut params,
             filter,
-            2,
             JenisPakaianPredicate::ExistsOnPegawai,
             scope,
         );
@@ -963,7 +961,6 @@ impl PakaianDinasRepository {
             &mut where_clause,
             &mut params,
             filter,
-            2,
             JenisPakaianPredicate::ExistsOnPegawai,
             scope,
         );
@@ -1073,7 +1070,6 @@ impl PakaianDinasRepository {
             &mut query,
             &mut params,
             filter,
-            2,
             JenisPakaianPredicate::Column,
             scope,
         );
