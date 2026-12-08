@@ -30,6 +30,24 @@ pub const LOGO_BAWAAN_LATAR_TERANG: &str = "/portal/assets/simpel-logo-kecil-ter
 /// tulisannya nyaris tak terlihat (kontras ±1,1:1), jadi jangan dipakai di panel terang.
 pub const LOGO_BAWAAN_LATAR_GELAP: &str = "/portal/assets/simpel-logo-kecil.png";
 
+/// Logo bawaan SEBELUM #1194 (satu berkas untuk kedua permukaan). Hook penyimpanan menulis nilai awal ke
+/// `localStorage` pada kunjungan pertama, jadi pengguna yang sudah membuka portal membawa alamat ini
+/// selamanya dan tak pernah melihat logo SIMPEL v2. Berkasnya masih dikirim, supaya alamat tersimpan
+/// itu tak berubah menjadi gambar rusak sebelum dipindahkan.
+pub const LOGO_BAWAAN_LAMA: &str = "/portal/assets/kejaksaan-logo.png";
+
+/// Memindahkan alamat logo bawaan lama yang tersimpan ke bawaan sekarang. Hanya alamat yang persis
+/// bawaan lama yang berpindah; yang diisi pengguna di editor dibiarkan, dan hasilnya idempoten.
+pub fn pindahkan_bawaan_lama(mut config: BrandingConfig) -> BrandingConfig {
+    if config.logo_url.as_deref() == Some(LOGO_BAWAAN_LAMA) {
+        config.logo_url = Some(LOGO_BAWAAN_LATAR_TERANG.to_string());
+    }
+    if config.logo_dark_url.as_deref() == Some(LOGO_BAWAAN_LAMA) {
+        config.logo_dark_url = Some(LOGO_BAWAAN_LATAR_GELAP.to_string());
+    }
+    config
+}
+
 impl Default for BrandingConfig {
     fn default() -> Self {
         Self {
@@ -231,6 +249,17 @@ pub fn BrandingProvider(
             UseStorageOptions::default().initial_value(default_config),
         );
 
+    // Bawaan lama yang tersimpan oleh versi sebelumnya dipindahkan ke bawaan sekarang. Bergantung pada
+    // `branding` (bukan sekali saat dipasang) karena nilai tersimpan baru terbaca sesudah efek ini dibuat;
+    // aman diulang: hasil `pindahkan_bawaan_lama` tak berubah lagi, jadi tak ada putaran.
+    Effect::new(move |_| {
+        let tersimpan = branding.get();
+        let baru = pindahkan_bawaan_lama(tersimpan.clone());
+        if baru != tersimpan {
+            set_branding.set(baru);
+        }
+    });
+
     // Apply branding on mount and when it changes
     Effect::new(move || {
         branding.get().apply();
@@ -313,6 +342,20 @@ pub fn logo_sources_for(config: &BrandingConfig, surface: LogoSurface) -> Option
     }
 }
 
+/// Logo yang benar-benar dipasang: `sumber` kecuali alamat persis itu sudah gagal dimuat, dan dalam
+/// kasus itu `None` (huruf awal). Gambar yang gagal dimuat menampilkan teks alternatif mentah di
+/// tengah header ("Kejaksaan Agung RI Logo" terpotong); huruf awal selalu rapi. Alamat baru
+/// (editor branding diubah) mendapat kesempatan baru karena dibandingkan dengan alamat yang gagal.
+pub fn logo_yang_ditampilkan(
+    sumber: Option<LogoSources>,
+    gagal: Option<&LogoSources>,
+) -> Option<LogoSources> {
+    match (sumber, gagal) {
+        (Some(s), Some(g)) if &s == g => None,
+        (s, _) => s,
+    }
+}
+
 #[component]
 pub fn BrandedLogo(
     #[prop(optional)] size: BrandedLogoSize,
@@ -320,6 +363,8 @@ pub fn BrandedLogo(
     #[prop(optional)] class: String,
 ) -> impl IntoView {
     let (branding, _) = use_branding();
+    // Alamat yang gagal dimuat di peramban ini (galat `error` pada `<img>`).
+    let gagal = RwSignal::new(Option::<LogoSources>::None);
 
     let size_class = match size {
         BrandedLogoSize::Small => "h-8",
@@ -333,7 +378,10 @@ pub fn BrandedLogo(
 
     view! {
         <div class=format!("flex items-center gap-3 {}", class)>
-            {move || match logo_sources_for(&branding.get(), surface) {
+            {move || match logo_yang_ditampilkan(
+                logo_sources_for(&branding.get(), surface),
+                gagal.get().as_ref(),
+            ) {
                 None => {
                     view! {
                         <div class=format!(
@@ -345,21 +393,33 @@ pub fn BrandedLogo(
                 }
                 Some(logo) if logo.light == logo.dark => {
                     let alt = format!("{} Logo", branding.get().unit_name);
-                    view! { <img src=logo.dark alt=alt class=format!("object-contain {}", size_class) /> }
+                    let ini = logo.clone();
+                    view! {
+                        <img
+                            src=logo.dark
+                            alt=alt
+                            class=format!("object-contain {}", size_class)
+                            on:error=move |_| gagal.set(Some(ini.clone()))
+                        />
+                    }
                         .into_any()
                 }
                 Some(logo) => {
                     let alt = format!("{} Logo", branding.get().unit_name);
+                    let ini_terang = logo.clone();
+                    let ini_gelap = logo.clone();
                     view! {
                         <img
                             src=logo.light
                             alt=alt.clone()
                             class=format!("object-contain dark:hidden {}", size_class)
+                            on:error=move |_| gagal.set(Some(ini_terang.clone()))
                         />
                         <img
                             src=logo.dark
                             alt=alt
                             class=format!("hidden object-contain dark:block {}", size_class)
+                            on:error=move |_| gagal.set(Some(ini_gelap.clone()))
                         />
                     }
                         .into_any()
@@ -786,5 +846,57 @@ mod logo_tests {
                 .join(berkas);
             assert!(path.is_file(), "logo bawaan tak ada: {}", path.display());
         }
+    }
+
+    // Pengguna yang membuka portal pada v0.1.1 membawa bawaan lama di localStorage: hook penyimpanan
+    // menulis nilai awal pada kunjungan pertama, jadi bawaan baru (#1194) tak pernah menjangkau mereka.
+    #[test]
+    fn the_old_bundled_logo_stored_by_an_earlier_version_becomes_the_new_bundled_logo() {
+        let lama = config(Some(LOGO_BAWAAN_LAMA), Some(LOGO_BAWAAN_LAMA));
+        let baru = pindahkan_bawaan_lama(lama);
+        assert_eq!(baru.logo_url.as_deref(), Some(LOGO_BAWAAN_LATAR_TERANG));
+        assert_eq!(baru.logo_dark_url.as_deref(), Some(LOGO_BAWAAN_LATAR_GELAP));
+    }
+
+    #[test]
+    fn a_logo_the_user_chose_is_never_replaced_by_the_migration() {
+        let c = config(Some("/x/terang.png"), Some("/x/gelap.png"));
+        assert_eq!(pindahkan_bawaan_lama(c.clone()), c);
+        // Satu sisi bawaan lama, sisi lain pilihan pengguna: hanya sisi bawaan lama yang berpindah.
+        let campur = pindahkan_bawaan_lama(config(Some(LOGO_BAWAAN_LAMA), Some("/x/gelap.png")));
+        assert_eq!(campur.logo_url.as_deref(), Some(LOGO_BAWAAN_LATAR_TERANG));
+        assert_eq!(campur.logo_dark_url.as_deref(), Some("/x/gelap.png"));
+    }
+
+    #[test]
+    fn the_migration_leaves_the_current_default_and_a_missing_logo_alone_and_is_idempotent() {
+        let bawaan = BrandingConfig::default();
+        assert_eq!(pindahkan_bawaan_lama(bawaan.clone()), bawaan);
+        let tanpa = config(None, None);
+        assert_eq!(pindahkan_bawaan_lama(tanpa.clone()), tanpa);
+        let sekali = pindahkan_bawaan_lama(config(Some(LOGO_BAWAAN_LAMA), None));
+        assert_eq!(pindahkan_bawaan_lama(sekali.clone()), sekali);
+    }
+
+    #[test]
+    fn an_image_that_failed_to_load_is_replaced_by_the_initial_letter_badge() {
+        let c = config(Some("/x/rusak.png"), Some("/x/rusak-gelap.png"));
+        let sumber = logo_sources_for(&c, LogoSurface::FollowTheme);
+        assert!(sumber.is_some());
+        assert_eq!(logo_yang_ditampilkan(sumber.clone(), sumber.as_ref()), None);
+    }
+
+    #[test]
+    fn a_new_address_gets_a_fresh_chance_after_an_earlier_one_failed() {
+        let rusak = logo_sources(&config(Some("/x/rusak.png"), None));
+        let baru = logo_sources(&config(Some("/x/benar.png"), None));
+        assert_eq!(logo_yang_ditampilkan(baru.clone(), rusak.as_ref()), baru);
+    }
+
+    #[test]
+    fn with_no_failure_the_logo_is_shown_as_configured() {
+        let s = logo_sources(&BrandingConfig::default());
+        assert_eq!(logo_yang_ditampilkan(s.clone(), None), s);
+        assert_eq!(logo_yang_ditampilkan(None, None), None);
     }
 }

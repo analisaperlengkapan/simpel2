@@ -1,0 +1,133 @@
+/**
+ * Portal — the header.
+ *
+ * Real auth (UI login, real captcha), like portal-core-workflow.
+ *
+ * WHAT THIS GUARDS
+ *   The header is 64 px tall and its content must not wrap. Under 1280 px the old header sat inside a
+ *   `container` that shrank to 1024 px, which squeezed the title, the links, the search box and the
+ *   user card into one row: "Portal SIMPEL" and the user's name wrapped to two and three lines and
+ *   spilled out above and below the bar, from 1024 up to 1279 px (a 1838 px screenshot at 145% zoom is
+ *   1268 px wide). Nothing in CI looked at the header at any width.
+ *
+ *   The logo is a picture from an address that can be wrong (the Custom Branding editor takes any URL).
+ *   A picture that fails to load used to show its alt text, cut off in the middle of the bar. And the
+ *   storage hook wrote the default logo into localStorage on the first visit, so anyone who had opened
+ *   the portal on v0.1.1 kept the old logo address for good and never saw the SIMPEL v2 logo.
+ */
+import { test, expect, type Page } from '@playwright/test';
+import {
+  OPERATOR_USER,
+  PORTAL_URL,
+  loginViaUi,
+  setupAllProxies,
+  skipUnlessCaptchaDebug,
+} from './helpers/real-auth';
+
+const KUNCI_BRANDING = 'simpelv2_branding_portal';
+const LOGO_LAMA = '/portal/assets/kejaksaan-logo.png';
+
+/** Header measurements, taken inside the page. */
+const ukurHeader = (page: Page) =>
+  page.evaluate(() => {
+    const nav = document.querySelector('nav')!;
+    const bar = (nav.querySelector('.h-16') as HTMLElement) || (nav as HTMLElement);
+    const rb = bar.getBoundingClientRect();
+    const meluap = [...bar.querySelectorAll('h1,p,span,a,button')]
+      .filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && (r.bottom > rb.bottom + 1 || r.top < rb.top - 1);
+      })
+      .map((e) => (e.textContent || '').trim().slice(0, 20))
+      .filter(Boolean);
+    const h1 = nav.querySelector('h1');
+    return {
+      tinggi: Math.round(rb.height),
+      meluap: [...new Set(meluap)],
+      judulTinggi: h1 ? Math.round(h1.getBoundingClientRect().height) : 0,
+      gulirSamping: document.documentElement.scrollWidth > window.innerWidth + 1,
+    };
+  });
+
+test.describe('Portal — header', () => {
+  let getCaptchaAnswer: () => string | null;
+
+  test.beforeEach(async ({ page }) => {
+    ({ getCaptchaAnswer } = await setupAllProxies(page));
+    await skipUnlessCaptchaDebug(page.request);
+    await masuk(page);
+  });
+
+  async function masuk(page: Page) {
+    await loginViaUi(page, OPERATOR_USER, getCaptchaAnswer);
+  }
+
+  // 1024-1279 is where it broke; 1280 and up is where it already held, so a fix that only moved the
+  // problem would show here too.
+  for (const lebar of [1024, 1100, 1200, 1268, 1280, 1440, 1920]) {
+    test(`the header keeps its content inside its 64 px bar at ${lebar} px wide`, async ({ page }) => {
+      await page.setViewportSize({ width: lebar, height: 800 });
+      await page.goto(`${PORTAL_URL}/portal/dashboard`, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('nav h1')).toBeVisible({ timeout: 30000 });
+      await expect(page.locator('nav h1')).toHaveText(/Portal SIMPEL/);
+      const ukuran = await ukurHeader(page);
+      expect(ukuran.meluap, `elements outside the bar: ${ukuran.meluap.join(' | ')}`).toEqual([]);
+      expect(ukuran.judulTinggi, 'the title is one line').toBeLessThanOrEqual(30);
+      expect(ukuran.gulirSamping, 'no sideways scroll').toBe(false);
+    });
+  }
+
+  test('a logo address that fails to load is replaced by the initial-letter badge, not by raw alt text', async ({ page }) => {
+    await page.evaluate(
+      ([kunci]) => {
+        localStorage.setItem(
+          kunci,
+          JSON.stringify({
+            unit_name: 'Kejaksaan Agung RI',
+            logo_url: '/portal/assets/tidak-ada.png',
+            logo_dark_url: '/portal/assets/tidak-ada.png',
+            primary_color: '#DC2626',
+            secondary_color: '#1E40AF',
+            accent_color: '#F59E0B',
+            tagline: null,
+          }),
+        );
+      },
+      [KUNCI_BRANDING],
+    );
+    await page.goto(`${PORTAL_URL}/portal/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('nav h1')).toBeVisible({ timeout: 30000 });
+    await expect(page.locator('nav a[href="/portal"] div.bg-primary'), 'the badge replaces the picture').toHaveText('K', {
+      timeout: 15000,
+    });
+    await expect(page.locator('nav a[href="/portal"] img'), 'no broken picture is left').toHaveCount(0);
+    const ukuran = await ukurHeader(page);
+    expect(ukuran.meluap).toEqual([]);
+  });
+
+  test('the old bundled logo stored by an earlier version becomes the SIMPEL v2 logo', async ({ page }) => {
+    await page.evaluate(
+      ([kunci, lama]) => {
+        localStorage.setItem(
+          kunci,
+          JSON.stringify({
+            unit_name: 'Kejaksaan Agung RI',
+            logo_url: lama,
+            logo_dark_url: lama,
+            primary_color: '#DC2626',
+            secondary_color: '#1E40AF',
+            accent_color: '#F59E0B',
+            tagline: 'Sistem Informasi Manajemen Pengelolaan BMN',
+          }),
+        );
+      },
+      [KUNCI_BRANDING, LOGO_LAMA],
+    );
+    await page.goto(`${PORTAL_URL}/portal/dashboard`, { waitUntil: 'domcontentloaded' });
+    const gambar = page.locator('nav a[href="/portal"] img').first();
+    await expect(gambar).toHaveAttribute('src', /simpel-logo-kecil\.png$/, { timeout: 15000 });
+    await expect
+      .poll(() => page.evaluate((k) => localStorage.getItem(k), KUNCI_BRANDING), { timeout: 15000 })
+      .not.toContain('kejaksaan-logo.png');
+  });
+});
