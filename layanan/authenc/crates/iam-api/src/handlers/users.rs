@@ -10,6 +10,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::audit_trail::{AdminAction, changed_fields, record_admin_action};
+use crate::handlers::pegawai::pegawai_aktif;
 use crate::middleware::admin_auth::{AdminUser, ClientAddr};
 use crate::{error::ApiResult, state::IamApiState};
 use authenc_types::{AuthencError, RealmId, UserId};
@@ -204,6 +205,39 @@ pub async fn create_user(
     Extension(addr): Extension<ClientAddr>,
     Json(req): Json<CreateUserRequest>,
 ) -> ApiResult<(StatusCode, Json<UserResponse>)> {
+    // A known roster employee must pass the same eligibility checks as the
+    // lookup, even when the admin cleared the preview and typed the NIP by
+    // hand. Otherwise a rejected preview can be bypassed with a different
+    // username and email, creating an enabled account for an inactive
+    // employee or a second account for the same NIP.
+    if let Some(nip) = req.nip.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        let realm_id = RealmId::from_uuid(req.realm_id.unwrap_or(MASTER_REALM_ID));
+        // A NIP is an employee identity, not a login name: a second account
+        // with the same stored NIP is a duplicate even when the NIP is not in
+        // the current roster.
+        let existing = state
+            .user_service
+            .get_users_by_nip(nip, realm_id)
+            .await
+            .map_err(crate::error::ApiError)?;
+        if !existing.is_empty() {
+            return Err(crate::error::ApiError(AuthencError::conflict(
+                "NIP ini sudah memiliki akun. Buka detail pengguna yang ada.",
+            )));
+        }
+        if let Some(client) = state.integrasi_client.as_ref()
+            && let Some(p) = client
+                .get_pegawai_by_nip(nip)
+                .await
+                .map_err(crate::error::ApiError)?
+            && !pegawai_aktif(&p)
+        {
+            return Err(crate::error::ApiError(AuthencError::validation(
+                "Pegawai ini berstatus tidak aktif di MySIMKARI; akun tidak dibuat.",
+            )));
+        }
+    }
+
     // Captured before `req` is moved into the domain request. Names and codes
     // only — never the password.
     let audit_username = req.username.clone();

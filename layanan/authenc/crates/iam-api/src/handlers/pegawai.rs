@@ -89,6 +89,13 @@ fn duplicate_check(by_nip: &[User], by_username: Option<&User>, nip: &str) -> Du
     }
 }
 
+/// An empty status is treated as active: the roster sometimes omits it, and
+/// the portal already treats "no status" as not-inactive.
+pub(crate) fn pegawai_aktif(p: &MysimkariPegawai) -> bool {
+    let status = p.status.trim().to_ascii_lowercase();
+    status.is_empty() || status == "aktif"
+}
+
 /// Map the integrasi row to the admin response. Split out so the empty-photo
 /// rule and the duplicate fields can be tested without a database or a gRPC
 /// server.

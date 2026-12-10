@@ -576,6 +576,90 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       await expect(preview).toBeVisible({ timeout: 15000 });
       await expect(preview.getByText('NIP ini sudah memiliki akun')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Buat Pengguna' })).toBeDisabled();
+
+      // Clearing the preview must not turn the same NIP into a manual bypass.
+      // The backend re-checks a known roster NIP on create, so a fresh
+      // username and email cannot add a second account for the employee.
+      await modal.getByRole('button', { name: 'Kosongkan dan isi manual' }).click();
+      await expect(modal.getByTestId('new-user-nip')).toHaveValue(nip);
+      await modal.getByTestId('new-user-username').fill('budi_manual');
+      await modal.getByTestId('new-user-email').fill('budi_manual@kejaksaan.go.id');
+      await modal.getByTestId('new-user-first-name').fill('Budi');
+      await modal.getByTestId('new-user-last-name').fill('Manual');
+      await modal.getByTestId('new-user-jabatan').fill('Arsiparis');
+      await modal.getByTestId('new-user-satker').fill('0300010');
+      await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+      await expect(page.getByText('NIP ini sudah memiliki akun')).toBeVisible({
+        timeout: 15000,
+      });
+
+      const afterBypass = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=budi_manual&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const manualRows = ((await afterBypass.json()).data ?? []) as Array<{
+        username: string;
+      }>;
+      expect(manualRows.some((user) => user.username === 'budi_manual')).toBe(false);
+    } finally {
+      const leftover = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=budi_manual&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await leftover.json()).data ?? []) as Array<{
+        id: string;
+        username: string;
+      }>) {
+        if (user.username === 'budi_manual') {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+      await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${createdId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
+  });
+
+  test('search follows a renamed manual account', async ({ page }) => {
+    const token = await pageToken(page);
+    const username = `manual${Date.now()}`;
+    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        username,
+        email: `${username}@kejaksaan.go.id`,
+        password: 'RahasiaKuat2026',
+        first_name: 'Budi',
+        last_name: 'Santoso',
+        enabled: true,
+        satker_code: '0100000',
+      },
+    });
+    expect(created.status()).toBe(201);
+    const createdId = ((await created.json()) as { id: string }).id;
+
+    try {
+      // A manual account keeps first/last only; the rename must move the
+      // searchable name with it instead of leaving the old `nama` behind.
+      const updated = await page.request.put(`${AUTHENC_URL}/api/v1/iam/users/${createdId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: { first_name: 'Budi', last_name: 'Pratama' },
+      });
+      expect(updated.status()).toBe(200);
+
+      await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
+      const search = page.getByPlaceholder('Cari pengguna...');
+      await search.fill('Pratama');
+      await page.getByRole('button', { name: /Cari/ }).click();
+      await expect(page.locator('tr', { hasText: username })).toBeVisible({ timeout: 15000 });
+
+      await search.fill('Santoso');
+      await page.getByRole('button', { name: /Cari/ }).click();
+      await expect(page.locator('tr', { hasText: username })).toHaveCount(0, {
+        timeout: 15000,
+      });
     } finally {
       await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${createdId}`, {
         headers: { Authorization: `Bearer ${token}` },

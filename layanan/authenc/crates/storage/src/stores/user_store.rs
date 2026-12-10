@@ -576,6 +576,8 @@ impl UserStore for PostgresUserStore {
                   OR LOWER(email) LIKE $2
                   OR LOWER(COALESCE(nip, '')) LIKE $2
                   OR LOWER(COALESCE(nama, '')) LIKE $2
+                  OR LOWER(COALESCE(first_name, '')) LIKE $2
+                  OR LOWER(COALESCE(last_name, '')) LIKE $2
               )
             ORDER BY created_at DESC
             LIMIT $3 OFFSET $4
@@ -639,6 +641,8 @@ impl UserStore for PostgresUserStore {
                   OR LOWER(email) LIKE $2
                   OR LOWER(COALESCE(nip, '')) LIKE $2
                   OR LOWER(COALESCE(nama, '')) LIKE $2
+                  OR LOWER(COALESCE(first_name, '')) LIKE $2
+                  OR LOWER(COALESCE(last_name, '')) LIKE $2
               )
         "#;
 

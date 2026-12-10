@@ -236,8 +236,9 @@ pub fn UsersManagementPage() -> impl IntoView {
 
                 // A NIP that already has an account is not a second account,
                 // even when that account uses a custom username. The lookup
-                // finds it by the stored NIP; the create endpoint refuses a
-                // duplicate username but not a repeated NIP.
+                // finds it by the stored NIP; the create endpoint re-checks a
+                // known roster NIP as well, so clearing the preview cannot
+                // bypass this.
                 if let Some(p) = lookup.as_ref().filter(|p| p.sudah_terdaftar) {
                     set_error.set(Some(if p.nip_account_count > 1 {
                         format!(
@@ -296,16 +297,10 @@ pub fn UsersManagementPage() -> impl IntoView {
                     .as_ref()
                     .map(|p| p.nip.clone())
                     .unwrap_or_else(|| new_username.get());
-                let nama = lookup.as_ref().map(|p| p.nama.clone()).or_else(|| {
-                    let full = format!(
-                        "{} {}",
-                        new_first_name.get().trim(),
-                        new_last_name.get().trim()
-                    )
-                    .trim()
-                    .to_string();
-                    (!full.is_empty()).then_some(full)
-                });
+                // `nama` is the authoritative MySIMKARI spelling. A manual
+                // account keeps only first/last, so a later rename cannot
+                // leave a stale full name matching searches.
+                let nama = lookup.as_ref().map(|p| p.nama.clone());
                 let req = CreateUserRequest {
                     username: username.clone(),
                     email: new_email.get(),
@@ -373,7 +368,10 @@ pub fn UsersManagementPage() -> impl IntoView {
                         set_lookup_error.set(None);
                         load();
                     }
-                    Err(e) => set_error.set(Some(format!("Gagal membuat pengguna: {}", e))),
+                    Err(e) => set_error.set(Some(format!(
+                        "Gagal membuat pengguna: {}",
+                        lookup_error_message(&e)
+                    ))),
                 }
                 set_creating.set(false);
             });
@@ -853,6 +851,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                                         </label>
                                         <input
                                             type="text"
+                                            data-testid="new-user-first-name"
                                             prop:value=new_first_name
                                             on:input=move |ev| {
                                                 set_new_first_name.set(event_target_value(&ev))
@@ -867,6 +866,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                                         </label>
                                         <input
                                             type="text"
+                                            data-testid="new-user-last-name"
                                             prop:value=new_last_name
                                             on:input=move |ev| {
                                                 set_new_last_name.set(event_target_value(&ev))
@@ -970,9 +970,10 @@ pub(crate) fn non_empty(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_string())
 }
 
-/// Split a full name into the display pair the users table renders. The full
-/// name is still sent in `nama`; this only keeps the existing "Nama" column
-/// (first + last) showing the name MySIMKARI gave instead of a blank.
+/// Split a MySIMKARI full name into the display pair the users table renders.
+/// The full name is sent in `nama` only for a roster record; a manual account
+/// keeps first/last as the single copy, so a later rename cannot leave a
+/// stale full name matching searches.
 pub(crate) fn split_nama(nama: &str) -> (String, Option<String>) {
     let nama = nama.trim();
     match nama.split_once(char::is_whitespace) {

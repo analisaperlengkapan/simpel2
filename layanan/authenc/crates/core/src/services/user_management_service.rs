@@ -393,6 +393,38 @@ impl UserManagementServiceImpl {
             request.password = Some(password_hash);
         }
 
+        // Keep `nama` in step with the displayed name parts. Manual accounts
+        // created before this rule stored `nama` as a copy of first+last;
+        // renaming one must not leave the old name matching searches. A
+        // roster account keeps its authoritative MySIMKARI spelling when it
+        // differs from first+last.
+        if (request.first_name.is_some() || request.last_name.is_some()) && request.nama.is_none() {
+            let old_full = format!(
+                "{} {}",
+                existing_user.first_name.as_deref().unwrap_or_default(),
+                existing_user.last_name.as_deref().unwrap_or_default()
+            )
+            .trim()
+            .to_string();
+            if existing_user
+                .nama
+                .as_deref()
+                .is_some_and(|nama| nama.trim() == old_full)
+            {
+                let first = request
+                    .first_name
+                    .as_deref()
+                    .or(existing_user.first_name.as_deref())
+                    .unwrap_or_default();
+                let last = request
+                    .last_name
+                    .as_deref()
+                    .or(existing_user.last_name.as_deref())
+                    .unwrap_or_default();
+                request.nama = Some(format!("{first} {last}").trim().to_string());
+            }
+        }
+
         // Step 3: Update user in database
         let user = self.user_store.update_user(user_id, request).await?;
 
@@ -934,6 +966,14 @@ mod tests {
                             .as_ref()
                             .map(|n| n.to_lowercase().contains(&query_lower))
                             .unwrap_or(false)
+                        || u.first_name
+                            .as_ref()
+                            .map(|n| n.to_lowercase().contains(&query_lower))
+                            .unwrap_or(false)
+                        || u.last_name
+                            .as_ref()
+                            .map(|n| n.to_lowercase().contains(&query_lower))
+                            .unwrap_or(false)
                 })
                 .cloned()
                 .collect();
@@ -964,6 +1004,14 @@ mod tests {
                             .map(|n| n.to_lowercase().contains(&query_lower))
                             .unwrap_or(false)
                         || u.nama
+                            .as_ref()
+                            .map(|n| n.to_lowercase().contains(&query_lower))
+                            .unwrap_or(false)
+                        || u.first_name
+                            .as_ref()
+                            .map(|n| n.to_lowercase().contains(&query_lower))
+                            .unwrap_or(false)
+                        || u.last_name
                             .as_ref()
                             .map(|n| n.to_lowercase().contains(&query_lower))
                             .unwrap_or(false)
@@ -1246,6 +1294,73 @@ mod tests {
             updated_user.password_hash,
             Some("hashed_NewPassword456".to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn renaming_a_manual_account_moves_nama_with_the_display_parts() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let mut user = User::new(
+            "budi123".to_string(),
+            "budi123@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user.first_name = Some("Budi".to_string());
+        user.last_name = Some("Santoso".to_string());
+        // A manual account created before the rule stored a copy of first+last.
+        user.nama = Some("Budi Santoso".to_string());
+        let user_id = user.id;
+        user_store.users.lock().await.insert(user_id, user);
+
+        let mut request = make_update_request_email("budi123@example.com");
+        request.first_name = Some("Budi".to_string());
+        request.last_name = Some("Pratama".to_string());
+        let updated = service
+            .update_user(UserId::from_uuid(user_id), request)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.first_name.as_deref(), Some("Budi"));
+        assert_eq!(updated.last_name.as_deref(), Some("Pratama"));
+        assert_eq!(updated.nama.as_deref(), Some("Budi Pratama"));
+    }
+
+    #[tokio::test]
+    async fn renaming_a_roster_account_keeps_the_authoritative_nama() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let mut user = User::new(
+            "budi123".to_string(),
+            "budi123@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user.first_name = Some("Budi".to_string());
+        user.last_name = Some("Santoso".to_string());
+        // The roster spelling carries a title the display parts do not.
+        user.nama = Some("Budi Santoso, S.H.".to_string());
+        let user_id = user.id;
+        user_store.users.lock().await.insert(user_id, user);
+
+        let mut request = make_update_request_email("budi123@example.com");
+        request.first_name = Some("Budi".to_string());
+        request.last_name = Some("Pratama".to_string());
+        let updated = service
+            .update_user(UserId::from_uuid(user_id), request)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.last_name.as_deref(), Some("Pratama"));
+        assert_eq!(updated.nama.as_deref(), Some("Budi Santoso, S.H."));
     }
 
     #[tokio::test]
