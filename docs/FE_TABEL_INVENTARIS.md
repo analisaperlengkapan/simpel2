@@ -18,6 +18,7 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 
 | Tabel | Jenis | Mode | Pencarian | Ekspor (Excel/CSV/PDF) |
 |---|---|---|---|---|
+| `perlengkapan: components/admin_roles.rs` (matriks Otorisasi role × fitur) | matriks | — | dikecualikan | dikecualikan. Ini layar konfigurasi (daftar centang per role), bukan daftar rekaman yang dicari/diekspor; daftar role sudah dikelompokkan dan setiap role dibuka satu per satu |
 | `perlengkapan: components/pakaian_dinas_pengisian.rs` (pengisian ukuran) | data | klien | **ya** (PR #1180) | **ya**: Excel, CSV, PDF (cetak) lewat `ExportBar` (PR-1); templat Excel unduh/unggah terpisah (#1179) |
 | `perlengkapan: components/analisis_list.rs:66` | ? | ? | belum | belum |
 | `perlengkapan: components/helpdesk.rs:318` | ? | ? | belum | belum |

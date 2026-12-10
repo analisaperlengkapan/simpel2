@@ -1,0 +1,438 @@
+//! Dynamic feature/menu authorization per role.
+//!
+//! [`lib_core::authz::Capability`] is a compile-time table answering "may this
+//! role perform this kind of action". This module answers a different
+//! question — "which application surfaces does this role see" — and lets an
+//! administrator edit that answer without a deploy.
+//!
+//! The catalogue and the default policy live in `lib_core::authz` so the
+//! backend, the sidebar and the admin matrix cannot drift apart. This module
+//! only stores overrides: a role with no row uses the default, which keeps a
+//! newly added feature available to the default roles without a migration.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::{
+    Json,
+    extract::{Path, State},
+};
+use deadpool_postgres::Pool;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use lib_core::authz::{
+    ADMIN_ROLES, Capability, Feature, FeatureSet, ROLE_CATALOG, is_admin_role, role_info,
+    role_label,
+};
+use lib_perlengkapan::response::ApiResponse;
+
+use crate::shared::error::{AppError, AppResult};
+use crate::shared::middleware::Claims;
+
+// ═════════════════════════════════════════════════════════════════════════
+// Wire types
+// ═════════════════════════════════════════════════════════════════════════
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RbacFeature {
+    pub key: String,
+    pub label: String,
+    pub group: String,
+    pub group_label: String,
+    /// Administration pages are also gated by [`Capability::Administer`], so a
+    /// non-admin role can never reach them however the matrix is set.
+    pub admin_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RbacRole {
+    pub role: String,
+    pub label: String,
+    pub description: String,
+    pub is_admin: bool,
+    /// True when the row exists in `rbac_role_features`; false means the
+    /// displayed list is the built-in default.
+    pub configured: bool,
+    pub features: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RbacMatrix {
+    pub features: Vec<RbacFeature>,
+    pub roles: Vec<RbacRole>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RbacUpdateRequest {
+    pub features: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MyFeatures {
+    pub features: Vec<String>,
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// Repository
+// ═════════════════════════════════════════════════════════════════════════
+
+const SELECT_ROLE_FEATURES: &str = "SELECT role_key, features \
+     FROM perlengkapan.rbac_role_features";
+
+async fn load_overrides_where(
+    pool: &Pool,
+    sql: &str,
+    params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+) -> AppResult<BTreeMap<String, Vec<String>>> {
+    let client = pool.get().await?;
+    let rows = client.query(sql, params).await?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let role: String = row.get("role_key");
+        let features: Vec<String> = row.get("features");
+        out.insert(role.trim().to_ascii_lowercase(), features);
+    }
+    Ok(out)
+}
+
+/// Overrides for exactly the roles the caller holds.
+async fn load_overrides(pool: &Pool, roles: &[String]) -> AppResult<BTreeMap<String, Vec<String>>> {
+    if roles.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let roles: Vec<String> = roles
+        .iter()
+        .map(|r| r.trim().to_ascii_lowercase())
+        .collect();
+    let sql = format!("{SELECT_ROLE_FEATURES} WHERE role_key = ANY($1)");
+    let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&roles];
+    load_overrides_where(pool, &sql, &params).await
+}
+
+async fn load_all_overrides(pool: &Pool) -> AppResult<BTreeMap<String, Vec<String>>> {
+    load_overrides_where(pool, SELECT_ROLE_FEATURES, &[]).await
+}
+
+async fn save_role_features(
+    pool: &Pool,
+    role: &str,
+    features: &[String],
+    updated_by: Option<Uuid>,
+) -> AppResult<()> {
+    let client = pool.get().await?;
+    let features = features.to_vec();
+    let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+        vec![&role, &features, &updated_by];
+    client
+        .execute(
+            "INSERT INTO perlengkapan.rbac_role_features (role_key, features, updated_at, updated_by) \
+             VALUES ($1, $2, NOW(), $3) \
+             ON CONFLICT (role_key) DO UPDATE \
+             SET features = EXCLUDED.features, updated_at = NOW(), updated_by = EXCLUDED.updated_by",
+            &params,
+        )
+        .await?;
+    Ok(())
+}
+
+async fn delete_role_features(pool: &Pool, role: &str) -> AppResult<bool> {
+    let client = pool.get().await?;
+    let rows = client
+        .execute(
+            "DELETE FROM perlengkapan.rbac_role_features WHERE role_key = $1",
+            &[&role],
+        )
+        .await?;
+    Ok(rows > 0)
+}
+
+/// Effective features for a caller: the union of each role's override or
+/// default.
+pub async fn effective_features(pool: &Pool, roles: &[String]) -> AppResult<FeatureSet> {
+    let overrides = load_overrides(pool, roles).await?;
+    Ok(FeatureSet::resolve(
+        roles.iter().map(String::as_str),
+        &overrides,
+    ))
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// Matrix assembly
+// ═════════════════════════════════════════════════════════════════════════
+
+fn feature_catalog() -> Vec<RbacFeature> {
+    Feature::ALL
+        .iter()
+        .map(|f| RbacFeature {
+            key: f.key().to_string(),
+            label: f.label().to_string(),
+            group: f.group().key().to_string(),
+            group_label: f.group().label().to_string(),
+            admin_only: f.is_admin_surface(),
+        })
+        .collect()
+}
+
+/// Role keys in the order the admin page shows them: the shared catalogue
+/// first, then any override rows for roles the catalogue does not know yet
+/// (a role minted in authenc before `ROLE_CATALOG` caught up).
+fn role_keys(overrides: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let mut keys: Vec<String> = ROLE_CATALOG.iter().map(|r| r.key.to_string()).collect();
+    for key in overrides.keys() {
+        if !keys.iter().any(|k| k == key) {
+            keys.push(key.clone());
+        }
+    }
+    keys
+}
+
+fn features_for_role(role: &str, overrides: &BTreeMap<String, Vec<String>>) -> FeatureSet {
+    let configured = overrides
+        .get(&role.trim().to_ascii_lowercase())
+        .map(|features| FeatureSet::from_keys(features.iter().map(String::as_str)))
+        .unwrap_or_else(|| FeatureSet::default_for_role(role));
+
+    // Admin pages are unreachable for non-admin roles (AdminLayout), so do not
+    // advertise them as grantable in the matrix either.
+    let mut set = configured;
+    if !is_admin_role(role) {
+        set.remove_admin_surfaces();
+    }
+    set
+}
+
+async fn build_matrix(pool: &Pool) -> AppResult<RbacMatrix> {
+    let overrides = load_all_overrides(pool).await?;
+    let roles = role_keys(&overrides)
+        .into_iter()
+        .map(|role| {
+            let info = role_info(&role);
+            RbacRole {
+                label: role_label(&role),
+                description: info
+                    .map(|i| i.description.to_string())
+                    .unwrap_or_else(|| "Role dari penyedia identitas".to_string()),
+                is_admin: is_admin_role(&role),
+                configured: overrides.contains_key(&role.to_ascii_lowercase()),
+                features: features_for_role(&role, &overrides)
+                    .keys()
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                role,
+            }
+        })
+        .collect();
+
+    Ok(RbacMatrix {
+        features: feature_catalog(),
+        roles,
+    })
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// Validation
+// ═════════════════════════════════════════════════════════════════════════
+
+fn normalize_role(raw: &str) -> AppResult<String> {
+    let role = raw.trim().to_ascii_lowercase();
+    let valid = !role.is_empty()
+        && role.len() <= 64
+        && role
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if valid {
+        Ok(role)
+    } else {
+        Err(AppError::BadRequest(format!(
+            "Nama role tidak valid: '{}'",
+            raw.trim()
+        )))
+    }
+}
+
+/// Validate the submitted feature keys and drop administration surfaces for a
+/// role that cannot reach them.
+fn sanitize_features(role: &str, requested: &[String]) -> AppResult<BTreeSet<Feature>> {
+    let mut features = BTreeSet::new();
+    for raw in requested {
+        let feature = Feature::parse(raw).ok_or_else(|| {
+            AppError::BadRequest(format!("Fitur tidak dikenal: '{}'", raw.trim()))
+        })?;
+        if feature.is_admin_surface() && !is_admin_role(role) {
+            continue;
+        }
+        features.insert(feature);
+    }
+    Ok(features)
+}
+
+/// Refuse an update that would leave every administrator without the
+/// Otorisasi page: the page is how the next change is made, so removing it
+/// from all admin roles locks the installation out of its own configuration.
+fn ensure_admin_retains_otorisasi(overrides: &BTreeMap<String, Vec<String>>) -> AppResult<()> {
+    let retained = ADMIN_ROLES
+        .iter()
+        .any(|role| features_for_role(role, overrides).contains(Feature::AdminOtorisasi));
+    if retained {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(
+            "Minimal satu role administrator harus tetap memiliki fitur 'Otorisasi & Fitur'."
+                .to_string(),
+        ))
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// Handlers
+// ═════════════════════════════════════════════════════════════════════════
+
+fn require_admin(claims: &Claims) -> AppResult<()> {
+    claims.require_capability(Capability::Administer)
+}
+
+/// GET /admin/rbac — every role and the features it currently sees.
+pub async fn get_rbac_matrix(
+    State(pool): State<Pool>,
+    claims: Claims,
+) -> AppResult<Json<ApiResponse<RbacMatrix>>> {
+    require_admin(&claims)?;
+    let matrix = build_matrix(&pool).await?;
+    Ok(Json(ApiResponse::success(
+        matrix,
+        "Matriks otorisasi dimuat".to_string(),
+    )))
+}
+
+/// PUT /admin/rbac/{role} — replace one role's feature list.
+pub async fn update_rbac_role(
+    State(pool): State<Pool>,
+    claims: Claims,
+    Path(role): Path<String>,
+    Json(req): Json<RbacUpdateRequest>,
+) -> AppResult<Json<ApiResponse<RbacMatrix>>> {
+    require_admin(&claims)?;
+    let role = normalize_role(&role)?;
+    let features = sanitize_features(&role, &req.features)?;
+
+    let mut hypothetical = load_all_overrides(&pool).await?;
+    hypothetical.insert(
+        role.clone(),
+        features.iter().map(|f| f.key().to_string()).collect(),
+    );
+    ensure_admin_retains_otorisasi(&hypothetical)?;
+
+    let keys: Vec<String> = features.iter().map(|f| f.key().to_string()).collect();
+    save_role_features(&pool, &role, &keys, Some(claims.user_id)).await?;
+
+    let matrix = build_matrix(&pool).await?;
+    Ok(Json(ApiResponse::success(
+        matrix,
+        format!("Otorisasi role '{}' disimpan", role_label(&role)),
+    )))
+}
+
+/// DELETE /admin/rbac/{role} — drop the override and return to the default.
+pub async fn reset_rbac_role(
+    State(pool): State<Pool>,
+    claims: Claims,
+    Path(role): Path<String>,
+) -> AppResult<Json<ApiResponse<RbacMatrix>>> {
+    require_admin(&claims)?;
+    let role = normalize_role(&role)?;
+    let removed = delete_role_features(&pool, &role).await?;
+    let matrix = build_matrix(&pool).await?;
+    let message = if removed {
+        format!(
+            "Otorisasi role '{}' dikembalikan ke bawaan",
+            role_label(&role)
+        )
+    } else {
+        format!("Role '{}' sudah memakai bawaan", role_label(&role))
+    };
+    Ok(Json(ApiResponse::success(matrix, message)))
+}
+
+/// GET /authz/features — the surfaces the caller may see, derived from the
+/// roles in the token and the administrator's overrides.
+pub async fn get_my_features(
+    State(pool): State<Pool>,
+    claims: Claims,
+) -> AppResult<Json<ApiResponse<MyFeatures>>> {
+    let roles: Vec<String> = claims.role_set().iter().map(str::to_string).collect();
+    let mut features = effective_features(&pool, &roles).await?;
+    if !claims.can(Capability::Administer) {
+        features.remove_admin_surfaces();
+    }
+    Ok(Json(ApiResponse::success(
+        MyFeatures {
+            features: features.keys().into_iter().map(str::to_string).collect(),
+        },
+        "Fitur untuk sesi ini dimuat".to_string(),
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lib_core::authz::FeatureGroup;
+
+    fn keys(features: &[&str]) -> Vec<String> {
+        features.iter().map(|f| f.to_string()).collect()
+    }
+
+    #[test]
+    fn the_catalogue_covers_every_group_in_order() {
+        let catalog = feature_catalog();
+        assert_eq!(catalog.len(), Feature::ALL.len());
+        let mut groups: Vec<&str> = catalog.iter().map(|f| f.group.as_str()).collect();
+        groups.dedup();
+        let expected: Vec<&str> = FeatureGroup::ALL.iter().map(|g| g.key()).collect();
+        assert_eq!(groups, expected);
+    }
+
+    #[test]
+    fn a_role_name_is_normalised_and_bad_names_are_refused() {
+        assert_eq!(
+            normalize_role("  Operator_Satker ").unwrap(),
+            "operator_satker"
+        );
+        let long = "x".repeat(65);
+        for bad in ["", "   ", "admin role", "role;drop", long.as_str()] {
+            assert!(normalize_role(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_feature_is_refused() {
+        let err = sanitize_features("operator_satker", &keys(&["pakaian_jenis", "fitur_typo"]));
+        assert!(err.is_err());
+    }
+
+    #[test]
+    fn admin_surfaces_are_dropped_for_a_non_admin_role() {
+        let set = sanitize_features("operator_satker", &keys(&["pakaian_jenis", "admin_master"]))
+            .unwrap();
+        assert!(set.contains(&Feature::PakaianJenis));
+        assert!(!set.contains(&Feature::AdminMaster));
+    }
+
+    #[test]
+    fn an_admin_role_may_keep_admin_surfaces() {
+        let set = sanitize_features("admin", &keys(&["pakaian_jenis", "admin_master"])).unwrap();
+        assert!(set.contains(&Feature::AdminMaster));
+    }
+
+    #[test]
+    fn every_admin_role_cannot_lose_the_otorisasi_page_at_once() {
+        let mut overrides = BTreeMap::new();
+        for role in ADMIN_ROLES {
+            overrides.insert(role.to_string(), Vec::new());
+        }
+        assert!(ensure_admin_retains_otorisasi(&overrides).is_err());
+
+        overrides.insert("admin".to_string(), keys(&["admin_otorisasi"]));
+        assert!(ensure_admin_retains_otorisasi(&overrides).is_ok());
+    }
+}

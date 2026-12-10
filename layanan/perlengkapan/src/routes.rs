@@ -691,6 +691,12 @@ pub fn create_routes(state: AppState) -> Router {
         // filter dropdown can never offer a value nothing was ever logged under.
         .route("/audit", get(crate::audit::list_audit_trail))
         .route("/audit/facets", get(crate::audit::list_audit_facets))
+        // ============ Feature/menu authorization (per role) ============
+        // The sidebar and route guards ask which surfaces the caller may see.
+        // Overrides are edited by administrators below; this read endpoint is
+        // available to every authenticated caller because it only describes
+        // the caller's own token.
+        .route("/authz/features", get(crate::admin::get_my_features))
         // ============ Admin Routes (master data + templates) ============
         // Audited emergency override (reason mandatory, logged before acting) and
         // its review log — see `admin::break_glass`.
@@ -713,6 +719,13 @@ pub fn create_routes(state: AppState) -> Router {
         .route(
             "/admin/master/{source}/{id}",
             put(crate::admin::update_master_record).delete(crate::admin::delete_master_record),
+        )
+        // Dynamic feature/menu authorization per role (V024). DELETE drops the
+        // override and returns the role to its built-in default.
+        .route("/admin/rbac", get(crate::admin::get_rbac_matrix))
+        .route(
+            "/admin/rbac/{role}",
+            put(crate::admin::update_rbac_role).delete(crate::admin::reset_rbac_role),
         )
         // ============ Notifikasi Inbox ============
         // Per-user inbox surfaced from `notifikasi.in_app_notifications`.

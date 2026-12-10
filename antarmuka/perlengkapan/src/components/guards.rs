@@ -18,10 +18,12 @@
 //! </ParentRoute>
 //! ```
 
+use crate::components::feature_access::use_features;
 use crate::features::auth::{AuthService, UserSession};
 use crate::routes;
 use leptos::prelude::*;
 use leptos_router::components::A;
+use leptos_router::hooks::use_location;
 use lib_core::authz::Capability;
 use lib_ui::components::guards::AuthGate;
 
@@ -54,8 +56,36 @@ pub fn AuthenticatedLayout() -> impl IntoView {
 
     view! {
         <AuthGate authenticated=authed unauthenticated=redirect_view()>
-            <leptos_router::components::Outlet />
+            <FeatureGate>
+                <leptos_router::components::Outlet />
+            </FeatureGate>
         </AuthGate>
+    }
+}
+
+/// Blocks a route whose menu entry the caller's role is not granted.
+///
+/// This is the second half of the dynamic feature matrix: hiding a sidebar
+/// entry is not enough, because a bookmarked or pasted URL would still open the
+/// page. Pages that are always reachable (dashboard, notifications) map to
+/// `None` and pass. The server remains authoritative for the data each endpoint
+/// returns; this gate only decides which screen the browser may open.
+#[component]
+fn FeatureGate(children: ChildrenFn) -> impl IntoView {
+    let location = use_location();
+    let features = use_features();
+    let allowed = Signal::derive(move || {
+        crate::navigation::feature_for_path(&location.pathname.get())
+            .is_none_or(|feature| features.get().contains(feature))
+    });
+
+    view! {
+        <Show
+            when=move || allowed.get()
+            fallback=move || view! { <ForbiddenPage /> }
+        >
+            {children()}
+        </Show>
     }
 }
 
