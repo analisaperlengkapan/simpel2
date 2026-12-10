@@ -1,16 +1,24 @@
 //! Profile Menu — avatar dropdown with identity, admin link, and logout.
 
 use super::role_identity::RoleIdentity;
+use crate::components::feature_access::use_features;
 use crate::components::session_authz::use_authz;
 use crate::features::auth::{AuthService, UserSession};
 use crate::routes;
 use leptos::prelude::*;
 use leptos_node_ref::AnyNodeRef;
 use leptos_router::components::A;
-use lib_core::authz::Capability;
+use lib_core::authz::{Capability, Feature, FeatureSet};
 use lib_ui::components::floating::Popover;
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::{GEAR, SIGN_OUT, USER};
+
+/// Pengaturan opens Master Data. It is shown only when the role can open that
+/// page, not merely because it is an administrator: the feature matrix can
+/// disable Master Data for an admin role while keeping Audit or Workflow.
+fn pengaturan_allowed(can_admin: bool, features: &FeatureSet) -> bool {
+    can_admin && features.contains(Feature::AdminMaster)
+}
 
 /// Profile avatar button + dropdown showing identity, roles, and logout.
 ///
@@ -22,6 +30,8 @@ use phosphor_leptos::{GEAR, SIGN_OUT, USER};
 pub fn ProfileMenu() -> impl IntoView {
     let is_open = RwSignal::new(false);
     let trigger_ref = AnyNodeRef::new();
+    let authz = use_authz();
+    let features = use_features();
 
     // Read user info from the global session context (provided in App root).
     let session = use_context::<ReadSignal<Option<UserSession>>>();
@@ -96,7 +106,7 @@ pub fn ProfileMenu() -> impl IntoView {
 
             // ── Actions ──────────────────────────────────────
             <div style="padding: 8px;">
-                <Show when=move || use_authz().get().can(Capability::Administer)>
+                <Show when=move || pengaturan_allowed(authz.get().can(Capability::Administer), &features.get())>
                 <A
                     href=routes::path::ADMIN_MASTER
                     attr:style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: rgb(var(--slate-400)); font-size: 0.82rem; transition: all 0.15s;"
@@ -135,5 +145,19 @@ pub fn ProfileMenu() -> impl IntoView {
                 </button>
             </div>
         </Popover>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pengaturan_follows_the_master_data_grant() {
+        let master = FeatureSet::from_keys([Feature::AdminMaster.key()]);
+        let audit = FeatureSet::from_keys([Feature::AdminAudit.key()]);
+        assert!(pengaturan_allowed(true, &master));
+        assert!(!pengaturan_allowed(true, &audit));
+        assert!(!pengaturan_allowed(false, &master));
     }
 }

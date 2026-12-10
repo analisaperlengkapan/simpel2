@@ -54,6 +54,17 @@ impl Default for KebutuhanFormData {
     }
 }
 
+/// `use_navigate` already applies the router base (`/perlengkapan/simpel`), so
+/// these must stay router-relative. Passing a full `routes::path` constant would
+/// prepend the base twice and land on a page that does not exist.
+fn after_save_path(has_daftar: bool) -> &'static str {
+    if has_daftar {
+        "/kebutuhan-bmn/daftar"
+    } else {
+        "/dashboard"
+    }
+}
+
 #[component]
 pub fn KebutuhanBmnForm() -> impl IntoView {
     let params = use_params_map();
@@ -141,11 +152,8 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
         let data = form.begin_submit();
         let current_mode = mode.get();
         let navigate = navigate.clone();
-        let after_save = if features.get_untracked().contains(Feature::KebutuhanDaftar) {
-            routes::path::KEBUTUHAN_DAFTAR
-        } else {
-            routes::path::DASHBOARD
-        };
+        let after_save =
+            after_save_path(features.get_untracked().contains(Feature::KebutuhanDaftar));
 
         spawn_local(async move {
             let result = match current_mode {
@@ -402,5 +410,18 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                 </SectionCard>
             </Show>
         </PageLayout>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_post_save_destination_is_router_relative() {
+        assert_eq!(after_save_path(true), "/kebutuhan-bmn/daftar");
+        assert_eq!(after_save_path(false), "/dashboard");
+        assert!(!after_save_path(true).starts_with("/perlengkapan"));
+        assert!(!after_save_path(false).starts_with("/perlengkapan"));
     }
 }
