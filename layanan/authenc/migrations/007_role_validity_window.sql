@@ -23,6 +23,11 @@
 -- ~15 minutes, so a grant that lapses takes effect at the next token issue. The
 -- IAM revoke path already cuts sessions immediately; the temporary path relies
 -- on the token lifetime, which is acceptable for a day-scale window.
+--
+-- ROLLBACK: a pre-007 binary does not know these columns, so it would treat a
+-- temporary grant as permanent. Before deploying a pre-007 image, run
+-- `007_role_validity_window_rollback.sql` (revokes every grant that has a
+-- window; permanent grants are untouched). See infra/helm/RUNBOOK.md §3.
 
 ALTER TABLE authenc.user_roles
     ADD COLUMN IF NOT EXISTS valid_from  timestamptz,

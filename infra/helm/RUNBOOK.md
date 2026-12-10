@@ -423,6 +423,18 @@ helm uninstall simpel -n simpelv2-<env>
 kubectl delete namespace simpelv2-<env>   # ⚠️ destroys PVCs
 ```
 
+> **Authenc migration 007 (jendela peran).** Image authenc pra-007 tidak
+> memfilter `valid_from`/`valid_until`; grant sementara akan dianggap permanen.
+> Sebelum rollback ke image tersebut, cabut semua grant berjendela:
+>
+> ```bash
+> kubectl -n simpelv2-<env> exec -i postgres-0 -c postgres -- \
+>   sh -c 'psql -U "$POSTGRES_USER" -d dbsimpelv2' \
+>   < layanan/authenc/migrations/007_role_validity_window_rollback.sql
+> ```
+>
+> Grant permanen (kedua bound `NULL`) tidak tersentuh.
+
 ---
 
 ## 4. Manual Trigger Sync Integrasi (staging)

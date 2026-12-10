@@ -26,6 +26,40 @@ use crate::state::IamApiState;
 use authenc_types::AuthencError;
 use lib_core::authz::RoleWindow;
 
+/// A temporary IAM-admin grant must not be able to widen role grants — least of
+/// all make its own grant permanent — or it could outlive the window it was
+/// given. Only a caller holding `admin` with `valid_until IS NULL` may mutate
+/// grants; the middleware already proved the caller has an *active* admin role.
+async fn require_permanent_iam_admin(state: &IamApiState, admin: &AdminUser) -> ApiResult<()> {
+    let rows = state
+        .database
+        .query(
+            r#"
+            SELECT r.name
+            FROM user_roles ur
+            JOIN roles r ON r.id = ur.role_id
+            WHERE ur.user_id = $1
+              AND r.deleted_at IS NULL
+              AND ur.valid_until IS NULL
+              AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
+            "#,
+            &[&admin.user_id],
+        )
+        .await
+        .map_err(crate::error::ApiError)?;
+
+    if rows.iter().any(|row| {
+        let name: String = row.get("name");
+        lib_core::authz::is_iam_admin_role(&name)
+    }) {
+        return Ok(());
+    }
+
+    Err(crate::error::ApiError(AuthencError::forbidden(
+        "Hanya admin permanen yang dapat mengubah peran.",
+    )))
+}
+
 /// Optional body for role assignment.
 ///
 /// Absent or empty means a permanent grant, so the original
@@ -115,6 +149,8 @@ pub async fn assign_role_to_user(
     Path((user_id, role_id)): Path<(Uuid, Uuid)>,
     body: Bytes,
 ) -> ApiResult<StatusCode> {
+    require_permanent_iam_admin(&state, &admin).await?;
+
     // Role and user must both exist — a nonexistent pair must 404, not
     // silently insert a dangling row (user_roles has no FK to roles).
     let role_rows = state
@@ -216,6 +252,8 @@ pub async fn remove_role_from_user(
     Extension(addr): Extension<ClientAddr>,
     Path((user_id, role_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<StatusCode> {
+    require_permanent_iam_admin(&state, &admin).await?;
+
     let role_rows = state
         .database
         .query("SELECT name FROM roles WHERE id = $1", &[&role_id])
@@ -231,6 +269,7 @@ pub async fn remove_role_from_user(
                    FROM user_roles ur
                    JOIN users u ON u.id = ur.user_id AND u.enabled AND u.deleted_at IS NULL
                    WHERE ur.role_id = $1 AND ur.user_id <> $2
+                     AND ur.valid_until IS NULL
                      AND authenc.role_grant_active(ur.valid_from, ur.valid_until)"#,
                 &[&role_id, &user_id],
             )
@@ -303,7 +342,12 @@ pub struct BulkAssignRoleBody {
 #[derive(Debug, Serialize)]
 pub struct BulkAssignRoleResponse {
     pub role: String,
-    pub assigned: u64,
+    /// Enabled, non-deleted users the selector matched.
+    pub matched: u64,
+    /// Grants inserted or changed.
+    pub changed: u64,
+    /// Matched users whose grant already had exactly this window.
+    pub unchanged: u64,
     pub valid_from: Option<DateTime<Utc>>,
     pub valid_until: Option<DateTime<Utc>>,
 }
@@ -362,16 +406,18 @@ pub async fn list_user_role_grants(
 
 /// POST /api/v1/iam/role-grants/bulk - grant one role to many users at once
 ///
-/// One statement, so the whole batch succeeds or fails together. Users that
-/// already hold the role are updated to the requested window (or left alone if
-/// it is identical), which is what makes "re-run with a later `valid_until`"
-/// extend a temporary grant in place.
+/// The `eligible`/`upserted` CTEs run in one statement, so `matched`, `changed`
+/// and the returned recipient list all describe the same snapshot. In
+/// `user_ids` mode the whole batch is rolled back if any requested user is
+/// disabled, deleted, or unknown: a named selection must not silently shrink.
 pub async fn bulk_assign_role(
     State(state): State<Arc<IamApiState>>,
     Extension(admin): Extension<AdminUser>,
     Extension(addr): Extension<ClientAddr>,
     Json(req): Json<BulkAssignRoleBody>,
 ) -> ApiResult<Json<BulkAssignRoleResponse>> {
+    require_permanent_iam_admin(&state, &admin).await?;
+
     let window = RoleWindow {
         valid_from: req.valid_from,
         valid_until: req.valid_until,
@@ -411,15 +457,24 @@ pub async fn bulk_assign_role(
     let (sql, params): (&str, Vec<&(dyn ToSql + Sync)>) = if by_satker {
         (
             r#"
-            INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
-            SELECT u.id, $1, $2, $3
-            FROM users u
-            WHERE u.enabled AND u.deleted_at IS NULL AND u.satker_code = $4
-            ON CONFLICT (user_id, role_id) DO UPDATE
-            SET valid_from = EXCLUDED.valid_from,
-                valid_until = EXCLUDED.valid_until
-            WHERE user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
-               OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+            WITH eligible AS (
+                SELECT u.id
+                FROM users u
+                WHERE u.enabled AND u.deleted_at IS NULL AND u.satker_code = $4
+            ),
+            upserted AS (
+                INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
+                SELECT id, $1, $2, $3 FROM eligible
+                ON CONFLICT (user_id, role_id) DO UPDATE
+                SET valid_from = EXCLUDED.valid_from,
+                    valid_until = EXCLUDED.valid_until
+                WHERE user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
+                   OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+                RETURNING user_id
+            )
+            SELECT (SELECT count(*) FROM eligible) AS matched,
+                   (SELECT count(*) FROM upserted) AS changed,
+                   (SELECT array_agg(user_id) FROM upserted) AS changed_ids
             "#,
             vec![
                 &req.role_id,
@@ -431,15 +486,32 @@ pub async fn bulk_assign_role(
     } else {
         (
             r#"
-            INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
-            SELECT u.id, $1, $2, $3
-            FROM users u
-            WHERE u.enabled AND u.deleted_at IS NULL AND u.id = ANY($4)
-            ON CONFLICT (user_id, role_id) DO UPDATE
-            SET valid_from = EXCLUDED.valid_from,
-                valid_until = EXCLUDED.valid_until
-            WHERE user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
-               OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+            WITH requested AS (
+                SELECT DISTINCT unnest($4::uuid[]) AS id
+            ),
+            eligible AS (
+                SELECT u.id
+                FROM users u
+                WHERE u.enabled AND u.deleted_at IS NULL
+                  AND u.id IN (SELECT id FROM requested)
+            ),
+            missing AS (
+                SELECT id FROM requested EXCEPT SELECT id FROM eligible
+            ),
+            upserted AS (
+                INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
+                SELECT id, $1, $2, $3 FROM eligible
+                ON CONFLICT (user_id, role_id) DO UPDATE
+                SET valid_from = EXCLUDED.valid_from,
+                    valid_until = EXCLUDED.valid_until
+                WHERE user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
+                   OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+                RETURNING user_id
+            )
+            SELECT (SELECT count(*) FROM eligible) AS matched,
+                   (SELECT count(*) FROM upserted) AS changed,
+                   (SELECT array_agg(user_id) FROM upserted) AS changed_ids,
+                   (SELECT array_agg(id) FROM missing) AS missing_ids
             "#,
             vec![
                 &req.role_id,
@@ -450,11 +522,51 @@ pub async fn bulk_assign_role(
         )
     };
 
-    let assigned = state
+    let mut client = state
         .database
-        .execute(sql, &params)
+        .get_connection()
         .await
         .map_err(crate::error::ApiError)?;
+    let tx = client
+        .transaction()
+        .await
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    let row = tx
+        .query_one(sql, &params)
+        .await
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    drop(params);
+
+    if !by_satker && let Some(mut missing) = row.get::<_, Option<Vec<Uuid>>>("missing_ids") {
+        missing.sort();
+        tx.rollback().await.ok();
+        return Err(crate::error::ApiError(AuthencError::validation(format!(
+            "Pengguna berikut tidak aktif atau tidak ditemukan: {}",
+            missing
+                .iter()
+                .map(Uuid::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))));
+    }
+
+    let matched: i64 = row.get("matched");
+    if matched == 0 {
+        tx.rollback().await.ok();
+        return Err(crate::error::ApiError(AuthencError::validation(
+            "Tidak ada pegawai aktif yang cocok dengan pilihan.",
+        )));
+    }
+
+    let changed_ids: Vec<Uuid> = row
+        .get::<_, Option<Vec<Uuid>>>("changed_ids")
+        .unwrap_or_default();
+    tx.commit()
+        .await
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+
+    let changed = changed_ids.len() as u64;
+    let unchanged = (matched as u64).saturating_sub(changed);
 
     record_admin_action(
         &state,
@@ -468,7 +580,10 @@ pub async fn bulk_assign_role(
                 "role": &role_name,
                 "satker_code": &req.satker_code,
                 "user_ids": &req.user_ids,
-                "assigned": assigned,
+                "matched": matched,
+                "changed": changed,
+                "unchanged": unchanged,
+                "affected_user_ids": &changed_ids,
                 "valid_from": window.valid_from,
                 "valid_until": window.valid_until,
             }),
@@ -478,7 +593,9 @@ pub async fn bulk_assign_role(
 
     Ok(Json(BulkAssignRoleResponse {
         role: role_name,
-        assigned,
+        matched: matched as u64,
+        changed,
+        unchanged,
         valid_from: window.valid_from,
         valid_until: window.valid_until,
     }))
