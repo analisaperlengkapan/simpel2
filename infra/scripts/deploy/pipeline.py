@@ -57,6 +57,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -675,27 +676,37 @@ def revoke_temporary_grants(ns: str) -> None:
     )
 
 
-def rotate_jwt_key(ns: str) -> None:
-    """Invalidate every token signed before a pre-007 rollback.
+def jwt_key_pinned(ns: str) -> bool:
+    """Whether the release pins `secrets.authencJwtSecret` in its values."""
+    try:
+        values = helm_values(ns, all_values=True)
+    except Failed:
+        return False
+    return bool(((values.get("secrets") or {}).get("authencJwtSecret") or "").strip())
 
-    The old image's `require_admin` trusts the token's admin claim and does not
-    consult the revocation store, so a revoked temporary admin's live token must
-    fail signature verification. Deleting the chart's Secret makes the restored
-    release mint a fresh key; everyone logs in again.
+
+def rotate_jwt_key(ns: str) -> None:
+    """Replace the JWT key after the rollback restored the old Secret.
+
+    `helm rollback` re-applies the stored manifest, including the old
+    `authenc-jwt` Secret, so deleting it before the rollback is undone. Patch it
+    afterwards and restart authenc; pinned keys are refused before the rollback.
     """
-    pinned = ((helm_values(ns, all_values=True).get("secrets") or {}).get("authencJwtSecret") or "").strip()
-    if pinned:
-        # The chart prefers the value over the live Secret; deleting the Secret
-        # would just recreate the same key, so the rollback would be unsafe.
-        raise Failed(
-            "secrets.authencJwtSecret is pinned; rotate it before rolling back to a pre-window image"
-        )
-    proc = sh(
-        ["kubectl", "-n", ns, "delete", "secret", "authenc-jwt", "--ignore-not-found"],
+    new_key = secrets.token_hex(32)
+    manifest = sh(
+        ["kubectl", "-n", ns, "create", "secret", "generic", "authenc-jwt",
+         f"--from-literal=JWT_SECRET={new_key}", "--dry-run=client", "-o", "yaml"],
         check=False,
     )
-    if proc.returncode != 0:
-        raise Failed(f"cannot rotate the JWT secret: {(proc.stderr or '').strip()}")
+    if manifest.returncode != 0:
+        raise Failed(f"cannot render the rotated JWT secret: {(manifest.stderr or '').strip()}")
+    applied = sh(["kubectl", "apply", "-f", "-"], input_text=manifest.stdout, check=False)
+    if applied.returncode != 0:
+        raise Failed(f"cannot apply the rotated JWT secret: {(applied.stderr or '').strip()}")
+    restarted = sh(["kubectl", "-n", ns, "rollout", "restart", "deployment/authenc"], check=False)
+    if restarted.returncode != 0:
+        raise Failed(f"cannot restart authenc after the key rotation: {(restarted.stderr or '').strip()}")
+    sh(["kubectl", "-n", ns, "rollout", "status", "deployment/authenc", "--timeout=300s"], timeout=360)
 
 
 def count_windowed_grants(ns: str) -> int:
@@ -746,6 +757,11 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         return False
     log(f"ROLLBACK: helm rollback {RELEASE} to revision {rev}")
     compatible = target_supports_role_windows(ns, rev)
+    if not compatible and jwt_key_pinned(ns):
+        # Refuse before deleting the HPA / scaling authenc to zero: a refusal
+        # after the shutdown would leave sign-in offline until a person acts.
+        log("ROLLBACK REFUSED: target predates role windows and secrets.authencJwtSecret is pinned; rotate it first")
+        return False
     if compatible:
         log("ROLLBACK: target understands role windows; keeping scheduled grants")
     else:
@@ -758,7 +774,6 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
             sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], timeout=300)
             wait_authenc_stopped(ns)
             revoke_temporary_grants(ns)
-            rotate_jwt_key(ns)
         except (Failed, OSError) as e:
             log(f"ROLLBACK ABORTED: could not freeze authenc / revoke temporary grants: {e}")
             return False
@@ -772,6 +787,7 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
             remaining = count_windowed_grants(ns)
             if remaining:
                 raise Failed(f"{remaining} windowed grant(s) survived the rollback")
+            rotate_jwt_key(ns)
         prev = state.get("previous_tag") or ""
         problems = verify(env, prev, base_url, wait=wait, max_restarts=max_restarts, pause=pause, state=state, host_header=host_header) if prev else wait_rollouts(ns, wait)
     except Failed as e:

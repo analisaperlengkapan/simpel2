@@ -442,12 +442,17 @@ kubectl delete namespace simpelv2-<env>   # ⚠️ destroys PVCs
 >   sh -c 'psql -U "$POSTGRES_USER" -d dbsimpelv2 -v ON_ERROR_STOP=1' \
 >   < layanan/authenc/migrations/007_role_validity_window_rollback.sql
 >
-> # 3) Rotasi kunci JWT: semua token lama (termasuk admin sementara) tidak valid.
-> #    Jika `secrets.authencJwtSecret` di-pin, ganti nilainya dulu.
-> kubectl -n simpelv2-<env> delete secret authenc-jwt --ignore-not-found
->
-> # 4) Rollback; revisi sebelumnya mengembalikan replika/HPA.
+> # 3) Rollback; revisi sebelumnya mengembalikan replika/HPA DAN Secret JWT lama.
 > helm rollback simpel <REVISION> -n simpelv2-<env> --wait
+>
+> # 4) Rotasi kunci SETELAH rollback (rollback mengembalikan Secret lama).
+> #    Jika `secrets.authencJwtSecret` di-pin, rollback harus ditolak; rotasi
+> #    nilai itu dulu. Pipeline memeriksa ini sebelum mematikan authenc.
+> NEW_JWT=$(openssl rand -hex 32)
+> kubectl -n simpelv2-<env> create secret generic authenc-jwt \
+>   --from-literal=JWT_SECRET="$NEW_JWT" --dry-run=client -o yaml | kubectl apply -f -
+> kubectl -n simpelv2-<env> rollout restart deployment/authenc
+> kubectl -n simpelv2-<env> rollout status deployment/authenc --timeout=300s
 >
 > # 5) Jalankan guard sekali lagi dan pastikan tidak ada jendela tersisa.
 > kubectl -n simpelv2-<env> exec -i postgres-0 -c postgres -- \
@@ -461,7 +466,9 @@ kubectl delete namespace simpelv2-<env>   # ⚠️ destroys PVCs
 > Grant permanen (kedua bound `NULL`) tidak tersentuh. Rotasi kunci JWT
 > membuat semua pengguna harus login ulang; itu yang menutup token admin
 > sementara yang masih hidup di image pra-007. Jika langkah 5 mengembalikan
-> nilai selain `0`, jangan anggap rollback pulih: eskalasi.
+> nilai selain `0`, jangan anggap rollback pulih: eskalasi. Rotasi harus
+> SETELAH rollback karena rollback menerapkan ulang manifest lama beserta
+> Secret JWT-nya.
 
 ---
 

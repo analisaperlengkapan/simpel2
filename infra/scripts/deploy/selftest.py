@@ -276,7 +276,10 @@ def run(script: Path) -> int:
             {"match": ["scale", "deployment/authenc"], "out": ""},
             {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
             {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
-            {"match": ["delete", "secret", "authenc-jwt"], "out": ""},
+            {"match": ["create", "secret", "authenc-jwt"], "out": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: authenc-jwt\nstringData:\n  JWT_SECRET: x\n"},
+            {"match": ["apply", "-f", "-"], "out": "secret/authenc-jwt configured\n"},
+            {"match": ["rollout", "restart", "deployment/authenc"], "out": "deployment.apps/authenc restarted\n"},
+            {"match": ["rollout", "status", "deployment/authenc"], "out": "deployment \"authenc\" successfully rolled out\n"},
             {"match": ["information_schema.columns", "column_name IN"], "out": "1\n"},
             {"match": ["count(*)", "user_roles"], "out": "0\n"},
         ],
@@ -288,13 +291,14 @@ def run(script: Path) -> int:
         calls.index("scale deployment/authenc --replicas=0"),
         calls.index("get deployment authenc"),
         calls.index("psql"),
-        calls.index("delete secret authenc-jwt"),
         calls.index("helm rollback"),
+        calls.index("create secret generic authenc-jwt"),
     ]
     check(order == sorted(order), "stops authenc, waits for zero replicas, and revokes grants BEFORE helm rollback", calls)
-    check("rollout status deployment/authenc" not in calls, "does not depend on a failed rollout status")
+    check("rollout status deployment/authenc" not in calls.split("helm rollback")[0], "the pre-rollback wait does not depend on a failed rollout status")
     check("app.kubernetes.io/name=authenc" in calls, "waits for the authenc pods to disappear", calls)
-    check("delete secret authenc-jwt" in calls, "rotates the JWT key before the old image starts", calls)
+    check("create secret generic authenc-jwt" in calls, "rotates the key after the rollback restored the old Secret", calls)
+    check("rollout restart deployment/authenc" in calls, "restarts authenc with the new key", calls)
     check(calls.count("psql") >= 4, "re-checks windowed grants after the rollback", calls)
     check("information_schema.columns" in calls, "checks the columns before counting", calls)
     check("count(*) FROM authenc.user_roles" in calls, "verifies no windowed grants remain after the rollback", calls)
@@ -307,7 +311,10 @@ def run(script: Path) -> int:
             {"match": ["scale", "deployment/authenc"], "out": ""},
             {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
             {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
-            {"match": ["delete", "secret", "authenc-jwt"], "out": ""},
+            {"match": ["create", "secret", "authenc-jwt"], "out": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: authenc-jwt\nstringData:\n  JWT_SECRET: x\n"},
+            {"match": ["apply", "-f", "-"], "out": "secret/authenc-jwt configured\n"},
+            {"match": ["rollout", "restart", "deployment/authenc"], "out": "deployment.apps/authenc restarted\n"},
+            {"match": ["rollout", "status", "deployment/authenc"], "out": "deployment \"authenc\" successfully rolled out\n"},
             {"match": ["information_schema.columns", "column_name IN"], "out": "0\n"},
             {"match": ["count(*)", "user_roles"], "out": "2549\n"},
         ],
@@ -315,6 +322,18 @@ def run(script: Path) -> int:
     p, calls = e.run_env("staging", "v0.1.0-rc52", pre007, broken=True)
     check(p.returncode == 1, "pre-007 schema does not block rollback verification", p.stdout[-400:])
     check("count(*) FROM authenc.user_roles" not in calls, "skips the count when the columns are absent", calls)
+
+    print("S2d a pinned JWT key refuses before stopping authenc")
+    pinned = base_scenario(
+        helm=[
+            {"match": ["get", "manifest"], "out": "kind: Deployment\n"},
+            {"match": ["get", "values", "--all"], "out": json.dumps({"secretonAuth": {"enabled": False}, "secrets": {"authencJwtSecret": "a" * 64}})},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", pinned, broken=True)
+    check(p.returncode == 3, "pinned key refuses the rollback", p.stdout[-400:])
+    check("delete hpa authenc-hpa" not in calls and "scale deployment/authenc" not in calls, "refuses before stopping authenc", calls)
+    check("helm rollback" not in calls, "does not roll back with a pinned key", calls)
 
     print("S3 the rollback does not verify either")
     sc = base_scenario(helm=[{"match": ["rollback"], "effects": ["mark-rolled"]}])
