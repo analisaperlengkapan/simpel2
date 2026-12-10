@@ -275,6 +275,7 @@ def run(script: Path) -> int:
             {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
             {"match": ["scale", "deployment/authenc"], "out": ""},
             {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
+            {"match": ["information_schema.columns", "column_name IN"], "out": "1\n"},
             {"match": ["count(*)", "user_roles"], "out": "0\n"},
         ],
     )
@@ -289,8 +290,24 @@ def run(script: Path) -> int:
     ]
     check(order == sorted(order), "stops authenc, waits for zero replicas, and revokes grants BEFORE helm rollback", calls)
     check("rollout status deployment/authenc" not in calls, "does not depend on a failed rollout status")
-    check(calls.count("psql") >= 3, "re-checks windowed grants after the rollback", calls)
-    check("count(*)" in calls, "verifies no windowed grants remain after the rollback", calls)
+    check(calls.count("psql") >= 4, "re-checks windowed grants after the rollback", calls)
+    check("information_schema.columns" in calls, "checks the columns before counting", calls)
+    check("count(*) FROM authenc.user_roles" in calls, "verifies no windowed grants remain after the rollback", calls)
+
+    print("S2c pre-007 schema skips the count")
+    pre007 = base_scenario(
+        helm=[{"match": ["get", "manifest"], "out": "kind: Deployment\n"}],
+        kubectl=[
+            {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
+            {"match": ["scale", "deployment/authenc"], "out": ""},
+            {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
+            {"match": ["information_schema.columns", "column_name IN"], "out": "0\n"},
+            {"match": ["count(*)", "user_roles"], "out": "2549\n"},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", pre007, broken=True)
+    check(p.returncode == 1, "pre-007 schema does not block rollback verification", p.stdout[-400:])
+    check("count(*) FROM authenc.user_roles" not in calls, "skips the count when the columns are absent", calls)
 
     print("S3 the rollback does not verify either")
     sc = base_scenario(helm=[{"match": ["rollback"], "effects": ["mark-rolled"]}])

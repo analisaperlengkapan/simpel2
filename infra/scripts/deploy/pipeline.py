@@ -667,18 +667,36 @@ def revoke_temporary_grants(ns: str) -> None:
 
 
 def count_windowed_grants(ns: str) -> int:
-    """Number of grants a pre-007 image would treat as permanent."""
-    sql = (
-        "SELECT CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns "
-        "WHERE table_schema='authenc' AND table_name='user_roles' AND column_name='valid_until') "
-        "THEN (SELECT count(*) FROM authenc.user_roles WHERE valid_until IS NOT NULL "
-        "OR (valid_from IS NOT NULL AND valid_from > now())) ELSE 0 END"
+    """Number of grants a pre-007 image would treat as permanent.
+
+    Check the columns in a separate statement first. A static CASE still gets
+    analyzed by PostgreSQL, so a pre-007 schema (no valid_from/valid_until)
+    would fail before the CASE can return zero.
+    """
+    def run(sql: str) -> subprocess.CompletedProcess[str]:
+        return sh(
+            ["kubectl", "-n", ns, "exec", POSTGRES_POD, "-c", POSTGRES_CONTAINER, "--", "sh", "-c",
+             f'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d {DATABASE} -tA -c "{sql}"'],
+            check=False,
+            timeout=120,
+        )
+
+    cols = run(
+        "SELECT CASE WHEN count(*) = 2 THEN 1 ELSE 0 END FROM information_schema.columns "
+        "WHERE table_schema='authenc' AND table_name='user_roles' "
+        "AND column_name IN ('valid_from','valid_until')"
     )
-    proc = sh(
-        ["kubectl", "-n", ns, "exec", POSTGRES_POD, "-c", POSTGRES_CONTAINER, "--", "sh", "-c",
-         f'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d {DATABASE} -tA -c "{sql}"'],
-        check=False,
-        timeout=120,
+    if cols.returncode != 0:
+        raise Failed(f"cannot inspect the role-window columns: {(cols.stderr or '').strip()}")
+    present = (cols.stdout or "").strip()
+    if present == "0":
+        return 0
+    if present != "1":
+        raise Failed(f"unexpected role-window column check: {present!r}")
+
+    proc = run(
+        "SELECT count(*) FROM authenc.user_roles "
+        "WHERE valid_until IS NOT NULL OR (valid_from IS NOT NULL AND valid_from > now())"
     )
     if proc.returncode != 0:
         raise Failed(f"cannot count windowed grants: {(proc.stderr or '').strip()}")
