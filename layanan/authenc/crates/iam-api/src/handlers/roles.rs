@@ -11,7 +11,8 @@ use axum::{
     Extension, Json,
     body::Bytes,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -181,7 +182,7 @@ pub async fn assign_role_to_user(
     Extension(addr): Extension<ClientAddr>,
     Path((user_id, role_id)): Path<(Uuid, Uuid)>,
     body: Bytes,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     require_permanent_iam_admin(&state, &admin).await?;
 
     // Role and user must both exist — a nonexistent pair must 404, not
@@ -278,6 +279,27 @@ pub async fn assign_role_to_user(
         )
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    let outcome = if inserted > 0 {
+        "activated"
+    } else if add_only {
+        let row = tx
+            .query_one(
+                "SELECT valid_from, valid_until FROM user_roles WHERE user_id = $1 AND role_id = $2",
+                &[&user_id, &role_id],
+            )
+            .await
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+        let valid_from: Option<DateTime<Utc>> = row.get("valid_from");
+        let valid_until: Option<DateTime<Utc>> = row.get("valid_until");
+        let now = Utc::now();
+        if valid_from.is_some_and(|s| s > now) && valid_until.is_none_or(|e| e > now) {
+            "scheduled"
+        } else {
+            "unchanged"
+        }
+    } else {
+        "unchanged"
+    };
     tx.commit().await.map_err(commit_error)?;
     drop(client);
 
@@ -304,7 +326,10 @@ pub async fn assign_role_to_user(
         .await;
     }
 
-    Ok(StatusCode::NO_CONTENT)
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    resp.headers_mut()
+        .insert("x-role-assignment", HeaderValue::from_static(outcome));
+    Ok(resp)
 }
 
 /// DELETE /api/v1/iam/users/{user_id}/roles/{role_id} - Remove role from user

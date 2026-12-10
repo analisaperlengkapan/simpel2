@@ -132,6 +132,23 @@ case "$ACTION" in
     helm status "$RELEASE" -n "$NAMESPACE" "${EXTRA_ARGS[@]}"
     ;;
   rollback)
+    # SAFETY: a pre-007 image ignores valid_from/valid_until. Refuse a downgrade
+    # unless the target revision advertises role windows; use the guarded
+    # rollback (pipeline.py / RUNBOOK §3) instead.
+    rev="${EXTRA_ARGS[0]:-}"
+    if [[ -z "$rev" || ! "$rev" =~ ^[0-9]+$ ]]; then
+      echo "REFUSED: rollback needs an explicit revision so the role-window guard can run." >&2
+      echo "  Use: $0 rollback <revision>, or the guarded pipeline / RUNBOOK §3." >&2
+      exit 1
+    fi
+    if ! helm get manifest "$RELEASE" -n "$NAMESPACE" --revision "$rev" 2>/dev/null \
+        | grep -q "simpel.kejaksaan.go.id/role-windows"; then
+      echo "REFUSED: revision $rev predates role windows." >&2
+      echo "  A pre-007 image would treat temporary grants as permanent. Run the guarded rollback:" >&2
+      echo "  - pipeline.py rollback (stop authenc, revoke grants/tokens, rotate the JWT key)" >&2
+      echo "  - or RUNBOOK §3 manually." >&2
+      exit 1
+    fi
     helm rollback "$RELEASE" -n "$NAMESPACE" "${EXTRA_ARGS[@]}"
     ;;
   uninstall)

@@ -274,7 +274,9 @@ def run(script: Path) -> int:
         kubectl=[
             {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
             {"match": ["scale", "deployment/authenc"], "out": ""},
-            {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc", "jsonpath"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc"], "out": json.dumps(deploy("authenc", 2, 2))},
+            {"match": ["get", "hpa", "authenc-hpa"], "out": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: authenc-hpa\n"},
             {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
             {"match": ["create", "secret", "authenc-jwt"], "out": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: authenc-jwt\nstringData:\n  JWT_SECRET: x\n"},
             {"match": ["apply", "-f", "-"], "out": "secret/authenc-jwt configured\n"},
@@ -289,7 +291,7 @@ def run(script: Path) -> int:
     order = [
         calls.index("delete hpa authenc-hpa"),
         calls.index("scale deployment/authenc --replicas=0"),
-        calls.index("get deployment authenc"),
+        calls.index("jsonpath"),
         calls.index("psql"),
         calls.index("helm rollback"),
         calls.index("create secret generic authenc-jwt"),
@@ -309,7 +311,9 @@ def run(script: Path) -> int:
         kubectl=[
             {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
             {"match": ["scale", "deployment/authenc"], "out": ""},
-            {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc", "jsonpath"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc"], "out": json.dumps(deploy("authenc", 2, 2))},
+            {"match": ["get", "hpa", "authenc-hpa"], "out": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: authenc-hpa\n"},
             {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
             {"match": ["create", "secret", "authenc-jwt"], "out": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: authenc-jwt\nstringData:\n  JWT_SECRET: x\n"},
             {"match": ["apply", "-f", "-"], "out": "secret/authenc-jwt configured\n"},
@@ -334,6 +338,26 @@ def run(script: Path) -> int:
     check(p.returncode == 3, "pinned key refuses the rollback", p.stdout[-400:])
     check("delete hpa authenc-hpa" not in calls and "scale deployment/authenc" not in calls, "refuses before stopping authenc", calls)
     check("helm rollback" not in calls, "does not roll back with a pinned key", calls)
+
+    print("S2e a failed guard restores authenc")
+    guard_fail = base_scenario(
+        helm=[{"match": ["get", "manifest"], "out": "kind: Deployment\n"}],
+        kubectl=[
+            {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
+            {"match": ["scale", "deployment/authenc"], "out": ""},
+            {"match": ["get", "deployment", "authenc", "jsonpath"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc"], "out": json.dumps(deploy("authenc", 2, 2))},
+            {"match": ["get", "hpa", "authenc-hpa"], "out": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: authenc-hpa\n"},
+            {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
+            {"match": ["apply", "-f", "-"], "out": "horizontalpodautoscaler.autoscaling/authenc-hpa configured\n"},
+            {"match": ["psql", "ON_ERROR_STOP"], "rc": 1, "err": "timeout"},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", guard_fail, broken=True)
+    check(p.returncode == 3, "failed guard needs a person", p.stdout[-400:])
+    check("scale deployment/authenc --replicas=2" in calls, "restores the recorded replicas on a pre-Helm abort", calls)
+    check("apply -f -" in calls, "restores the autoscaler on a pre-Helm abort", calls)
+    check("helm rollback" not in calls, "does not roll back after a failed guard", calls)
 
     print("S3 the rollback does not verify either")
     sc = base_scenario(helm=[{"match": ["rollback"], "effects": ["mark-rolled"]}])

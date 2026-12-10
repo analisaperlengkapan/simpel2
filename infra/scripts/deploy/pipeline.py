@@ -676,6 +676,53 @@ def revoke_temporary_grants(ns: str) -> None:
     )
 
 
+def authenc_before(ns: str) -> dict:
+    """The live authenc replicas, image and HPA manifest, for a safe restore."""
+    proc = sh(["kubectl", "-n", ns, "get", "deployment", "authenc", "-o", "json"], check=False)
+    dep: dict = {}
+    if proc.returncode == 0:
+        try:
+            dep = json.loads(proc.stdout or "{}")
+        except json.JSONDecodeError:
+            dep = {}
+    spec = dep.get("spec") or {}
+    containers = (((spec.get("template") or {}).get("spec") or {}).get("containers") or [{}])
+    hpa = sh(["kubectl", "-n", ns, "get", "hpa", "authenc-hpa", "-o", "yaml"], check=False)
+    return {
+        "replicas": int(spec.get("replicas") or 0),
+        "image": (containers[0] or {}).get("image", ""),
+        "hpa": hpa.stdout if hpa.returncode == 0 else None,
+    }
+
+
+def current_authenc_image(ns: str) -> str:
+    proc = sh(
+        ["kubectl", "-n", ns, "get", "deployment", "authenc",
+         "-o", "jsonpath={.spec.template.spec.containers[0].image}"],
+        check=False,
+    )
+    return (proc.stdout or "").strip() if proc.returncode == 0 else ""
+
+
+def restore_authenc(ns: str, before: dict, *, safe: bool) -> None:
+    """Resume authenc after a pre-Helm abort (or a safe Helm failure).
+
+    A pre-Helm abort leaves the window-aware image running, so restoring its
+    replicas cannot expose a temporary grant. After a Helm failure the restored
+    image may be a pre-007 one; `safe` is false then and authenc stays down for
+    a person, rather than serving temporary grants through the old guard.
+    """
+    if not safe:
+        log("ROLLBACK: not resuming authenc; the restored image cannot be verified as window-aware")
+        return
+    replicas = int(before.get("replicas") or 0) or 1
+    sh(["kubectl", "-n", ns, "scale", "deployment/authenc", f"--replicas={replicas}"], check=False, timeout=300)
+    hpa = before.get("hpa")
+    if hpa:
+        sh(["kubectl", "apply", "-f", "-"], input_text=hpa, check=False)
+    log(f"ROLLBACK: restored authenc to {replicas} replica(s)")
+
+
 def jwt_key_pinned(ns: str) -> bool:
     """Whether the release pins `secrets.authencJwtSecret` in its values."""
     try:
@@ -762,6 +809,7 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         # after the shutdown would leave sign-in offline until a person acts.
         log("ROLLBACK REFUSED: target predates role windows and secrets.authencJwtSecret is pinned; rotate it first")
         return False
+    before = authenc_before(ns) if not compatible else None
     if compatible:
         log("ROLLBACK: target understands role windows; keeping scheduled grants")
     else:
@@ -776,9 +824,16 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
             revoke_temporary_grants(ns)
         except (Failed, OSError) as e:
             log(f"ROLLBACK ABORTED: could not freeze authenc / revoke temporary grants: {e}")
+            if before is not None:
+                restore_authenc(ns, before, safe=True)
             return False
     try:
         if sh(["helm", "rollback", RELEASE, str(rev), "-n", ns, "--timeout", "20m"], check=False, timeout=1800).returncode != 0:
+            if before is not None:
+                image = current_authenc_image(ns)
+                failed_tag = str(state.get("failed_tag") or "")
+                safe = not compatible or (bool(failed_tag) and image.endswith(f":{failed_tag}"))
+                restore_authenc(ns, before, safe=safe)
             return False
         if not compatible:
             # The old image is up. Delete anything that slipped in during the
@@ -892,6 +947,7 @@ def cmd_run(a) -> int:
 
     if a.no_rollback:
         return finish(EXIT_MANUAL, f"{env} {tag}: failed, rollback disabled by --no-rollback")
+    state["failed_tag"] = tag
     if rollback(env, state, a.base_url, wait=a.wait, max_restarts=a.max_restarts, pause=a.smoke_pause, host_header=a.host_header):
         done("rollback", f"restored {state.get('previous_tag')} (revision {state['previous_revision']}) and verified")
         return finish(EXIT_ROLLED_BACK, f"{env} {tag}: FAILED and rolled back to {state.get('previous_tag')}")
