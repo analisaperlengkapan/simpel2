@@ -819,8 +819,8 @@ istio:
     routes:
       # Root path / di-route ke portal frontend TANPA rewrite. nginx serve
       # /usr/share/nginx/html/index.html (portal HTML dengan <base href="/portal/">
-      # dan JS redirect to /portal). Per spec user: Istio hanya routing, tidak
-      # rewrite/redirect — redirect dari / ke /portal dilakukan di portal JS.
+      # dan JS redirect ke /perlengkapan/simpel/login). Per spec user: Istio hanya
+      # routing, tidak rewrite/redirect — redirect dari / dilakukan di portal JS.
       - match: { exact: / }
         destination: { host: portal, port: 8080 }
       - match: { prefix: /api/captcha/ }
