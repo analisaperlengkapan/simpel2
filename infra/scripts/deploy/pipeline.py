@@ -364,6 +364,39 @@ def wait_rollouts(ns: str, timeout_s: int) -> list[str]:
         time.sleep(min(10, max(1, deadline - time.monotonic())))
 
 
+def wait_authenc_stopped(ns: str, timeout_s: int = 300) -> None:
+    """Wait until the authenc Deployment has zero replicas and no ready pods.
+
+    Do not use `kubectl rollout status` here: a failed rollout keeps the
+    `ProgressDeadlineExceeded` condition even after scale-down, so it would
+    report failure and abort the Helm restore. Read the replica counts instead.
+    """
+    deadline = time.monotonic() + timeout_s
+    while True:
+        proc = sh(
+            [
+                "kubectl", "-n", ns, "get", "deployment", "authenc",
+                "-o", "jsonpath={.spec.replicas} {.status.replicas} {.status.readyReplicas}",
+            ],
+            check=False,
+            timeout=60,
+        )
+        if proc.returncode != 0:
+            raise Failed(f"cannot read the authenc deployment: {(proc.stderr or '').strip()}")
+        parts = (proc.stdout or "").split()
+        spec = parts[0] if len(parts) > 0 and parts[0] else "0"
+        status = parts[1] if len(parts) > 1 and parts[1] else "0"
+        ready = parts[2] if len(parts) > 2 and parts[2] else "0"
+        if spec == "0" and status == "0" and ready == "0":
+            return
+        if time.monotonic() >= deadline:
+            raise Failed(
+                "authenc did not reach zero replicas before the timeout "
+                f"(spec={spec}, status={status}, ready={ready})"
+            )
+        time.sleep(min(5, max(1, deadline - time.monotonic())))
+
+
 def long_running_pods(ns: str) -> list[dict]:
     pods = kubectl_json(ns, "get", "pods", "-l", f"app.kubernetes.io/instance={RELEASE}").get("items", [])
     return [p for p in pods if {o.get("kind") for o in p["metadata"].get("ownerReferences", [])} & {"ReplicaSet", "StatefulSet"}]
@@ -650,7 +683,7 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         try:
             sh(["kubectl", "-n", ns, "delete", "hpa", "authenc-hpa", "--ignore-not-found"], timeout=120)
             sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], timeout=300)
-            sh(["kubectl", "-n", ns, "rollout", "status", "deployment/authenc", "--timeout=300s"], timeout=360)
+            wait_authenc_stopped(ns)
             revoke_temporary_grants(ns)
         except (Failed, OSError) as e:
             log(f"ROLLBACK ABORTED: could not freeze authenc / revoke temporary grants: {e}")

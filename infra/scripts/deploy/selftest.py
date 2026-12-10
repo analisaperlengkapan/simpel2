@@ -274,7 +274,7 @@ def run(script: Path) -> int:
         kubectl=[
             {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
             {"match": ["scale", "deployment/authenc"], "out": ""},
-            {"match": ["rollout", "status", "deployment/authenc"], "out": ""},
+            {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
         ],
     )
     p, calls = e.run_env("staging", "v0.1.0-rc52", incompatible, broken=True)
@@ -282,11 +282,12 @@ def run(script: Path) -> int:
     order = [
         calls.index("delete hpa authenc-hpa"),
         calls.index("scale deployment/authenc --replicas=0"),
-        calls.index("rollout status deployment/authenc"),
+        calls.index("get deployment authenc"),
         calls.index("psql"),
         calls.index("helm rollback"),
     ]
-    check(order == sorted(order), "stops authenc, waits, and revokes grants BEFORE helm rollback", calls)
+    check(order == sorted(order), "stops authenc, waits for zero replicas, and revokes grants BEFORE helm rollback", calls)
+    check("rollout status deployment/authenc" not in calls, "does not depend on a failed rollout status")
 
     print("S3 the rollback does not verify either")
     sc = base_scenario(helm=[{"match": ["rollback"], "effects": ["mark-rolled"]}])

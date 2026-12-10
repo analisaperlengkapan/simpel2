@@ -665,3 +665,23 @@ mod tests {
         assert!(!satker_moved(None, ""));
     }
 }
+
+#[cfg(test)]
+mod admin_invariant_tests {
+    use super::map_admin_invariant;
+    use authenc_types::AuthencError;
+
+    #[test]
+    fn trigger_rejection_maps_to_conflict() {
+        let mapped = map_admin_invariant(AuthencError::database(
+            "Query execution failed: P0001: permanent_admin_required",
+        ));
+        assert!(matches!(mapped, AuthencError::Conflict(_)));
+    }
+
+    #[test]
+    fn other_database_errors_stay_database_errors() {
+        let mapped = map_admin_invariant(AuthencError::database("connection reset"));
+        assert!(matches!(mapped, AuthencError::DatabaseError(_)));
+    }
+}
