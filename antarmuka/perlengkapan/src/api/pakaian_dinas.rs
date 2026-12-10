@@ -1646,10 +1646,22 @@ fn roster_url(pengajuan_id: &str, satker_code: &str) -> String {
     )
 }
 
+#[cfg(target_arch = "wasm32")]
 #[derive(Serialize)]
-struct CatatEksporRosterRequest {
+struct CatatEksporTabelRequest {
     format: String,
     search: Option<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn post_ekspor_tabel(
+    path: &str,
+    format: String,
+    search: Option<String>,
+) -> Result<(), crate::api::AppError> {
+    let body = CatatEksporTabelRequest { format, search };
+    let _: ApiResponse<serde_json::Value> = crate::api::client::api_post(path, &body).await?;
+    Ok(())
 }
 
 /// Record a roster export the browser generated from the rows on screen.
@@ -1667,15 +1679,54 @@ pub async fn catat_ekspor_roster(
     search: Option<String>,
 ) -> Result<(), crate::api::AppError> {
     let path = format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ekspor");
-    let body = CatatEksporRosterRequest { format, search };
-    let _: ApiResponse<serde_json::Value> = crate::api::client::api_post(&path, &body).await?;
-    Ok(())
+    post_ekspor_tabel(&path, format, search).await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn catat_ekspor_roster(
     _pengajuan_id: String,
     _satker_code: String,
+    _format: String,
+    _search: Option<String>,
+) -> Result<(), crate::api::AppError> {
+    Ok(())
+}
+
+/// Record a campaign-progress export the browser generated locally. The server
+/// re-reads the progress with the caller's satker scope before accepting it.
+#[cfg(target_arch = "wasm32")]
+pub async fn catat_ekspor_progres(
+    pengajuan_id: String,
+    format: String,
+    search: Option<String>,
+) -> Result<(), crate::api::AppError> {
+    let path = format!("/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor");
+    post_ekspor_tabel(&path, format, search).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn catat_ekspor_progres(
+    _pengajuan_id: String,
+    _format: String,
+    _search: Option<String>,
+) -> Result<(), crate::api::AppError> {
+    Ok(())
+}
+
+/// Record a specification-list export the browser generated locally.
+#[cfg(target_arch = "wasm32")]
+pub async fn catat_ekspor_spesifikasi(
+    jenis_id: String,
+    format: String,
+    search: Option<String>,
+) -> Result<(), crate::api::AppError> {
+    let path = format!("/pakaian-dinas/jenis/{jenis_id}/spesifikasi/ekspor");
+    post_ekspor_tabel(&path, format, search).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn catat_ekspor_spesifikasi(
+    _jenis_id: String,
     _format: String,
     _search: Option<String>,
 ) -> Result<(), crate::api::AppError> {

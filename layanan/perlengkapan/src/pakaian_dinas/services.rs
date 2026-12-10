@@ -647,6 +647,7 @@ impl PakaianDinasService {
         // sink never rolls back a committed transition.
         if let Some(sink) = &self.audit_sink {
             let action = match request.aksi.as_str() {
+                "submit" => AuditAction::Submit,
                 "approve" => AuditAction::Approve,
                 "reject" => AuditAction::Reject,
                 _ => AuditAction::Update,

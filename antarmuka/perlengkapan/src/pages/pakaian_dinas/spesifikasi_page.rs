@@ -19,9 +19,9 @@ use leptos_router::hooks::use_params_map;
 use crate::api::PaginatedResponse;
 use crate::api::pakaian_dinas::{
     CreateSpesifikasiRequest, CreateSubSpesifikasiRequest, SpesifikasiPakaianDinas,
-    SubSpesifikasiPakaianDinas, create_spesifikasi_pakaian, create_subspesifikasi,
-    delete_spesifikasi_pakaian, delete_subspesifikasi, fetch_spesifikasi_pakaian,
-    fetch_subspesifikasi,
+    SubSpesifikasiPakaianDinas, catat_ekspor_spesifikasi, create_spesifikasi_pakaian,
+    create_subspesifikasi, delete_spesifikasi_pakaian, delete_subspesifikasi,
+    fetch_spesifikasi_pakaian, fetch_subspesifikasi,
 };
 use crate::components::layout::{
     EmptyState, ErrorState, FormField, LoadingState, PageLayout, SectionCard,
@@ -140,6 +140,16 @@ pub fn SpesifikasiPage() -> impl IntoView {
     let terbuka = RwSignal::new(Option::<String>::None);
     // Di tingkat halaman: daftar dimuat ulang tiap tambah, hapus, atau ganti gambar, kueri bertahan.
     let pencarian = TableSearch::new();
+    let catat_ekspor = Callback::new(move |format: String| {
+        let jenis_id = jenis_id();
+        let search = pencarian.query().get_untracked();
+        let search = (!search.trim().is_empty()).then_some(search);
+        spawn_local(async move {
+            if let Err(e) = catat_ekspor_spesifikasi(jenis_id, format, search).await {
+                leptos::logging::warn!("gagal mencatat ekspor spesifikasi: {e}");
+            }
+        });
+    });
 
     let client: QueryClient = expect_context();
     let data = client.local_resource(query_spesifikasi, move || (jenis_id(), refresh.get()));
@@ -364,6 +374,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                             noun="spesifikasi"
                                             testid_cari="spesifikasi-cari"
                                             testid_ekspor="spesifikasi-ekspor"
+                                            on_export=catat_ekspor
                                         />
                                     </div>
                                     <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">

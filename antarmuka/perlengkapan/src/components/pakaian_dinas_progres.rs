@@ -13,9 +13,11 @@
 //! wilayah, pusat the whole country.
 
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use leptos_fetch::QueryClient;
 use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar, search_haystack};
 
+use crate::api::pakaian_dinas::catat_ekspor_progres;
 use crate::api::{AppError, aktivitas_label};
 use crate::components::layout::{ErrorState, LoadingState, SectionCard};
 use crate::features::pakaian_dinas::api::{
@@ -252,7 +254,22 @@ fn baris_wilayah(w: ProgresWilayah, sembunyi: Signal<bool>) -> impl IntoView {
     }
 }
 
-fn tabel_wilayah(wilayah: Vec<ProgresWilayah>, pencarian: TableSearch) -> impl IntoView {
+fn tabel_wilayah(
+    pengajuan_id: String,
+    wilayah: Vec<ProgresWilayah>,
+    pencarian: TableSearch,
+) -> impl IntoView {
+    let pengajuan_ekspor = pengajuan_id;
+    let catat_ekspor = Callback::new(move |format: String| {
+        let pengajuan_id = pengajuan_ekspor.clone();
+        let search = pencarian.query().get_untracked();
+        let search = (!search.trim().is_empty()).then_some(search);
+        spawn_local(async move {
+            if let Err(e) = catat_ekspor_progres(pengajuan_id, format, search).await {
+                leptos::logging::warn!("gagal mencatat ekspor progres: {e}");
+            }
+        });
+    });
     let semua = RwSignal::new(false);
     let jumlah = wilayah.len();
     let baris: Vec<BarisTabel> = wilayah.iter().map(baris_tabel_wilayah).collect();
@@ -283,6 +300,7 @@ fn tabel_wilayah(wilayah: Vec<ProgresWilayah>, pencarian: TableSearch) -> impl I
                 noun="wilayah"
                 testid_cari="progres-wilayah-cari"
                 testid_ekspor="progres-wilayah-ekspor"
+                on_export=catat_ekspor
             />
             <div class="overflow-x-auto">
                 <table class="w-full text-left">
@@ -372,7 +390,8 @@ fn isi_panel(pengajuan_id: String, p: ProgresPakaianDinas, pencarian: TableSearc
         <SectionCard title="Progres Kegiatan">
             <div data-testid="progres-kegiatan" class="space-y-5">
                 {ringkasan_kegiatan(ringkasan)}
-                {(!per_wilayah.is_empty()).then(|| tabel_wilayah(per_wilayah, pencarian))}
+                {(!per_wilayah.is_empty())
+                    .then(|| tabel_wilayah(pengajuan_id.clone(), per_wilayah, pencarian))}
                 {(!tertinggal.is_empty())
                     .then(|| {
                         view! {

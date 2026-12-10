@@ -95,12 +95,17 @@ pub fn build_filter(q: &AuditTrailQuery) -> (String, Vec<AuditParam>) {
     }
 
     if let Some(text) = q.q.as_ref().filter(|s| !s.is_empty()) {
-        params.push(AuditParam::Text(format!("%{}%", text)));
-        let n = params.len();
-        sql.push_str(&format!(
-            " AND (message ILIKE ${n} OR action_name ILIKE ${n} \
-             OR actor_username ILIKE ${n} OR resource_id ILIKE ${n})"
-        ));
+        // Every typed word must match, in any order: "rusak printer" finds
+        // "Printer rusak". One bound parameter per word, reused across the
+        // searchable fields, keeps the whole query parameterized.
+        for term in text.split_whitespace() {
+            params.push(AuditParam::Text(format!("%{term}%")));
+            let n = params.len();
+            sql.push_str(&format!(
+                " AND (message ILIKE ${n} OR action_name ILIKE ${n} \
+                 OR actor_username ILIKE ${n} OR resource_id ILIKE ${n})"
+            ));
+        }
     }
 
     (sql, params)
@@ -294,6 +299,26 @@ mod tests {
         assert_eq!(
             params,
             vec![AuditParam::Text("validator_pusat".to_string())]
+        );
+    }
+
+    /// Each typed word is its own bound parameter, so a search finds the words
+    /// in any order.
+    #[test]
+    fn search_words_are_bound_separately() {
+        let (sql, params) = build_filter(&AuditTrailQuery {
+            q: Some("rusak printer".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(sql.matches("ILIKE").count(), 8);
+        assert!(sql.contains("ILIKE $1"));
+        assert!(sql.contains("ILIKE $2"));
+        assert_eq!(
+            params,
+            vec![
+                AuditParam::Text("%rusak%".to_string()),
+                AuditParam::Text("%printer%".to_string()),
+            ]
         );
     }
 

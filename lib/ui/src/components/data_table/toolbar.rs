@@ -36,6 +36,11 @@ pub fn TableToolbar(
     /// Dasar `data-testid` tombol ekspor (`<dasar>-excel`, `-csv`, `-pdf`).
     #[prop(default = "tabel-ekspor")]
     testid_ekspor: &'static str,
+    /// Dipanggil setelah berkas dibuat atau dialog cetak dibuka, dengan token
+    /// `excel`, `csv`, atau `print`. Pemakai yang punya jejak audit meneruskan
+    /// ini ke server; tabel yang tidak meneruskannya tidak mencatat ekspor.
+    #[prop(optional)]
+    on_export: Option<Callback<String, ()>>,
 ) -> impl IntoView {
     let baris = StoredValue::new(baris);
     let cocok = Memo::new(move |_| {
@@ -66,6 +71,7 @@ pub fn TableToolbar(
                     nonaktif=Signal::derive(move || cocok.get() == 0)
                     tone=tone
                     testid=testid_ekspor
+                    on_export=on_export.unwrap_or_else(|| Callback::new(|_: String| {}))
                 />
             </div>
             <Show when=move || tidak_ada.get()>

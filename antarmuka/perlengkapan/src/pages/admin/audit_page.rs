@@ -438,6 +438,14 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                         "border-danger-500/30 bg-danger-500/10 text-danger-400",
                                     )
                                 };
+                                // A client-reported export is a claim, not proof of a
+                                // file: show it apart from server-generated exports.
+                                let client_reported = entry
+                                    .metadata
+                                    .as_ref()
+                                    .and_then(|m| m.get("origin"))
+                                    .and_then(|v| v.as_str())
+                                    == Some("client_reported");
                                 view! {
                                     <tr
                                         class="border-b border-tinta/[0.04] align-top text-xs"
@@ -492,6 +500,18 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                             <span class=format!(
                                                 "inline-flex items-center rounded-lg border px-2 py-0.5 text-[0.7rem] font-semibold {result_class}",
                                             )>{result_label}</span>
+                                            {client_reported
+                                                .then(|| {
+                                                    view! {
+                                                        <div
+                                                            class="mt-1 inline-flex items-center rounded-lg border border-warning-500/30 bg-warning-500/10 px-2 py-0.5 text-[0.65rem] text-warning-300"
+                                                            title="Berkas dibuat di browser; server tidak memverifikasi bahwa berkas tersimpan"
+                                                            data-testid="audit-client-reported"
+                                                        >
+                                                            "Dilaporkan klien"
+                                                        </div>
+                                                    }
+                                                })}
                                         </td>
                                         <td class="px-3 py-2 text-slate-300">{message}</td>
                                         <td class="px-3 py-2 text-[0.7rem] text-slate-500">{ip}</td>

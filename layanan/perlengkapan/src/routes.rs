@@ -320,6 +320,11 @@ pub fn create_routes(state: AppState) -> Router {
             "/pakaian-dinas/pengajuan/{pengajuan_id}/progres",
             get(pakaian_dinas::get_progres_pakaian_dinas),
         )
+        // Ekspor tabel progres dibuat di browser; endpoint ini hanya mencatatnya.
+        .route(
+            "/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor",
+            post(pakaian_dinas::catat_ekspor_progres),
+        )
         // Personal Uniform Sizes
         .route(
             "/pakaian-dinas/ukuran-pakaian-pegawai",
@@ -343,6 +348,11 @@ pub fn create_routes(state: AppState) -> Router {
         .route(
             "/pakaian-dinas/jenis/{jenis_id}/spesifikasi",
             get(pakaian_dinas::get_spesifikasi_by_jenis),
+        )
+        // Ekspor daftar spesifikasi dibuat di browser; endpoint ini hanya mencatatnya.
+        .route(
+            "/pakaian-dinas/jenis/{jenis_id}/spesifikasi/ekspor",
+            post(pakaian_dinas::catat_ekspor_spesifikasi),
         )
         // MySIMKARI Integration
         .route(

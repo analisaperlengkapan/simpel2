@@ -9,7 +9,8 @@
 //! the same endpoints the pages call.
 
 use super::pakaian_dinas_pengisian_test::{
-    ADMIN, OPERATOR, PUSAT, SATKER_A, SATKER_B, buat_kampanye, get, periode_berjalan, post, put,
+    ADMIN, OPERATOR, PUSAT, SATKER_A, SATKER_B, buat_kampanye, delete, get, periode_berjalan, post,
+    put,
 };
 use crate::common::{setup_test_app, teardown_test_db};
 use axum_test::TestServer;
@@ -444,6 +445,117 @@ async fn a_dual_role_operator_saves_the_roster_under_operator_satker() {
         "roster writes are authorized by operator_satker: {row}"
     );
 
+    // The same person's roster mutations must share one entity and one record
+    // id, or an auditor filtering by the employee sees only some of them.
+    let nip = "19800101000000001";
+    let res = delete(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/pegawai/{nip}"),
+        "operator_satker,validator_wilayah",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "keluarkan: {:?}", res.text());
+
+    let res = delete(
+        &server,
+        &format!(
+            "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/pegawai/{nip}/keluarkan"
+        ),
+        "operator_satker,validator_wilayah",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "masukkan kembali: {:?}", res.text());
+
+    let rows = trail(
+        &server,
+        &format!(
+            "/audit?module=pakaian_dinas&entity=pengajuan_satker_pegawai&resource_id={pengajuan_id}%2F{SATKER_A}%2F{nip}&per_page=200"
+        ),
+        "admin",
+        ADMIN,
+    )
+    .await;
+    let names: Vec<&str> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["action_name"].as_str())
+        .collect();
+    for expected in [
+        "pakaian_dinas.ukuran_pegawai.save",
+        "pakaian_dinas.pegawai.keluarkan",
+        "pakaian_dinas.pegawai.masukkan",
+    ] {
+        assert!(
+            names.contains(&expected),
+            "{expected} must be filterable with the employee record: {names:?}"
+        );
+    }
+
+    teardown_test_db(&db_name).await;
+}
+
+/// Historical validator-action rows recorded `submit` as the generic `update`;
+/// the migration rewrites only the ones whose own metadata says `submit`.
+#[tokio::test]
+async fn the_submit_backfill_migration_rewrites_only_submit_rows() {
+    let (app, db, db_name) = setup_test_app().await;
+    let _server = TestServer::new(app);
+    let client = db.pool().get().await.unwrap();
+
+    client
+        .batch_execute(
+            "INSERT INTO perlengkapan.audit_log \
+               (id, action, action_name, resource_type, module, metadata) VALUES \
+               ('a0000000-0000-4000-8000-0000000000f1', 'update', \
+                'pakaian_dinas.validator_action', 'pengajuan_satker', 'pakaian_dinas', \
+                '{\"aksi\":\"submit\"}'), \
+               ('a0000000-0000-4000-8000-0000000000f2', 'update', \
+                'pakaian_dinas.validator_action', 'pengajuan_satker', 'pakaian_dinas', \
+                '{\"aksi\":\"approve\"}');",
+        )
+        .await
+        .unwrap();
+
+    client
+        .batch_execute(include_str!(
+            "../../migrations/V025__audit_submit_backfill.sql"
+        ))
+        .await
+        .unwrap();
+
+    let rows = client
+        .query(
+            "SELECT id::text, action FROM perlengkapan.audit_log \
+             WHERE id IN ('a0000000-0000-4000-8000-0000000000f1', \
+                          'a0000000-0000-4000-8000-0000000000f2') \
+             ORDER BY id",
+            &[],
+        )
+        .await
+        .unwrap();
+    let got: Vec<(String, String)> = rows
+        .iter()
+        .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1)))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (
+                "a0000000-0000-4000-8000-0000000000f1".to_string(),
+                "submit".to_string()
+            ),
+            (
+                "a0000000-0000-4000-8000-0000000000f2".to_string(),
+                "update".to_string()
+            ),
+        ]
+    );
+
     teardown_test_db(&db_name).await;
 }
 
@@ -481,6 +593,42 @@ async fn activity_search_matches_the_record_id() {
     teardown_test_db(&db_name).await;
 }
 
+/// The personal activity search treats each word independently, so a phrase
+/// whose words are in a different order still finds the row.
+#[tokio::test]
+async fn self_service_search_matches_words_in_any_order() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+
+    let res = post(
+        &server,
+        "/pakaian-dinas/jenis",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"nama": "Printer rusak", "is_active": true}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+
+    let rows = trail(
+        &server,
+        "/audit/saya?q=rusak%20printer&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    let row = entry_with(&rows, "pakaian_dinas.jenis.create");
+    assert!(
+        row["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("Printer rusak")),
+        "words must match in any order: {row}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
 /// The roster table builds its Excel/CSV/PDF locally; the browser reports that
 /// export to this endpoint so the trail is not missing it.
 #[tokio::test]
@@ -513,7 +661,9 @@ async fn a_browser_roster_export_is_recorded_with_its_format() {
     assert_eq!(row["metadata"]["format"], json!("csv"));
     assert_eq!(row["metadata"]["search"], json!("budi"));
     assert_eq!(row["metadata"]["generated_in"], json!("browser"));
-    assert_eq!(row["metadata"]["file_created"], json!(true));
+    assert_eq!(row["metadata"]["origin"], json!("client_reported"));
+    assert_eq!(row["metadata"]["server_verified"], json!(false));
+    assert_eq!(row["metadata"]["server_file_created"], json!(false));
     assert_eq!(
         row["resource_id"],
         json!(format!("{pengajuan_id}/{SATKER_A}"))
@@ -542,7 +692,8 @@ async fn a_browser_roster_export_is_recorded_with_its_format() {
     let print = entry_with(&rows, "pakaian_dinas.roster.print");
     assert_eq!(print["action"], json!("custom"));
     assert_eq!(print["metadata"]["format"], json!("print"));
-    assert_eq!(print["metadata"]["file_created"], json!(false));
+    assert_eq!(print["metadata"]["origin"], json!("client_reported"));
+    assert_eq!(print["metadata"]["server_file_created"], json!(false));
     assert!(
         print["message"]
             .as_str()
@@ -594,6 +745,73 @@ async fn a_browser_roster_export_is_recorded_with_its_format() {
         0,
         "no row for a roster outside the caller's scope: {rows}"
     );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// The progress and specification tables also export locally; both reports
+/// must land in the trail with the campaign or clothing type they came from.
+#[tokio::test]
+async fn browser_progress_and_specification_exports_are_recorded_as_client_reports() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (jenis_id, spesifikasi_id) = master_pakaian(&server).await;
+    let pengajuan_id = buat_kampanye_audit(
+        &server,
+        "validator_pusat",
+        PUSAT,
+        &jenis_id,
+        &spesifikasi_id,
+    )
+    .await;
+
+    let res = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor"),
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"format": "excel", "search": "wilayah"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "ekspor progres: {:?}", res.text());
+
+    let res = post(
+        &server,
+        &format!("/pakaian-dinas/jenis/{jenis_id}/spesifikasi/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "print", "search": null}),
+    )
+    .await;
+    assert_eq!(
+        res.status_code(),
+        200,
+        "ekspor spesifikasi: {:?}",
+        res.text()
+    );
+
+    let rows = trail(
+        &server,
+        "/audit?module=pakaian_dinas&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+
+    let progres = entry_with(&rows, "pakaian_dinas.progres.export");
+    assert_eq!(progres["resource_type"], json!("pengajuan_pakaian_dinas"));
+    assert_eq!(progres["resource_id"], json!(pengajuan_id));
+    assert_eq!(progres["metadata"]["format"], json!("excel"));
+    assert_eq!(progres["metadata"]["search"], json!("wilayah"));
+    assert_eq!(progres["metadata"]["origin"], json!("client_reported"));
+
+    let spesifikasi = entry_with(&rows, "pakaian_dinas.spesifikasi.print");
+    assert_eq!(spesifikasi["action"], json!("custom"));
+    assert_eq!(spesifikasi["resource_type"], json!("jenis_pakaian_dinas"));
+    assert_eq!(spesifikasi["resource_id"], json!(jenis_id));
+    assert_eq!(spesifikasi["metadata"]["origin"], json!("client_reported"));
 
     teardown_test_db(&db_name).await;
 }

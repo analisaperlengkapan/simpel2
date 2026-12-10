@@ -72,6 +72,14 @@ async fn post(
     req.await
 }
 
+async fn get(server: &TestServer, path: &str, role: &str, user: &str) -> axum_test::TestResponse {
+    let mut req = server.get(path);
+    for (k, v) in auth_headers(role, user, SATKER) {
+        req = req.add_header(k, v);
+    }
+    req.await
+}
+
 #[tokio::test]
 async fn test_pakaian_dinas_master_crud_rbac() {
     let (app, _db, db_name) = setup_test_app().await;
@@ -317,6 +325,26 @@ async fn test_pakaian_dinas_validator_workflow() {
     assert_eq!(
         res.json::<serde_json::Value>()["data"]["aktivitas_id"],
         1001
+    );
+
+    // The operator's "Ajukan" is its own audit action, not the generic update
+    // that the activity page's submit filter would never find.
+    let audit = get(
+        &server,
+        &format!("/audit?module=pakaian_dinas&resource_id={satker_row_id}&per_page=200"),
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert_eq!(audit.status_code(), 200, "{:?}", audit.text());
+    let rows = audit.json::<serde_json::Value>()["data"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        rows.iter().any(|r| r["action"] == json!("submit")
+            && r["action_name"] == json!("pakaian_dinas.validator_action")),
+        "submit must be recorded as a submit action: {rows:?}"
     );
 
     // 2. Validator wilayah approves: SubmitToValidator(1001) → SubmitToPusat(1004).

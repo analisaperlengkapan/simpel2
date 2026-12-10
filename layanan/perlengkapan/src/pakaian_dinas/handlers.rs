@@ -18,7 +18,7 @@ use crate::shared::error::*;
 use crate::shared::middleware::Claims;
 use crate::shared::pagination::PaginationQuery;
 use crate::shared::satker_scope::SatkerScope;
-use lib_perlengkapan::audit::AuditAction;
+use lib_perlengkapan::audit::{AuditAction, AuditEvent};
 use lib_perlengkapan::response::{ApiResponse, PaginatedResponse};
 
 // ============ Query Parameters ============
@@ -1815,12 +1815,75 @@ pub async fn get_roster_pengisian(
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CatatEksporRosterRequest {
-    /// `excel`, `csv`, or `pdf`.
+pub struct CatatEksporTabelRequest {
+    /// `excel`, `csv`, or `print`.
     pub format: String,
     /// The search text active when the file was generated.
     #[serde(default)]
     pub search: Option<String>,
+}
+
+fn format_ekspor_tabel(request: &CatatEksporTabelRequest) -> Result<String, AppError> {
+    let format = request.format.trim().to_ascii_lowercase();
+    if !matches!(format.as_str(), "excel" | "csv" | "print") {
+        return Err(bad_request("Format ekspor harus excel, csv, atau print"));
+    }
+    Ok(format)
+}
+
+/// Audit event for a table export the browser generated locally.
+///
+/// The server cannot verify that a file exists: the client only reports that it
+/// started a download or opened the print dialog. Mark the origin and keep
+/// `server_file_created` false so an auditor never mistakes this for a
+/// server-generated export. `print` is its own action because `window.print()`
+/// cannot distinguish saving, printing, and canceling.
+fn event_ekspor_tabel(
+    claims: &Claims,
+    format: &str,
+    search: Option<String>,
+    resource_type: &str,
+    resource_id: String,
+    action_prefix: &str,
+    label: &str,
+) -> AuditEvent {
+    let print = format == "print";
+    let action = if print {
+        AuditAction::Custom
+    } else {
+        AuditAction::Export
+    };
+    let action_name = if print {
+        format!("{action_prefix}.print")
+    } else {
+        format!("{action_prefix}.export")
+    };
+    let message = if print {
+        format!("Membuka dialog cetak {label} (belum tentu disimpan)")
+    } else {
+        format!(
+            "Melaporkan ekspor {label} sebagai {format} (dibuat di browser; tidak diverifikasi server)"
+        )
+    };
+    let event = jejak::event_primary(
+        claims,
+        action,
+        &action_name,
+        resource_type,
+        Some(resource_id),
+        message,
+    );
+    jejak::add_metadata(
+        event,
+        serde_json::json!({
+            "format": format,
+            "search": search,
+            "generated_in": "browser",
+            "origin": "client_reported",
+            "server_verified": false,
+            "server_file_created": false,
+        }),
+    )
 }
 
 /// Record a roster export that the browser generated from the rows on screen.
@@ -1838,12 +1901,9 @@ pub async fn catat_ekspor_roster(
     State(service): State<PakaianDinasService>,
     Path((pengajuan_id, satker_code)): Path<(Uuid, String)>,
     claims: Claims,
-    Json(request): Json<CatatEksporRosterRequest>,
+    Json(request): Json<CatatEksporTabelRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
-    let format = request.format.trim().to_ascii_lowercase();
-    if !matches!(format.as_str(), "excel" | "csv" | "print") {
-        return Err(bad_request("Format ekspor harus excel, csv, atau print"));
-    }
+    let format = format_ekspor_tabel(&request)?;
     // Authorize by reading the same roster the screen exported; this applies the
     // caller's satker scope and returns 404 for a satker outside it.
     service
@@ -1854,48 +1914,77 @@ pub async fn catat_ekspor_roster(
             &SatkerScope::from_claims(&claims),
         )
         .await?;
-    // PDF is a browser print dialog, not a generated file: the user may cancel
-    // it. Record that request distinctly instead of claiming a PDF export.
-    let (action, action_name, message, file_created) = if format == "print" {
-        (
-            AuditAction::Custom,
-            "pakaian_dinas.roster.print",
-            format!(
-                "Membuka dialog cetak roster ukuran satker {satker_code} (belum tentu disimpan)"
-            ),
-            false,
-        )
-    } else {
-        (
-            AuditAction::Export,
-            "pakaian_dinas.roster.export",
-            format!(
-                "Mengekspor roster ukuran satker {satker_code} sebagai {format} (dibuat di browser)"
-            ),
-            true,
-        )
-    };
-    let event = jejak::event_primary(
+    let event = event_ekspor_tabel(
         &claims,
-        action,
-        action_name,
+        &format,
+        request.search,
         "roster_pakaian_dinas",
-        Some(format!("{pengajuan_id}/{satker_code}")),
-        message,
-    );
-    let event = jejak::add_metadata(
-        event,
-        serde_json::json!({
-            "format": format,
-            "search": request.search,
-            "generated_in": "browser",
-            "file_created": file_created,
-        }),
+        format!("{pengajuan_id}/{satker_code}"),
+        "pakaian_dinas.roster",
+        &format!("roster ukuran satker {satker_code}"),
     );
     service.catat_audit(event).await;
     Ok(Json(ApiResponse::success(
         serde_json::json!({ "recorded": true }),
         "Aktivitas ekspor roster dicatat".to_string(),
+    )))
+}
+
+/// Record a progress-table export the browser generated locally.
+///
+/// The progress read applies the caller's `SatkerScope`, so a wilayah validator
+/// can only report exports of the progress they can see.
+pub async fn catat_ekspor_progres(
+    State(service): State<PakaianDinasService>,
+    Path(pengajuan_id): Path<Uuid>,
+    claims: Claims,
+    Json(request): Json<CatatEksporTabelRequest>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+    let format = format_ekspor_tabel(&request)?;
+    service
+        .progres(pengajuan_id, &SatkerScope::from_claims(&claims))
+        .await?;
+    let event = event_ekspor_tabel(
+        &claims,
+        &format,
+        request.search,
+        "pengajuan_pakaian_dinas",
+        pengajuan_id.to_string(),
+        "pakaian_dinas.progres",
+        "progres kegiatan pakaian dinas",
+    );
+    service.catat_audit(event).await;
+    Ok(Json(ApiResponse::success(
+        serde_json::json!({ "recorded": true }),
+        "Aktivitas ekspor progres dicatat".to_string(),
+    )))
+}
+
+/// Record a specification-table export the browser generated locally.
+///
+/// The list is readable by every authenticated user; validating the jenis keeps
+/// the reported record id real without adding a write role.
+pub async fn catat_ekspor_spesifikasi(
+    State(service): State<PakaianDinasService>,
+    Path(jenis_id): Path<Uuid>,
+    claims: Claims,
+    Json(request): Json<CatatEksporTabelRequest>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+    let format = format_ekspor_tabel(&request)?;
+    service.get_jenis_by_id(jenis_id).await?;
+    let event = event_ekspor_tabel(
+        &claims,
+        &format,
+        request.search,
+        "jenis_pakaian_dinas",
+        jenis_id.to_string(),
+        "pakaian_dinas.spesifikasi",
+        "daftar spesifikasi pakaian dinas",
+    );
+    service.catat_audit(event).await;
+    Ok(Json(ApiResponse::success(
+        serde_json::json!({ "recorded": true }),
+        "Aktivitas ekspor spesifikasi dicatat".to_string(),
     )))
 }
 
@@ -1927,7 +2016,7 @@ pub async fn simpan_ukuran_pegawai(
             &claims.acting_role(&["operator_satker"]),
             AuditAction::Update,
             "pakaian_dinas.ukuran_pegawai.save",
-            "pegawai_pakaian_dinas",
+            "pengajuan_satker_pegawai",
             Some(format!("{pengajuan_id}/{satker_code}/{nip}")),
             "Menyimpan ukuran pakaian seorang pegawai",
         ))
