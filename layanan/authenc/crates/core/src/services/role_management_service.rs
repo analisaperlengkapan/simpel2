@@ -97,18 +97,15 @@ impl RoleManagementServiceImpl {
             )));
         }
 
-        // Check if assignment already exists
-        let already_assigned = self.is_role_assigned(user_id, role_id).await?;
-        if already_assigned {
-            debug!("Role {} already assigned to user {}", role_id, user_id);
-            return Ok(());
-        }
-
-        // Insert role assignment
+        // Assign as a PERMANENT grant. `ON CONFLICT DO UPDATE` (not DO NOTHING)
+        // is deliberate: a row may already exist with a window that has lapsed,
+        // and this entry point means "hold it permanently", so it must clear
+        // that window rather than leave the expired grant in place.
         let query = r#"
-            INSERT INTO user_roles (user_id, role_id)
-            VALUES ($1, $2)
-            ON CONFLICT (user_id, role_id) DO NOTHING
+            INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
+            VALUES ($1, $2, NULL, NULL)
+            ON CONFLICT (user_id, role_id)
+            DO UPDATE SET valid_from = NULL, valid_until = NULL
         "#;
 
         self.db
@@ -183,6 +180,7 @@ impl RoleManagementServiceImpl {
                 FROM roles r
                 INNER JOIN user_roles ur ON r.id = ur.role_id
                 WHERE ur.user_id = $1
+                  AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
                 ORDER BY r.name
                 "#,
                 vec![uid.as_uuid()],
@@ -264,6 +262,7 @@ impl RoleManagementServiceImpl {
             INNER JOIN user_roles ur ON rp.role_id = ur.role_id
             WHERE ur.user_id = $1
               AND (rp.resource = $2 OR rp.resource IS NULL)
+              AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
         "#;
 
         let rows = self
@@ -357,21 +356,6 @@ impl RoleManagementServiceImpl {
             .map_err(|e| {
                 error!("Failed to check if user exists: {}", e);
                 AuthencError::database(format!("Failed to check if user exists: {}", e))
-            })?;
-
-        Ok(row.get(0))
-    }
-
-    /// Check if a role is already assigned to a user
-    async fn is_role_assigned(&self, user_id: UserId, role_id: RoleId) -> Result<bool> {
-        let query = "SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id = $1 AND role_id = $2)";
-        let row = self
-            .db
-            .query_one(query, &[&user_id.as_uuid(), &role_id.as_uuid()])
-            .await
-            .map_err(|e| {
-                error!("Failed to check if role is assigned: {}", e);
-                AuthencError::database(format!("Failed to check if role is assigned: {}", e))
             })?;
 
         Ok(row.get(0))
