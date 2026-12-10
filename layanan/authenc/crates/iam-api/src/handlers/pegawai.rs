@@ -86,12 +86,13 @@ fn duplicate_check(by_nip: &[User], by_username: Option<&User>, nip: &str) -> Du
     let username_owner = by_username
         .map(|u| u.id)
         .or_else(|| by_nip.iter().find(|u| u.username == nip).map(|u| u.id));
+    let user_id = nip_owner.or(username_owner);
     DuplicateCheck {
         sudah_terdaftar: !by_nip.is_empty(),
         username_taken: username_owner.is_some(),
         nip_account_count: by_nip.len() as u32,
-        user_id: nip_owner.or(username_owner),
-        username_owner_id: username_owner.filter(|id| Some(*id) != nip_owner),
+        user_id,
+        username_owner_id: username_owner.filter(|id| Some(*id) != user_id),
     }
 }
 
@@ -311,6 +312,7 @@ mod tests {
         assert!(check.username_taken);
         assert_eq!(check.nip_account_count, 0);
         assert_eq!(check.user_id, Some(id));
+        assert_eq!(check.username_owner_id, None);
     }
 
     #[test]
