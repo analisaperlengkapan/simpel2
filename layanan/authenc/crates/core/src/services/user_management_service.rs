@@ -705,7 +705,9 @@ mod tests {
                     .chars()
                     .filter(|c| !c.is_whitespace())
                     .collect();
-                return stored.contains(&digits);
+                if stored.contains(&digits) {
+                    return true;
+                }
             }
         }
         let fields = [
@@ -1399,6 +1401,31 @@ mod tests {
             assert_eq!(users.len(), 1, "query {query}");
             assert_eq!(users[0].username, "budi24");
         }
+    }
+
+    #[tokio::test]
+    async fn search_matches_a_numeric_username_without_a_nip() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let user = User::new(
+            "123456".to_string(),
+            "numeric@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user_store.users.lock().await.insert(user.id, user);
+
+        let (users, total) = service
+            .search_users_paginated(RealmId::from_uuid(realm_uuid), "123456", None, 0, 20)
+            .await
+            .unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].username, "123456");
     }
 
     #[tokio::test]

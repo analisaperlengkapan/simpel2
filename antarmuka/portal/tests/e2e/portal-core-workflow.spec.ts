@@ -840,6 +840,32 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
         (user) => user.username === '200000000000000001',
       ),
     ).toBe(true);
+
+    // A numeric username must still match even when the account has no NIP.
+    const numeric = String(Date.now()).slice(-8);
+    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        username: numeric,
+        email: `${numeric}@kejaksaan.go.id`,
+        password: 'RahasiaKuat2026',
+        first_name: 'Numeric',
+        last_name: 'User',
+        enabled: true,
+        satker_code: '0100000',
+      },
+    });
+    expect(created.status()).toBe(201);
+    const numericUser = (await created.json()) as { id: string };
+    try {
+      expect((await search(numeric)).some((user) => user.username === numeric)).toBe(
+        true,
+      );
+    } finally {
+      await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${numericUser.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
   });
 
   test('editing an account to a taken NIP returns 409 and keeps the original', async ({

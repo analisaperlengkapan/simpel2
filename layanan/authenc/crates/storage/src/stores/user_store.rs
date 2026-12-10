@@ -36,7 +36,7 @@ fn map_write_error(err: tokio_postgres::Error) -> AuthencError {
 /// order.
 enum SearchKind {
     All,
-    Nip(String),
+    Nip { original: String, digits: String },
     Tokens(Vec<String>),
 }
 
@@ -51,7 +51,10 @@ fn search_kind(query_str: &str) -> SearchKind {
     {
         let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
         if !digits.is_empty() {
-            return SearchKind::Nip(digits);
+            return SearchKind::Nip {
+                original: trimmed.to_string(),
+                digits,
+            };
         }
     }
     SearchKind::Tokens(trimmed.split_whitespace().map(escape_like).collect())
@@ -70,10 +73,26 @@ fn escape_like(value: &str) -> String {
 fn search_conditions(query_str: &str, first_param: usize) -> (String, Vec<String>) {
     match search_kind(query_str) {
         SearchKind::All => ("TRUE".to_string(), Vec::new()),
-        SearchKind::Nip(digits) => (
-            format!("regexp_replace(COALESCE(nip, ''), '\\s', '', 'g') LIKE ${first_param}"),
-            vec![format!("%{digits}%")],
-        ),
+        SearchKind::Nip { original, digits } => {
+            let p = first_param;
+            let q = first_param + 1;
+            (
+                format!(
+                    "(LOWER(username) LIKE ${p}
+                      OR LOWER(email) LIKE ${p}
+                      OR LOWER(COALESCE(nip, '')) LIKE ${p}
+                      OR LOWER(COALESCE(nama, '')) LIKE ${p}
+                      OR LOWER(COALESCE(first_name, '')) LIKE ${p}
+                      OR LOWER(COALESCE(last_name, '')) LIKE ${p}
+                      OR LOWER(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')) LIKE ${p}
+                      OR regexp_replace(COALESCE(nip, ''), '\\s', '', 'g') LIKE ${q})"
+                ),
+                vec![
+                    format!("%{}%", escape_like(&original)),
+                    format!("%{digits}%"),
+                ],
+            )
+        }
         SearchKind::Tokens(tokens) => {
             let mut conditions = Vec::with_capacity(tokens.len());
             let mut patterns = Vec::with_capacity(tokens.len());
