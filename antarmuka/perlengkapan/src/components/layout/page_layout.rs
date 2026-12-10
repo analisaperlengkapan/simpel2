@@ -1,12 +1,19 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
+use lib_core::authz::Feature;
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use phosphor_leptos::CARET_RIGHT;
+
+use crate::components::feature_access::use_features;
 
 #[derive(Clone, Debug)]
 pub struct PageBreadcrumb {
     pub label: String,
     pub href: Option<String>,
+    /// When set, the crumb is a link only if the caller has this feature;
+    /// otherwise it renders as plain text. Prevents breadcrumbs from pointing
+    /// at a page the route guard will refuse.
+    pub required_feature: Option<Feature>,
 }
 
 impl PageBreadcrumb {
@@ -14,6 +21,15 @@ impl PageBreadcrumb {
         Self {
             label: label.into(),
             href: Some(href.into()),
+            required_feature: None,
+        }
+    }
+
+    pub fn gated(label: impl Into<String>, href: impl Into<String>, feature: Feature) -> Self {
+        Self {
+            label: label.into(),
+            href: Some(href.into()),
+            required_feature: Some(feature),
         }
     }
 
@@ -21,6 +37,7 @@ impl PageBreadcrumb {
         Self {
             label: label.into(),
             href: None,
+            required_feature: None,
         }
     }
 }
@@ -39,27 +56,51 @@ pub fn PageLayout(
     children: Children,
 ) -> impl IntoView {
     let has_breadcrumbs = !breadcrumbs.is_empty();
+    let features = use_features();
     let breadcrumb_items = breadcrumbs
         .into_iter()
         .map(|crumb| {
             let label = crumb.label.clone();
             match crumb.href {
-                Some(href) => view! {
-                    <li class="flex items-center gap-2">
-                        <A
-                            href=href
-                            attr:class="text-xs font-medium text-slate-400 transition hover:text-gold-300"
-                        >
-                            {label.clone()}
-                        </A>
-                        <span class="text-[0.55rem] text-slate-600">
-                            <AppIcon icon=CARET_RIGHT />
-                        </span>
-                    </li>
+                Some(href) => {
+                    let required = crumb.required_feature;
+                    let href_for_link = href.clone();
+                    let label_for_link = label.clone();
+                    let label_for_text = label.clone();
+                    view! {
+                        <li class="flex items-center gap-2">
+                            {move || {
+                                if required.is_none_or(|feature| features.get().contains(feature)) {
+                                    let href = href_for_link.clone();
+                                    let label = label_for_link.clone();
+                                    view! {
+                                        <A
+                                            href=href
+                                            attr:class="text-xs font-medium text-slate-400 transition hover:text-gold-300"
+                                        >
+                                            {label}
+                                        </A>
+                                    }
+                                        .into_any()
+                                } else {
+                                    let label = label_for_text.clone();
+                                    view! {
+                                        <span class="text-xs font-semibold text-slate-200">
+                                            {label}
+                                        </span>
+                                    }
+                                        .into_any()
+                                }
+                            }}
+                            <span class="text-[0.55rem] text-slate-600">
+                                <AppIcon icon=CARET_RIGHT />
+                            </span>
+                        </li>
+                    }
+                    .into_any()
                 }
-                .into_any(),
                 None => view! { <li class="text-xs font-semibold text-slate-200">{label.clone()}</li> }
-                .into_any(),
+                    .into_any(),
             }
         })
         .collect_view();

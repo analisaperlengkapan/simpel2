@@ -118,7 +118,7 @@ pub fn AdminRolesPage() -> impl IntoView {
     let can_reset = Memo::new(move |_| selected_role.get().is_some_and(|r| r.configured));
 
     let select_role = move |role: String| {
-        if saving.get_untracked() {
+        if saving.get_untracked() || selected.get_untracked().as_deref() == Some(role.as_str()) {
             return;
         }
         if let Some(matrix) = matrix.get_untracked() {

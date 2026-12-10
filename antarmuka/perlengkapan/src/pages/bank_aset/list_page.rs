@@ -10,14 +10,17 @@ use phosphor_leptos::{
 };
 use web_sys::{Event, HtmlInputElement, HtmlSelectElement, SubmitEvent};
 
+use super::akses::AksiBankAset;
 use super::dashboard_page::{format_rupiah, format_thousands};
 use crate::api::bank_aset::{self, BankAsetItem, ListFilter};
 use crate::api::common::PaginatedResponse;
 use crate::api::error::AppError;
+use crate::components::feature_access::use_features;
 use crate::components::layout::{
     EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
 use crate::routes::{path, url};
+use lib_core::authz::Feature;
 
 const PER_PAGE: i32 = 25;
 
@@ -50,6 +53,8 @@ pub fn BankAsetListPage() -> impl IntoView {
     let (loading, set_loading) = signal(true);
     let (error, set_error) = signal::<Option<AppError>>(None);
     let (reload_tick, set_reload_tick) = signal(0_u32);
+    let features = use_features();
+    let aksi = Signal::derive(move || AksiBankAset::dari(&features.get()));
     // Mencari di 624 ribu aset memakan ±10 detik dan halaman ini mengirim pencarian
     // dua kali (ketukan + "Terapkan"). Tanpa penjaga, jawaban yang tiba PALING AKHIR
     // menang — bukan yang ditanyakan paling akhir — lalu filter kondisi yang baru
@@ -121,7 +126,11 @@ pub fn BankAsetListPage() -> impl IntoView {
 
     let breadcrumbs = vec![
         PageBreadcrumb::new("Dashboard", path::DASHBOARD),
-        PageBreadcrumb::new("Bank Aset", path::BANK_ASET_DASHBOARD),
+        PageBreadcrumb::gated(
+            "Bank Aset",
+            path::BANK_ASET_DASHBOARD,
+            Feature::BankAsetDashboard,
+        ),
         PageBreadcrumb::leaf("Daftar"),
     ];
 
@@ -219,24 +228,28 @@ pub fn BankAsetListPage() -> impl IntoView {
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
-                    <A
-                        href=path::BANK_ASET_DASHBOARD
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
-                    >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=CHART_LINE />
-                        </span>
-                        "Dashboard"
-                    </A>
-                    <A
-                        href=path::BANK_ASET_QRCODE
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90"
-                    >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=QR_CODE />
-                        </span>
-                        "QR Code"
-                    </A>
+                    <Show when=move || aksi.get().dashboard>
+                        <A
+                            href=path::BANK_ASET_DASHBOARD
+                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                        >
+                            <span class="text-[0.7rem]">
+                                <AppIcon icon=CHART_LINE />
+                            </span>
+                            "Dashboard"
+                        </A>
+                    </Show>
+                    <Show when=move || aksi.get().qrcode>
+                        <A
+                            href=path::BANK_ASET_QRCODE
+                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                        >
+                            <span class="text-[0.7rem]">
+                                <AppIcon icon=QR_CODE />
+                            </span>
+                            "QR Code"
+                        </A>
+                    </Show>
                 }
                     .into_any()
             })

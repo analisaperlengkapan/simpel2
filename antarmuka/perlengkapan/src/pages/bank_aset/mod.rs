@@ -1,5 +1,6 @@
 //! Bank Aset pages — unified read-only façade over SIMAN data.
 
+pub mod akses;
 pub mod dashboard_page;
 pub mod detail_page;
 pub mod list_page;

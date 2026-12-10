@@ -1,7 +1,7 @@
 //! Centralized navigation registry for Perlengkapan sidebar.
 
 use crate::routes;
-use lib_core::authz::Feature;
+use lib_core::authz::{Feature, FeatureSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct NavItem {
@@ -375,6 +375,24 @@ pub fn feature_for_path(path: &str) -> Option<Feature> {
     None
 }
 
+/// The feature a resolved notification URL belongs to, if it is a known
+/// Perlengkapan screen. Query and fragment are stripped first; a notification
+/// may point at `/bank-aset/daftar?kode_siman=...`.
+pub fn feature_for_notification_url(url: &str) -> Option<Feature> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    feature_for_path(path)
+}
+
+/// Whether a resolved notification URL may be opened with `features`.
+///
+/// URLs outside the known Perlengkapan routes (the portal, the inbox itself,
+/// unknown screens) have no feature and stay reachable. A known screen whose
+/// grant is missing must not be followed, because the route guard would show
+/// "Akses Ditolak" after the click.
+pub fn notification_allowed(url: &str, features: &FeatureSet) -> bool {
+    feature_for_notification_url(url).is_none_or(|feature| features.contains(feature))
+}
+
 #[cfg(test)]
 mod feature_path_tests {
     use super::*;
@@ -424,6 +442,49 @@ mod feature_path_tests {
             Some(Feature::KebutuhanDaftar)
         );
         assert_eq!(f("/kebutuhan-bmn/periode"), Some(Feature::KebutuhanDaftar));
+    }
+
+    #[test]
+    fn a_notification_url_strips_query_and_fragment_before_mapping() {
+        assert_eq!(
+            feature_for_notification_url(
+                "/perlengkapan/simpel/pakaian-dinas/pengajuan/4f28/satker?page=2#rekap"
+            ),
+            Some(Feature::PakaianPengajuan)
+        );
+        assert_eq!(
+            feature_for_notification_url("/perlengkapan/simpel/bank-aset/daftar?kode_siman=01"),
+            Some(Feature::BankAsetDaftar)
+        );
+    }
+
+    #[test]
+    fn a_disabled_destination_is_not_allowed() {
+        let campaign = "/perlengkapan/simpel/pakaian-dinas/pengajuan/4f28/satker";
+        let no_pakaian = FeatureSet::from_keys(["pakaian_jenis"]);
+        assert!(!notification_allowed(campaign, &no_pakaian));
+
+        let with_pakaian = FeatureSet::from_keys(["pakaian_pengajuan"]);
+        assert!(notification_allowed(campaign, &with_pakaian));
+    }
+
+    #[test]
+    fn a_module_relative_notification_is_resolved_before_the_check() {
+        let resolved =
+            lib_ui::utils::notification_url::resolve_action_url("/pakaian-dinas/pengajuan/4f28")
+                .expect("a module-relative notification path resolves");
+        let no_pakaian = FeatureSet::from_keys(["pakaian_jenis"]);
+        assert!(!notification_allowed(&resolved, &no_pakaian));
+    }
+
+    #[test]
+    fn portal_and_unknown_notification_urls_stay_reachable() {
+        let no_features = FeatureSet::default();
+        assert!(notification_allowed("/portal/notifications", &no_features));
+        assert!(notification_allowed(
+            "/perlengkapan/simpel/notifikasi",
+            &no_features
+        ));
     }
 
     #[test]
