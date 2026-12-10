@@ -24,7 +24,7 @@ use crate::routes;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_location;
-use lib_core::authz::Capability;
+use lib_core::authz::{Capability, FeatureSet};
 use lib_ui::components::guards::AuthGate;
 
 /// Resolve the active session: prefer the reactive context signal (so logout /
@@ -89,6 +89,18 @@ fn FeatureGate(children: ChildrenFn) -> impl IntoView {
     }
 }
 
+/// The admin page predicate: capability plus the feature matrix.
+///
+/// Otorisasi is always allowed for an administrator. It is the recovery path
+/// when a role loses its admin surfaces; the backend still refuses a save that
+/// leaves every administrator without it.
+fn admin_path_allowed(path: &str, features: &FeatureSet) -> bool {
+    if path.trim_end_matches('/') == routes::path::ADMIN_ROLES {
+        return true;
+    }
+    crate::navigation::feature_for_path(path).is_none_or(|feature| features.contains(feature))
+}
+
 /// Admin layout guard. Non-admins see a forbidden page; unauthenticated visitors
 /// are redirected to login.
 ///
@@ -96,14 +108,26 @@ fn FeatureGate(children: ChildrenFn) -> impl IntoView {
 /// "admin", so adding an administrative role is a one-line change in
 /// `lib_core::authz` instead of an edit here. It also means the guard agrees
 /// with the backend by construction: both consult the same allowlist.
+///
+/// A second predicate applies the feature matrix to the admin pages, matching
+/// the sidebar: an administrator whose role lost Master Data can no longer open
+/// `/admin/master` from a bookmark or dashboard shortcut. Otorisasi is the
+/// deliberate exception: it stays reachable for every administrator so a role
+/// that loses every other admin surface still has a way back to configuration.
 #[component]
 pub fn AdminLayout() -> impl IntoView {
     let ctx = use_context::<ReadSignal<Option<UserSession>>>();
+    let location = use_location();
+    let features = use_features();
     let authed = Signal::derive(move || current_session(ctx).is_some());
     let authorized = Signal::derive(move || {
-        current_session(ctx)
-            .map(|s| s.can(Capability::Administer))
-            .unwrap_or(false)
+        let Some(session) = current_session(ctx) else {
+            return false;
+        };
+        if !session.can(Capability::Administer) {
+            return false;
+        }
+        admin_path_allowed(&location.pathname.get(), &features.get())
     });
 
     view! {
@@ -151,5 +175,36 @@ fn ForbiddenPage() -> impl IntoView {
                 </A>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lib_core::authz::Feature;
+
+    #[test]
+    fn a_disabled_admin_feature_is_blocked_by_url() {
+        let features = FeatureSet::from_keys(["admin_audit"]);
+        assert!(admin_path_allowed(routes::path::ADMIN_AUDIT, &features));
+        assert!(!admin_path_allowed(routes::path::ADMIN_MASTER, &features));
+    }
+
+    #[test]
+    fn otorisasi_stays_open_as_the_recovery_path() {
+        assert!(admin_path_allowed(
+            routes::path::ADMIN_ROLES,
+            &FeatureSet::default()
+        ));
+        assert!(admin_path_allowed(
+            &format!("{}/", routes::path::ADMIN_ROLES),
+            &FeatureSet::default()
+        ));
+    }
+
+    #[test]
+    fn a_granted_admin_feature_still_opens() {
+        let features = FeatureSet::from_keys([Feature::AdminMaster.key()]);
+        assert!(admin_path_allowed(routes::path::ADMIN_MASTER, &features));
     }
 }

@@ -79,12 +79,17 @@ pub struct MyFeatures {
 const SELECT_ROLE_FEATURES: &str = "SELECT role_key, features \
      FROM perlengkapan.rbac_role_features";
 
-async fn load_overrides_where(
-    pool: &Pool,
+/// Advisory lock held for the whole matrix write. The invariant "at least one
+/// administrator keeps Otorisasi" spans different role keys, so a per-role row
+/// lock cannot protect it: two concurrent saves for different roles would each
+/// read the old matrix and both pass validation.
+const RBAC_WRITE_LOCK: &str = "perlengkapan.rbac_role_features";
+
+async fn load_overrides_where<C: deadpool_postgres::GenericClient>(
+    client: &C,
     sql: &str,
     params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
 ) -> AppResult<BTreeMap<String, Vec<String>>> {
-    let client = pool.get().await?;
     let rows = client.query(sql, params).await?;
     let mut out = BTreeMap::new();
     for row in rows {
@@ -104,22 +109,24 @@ async fn load_overrides(pool: &Pool, roles: &[String]) -> AppResult<BTreeMap<Str
         .iter()
         .map(|r| r.trim().to_ascii_lowercase())
         .collect();
+    let client = pool.get().await?;
     let sql = format!("{SELECT_ROLE_FEATURES} WHERE role_key = ANY($1)");
     let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![&roles];
-    load_overrides_where(pool, &sql, &params).await
+    load_overrides_where(&client, &sql, &params).await
 }
 
-async fn load_all_overrides(pool: &Pool) -> AppResult<BTreeMap<String, Vec<String>>> {
-    load_overrides_where(pool, SELECT_ROLE_FEATURES, &[]).await
+async fn load_all_overrides<C: deadpool_postgres::GenericClient>(
+    client: &C,
+) -> AppResult<BTreeMap<String, Vec<String>>> {
+    load_overrides_where(client, SELECT_ROLE_FEATURES, &[]).await
 }
 
-async fn save_role_features(
-    pool: &Pool,
+async fn save_role_features<C: deadpool_postgres::GenericClient>(
+    client: &C,
     role: &str,
     features: &[String],
     updated_by: Option<Uuid>,
 ) -> AppResult<()> {
-    let client = pool.get().await?;
     let features = features.to_vec();
     let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
         vec![&role, &features, &updated_by];
@@ -202,7 +209,8 @@ fn features_for_role(role: &str, overrides: &BTreeMap<String, Vec<String>>) -> F
 }
 
 async fn build_matrix(pool: &Pool) -> AppResult<RbacMatrix> {
-    let overrides = load_all_overrides(pool).await?;
+    let client = pool.get().await?;
+    let overrides = load_all_overrides(&client).await?;
     let roles = role_keys(&overrides)
         .into_iter()
         .map(|role| {
@@ -315,16 +323,21 @@ pub async fn update_rbac_role(
     require_admin(&claims)?;
     let role = normalize_role(&role)?;
     let features = sanitize_features(&role, &req.features)?;
-
-    let mut hypothetical = load_all_overrides(&pool).await?;
-    hypothetical.insert(
-        role.clone(),
-        features.iter().map(|f| f.key().to_string()).collect(),
-    );
-    ensure_admin_retains_otorisasi(&hypothetical)?;
-
     let keys: Vec<String> = features.iter().map(|f| f.key().to_string()).collect();
-    save_role_features(&pool, &role, &keys, Some(claims.user_id)).await?;
+
+    let mut client = pool.get().await?;
+    let tx = client.transaction().await?;
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
+        &[&RBAC_WRITE_LOCK],
+    )
+    .await?;
+
+    let mut hypothetical = load_all_overrides(&tx).await?;
+    hypothetical.insert(role.clone(), keys.clone());
+    ensure_admin_retains_otorisasi(&hypothetical)?;
+    save_role_features(&tx, &role, &keys, Some(claims.user_id)).await?;
+    tx.commit().await?;
 
     let matrix = build_matrix(&pool).await?;
     Ok(Json(ApiResponse::success(

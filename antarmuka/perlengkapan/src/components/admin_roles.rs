@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_core::authz::Feature;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
 use phosphor_leptos::{ARROW_LEFT, CHECK, FLOPPY_DISK};
@@ -22,7 +23,9 @@ use crate::api::error::AppError;
 use crate::api::rbac::{
     RbacFeature, RbacMatrix, RbacRole, fetch_rbac_matrix, reset_rbac_role, update_rbac_role,
 };
-use crate::components::feature_access::{feature_signal, refresh_features_from_server};
+use crate::components::feature_access::{
+    feature_signal, refresh_features_from_server, use_features,
+};
 use crate::components::layout::{
     EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
@@ -68,6 +71,7 @@ pub fn AdminRolesPage() -> impl IntoView {
     let (notice, set_notice) = signal::<Option<String>>(None);
     let (action_error, set_action_error) = signal::<Option<String>>(None);
     let latest = LatestOnly::new();
+    let features = use_features();
 
     Effect::new(move |_| {
         let _ = reload_tick.get();
@@ -115,6 +119,9 @@ pub fn AdminRolesPage() -> impl IntoView {
     let can_reset = Memo::new(move |_| selected_role.get().is_some_and(|r| r.configured));
 
     let select_role = move |role: String| {
+        if saving.get_untracked() {
+            return;
+        }
         if let Some(matrix) = matrix.get_untracked() {
             let features = features_of(&matrix, &role);
             set_selected.set(Some(role));
@@ -125,6 +132,9 @@ pub fn AdminRolesPage() -> impl IntoView {
     };
 
     let apply_preset = move |only_pakaian: bool| {
+        if saving.get_untracked() {
+            return;
+        }
         let Some(role) = selected_role.get_untracked() else {
             return;
         };
@@ -142,6 +152,9 @@ pub fn AdminRolesPage() -> impl IntoView {
     };
 
     let save = move |_: ()| {
+        if saving.get_untracked() {
+            return;
+        }
         let Some(role) = selected.get_untracked() else {
             return;
         };
@@ -153,9 +166,11 @@ pub fn AdminRolesPage() -> impl IntoView {
         spawn_local(async move {
             match update_rbac_role(&role_for_request, features).await {
                 Ok(m) => {
-                    let saved = features_of(&m, &role);
+                    let saved = features_of(&m, &role_for_request);
                     set_matrix.set(Some(m));
-                    set_draft.set(saved);
+                    if selected.get_untracked().as_deref() == Some(role_for_request.as_str()) {
+                        set_draft.set(saved);
+                    }
                     set_notice.set(Some(format!(
                         "Otorisasi role '{}' disimpan.",
                         role_for_request
@@ -171,6 +186,9 @@ pub fn AdminRolesPage() -> impl IntoView {
     };
 
     let reset = move |_: ()| {
+        if saving.get_untracked() {
+            return;
+        }
         let Some(role) = selected.get_untracked() else {
             return;
         };
@@ -181,9 +199,11 @@ pub fn AdminRolesPage() -> impl IntoView {
         spawn_local(async move {
             match reset_rbac_role(&role_for_request).await {
                 Ok(m) => {
-                    let restored = features_of(&m, &role);
+                    let restored = features_of(&m, &role_for_request);
                     set_matrix.set(Some(m));
-                    set_draft.set(restored);
+                    if selected.get_untracked().as_deref() == Some(role_for_request.as_str()) {
+                        set_draft.set(restored);
+                    }
                     set_notice.set(Some(format!(
                         "Role '{}' kembali ke bawaan.",
                         role_for_request
@@ -211,6 +231,11 @@ pub fn AdminRolesPage() -> impl IntoView {
             icon="fas fa-user-shield"
             breadcrumbs=breadcrumbs
         >
+            <Show when=move || !features.get().contains(Feature::AdminOtorisasi)>
+                <div class="mb-4 rounded-lg border border-warning-500/30 bg-warning-500/10 px-3 py-2 text-sm text-warning-200">
+                    "Fitur Otorisasi tidak dicentang untuk role Anda. Halaman ini tetap dibuka sebagai jalur pemulihan; centang Otorisasi untuk role yang berwenang agar menu ini tampil kembali."
+                </div>
+            </Show>
             {move || {
                 if loading.get() && matrix.get().is_none() {
                     return view! {
@@ -252,8 +277,9 @@ pub fn AdminRolesPage() -> impl IntoView {
                                             <button
                                                 type="button"
                                                 on:click=move |_| select_role(role_key.clone())
+                                                disabled=move || saving.get()
                                                 class=move || {
-                                                    let base = "w-full rounded-lg border px-3 py-2.5 text-left transition";
+                                                    let base = "w-full rounded-lg border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-60";
                                                     if selected_now() {
                                                         format!(
                                                             "{base} border-gold-500/40 bg-gold-500/10 text-slate-50",
@@ -385,14 +411,16 @@ fn RoleEditor(
                     <button
                         type="button"
                         on:click=move |_| on_all.run(())
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
+                        disabled=move || saving.get()
+                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         "Semua fitur"
                     </button>
                     <button
                         type="button"
                         on:click=move |_| on_pakaian.run(())
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
+                        disabled=move || saving.get()
+                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         "Hanya Pakaian Dinas"
                     </button>
@@ -466,7 +494,7 @@ fn RoleEditor(
                                                         type="checkbox"
                                                         class="mt-0.5 h-4 w-4 cursor-pointer accent-gold-400"
                                                         prop:checked=move || draft.get().contains(&key_for_checked)
-                                                        disabled=disabled
+                                                        disabled=move || disabled || saving.get()
                                                         on:change=move |ev| {
                                                             let checked = event_target_checked(&ev);
                                                             set_draft
