@@ -242,7 +242,26 @@ VALUES
   ('77777777-7777-4777-8777-777777777777', '200000000000000007', '200000000000000007@kejaksaan.go.id', '$argon2id$v=19$m=65536,t=3,p=4$TG0TRGGPnVrMiDnG2RfqeQ$wwhai83/MyAlKcB8W4XLHj5iSa5ATcB/DJ/a6/5zg6M', true, true, '00000000-0000-0000-0000-000000000000', false, now(), now(), 0, false, '0200010', false, false, 0, '200000000000000007', 'E2E Approver Satker Jakpus', 'Pengguna Barang Satker', false, false, false, 0)
 ON CONFLICT (id) DO NOTHING;
 
--- role assignments (single role per user)
+-- E2E-only role for the business features the workflow specs exercise.
+--
+-- The application defaults give operator/validator/approver roles only Pakaian
+-- Dinas until an administrator grants more. These workflow specs still need the
+-- Bank Aset, Kebutuhan and Pengelolaan screens, so grant the extra surfaces to a
+-- role only the fixture users hold. Widening operator_satker et al. here would
+-- also widen every real account with those roles when this file runs on staging.
+INSERT INTO authenc.roles
+  (id, name, description, realm_id, composite, client_role, created_at, updated_at, deleted_at)
+SELECT
+  'eeeeeeee-0000-4000-8000-000000000001', 'e2e_business_all',
+  'E2E fixture role: business feature grants for workflow tests, no capabilities',
+  '00000000-0000-0000-0000-000000000000', false, true, now(), now(), NULL
+WHERE NOT EXISTS (
+  SELECT 1 FROM authenc.roles
+  WHERE name = 'e2e_business_all'
+    AND realm_id = '00000000-0000-0000-0000-000000000000'
+);
+
+-- role assignments (single application role per user, plus the E2E feature role)
 INSERT INTO authenc.user_roles (id, user_id, role_id, created_at)
 VALUES
   ('1111aaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111', 'f646c0e4-5cb4-4008-8e3b-118af6c22ede', now()), -- operator_satker
@@ -255,6 +274,20 @@ VALUES
   ('6666aaaa-0000-4000-8000-000000000006', '66666666-6666-4666-8666-666666666666', '7c2f1a90-6d3e-4b52-9a41-2f8e5c7b1d04', now()), -- validator_satker
   ('7777aaaa-0000-4000-8000-000000000007', '77777777-7777-4777-8777-777777777777', '9e4b3c17-8a05-4d66-b3f2-6c1a9d0e5f38', now())  -- approver_satker
 ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO authenc.user_roles (id, user_id, role_id, created_at)
+SELECT v.id, v.user_id, r.id, now()
+FROM (VALUES
+  ('eeeeaaaa-0000-4000-8000-000000000001'::uuid, '11111111-1111-4111-8111-111111111111'::uuid),
+  ('eeeeaaaa-0000-4000-8000-000000000002'::uuid, '22222222-2222-4222-8222-222222222222'::uuid),
+  ('eeeeaaaa-0000-4000-8000-000000000003'::uuid, '33333333-3333-4333-8333-333333333333'::uuid),
+  ('eeeeaaaa-0000-4000-8000-000000000006'::uuid, '66666666-6666-4666-8666-666666666666'::uuid),
+  ('eeeeaaaa-0000-4000-8000-000000000007'::uuid, '77777777-7777-4777-8777-777777777777'::uuid)
+) AS v(id, user_id)
+CROSS JOIN authenc.roles r
+WHERE r.name = 'e2e_business_all'
+  AND r.realm_id = '00000000-0000-0000-0000-000000000000'
+ON CONFLICT DO NOTHING;
 
 -- active_role + satker_code attributes (mirror the base seed user shape)
 INSERT INTO authenc.user_attributes (id, user_id, name, value, created_at)
