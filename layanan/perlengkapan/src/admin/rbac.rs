@@ -27,6 +27,7 @@ use lib_core::authz::{
 use lib_perlengkapan::response::ApiResponse;
 
 use crate::shared::error::{AppError, AppResult};
+use crate::shared::grpc::clients::AuthencClient;
 use crate::shared::middleware::Claims;
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -251,8 +252,18 @@ fn feature_catalog() -> Vec<RbacFeature> {
 fn role_keys(
     overrides: &BTreeMap<String, RoleOverride>,
     revisions: &BTreeMap<String, i64>,
+    iam_roles: &[String],
 ) -> Vec<String> {
     let mut keys: Vec<String> = ROLE_CATALOG.iter().map(|r| r.key.to_string()).collect();
+    for raw in iam_roles {
+        let Ok(key) = normalize_role(raw) else {
+            tracing::warn!(role = %raw, "mengabaikan nama role IAM yang tidak valid");
+            continue;
+        };
+        if !keys.iter().any(|k| k == &key) {
+            keys.push(key);
+        }
+    }
     for key in overrides.keys().chain(revisions.keys()) {
         if !keys.iter().any(|k| k == key) {
             keys.push(key.clone());
@@ -276,7 +287,17 @@ fn features_for_role(role: &str, overrides: &BTreeMap<String, RoleOverride>) -> 
     set
 }
 
-async fn build_matrix(pool: &Pool) -> AppResult<RbacMatrix> {
+async fn build_matrix(pool: &Pool, authenc: &AuthencClient) -> AppResult<RbacMatrix> {
+    // Enrich the compiled catalogue with roles that exist only in IAM. A
+    // failure here must not hide the stored matrix: administrators can still
+    // edit configured roles while authenc is unreachable.
+    let iam_roles = match authenc.list_roles().await {
+        Ok(roles) => roles,
+        Err(error) => {
+            tracing::warn!(%error, "gagal memuat daftar role IAM untuk matriks Otorisasi");
+            Vec::new()
+        }
+    };
     let mut client = pool.get().await?;
     let tx = client.transaction().await?;
     // One snapshot for both tables: a writer committing between the two SELECTs
@@ -287,7 +308,7 @@ async fn build_matrix(pool: &Pool) -> AppResult<RbacMatrix> {
     let overrides = load_all_overrides(&tx).await?;
     let revisions = load_all_revisions(&tx).await?;
     tx.commit().await?;
-    let roles = role_keys(&overrides, &revisions)
+    let roles = role_keys(&overrides, &revisions, &iam_roles)
         .into_iter()
         .map(|role| {
             let info = role_info(&role);
@@ -400,10 +421,11 @@ fn require_admin(claims: &Claims) -> AppResult<()> {
 /// GET /admin/rbac — every role and the features it currently sees.
 pub async fn get_rbac_matrix(
     State(pool): State<Pool>,
+    State(authenc): State<AuthencClient>,
     claims: Claims,
 ) -> AppResult<Json<ApiResponse<RbacMatrix>>> {
     require_admin(&claims)?;
-    let matrix = build_matrix(&pool).await?;
+    let matrix = build_matrix(&pool, &authenc).await?;
     Ok(Json(ApiResponse::success(
         matrix,
         "Matriks otorisasi dimuat".to_string(),
@@ -413,6 +435,7 @@ pub async fn get_rbac_matrix(
 /// PUT /admin/rbac/{role} — replace one role's feature list.
 pub async fn update_rbac_role(
     State(pool): State<Pool>,
+    State(authenc): State<AuthencClient>,
     claims: Claims,
     Path(role): Path<String>,
     Json(req): Json<RbacUpdateRequest>,
@@ -445,7 +468,7 @@ pub async fn update_rbac_role(
     save_role_revision(&tx, &role, next_revision, Some(claims.user_id)).await?;
     tx.commit().await?;
 
-    let matrix = build_matrix(&pool).await?;
+    let matrix = build_matrix(&pool, &authenc).await?;
     Ok(Json(ApiResponse::success(
         matrix,
         format!("Otorisasi role '{}' disimpan", role_label(&role)),
@@ -455,6 +478,7 @@ pub async fn update_rbac_role(
 /// DELETE /admin/rbac/{role} — drop the override and return to the default.
 pub async fn reset_rbac_role(
     State(pool): State<Pool>,
+    State(authenc): State<AuthencClient>,
     claims: Claims,
     Path(role): Path<String>,
     Query(revision): Query<RbacRevisionQuery>,
@@ -478,7 +502,7 @@ pub async fn reset_rbac_role(
     }
     tx.commit().await?;
 
-    let matrix = build_matrix(&pool).await?;
+    let matrix = build_matrix(&pool, &authenc).await?;
     let message = if removed {
         format!(
             "Otorisasi role '{}' dikembalikan ke bawaan",
@@ -532,6 +556,46 @@ mod tests {
         groups.dedup();
         let expected: Vec<&str> = FeatureGroup::ALL.iter().map(|g| g.key()).collect();
         assert_eq!(groups, expected);
+    }
+
+    #[test]
+    fn an_iam_role_outside_the_catalog_is_offered_and_saves_from_default() {
+        let overrides = BTreeMap::new();
+        let revisions = BTreeMap::new();
+        let roles = role_keys(
+            &overrides,
+            &revisions,
+            &[
+                " Auditor_Eksternal ".to_string(),
+                "admin".to_string(),
+                "operator_satker".to_string(),
+            ],
+        );
+
+        assert_eq!(
+            roles
+                .iter()
+                .filter(|role| role.as_str() == "auditor_eksternal")
+                .count(),
+            1
+        );
+        assert_eq!(
+            roles.iter().filter(|role| role.as_str() == "admin").count(),
+            1
+        );
+        assert_eq!(
+            roles
+                .iter()
+                .filter(|role| role.as_str() == "operator_satker")
+                .count(),
+            1
+        );
+
+        // The first save starts from revision 0, exactly like a catalog role.
+        assert_eq!(revision_of("auditor_eksternal", &revisions), 0);
+        assert!(check_revision("auditor_eksternal", 0, &revisions).is_ok());
+        let saved = sanitize_features("auditor_eksternal", &keys(&["bank_aset_daftar"])).unwrap();
+        assert!(saved.contains(&Feature::BankAsetDaftar));
     }
 
     #[test]

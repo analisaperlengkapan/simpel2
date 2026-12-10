@@ -34,8 +34,8 @@ pub mod integrasi {
 use secreton::v1::secreton_service_client::SecretonServiceClient;
 use secreton::v1::{GenerateDatabaseCredentialsRequest, GetSecretRequest, RenewLeaseRequest};
 
-use authenc::v1::ValidateTokenRequest;
 use authenc::v1::authenc_service_client::AuthencServiceClient;
+use authenc::v1::{ListRolesRequest, ValidateTokenRequest};
 
 use integrasi::v1::{
     DataSource, GetLastSyncTimestampsRequest, GetMonsaktiPersediaanRequest,
@@ -205,6 +205,27 @@ impl AuthencClient {
         });
         client.health_check(request).await?;
         Ok(())
+    }
+
+    /// Role names from authenc's canonical IAM catalogue.
+    ///
+    /// The Otorisasi matrix uses this to offer a role that exists in IAM but
+    /// has no stored override yet. A dummy/dev client has no upstream, so it
+    /// returns an empty list and the compiled `ROLE_CATALOG` remains the
+    /// only source.
+    pub async fn list_roles(&self) -> Result<Vec<String>> {
+        let Some(ref client) = self.client else {
+            return Ok(Vec::new());
+        };
+        let mut client = client.clone();
+        let request = tonic::Request::new(ListRolesRequest { user_id: None });
+        let response = client.list_roles(request).await?;
+        Ok(response
+            .into_inner()
+            .roles
+            .into_iter()
+            .map(|role| role.name)
+            .collect())
     }
 
     pub async fn validate_token(&self, token: &str) -> Result<authenc::v1::ValidateTokenResponse> {
