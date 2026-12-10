@@ -110,7 +110,7 @@ fn pasang_pembersih(window: &web_sys::Window) {
 /// `<body>`), aturan cetak menyembunyikan saudara-saudaranya, lalu dialog cetak dibuka dan pengguna
 /// memilih "Simpan sebagai PDF". Tabel layar (kolom pilihan, kotak isian, gulir) tak pernah ikut tercetak.
 #[cfg(target_arch = "wasm32")]
-pub fn cetak_tabel(tabel: &TabelEkspor) -> Result<(), String> {
+pub fn cetak_tabel(tabel: &TabelEkspor, sebelum_cetak: impl FnOnce()) -> Result<(), String> {
     const GAGAL: &str = "Halaman cetak tidak bisa disiapkan di peramban ini.";
     let window = web_sys::window().ok_or(GAGAL)?;
     let dokumen = window.document().ok_or(GAGAL)?;
@@ -168,11 +168,23 @@ pub fn cetak_tabel(tabel: &TabelEkspor) -> Result<(), String> {
         .map_err(|_| GAGAL.to_string())?;
 
     pasang_pembersih(&window);
-    window.print().map_err(|_| GAGAL.to_string())
+    // `window.print()` blocks until the dialog closes on some browsers. Report
+    // the request here, then queue the dialog in a later task so the report's
+    // fetch can start before the dialog holds the event loop.
+    sebelum_cetak();
+    let cetak = window.clone();
+    // The report callback queues its fetch first; this task runs after it, so
+    // the request is in flight before the dialog can block the event loop.
+    wasm_bindgen_futures::spawn_local(async move {
+        if cetak.print().is_err() {
+            leptos::logging::error!("dialog cetak gagal dibuka");
+        }
+    });
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn cetak_tabel(_tabel: &TabelEkspor) -> Result<(), String> {
+pub fn cetak_tabel(_tabel: &TabelEkspor, _sebelum_cetak: impl FnOnce()) -> Result<(), String> {
     Err("Cetak hanya tersedia di peramban.".to_string())
 }
 
@@ -190,7 +202,7 @@ mod tests {
     #[test]
     fn outside_a_browser_the_helpers_refuse_instead_of_doing_nothing() {
         assert!(unduh_berkas("a.csv", MIME_CSV, b"x").is_err());
-        assert!(cetak_tabel(&TabelEkspor::default()).is_err());
+        assert!(cetak_tabel(&TabelEkspor::default(), || {}).is_err());
     }
 
     /// Semua berkas dengan akhiran `ext` di bawah `dir`, rekursif.

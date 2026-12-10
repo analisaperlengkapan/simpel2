@@ -1177,7 +1177,9 @@ impl PakaianDinasService {
         // From the same snapshot as the rows beneath the header (see `snapshot_laporan_*`).
         cakupan: super::repository::laporan::CakupanLaporan,
     ) -> AppResult<ReportHeader> {
-        let pengajuan = self.get_pengajuan_by_id(pengajuan_id).await?;
+        // A campaign outside the caller's scope must not produce a report
+        // header (or the export audit row that follows a successful download).
+        let pengajuan = self.get_pengajuan_by_id_scoped(pengajuan_id, scope).await?;
         let labels = self
             .repository
             .get_laporan_filter_labels(pengajuan_id, filter)

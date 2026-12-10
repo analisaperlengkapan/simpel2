@@ -1657,6 +1657,11 @@ pub async fn cetak_laporan(
     // the same scope. `query.satker_id` is a filter the client chooses; it can
     // only narrow what the scope already allows, never widen it.
     let scope = SatkerScope::from_claims(&claims);
+    // Fail before building a file or writing the export audit row. The report
+    // builders check again, but the handler owns the access decision.
+    service
+        .get_pengajuan_by_id_scoped(query.pengajuan_id, &scope)
+        .await?;
 
     let filter = LaporanFilter {
         pengajuan_id: Some(query.pengajuan_id),
@@ -1823,12 +1828,32 @@ pub struct CatatEksporTabelRequest {
     pub search: Option<String>,
 }
 
-fn format_ekspor_tabel(request: &CatatEksporTabelRequest) -> Result<String, AppError> {
+/// Longest search text kept in an export report. The search box filters rows
+/// already on screen; a longer string is not a query anyone typed and would be
+/// copied verbatim into the audit table.
+const MAX_SEARCH_CHARS: usize = 100;
+
+fn format_ekspor_tabel(
+    request: &CatatEksporTabelRequest,
+) -> Result<(String, Option<String>), AppError> {
     let format = request.format.trim().to_ascii_lowercase();
     if !matches!(format.as_str(), "excel" | "csv" | "print") {
         return Err(bad_request("Format ekspor harus excel, csv, atau print"));
     }
-    Ok(format)
+    let search = request
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if let Some(search) = &search
+        && search.chars().count() > MAX_SEARCH_CHARS
+    {
+        return Err(bad_request(&format!(
+            "Kata pencarian maksimal {MAX_SEARCH_CHARS} karakter"
+        )));
+    }
+    Ok((format, search))
 }
 
 /// Audit event for a table export the browser generated locally.
@@ -1903,7 +1928,7 @@ pub async fn catat_ekspor_roster(
     claims: Claims,
     Json(request): Json<CatatEksporTabelRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
-    let format = format_ekspor_tabel(&request)?;
+    let (format, search) = format_ekspor_tabel(&request)?;
     // Authorize by reading the same roster the screen exported; this applies the
     // caller's satker scope and returns 404 for a satker outside it.
     service
@@ -1917,7 +1942,7 @@ pub async fn catat_ekspor_roster(
     let event = event_ekspor_tabel(
         &claims,
         &format,
-        request.search,
+        search,
         "roster_pakaian_dinas",
         format!("{pengajuan_id}/{satker_code}"),
         "pakaian_dinas.roster",
@@ -1940,7 +1965,7 @@ pub async fn catat_ekspor_progres(
     claims: Claims,
     Json(request): Json<CatatEksporTabelRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
-    let format = format_ekspor_tabel(&request)?;
+    let (format, search) = format_ekspor_tabel(&request)?;
     let progres = service
         .progres(pengajuan_id, &SatkerScope::from_claims(&claims))
         .await?;
@@ -1956,7 +1981,7 @@ pub async fn catat_ekspor_progres(
     let event = event_ekspor_tabel(
         &claims,
         &format,
-        request.search,
+        search,
         "pengajuan_pakaian_dinas",
         pengajuan_id.to_string(),
         "pakaian_dinas.progres",
@@ -1979,12 +2004,12 @@ pub async fn catat_ekspor_spesifikasi(
     claims: Claims,
     Json(request): Json<CatatEksporTabelRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
-    let format = format_ekspor_tabel(&request)?;
+    let (format, search) = format_ekspor_tabel(&request)?;
     service.get_jenis_by_id(jenis_id).await?;
     let event = event_ekspor_tabel(
         &claims,
         &format,
-        request.search,
+        search,
         "jenis_pakaian_dinas",
         jenis_id.to_string(),
         "pakaian_dinas.spesifikasi",
@@ -2191,5 +2216,40 @@ mod tests {
             r#"{"pengajuan_id": "550e8400-e29b-41d4-a716-446655440000", "jenis_kelamin": "L"}"#;
         let query: LaporanRekapQuery = serde_json::from_str(json).unwrap();
         assert_eq!(query.jenis_kelamin, Some("L".to_string()));
+    }
+
+    #[test]
+    fn export_search_is_trimmed_and_blank_becomes_none() {
+        let (_, search) = format_ekspor_tabel(&CatatEksporTabelRequest {
+            format: "excel".to_string(),
+            search: Some("  budi  ".to_string()),
+        })
+        .unwrap();
+        assert_eq!(search.as_deref(), Some("budi"));
+
+        let (_, search) = format_ekspor_tabel(&CatatEksporTabelRequest {
+            format: "csv".to_string(),
+            search: Some("   ".to_string()),
+        })
+        .unwrap();
+        assert_eq!(search, None);
+    }
+
+    #[test]
+    fn export_search_refuses_text_longer_than_the_search_box_allows() {
+        let accepted = format_ekspor_tabel(&CatatEksporTabelRequest {
+            format: "print".to_string(),
+            search: Some("a".repeat(MAX_SEARCH_CHARS)),
+        });
+        assert!(accepted.is_ok());
+
+        let refused = format_ekspor_tabel(&CatatEksporTabelRequest {
+            format: "print".to_string(),
+            search: Some("a".repeat(MAX_SEARCH_CHARS + 1)),
+        });
+        assert!(
+            matches!(refused, Err(AppError::BadRequest(_))),
+            "{refused:?}"
+        );
     }
 }

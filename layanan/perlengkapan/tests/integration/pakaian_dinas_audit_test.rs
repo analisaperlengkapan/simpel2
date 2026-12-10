@@ -955,6 +955,109 @@ async fn progress_export_is_refused_for_a_campaign_outside_the_callers_scope() {
     teardown_test_db(&db_name).await;
 }
 
+/// The search text is copied into the audit row verbatim, so a body-sized
+/// string must be refused before it reaches the sink.
+#[tokio::test]
+async fn export_report_refuses_oversized_search_text_without_an_audit_row() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let pengajuan_id = tiga_aktivitas(&server).await;
+
+    let res = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "csv", "search": "a".repeat(101)}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 400, "{:?}", res.text());
+
+    let rows = trail(
+        &server,
+        &format!("/audit?module=pakaian_dinas&resource_id={pengajuan_id}&per_page=200"),
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert!(
+        !rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action_name"] == json!("pakaian_dinas.progres.export")),
+        "an oversized search must leave no audit row: {rows}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// A campaign outside the caller's scope must not produce a report or an
+/// export audit row. The header used to load the campaign unscoped, so an
+/// operator could stamp a successful export onto another satker's campaign.
+#[tokio::test]
+async fn report_export_outside_scope_is_refused_and_leaves_no_audit_row() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (jenis_id, spesifikasi_id) = master_pakaian(&server).await;
+    let (mulai, selesai) = periode_berjalan();
+    let res = post(
+        &server,
+        "/pakaian-dinas/pengajuan",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({
+            "nama": "Kampanye Satker Lain", "tgl_mulai": mulai, "tgl_selesai": selesai,
+            "is_reguler": true, "tahun": 2026, "pilihan_satker": "sebagian",
+            "jenis_pakaian_dinas_id": jenis_id, "spesifikasi_ids": [spesifikasi_id],
+            "satker_ids": [SATKER_B]
+        }),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "buat pengajuan: {:?}", res.text());
+    let pengajuan_id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let res = get(
+        &server,
+        &format!(
+            "/pakaian-dinas/laporan/cetak?jenis_laporan=daftar&jenis_file=excel&pengajuan_id={pengajuan_id}"
+        ),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(
+        res.status_code(),
+        404,
+        "another satker's campaign must not produce a report: {:?}",
+        res.text()
+    );
+
+    let rows = trail(
+        &server,
+        &format!("/audit?module=pakaian_dinas&resource_id={pengajuan_id}&per_page=200"),
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert!(
+        !rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action_name"] == json!("pakaian_dinas.laporan.cetak")),
+        "a refused report must leave no audit row: {rows}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
 /// A report export records the selected satker and the effective scope, not
 /// only the caller's own satker.
 #[tokio::test]

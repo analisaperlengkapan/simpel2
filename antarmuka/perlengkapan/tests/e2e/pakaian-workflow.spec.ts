@@ -1992,12 +1992,22 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
 
     // PDF = the print dialog on a print copy of the same table; window.print is replaced (headless has no dialog).
     await page.evaluate(() => {
+      const asli = window.fetch.bind(window);
+      (window as unknown as { __eksporDiminta: boolean }).__eksporDiminta = false;
+      window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.endsWith("/ekspor")) {
+          (window as unknown as { __eksporDiminta: boolean }).__eksporDiminta = true;
+        }
+        return asli(input, init);
+      }) as typeof window.fetch;
       (window as unknown as { __cetak: unknown[] }).__cetak = [];
       window.print = () => {
         const a = document.getElementById("area-cetak");
         (window as unknown as { __cetak: unknown[] }).__cetak.push({
           baris: a ? a.querySelectorAll("tbody tr").length : -1,
           kepala: a ? Array.from(a.querySelectorAll("th")).map((t) => t.textContent) : [],
+          eksporDiminta: (window as unknown as { __eksporDiminta: boolean }).__eksporDiminta,
         });
       };
     });
@@ -2012,9 +2022,22 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
     await page.getByTestId("pengisian-ekspor-pdf").click();
     const laporanCetak = await dicetak;
     expect(laporanCetak.postDataJSON()).toMatchObject({ format: "print", search: "jakpus" });
-    const cetak = (await page.evaluate(() => (window as unknown as { __cetak: Array<{ baris: number; kepala: string[] }> }).__cetak))[0];
+    const cetak = (
+      await page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __cetak: Array<{ baris: number; kepala: string[]; eksporDiminta: boolean }>;
+            }
+          ).__cetak,
+      )
+    )[0];
     expect(cetak.baris, "the print copy has the one searched row").toBe(1);
     expect(cetak.kepala.slice(0, 4)).toEqual(["Nama", "NIP", "Jabatan", "Pangkat"]);
+    expect(
+      cetak.eksporDiminta,
+      "the print-request report is in flight before the blocking dialog opens",
+    ).toBe(true);
     await page.emulateMedia({ media: "print" });
     await expect(page.locator("#area-cetak"), "on paper only the print copy shows").toBeVisible();
     await expect(page.getByTestId("pengisian-tabel"), "and the screen table does not").toBeHidden();
