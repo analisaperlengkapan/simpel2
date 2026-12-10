@@ -31,6 +31,70 @@ fn map_write_error(err: tokio_postgres::Error) -> AuthencError {
     AuthencError::from(err)
 }
 
+/// A query of only digits and whitespace is a NIP; grouping spaces must not
+/// hide it. Otherwise every word must match some identifying field, in any
+/// order.
+enum SearchKind {
+    All,
+    Nip(String),
+    Tokens(Vec<String>),
+}
+
+fn search_kind(query_str: &str) -> SearchKind {
+    let trimmed = query_str.trim();
+    if trimmed.is_empty() {
+        return SearchKind::All;
+    }
+    if trimmed
+        .chars()
+        .all(|c| c.is_ascii_digit() || c.is_whitespace())
+    {
+        let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            return SearchKind::Nip(digits);
+        }
+    }
+    SearchKind::Tokens(trimmed.split_whitespace().map(escape_like).collect())
+}
+
+fn escape_like(value: &str) -> String {
+    value
+        .to_lowercase()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+/// Build the search predicate and its bound patterns. `first_param` is the
+/// placeholder number of the first pattern.
+fn search_conditions(query_str: &str, first_param: usize) -> (String, Vec<String>) {
+    match search_kind(query_str) {
+        SearchKind::All => ("TRUE".to_string(), Vec::new()),
+        SearchKind::Nip(digits) => (
+            format!("regexp_replace(COALESCE(nip, ''), '\\s', '', 'g') LIKE ${first_param}"),
+            vec![format!("%{digits}%")],
+        ),
+        SearchKind::Tokens(tokens) => {
+            let mut conditions = Vec::with_capacity(tokens.len());
+            let mut patterns = Vec::with_capacity(tokens.len());
+            for (i, token) in tokens.iter().enumerate() {
+                let p = first_param + i;
+                conditions.push(format!(
+                    "(LOWER(username) LIKE ${p}
+                      OR LOWER(email) LIKE ${p}
+                      OR LOWER(COALESCE(nip, '')) LIKE ${p}
+                      OR LOWER(COALESCE(nama, '')) LIKE ${p}
+                      OR LOWER(COALESCE(first_name, '')) LIKE ${p}
+                      OR LOWER(COALESCE(last_name, '')) LIKE ${p}
+                      OR LOWER(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')) LIKE ${p})"
+                ));
+                patterns.push(format!("%{token}%"));
+            }
+            (conditions.join(" AND "), patterns)
+        }
+    }
+}
+
 /// Load roles for a single user from the user_roles + roles tables.
 async fn load_user_roles(
     db: &Database,
@@ -216,7 +280,11 @@ impl UserStore for PostgresUserStore {
     }
 
     async fn get_users_by_nip(&self, nip: &str, realm_id: RealmId) -> Result<Vec<User>> {
-        debug!("Getting users by NIP: {} in realm: {}", nip, realm_id);
+        debug!(
+            "Getting users by NIP: {} in realm: {}",
+            authenc_types::mask_nip(nip),
+            realm_id
+        );
 
         // `idx_users_nip` is partial on `nip IS NOT NULL AND deleted_at IS NULL`.
         let query = r#"
@@ -596,46 +664,33 @@ impl UserStore for PostgresUserStore {
             realm_id, query_str, enabled, offset, limit
         );
 
-        let escaped = query_str
-            .to_lowercase()
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        let pattern = format!("%{}%", escaped);
-        let query = r#"
+        let (conditions, patterns) = search_conditions(query_str, 3);
+        let limit_param = 3 + patterns.len();
+        let offset_param = limit_param + 1;
+        let query = format!(
+            r#"
             SELECT *
             FROM users
             WHERE realm_id = $1
               AND deleted_at IS NULL
-              AND ($5::boolean IS NULL OR enabled = $5)
-              AND (
-                  LOWER(username) LIKE $2
-                  OR LOWER(email) LIKE $2
-                  OR LOWER(COALESCE(nip, '')) LIKE $2
-                  OR LOWER(COALESCE(nama, '')) LIKE $2
-                  OR LOWER(COALESCE(first_name, '')) LIKE $2
-                  OR LOWER(COALESCE(last_name, '')) LIKE $2
-                  OR LOWER(
-                      COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')
-                  ) LIKE $2
-              )
+              AND ($2::boolean IS NULL OR enabled = $2)
+              AND ({conditions})
             ORDER BY created_at DESC
-            LIMIT $3 OFFSET $4
-        "#;
+            LIMIT ${limit_param} OFFSET ${offset_param}
+        "#
+        );
 
-        let rows = self
-            .db
-            .query(
-                query,
-                &[
-                    &realm_id.0,
-                    &pattern,
-                    &(limit as i64),
-                    &(offset as i64),
-                    &enabled,
-                ],
-            )
-            .await?;
+        let mut params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            vec![&realm_id.0, &enabled];
+        for pattern in &patterns {
+            params.push(pattern);
+        }
+        let limit = limit as i64;
+        let offset = offset as i64;
+        params.push(&limit);
+        params.push(&offset);
+
+        let rows = self.db.query(&query, &params).await?;
 
         let mut users: Vec<User> = rows
             .into_iter()
@@ -664,35 +719,24 @@ impl UserStore for PostgresUserStore {
             realm_id, query_str, enabled
         );
 
-        let escaped = query_str
-            .to_lowercase()
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        let pattern = format!("%{}%", escaped);
-        let query = r#"
+        let (conditions, patterns) = search_conditions(query_str, 3);
+        let query = format!(
+            r#"
             SELECT COUNT(*)
             FROM users
             WHERE realm_id = $1
               AND deleted_at IS NULL
-              AND ($3::boolean IS NULL OR enabled = $3)
-              AND (
-                  LOWER(username) LIKE $2
-                  OR LOWER(email) LIKE $2
-                  OR LOWER(COALESCE(nip, '')) LIKE $2
-                  OR LOWER(COALESCE(nama, '')) LIKE $2
-                  OR LOWER(COALESCE(first_name, '')) LIKE $2
-                  OR LOWER(COALESCE(last_name, '')) LIKE $2
-                  OR LOWER(
-                      COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')
-                  ) LIKE $2
-              )
-        "#;
+              AND ($2::boolean IS NULL OR enabled = $2)
+              AND ({conditions})
+        "#
+        );
 
-        let row = self
-            .db
-            .query_one(query, &[&realm_id.0, &pattern, &enabled])
-            .await?;
+        let mut params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            vec![&realm_id.0, &enabled];
+        for pattern in &patterns {
+            params.push(pattern);
+        }
+        let row = self.db.query_one(&query, &params).await?;
         Ok(row.get(0))
     }
 

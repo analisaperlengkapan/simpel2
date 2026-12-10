@@ -62,6 +62,9 @@ pub fn UsersManagementPage() -> impl IntoView {
     let (lookup_result, set_lookup_result) = signal(Option::<PegawaiLookup>::None);
     let (looking_up, set_looking_up) = signal(false);
     let (lookup_error, set_lookup_error) = signal(Option::<String>::None);
+    // Create failures must be visible inside the open modal, not on the page
+    // behind its overlay.
+    let (create_error, set_create_error) = signal(Option::<String>::None);
     // A retired/inactive employee must not become an active account.
     let pegawai_nonaktif = Memo::new(move |_| {
         lookup_result.get().is_some_and(|p| {
@@ -206,6 +209,7 @@ pub fn UsersManagementPage() -> impl IntoView {
             let load = load.clone();
             set_creating.set(true);
             set_error.set(None);
+            set_create_error.set(None);
 
             // The panel holds the ONLY copy of the previous account's password. It
             // is never replaced behind the admin's back: a second account cannot be
@@ -366,9 +370,10 @@ pub fn UsersManagementPage() -> impl IntoView {
                         set_new_satker.set(String::new());
                         set_lookup_result.set(None);
                         set_lookup_error.set(None);
+                        set_create_error.set(None);
                         load();
                     }
-                    Err(e) => set_error.set(Some(format!(
+                    Err(e) => set_create_error.set(Some(format!(
                         "Gagal membuat pengguna: {}",
                         lookup_error_message(&e)
                     ))),
@@ -427,6 +432,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                         on:click=move |_| {
                             set_lookup_result.set(None);
                             set_lookup_error.set(None);
+                            set_create_error.set(None);
                             set_show_create_modal.set(true);
                         }
                         disabled=move || temp_credential.get().is_some()
@@ -916,6 +922,18 @@ pub fn UsersManagementPage() -> impl IntoView {
                                     "Password sementara dibuat otomatis dan ditampilkan sekali setelah "
                                     "pengguna dibuat. Pengguna wajib menggantinya saat login pertama."
                                 </p>
+                                {move || {
+                                    create_error
+                                        .get()
+                                        .map(|msg| view! {
+                                            <p
+                                                class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+                                                role="alert"
+                                            >
+                                                {msg}
+                                            </p>
+                                        })
+                                }}
                                 <div class="flex justify-end gap-3 pt-2">
                                     <button
                                         type="button"
@@ -930,6 +948,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                                             }
                                             set_lookup_result.set(None);
                                             set_lookup_error.set(None);
+                                            set_create_error.set(None);
                                             set_show_create_modal.set(false);
                                         }
                                         class="px-4 py-2 text-gray-700 border rounded-lg hover:bg-gray-50"

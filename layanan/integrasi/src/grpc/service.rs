@@ -28,6 +28,14 @@ use crate::grpc::proto::{
     TriggerSyncRequest, TriggerSyncResponse, integrasi_service_server::IntegrasiService,
 };
 
+/// Keep only the last four digits of an employee number in service logs; the
+/// authorized audit trail lives in IAM, not here.
+fn mask_nip(nip: &str) -> String {
+    let digits: String = nip.chars().filter(|c| c.is_ascii_digit()).collect();
+    let start = digits.len().saturating_sub(4);
+    format!("****{}", &digits[start..])
+}
+
 /// How long `GetPegawaiFoto` will wait on the MySIMKARI media host.
 ///
 /// The caller is rendering a PDF for someone who is waiting, and the gateway
@@ -680,7 +688,9 @@ impl IntegrasiService for IntegrasiServiceImpl {
 
         info!(
             "GetMysimkariPegawai satker: {}, nip: {}, page: {}",
-            req.kode_satker, req.nip_filter, page
+            req.kode_satker,
+            mask_nip(&req.nip_filter),
+            page
         );
 
         // `satker_id` holds the satker's `api_id`, NOT its `kode_satker` — the

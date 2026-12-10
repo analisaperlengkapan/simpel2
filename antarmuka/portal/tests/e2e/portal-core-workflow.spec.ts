@@ -712,7 +712,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       await modal.getByTestId('new-user-first-name').fill('Tanpa');
       await modal.getByTestId('new-user-last-name').fill('Satker');
       await page.getByRole('button', { name: 'Buat Pengguna' }).click();
-      await expect(page.getByText('Satker pegawai belum terpetakan')).toBeVisible({
+      await expect(modal.getByText('Satker pegawai belum terpetakan')).toBeVisible({
         timeout: 15000,
       });
 
@@ -773,6 +773,73 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     } finally {
       await cleanup();
     }
+  });
+
+  test('creating a roster employee uses the current roster satker', async ({ page }) => {
+    const token = await pageToken(page);
+    const nip = '200000000000000009';
+    const username = `stalesatker${Date.now()}`;
+    const cleanup = async () => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanup();
+
+    try {
+      const response = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: {
+          username,
+          email: `${username}@kejaksaan.go.id`,
+          password: 'RahasiaKuat2026',
+          first_name: 'Stale',
+          last_name: 'Satker',
+          enabled: true,
+          // The form captured this before the roster moved the employee.
+          satker_code: '9999999',
+          nip,
+        },
+      });
+      expect(response.status()).toBe(201);
+      const user = (await response.json()) as { satker_code?: string | null };
+      expect(user.satker_code).toBe('0300010');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test('search accepts reordered names and grouped NIPs', async ({ page }) => {
+    const token = await pageToken(page);
+    const search = async (query: string) => {
+      const response = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${encodeURIComponent(query)}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      expect(response.status()).toBe(200);
+      return ((await response.json()).data ?? []) as Array<{ username: string }>;
+    };
+    expect(
+      (await search('Jakpus Operator')).some(
+        (user) => user.username === '200000000000000001',
+      ),
+    ).toBe(true);
+    expect(
+      (await search('20000000 000000 0001')).some(
+        (user) => user.username === '200000000000000001',
+      ),
+    ).toBe(true);
   });
 
   test('editing an account to a taken NIP returns 409 and keeps the original', async ({

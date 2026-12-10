@@ -738,7 +738,10 @@ pub async fn login_handler(
                                 }
                             }
                             Ok(None) => {
-                                tracing::debug!(nip = %username, "NIP not found in MySIMKARI");
+                                tracing::debug!(
+                                    nip = %authenc_types::mask_nip(&username),
+                                    "NIP not found in MySIMKARI"
+                                );
                             }
                             Err(e) => {
                                 tracing::warn!(

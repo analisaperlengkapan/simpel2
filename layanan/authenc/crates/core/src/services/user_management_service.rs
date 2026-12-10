@@ -324,7 +324,11 @@ impl UserManagementServiceImpl {
     /// A NIP can belong to an account with a custom username, so this is the
     /// duplicate check for provisioning, separate from the username check.
     pub async fn get_users_by_nip(&self, nip: &str, realm_id: RealmId) -> Result<Vec<User>> {
-        debug!(nip = %nip, realm_id = %realm_id, "Getting users by NIP");
+        debug!(
+            nip = %authenc_types::mask_nip(nip),
+            realm_id = %realm_id,
+            "Getting users by NIP"
+        );
         self.user_store.get_users_by_nip(nip, realm_id).await
     }
 
@@ -681,6 +685,49 @@ mod tests {
         }
     }
 
+    /// Mirror the storage matcher: a digits-and-whitespace query is a NIP with
+    /// grouping removed; otherwise every word must match some field.
+    fn user_matches(u: &User, query: &str) -> bool {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        if trimmed
+            .chars()
+            .all(|c| c.is_ascii_digit() || c.is_whitespace())
+        {
+            let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() {
+                let stored: String = u
+                    .nip
+                    .as_deref()
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                return stored.contains(&digits);
+            }
+        }
+        let fields = [
+            u.username.to_lowercase(),
+            u.email.to_lowercase(),
+            u.nip.as_deref().unwrap_or_default().to_lowercase(),
+            u.nama.as_deref().unwrap_or_default().to_lowercase(),
+            u.first_name.as_deref().unwrap_or_default().to_lowercase(),
+            u.last_name.as_deref().unwrap_or_default().to_lowercase(),
+            format!(
+                "{} {}",
+                u.first_name.as_deref().unwrap_or_default(),
+                u.last_name.as_deref().unwrap_or_default()
+            )
+            .to_lowercase(),
+        ];
+        trimmed.split_whitespace().all(|token| {
+            let token = token.to_lowercase();
+            fields.iter().any(|field| field.contains(&token))
+        })
+    }
+
     #[async_trait]
     impl UserStore for MockUserStore {
         async fn get_user(&self, id: UserId) -> Result<User> {
@@ -916,40 +963,13 @@ mod tests {
             limit: usize,
         ) -> Result<Vec<User>> {
             let users = self.users.lock().await;
-            let query_lower = query.to_lowercase();
             let mut matched_users: Vec<User> = users
                 .values()
                 .filter(|u| {
                     u.realm_id == Some(*realm_id.as_uuid())
                         && enabled.is_none_or(|e| u.enabled == e)
                 })
-                .filter(|u| {
-                    u.username.to_lowercase().contains(&query_lower)
-                        || u.email.to_lowercase().contains(&query_lower)
-                        || u.nip
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || u.nama
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || u.first_name
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || u.last_name
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || format!(
-                            "{} {}",
-                            u.first_name.as_deref().unwrap_or_default(),
-                            u.last_name.as_deref().unwrap_or_default()
-                        )
-                        .to_lowercase()
-                        .contains(&query_lower)
-                })
+                .filter(|u| user_matches(u, query))
                 .cloned()
                 .collect();
 
@@ -964,40 +984,13 @@ mod tests {
             enabled: Option<bool>,
         ) -> Result<i64> {
             let users = self.users.lock().await;
-            let query_lower = query.to_lowercase();
             Ok(users
                 .values()
                 .filter(|u| {
                     u.realm_id == Some(*realm_id.as_uuid())
                         && enabled.is_none_or(|e| u.enabled == e)
                 })
-                .filter(|u| {
-                    u.username.to_lowercase().contains(&query_lower)
-                        || u.email.to_lowercase().contains(&query_lower)
-                        || u.nip
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || u.nama
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || u.first_name
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || u.last_name
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || format!(
-                            "{} {}",
-                            u.first_name.as_deref().unwrap_or_default(),
-                            u.last_name.as_deref().unwrap_or_default()
-                        )
-                        .to_lowercase()
-                        .contains(&query_lower)
-                })
+                .filter(|u| user_matches(u, query))
                 .count() as i64)
         }
     }
@@ -1376,6 +1369,36 @@ mod tests {
         assert_eq!(total, 1);
         assert_eq!(users.len(), 1);
         assert_eq!(users[0].username, "budi23");
+    }
+
+    #[tokio::test]
+    async fn search_ignores_word_order_and_nip_grouping() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let mut user = User::new(
+            "budi24".to_string(),
+            "budi24@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user.first_name = Some("Budi".to_string());
+        user.last_name = Some("Santoso".to_string());
+        user.nip = Some("200000000000000009".to_string());
+        user_store.users.lock().await.insert(user.id, user);
+
+        for query in ["Santoso Budi", "20000000 000000 0009"] {
+            let (users, total) = service
+                .search_users_paginated(RealmId::from_uuid(realm_uuid), query, None, 0, 20)
+                .await
+                .unwrap();
+            assert_eq!(total, 1, "query {query}");
+            assert_eq!(users.len(), 1, "query {query}");
+            assert_eq!(users[0].username, "budi24");
+        }
     }
 
     #[tokio::test]

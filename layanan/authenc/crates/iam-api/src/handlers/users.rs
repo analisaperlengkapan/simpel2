@@ -251,14 +251,13 @@ pub async fn create_user(
                     "Pegawai ini berstatus tidak aktif di MySIMKARI; akun tidak dibuat.",
                 )));
             }
-            // A known roster employee needs a work unit. The admin's explicit
-            // code wins; otherwise the roster's resolved code fills in. An
-            // unmapped roster row cannot become a scoped account.
-            if satker_code.is_none() {
-                let roster_satker = p.kode_satker.trim();
-                if !roster_satker.is_empty() {
-                    satker_code = Some(roster_satker.to_string());
-                }
+            // The roster is authoritative for a known employee: a satker
+            // captured before a transfer must not survive into the account.
+            // Only an unmapped roster row needs (and accepts) the admin's
+            // manual code.
+            let roster_satker = p.kode_satker.trim();
+            if !roster_satker.is_empty() {
+                satker_code = Some(roster_satker.to_string());
             }
             if satker_code.is_none() {
                 return Err(crate::error::ApiError(AuthencError::validation(
