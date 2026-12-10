@@ -519,6 +519,70 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     expect(created?.satker_code).toBe('0300010');
   });
 
+  test('lookup finds an existing account under a custom username by its NIP', async ({ page }) => {
+    // A second roster row, so this test never touches the NIP the provisioning
+    // test creates and deletes.
+    const nip = '200000000000000010';
+    const token = await pageToken(page);
+
+    // Remove any account that already carries the fixture NIP, whatever its
+    // username, so the test can create its own duplicate scenario.
+    const existing = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    for (const user of ((await existing.json()).data ?? []) as Array<{
+      id: string;
+      username: string;
+      nip?: string | null;
+    }>) {
+      if (user.username === nip || user.nip === nip) {
+        await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    }
+
+    // A prior admin used a custom username and a different email. The stored
+    // NIP is the only link to the employee, so the lookup must find it.
+    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        username: 'budi_s',
+        email: 'budi_s@kejaksaan.go.id',
+        password: 'RahasiaKuat2026',
+        first_name: 'Budi',
+        last_name: 'Santoso',
+        enabled: true,
+        nama: 'Budi Santoso',
+        nip,
+        jabatan: 'Arsiparis',
+        satker_code: '0300010',
+      },
+    });
+    expect(created.status()).toBe(201);
+    const createdId = ((await created.json()) as { id: string }).id;
+
+    try {
+      await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
+      await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
+
+      const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
+      await modal.getByTestId('new-user-nip').fill(nip);
+      await modal.getByTestId('lookup-pegawai').click();
+
+      const preview = page.getByTestId('pegawai-preview');
+      await expect(preview).toBeVisible({ timeout: 15000 });
+      await expect(preview.getByText('NIP ini sudah memiliki akun')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Buat Pengguna' })).toBeDisabled();
+    } finally {
+      await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${createdId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
+  });
+
   test('roles page lists the real IAM roles', async ({ page }) => {
     await clickSidebarLink(page, '/portal/admin/roles');
     await expect(

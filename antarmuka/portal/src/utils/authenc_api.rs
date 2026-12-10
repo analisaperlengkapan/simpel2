@@ -261,7 +261,15 @@ pub struct PegawaiLookup {
     #[serde(default)]
     pub foto: Option<String>,
     pub status: String,
+    /// A non-deleted account already carries this NIP, whatever its username.
     pub sudah_terdaftar: bool,
+    /// Some account already uses the NIP as its username, even if its stored
+    /// NIP differs.
+    #[serde(default)]
+    pub username_taken: bool,
+    /// Number of non-deleted accounts whose stored NIP is this NIP.
+    #[serde(default)]
+    pub nip_account_count: u32,
     pub user_id: Option<String>,
 }
 

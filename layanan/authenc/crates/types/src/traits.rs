@@ -36,6 +36,23 @@ pub trait UserStore: Send + Sync {
     /// Get a user by email
     async fn get_user_by_email(&self, email: &str, realm_id: RealmId) -> Result<User>;
 
+    /// Get every non-deleted user whose stored NIP is `nip` in a realm.
+    ///
+    /// A NIP is an employee identity, not a login name: an account may carry a
+    /// custom username. Provisioning must therefore find the account by the
+    /// stored NIP, not by `username = NIP`. More than one row means the realm
+    /// already has duplicates that an admin must reconcile.
+    ///
+    /// The default keeps older stores working by filtering `search_users`;
+    /// `PostgresUserStore` overrides it with the indexed `nip` query.
+    async fn get_users_by_nip(&self, nip: &str, realm_id: RealmId) -> Result<Vec<User>> {
+        let users = self.search_users(realm_id, nip, None, 0, 20).await?;
+        Ok(users
+            .into_iter()
+            .filter(|u| u.nip.as_deref() == Some(nip))
+            .collect())
+    }
+
     /// Create a new user
     async fn create_user(&self, req: CreateUserRequest) -> Result<User>;
 

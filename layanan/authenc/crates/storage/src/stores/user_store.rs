@@ -200,6 +200,27 @@ impl UserStore for PostgresUserStore {
         }
     }
 
+    async fn get_users_by_nip(&self, nip: &str, realm_id: RealmId) -> Result<Vec<User>> {
+        debug!("Getting users by NIP: {} in realm: {}", nip, realm_id);
+
+        // `idx_users_nip` is partial on `nip IS NOT NULL AND deleted_at IS NULL`.
+        let query = r#"
+            SELECT *
+            FROM users
+            WHERE nip = $1 AND realm_id = $2 AND deleted_at IS NULL
+            ORDER BY created_at
+        "#;
+
+        let rows = self.db.query(query, &[&nip, &realm_id.0]).await?;
+        let mut users = Vec::with_capacity(rows.len());
+        for row in rows {
+            let mut user = row_to_user(row)?;
+            user.roles = load_user_roles(&self.db, &user.id).await;
+            users.push(user);
+        }
+        Ok(users)
+    }
+
     async fn create_user(&self, req: CreateUserRequest) -> Result<User> {
         let realm_id = req.realm_id.map(RealmId);
         info!("Creating user: {} in realm: {:?}", req.username, realm_id);

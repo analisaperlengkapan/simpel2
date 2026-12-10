@@ -130,7 +130,8 @@ SELECT v.nip, v.nama, s.api_id, s.nama_satker,
   FROM (VALUES
     ('200000000000000001', 'E2E Operator Jakpus', '0200010', 'Operator Satker', 'Penata Muda', 'III/a', 'L', '200000000000000001@kejaksaan.go.id', '081200000001', 'E2E Operator Jakpus (1).jpg'),
     ('200000000000000002', 'E2E Operator Jaksel', '0200020', 'Operator Satker', 'Penata Muda', 'III/a', 'P', '200000000000000002@kejaksaan.go.id', '081200000002', NULL),
-    ('200000000000000009', 'E2E Pegawai Bandung', '0300010', 'Operator Satker', 'Penata',      'III/c', 'L', '200000000000000009@kejaksaan.go.id', '081200000009', NULL)
+    ('200000000000000009', 'E2E Pegawai Bandung', '0300010', 'Operator Satker', 'Penata',      'III/c', 'L', '200000000000000009@kejaksaan.go.id', '081200000009', NULL),
+    ('200000000000000010', 'E2E Pegawai Akun Lama', '0300010', 'Arsiparis', 'Penata', 'III/c', 'L', '200000000000000010@kejaksaan.go.id', '081200000010', NULL)
   ) AS v(nip, nama, kode_satker, jabatan, golpang, gol_kd, jk, email, no_hp, foto)
   JOIN integrasi.mysimkari_satker s ON s.kode_satker = v.kode_satker
 -- DO UPDATE, not DO NOTHING: an environment seeded before this fix already

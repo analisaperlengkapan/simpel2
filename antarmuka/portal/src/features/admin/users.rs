@@ -11,6 +11,7 @@ use crate::utils::authenc_api::{CreateUserRequest, IamUser, PegawaiLookup, Updat
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use lib_ui::components::{Avatar, AvatarSize, foto_pegawai_url};
+use lib_ui::hooks::use_latest::LatestOnly;
 
 /// Users management page
 #[component]
@@ -68,6 +69,17 @@ pub fn UsersManagementPage() -> impl IntoView {
             !status.is_empty() && status != "aktif"
         })
     });
+    // An unresolved satker join leaves `satker_code` empty; a scoped account
+    // without a work unit cannot be provisioned safely.
+    let pegawai_tanpa_satker = Memo::new(move |_| {
+        lookup_result
+            .get()
+            .is_some_and(|p| p.satker_code.trim().is_empty())
+    });
+    // A lookup answer may arrive after the admin edited the NIP or closed the
+    // form. Only the newest ticket may publish; older answers are dropped
+    // before they touch any signal.
+    let lookup_latest = LatestOnly::new();
     let (creating, set_creating) = signal(false);
     // The password of the account just created. It exists only here, in memory:
     // shown once, never stored, gone when the admin closes the panel or leaves.
@@ -132,12 +144,17 @@ pub fn UsersManagementPage() -> impl IntoView {
             if lookup_result.get_untracked().is_some() {
                 reset_lookup_fields();
             }
+            let ticket = lookup_latest.ticket();
             let api = api.clone();
             set_looking_up.set(true);
             set_lookup_error.set(None);
             set_lookup_result.set(None);
             spawn_local(async move {
-                match api.iam_lookup_pegawai(&nip).await {
+                let result = api.iam_lookup_pegawai(&nip).await;
+                if !lookup_latest.is_current(ticket) {
+                    return;
+                }
+                match result {
                     Ok(p) => {
                         set_new_username.set(p.nip.clone());
                         // MySIMKARI sometimes has no email; the institutional
@@ -217,13 +234,45 @@ pub fn UsersManagementPage() -> impl IntoView {
                     return;
                 }
 
-                // A NIP that already has an account is not a second account.
-                // The lookup told us so; the create endpoint would refuse the
-                // duplicate username too, but this explains it before the round
-                // trip and points at the existing user.
-                if lookup.as_ref().is_some_and(|p| p.sudah_terdaftar) {
+                // A NIP that already has an account is not a second account,
+                // even when that account uses a custom username. The lookup
+                // finds it by the stored NIP; the create endpoint refuses a
+                // duplicate username but not a repeated NIP.
+                if let Some(p) = lookup.as_ref().filter(|p| p.sudah_terdaftar) {
+                    set_error.set(Some(if p.nip_account_count > 1 {
+                        format!(
+                            "NIP ini sudah dipakai {} akun. Bereskan duplikatnya sebelum membuat akun baru.",
+                            p.nip_account_count
+                        )
+                    } else {
+                        "NIP ini sudah memiliki akun. Buka detail pengguna yang ada.".to_string()
+                    }));
+                    set_creating.set(false);
+                    return;
+                }
+
+                // The NIP-shaped username may belong to a different account.
+                // Creating with `username = NIP` would fail, so explain it now.
+                if lookup.as_ref().is_some_and(|p| p.username_taken) {
                     set_error.set(Some(
-                        "NIP ini sudah memiliki akun. Buka detail pengguna yang ada.".to_string(),
+                        "Username NIP ini sudah dipakai akun lain. Buka detail pengguna \
+                         tersebut atau kosongkan data dan isi manual dengan username lain."
+                            .to_string(),
+                    ));
+                    set_creating.set(false);
+                    return;
+                }
+
+                // An employee whose satker did not resolve cannot become a
+                // scoped account: the user store would persist the empty code.
+                if lookup
+                    .as_ref()
+                    .is_some_and(|p| p.satker_code.trim().is_empty())
+                {
+                    set_error.set(Some(
+                        "Satker pegawai belum terpetakan di MySIMKARI; akun tidak dibuat. \
+                         Perbaiki data roster atau kosongkan data dan isi manual."
+                            .to_string(),
                     ));
                     set_creating.set(false);
                     return;
@@ -583,17 +632,15 @@ pub fn UsersManagementPage() -> impl IntoView {
                                             on:input=move |ev| {
                                                 set_new_nip.set(event_target_value(&ev));
                                                 set_lookup_error.set(None);
+                                                // A changed NIP supersedes an in-flight answer.
+                                                lookup_latest.ticket();
+                                                set_looking_up.set(false);
                                                 // A changed NIP no longer belongs to the record
                                                 // that was fetched; drop it so no stale identity
                                                 // can be submitted under the new number.
                                                 if lookup_result.get_untracked().is_some() {
                                                     set_lookup_result.set(None);
-                                                    set_new_username.set(String::new());
-                                                    set_new_email.set(String::new());
-                                                    set_new_first_name.set(String::new());
-                                                    set_new_last_name.set(String::new());
-                                                    set_new_jabatan.set(String::new());
-                                                    set_new_satker.set(String::new());
+                                                    reset_lookup_fields();
                                                 }
                                             }
                                             on:keydown={
@@ -640,10 +687,33 @@ pub fn UsersManagementPage() -> impl IntoView {
                                         .get()
                                         .map(|p| {
                                             let sudah = p.sudah_terdaftar;
+                                            let username_taken = p.username_taken;
+                                            let account_count = p.nip_account_count;
+                                            let satker_missing = p.satker_code.trim().is_empty();
+                                            let satker_label =
+                                                match (p.nama_satker.trim(), p.satker_code.trim()) {
+                                                    ("", "") => "Satker belum terpetakan".to_string(),
+                                                    (name, "") => name.to_string(),
+                                                    ("", code) => code.to_string(),
+                                                    (name, code) => format!("{name} ({code})"),
+                                                };
                                             let user_id = p.user_id.clone();
                                             let foto = p.foto.clone();
                                             let nama = p.nama.clone();
                                             let status_label = status_pegawai_label(&p.status);
+                                            let detail_link = |id: Option<String>| {
+                                                id.map(|id| {
+                                                    view! {
+                                                        <a
+                                                            href=format!("/portal/admin/users/{}", id)
+                                                            class="underline font-medium"
+                                                        >
+                                                            "Buka detail pengguna"
+                                                        </a>
+                                                    }
+                                                    .into_any()
+                                                })
+                                            };
                                             view! {
                                                 <div
                                                     class="rounded-lg border border-gray-200 bg-white p-4"
@@ -664,8 +734,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                                                                 {p.jabatan.clone()}
                                                             </p>
                                                             <p class="text-sm text-gray-500 break-words">
-                                                                {p.nama_satker.clone()} " ("
-                                                                {p.satker_code.clone()} ")"
+                                                                {satker_label}
                                                             </p>
                                                             <p class="mt-1 text-xs text-gray-500">
                                                                 "Pangkat: " {p.pangkat.clone()} " / "
@@ -679,18 +748,40 @@ pub fn UsersManagementPage() -> impl IntoView {
                                                     {if sudah {
                                                         view! {
                                                             <div class="mt-3 rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">
-                                                                "NIP ini sudah memiliki akun. "
-                                                                {user_id
-                                                                    .map(|id| {
-                                                                        view! {
-                                                                            <a
-                                                                                href=format!("/portal/admin/users/{}", id)
-                                                                                class="underline font-medium"
-                                                                            >
-                                                                                "Buka detail pengguna"
-                                                                            </a>
-                                                                        }
-                                                                    })}
+                                                                <p>
+                                                                    "NIP ini sudah memiliki akun."
+                                                                    {if account_count > 1 {
+                                                                        format!(
+                                                                            " Ditemukan {account_count} akun dengan NIP ini; bereskan duplikatnya sebelum membuat akun baru."
+                                                                        )
+                                                                    } else {
+                                                                        String::new()
+                                                                    }}
+                                                                    " "
+                                                                    {detail_link(user_id.clone())}
+                                                                </p>
+                                                            </div>
+                                                        }
+                                                            .into_any()
+                                                    } else if username_taken {
+                                                        view! {
+                                                            <div class="mt-3 rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">
+                                                                <p>
+                                                                    "Username NIP ini sudah dipakai akun lain. "
+                                                                    {detail_link(user_id.clone())}
+                                                                </p>
+                                                            </div>
+                                                        }
+                                                            .into_any()
+                                                    } else if satker_missing {
+                                                        view! {
+                                                            <div
+                                                                class="mt-3 rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-800"
+                                                                role="alert"
+                                                            >
+                                                                "Satker pegawai ini belum terpetakan di MySIMKARI. "
+                                                                "Akun tidak dapat dibuat sampai data roster diperbaiki; "
+                                                                "atau kosongkan data dan isi manual dengan kode satker yang benar."
                                                             </div>
                                                         }
                                                             .into_any()
@@ -706,6 +797,8 @@ pub fn UsersManagementPage() -> impl IntoView {
                                                     <button
                                                         type="button"
                                                         on:click=move |_| {
+                                                            lookup_latest.ticket();
+                                                            set_looking_up.set(false);
                                                             set_lookup_result.set(None);
                                                             set_lookup_error.set(None);
                                                             reset_lookup_fields();
@@ -827,9 +920,17 @@ pub fn UsersManagementPage() -> impl IntoView {
                                     <button
                                         type="button"
                                         on:click=move |_| {
-                                            set_show_create_modal.set(false);
+                                            lookup_latest.ticket();
+                                            set_looking_up.set(false);
+                                            // A canceled lookup must not leave its identity
+                                            // fields behind for the next NIP. Manually typed
+                                            // values (no lookup) are kept as a draft.
+                                            if lookup_result.get_untracked().is_some() {
+                                                reset_lookup_fields();
+                                            }
                                             set_lookup_result.set(None);
                                             set_lookup_error.set(None);
+                                            set_show_create_modal.set(false);
                                         }
                                         class="px-4 py-2 text-gray-700 border rounded-lg hover:bg-gray-50"
                                     >
@@ -840,8 +941,11 @@ pub fn UsersManagementPage() -> impl IntoView {
                                         disabled=move || {
                                             creating.get()
                                                 || looking_up.get()
-                                                || lookup_result.get().is_some_and(|p| p.sudah_terdaftar)
+                                                || lookup_result.get().is_some_and(|p| {
+                                                    p.sudah_terdaftar || p.username_taken
+                                                })
                                                 || pegawai_nonaktif.get()
+                                                || pegawai_tanpa_satker.get()
                                         }
                                         class="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50"
                                     >

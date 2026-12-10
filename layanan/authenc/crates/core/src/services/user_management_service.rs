@@ -319,6 +319,15 @@ impl UserManagementServiceImpl {
         self.user_store.get_user_by_email(email, realm_id).await
     }
 
+    /// Get every non-deleted user whose stored NIP matches.
+    ///
+    /// A NIP can belong to an account with a custom username, so this is the
+    /// duplicate check for provisioning, separate from the username check.
+    pub async fn get_users_by_nip(&self, nip: &str, realm_id: RealmId) -> Result<Vec<User>> {
+        debug!(nip = %nip, realm_id = %realm_id, "Getting users by NIP");
+        self.user_store.get_users_by_nip(nip, realm_id).await
+    }
+
     /// Update a user
     ///
     /// This method:
