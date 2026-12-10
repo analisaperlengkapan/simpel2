@@ -593,15 +593,35 @@ def reseed(env: str, fixtures: Path) -> None:
 
 
 ROLLBACK_GUARD = Path(__file__).resolve().parents[3] / "layanan/authenc/migrations/007_role_validity_window_rollback.sql"
+ROLE_WINDOWS_MARKER = "simpel.kejaksaan.go.id/role-windows"
+
+
+def target_supports_role_windows(ns: str, rev: str) -> bool:
+    """Does the revision being restored understand valid_from/valid_until?
+
+    Read the marker from the target revision's rendered manifest. Any failure
+    (missing revision, helm error) is treated as incompatible, so the cleanup
+    still runs: security wins over convenience when detection is uncertain.
+    """
+    try:
+        proc = sh(
+            ["helm", "get", "manifest", RELEASE, "-n", ns, "--revision", str(rev)],
+            check=False,
+            timeout=300,
+        )
+    except Failed:
+        return False
+    return proc.returncode == 0 and ROLE_WINDOWS_MARKER in (proc.stdout or "")
 
 
 def revoke_temporary_grants(ns: str) -> None:
     """Revoke windowed role grants before restoring a previous image.
 
     A pre-007 authenc binary does not filter `valid_from`/`valid_until` and would
-    treat a temporary grant as permanent. The guard deletes every windowed grant
-    (permanent grants stay) and is a no-op when the columns do not exist, so it is
-    safe whether the target image is pre- or post-007.
+    treat a temporary grant as permanent. The guard deletes grants with an expiry
+    or a start still in the future (permanent grants stay, including an
+    already-active start-only grant) and is a no-op when the columns do not
+    exist, so it is safe whether the target image is pre- or post-007.
     """
     if not ROLLBACK_GUARD.exists():
         raise Failed(f"rollback guard not found: {ROLLBACK_GUARD}")
@@ -620,12 +640,21 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         log("rollback impossible: no previous revision was recorded")
         return False
     log(f"ROLLBACK: helm rollback {RELEASE} to revision {rev}")
-    try:
-        log("ROLLBACK: revoking windowed role grants before restoring the previous image")
-        revoke_temporary_grants(ns)
-    except (Failed, OSError) as e:
-        log(f"ROLLBACK ABORTED: could not revoke temporary grants: {e}")
-        return False
+    if target_supports_role_windows(ns, rev):
+        log("ROLLBACK: target understands role windows; keeping scheduled grants")
+    else:
+        # A pre-007 image ignores the bounds, so stop the window-aware API first
+        # (and the HPA that would scale it back) before deleting them. Otherwise
+        # a grant created in the gap would become permanent under the old image.
+        log("ROLLBACK: target predates role windows; stopping authenc and revoking windowed grants")
+        try:
+            sh(["kubectl", "-n", ns, "delete", "hpa", "authenc-hpa", "--ignore-not-found"], timeout=120)
+            sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], timeout=300)
+            sh(["kubectl", "-n", ns, "rollout", "status", "deployment/authenc", "--timeout=300s"], timeout=360)
+            revoke_temporary_grants(ns)
+        except (Failed, OSError) as e:
+            log(f"ROLLBACK ABORTED: could not freeze authenc / revoke temporary grants: {e}")
+            return False
     try:
         if sh(["helm", "rollback", RELEASE, str(rev), "-n", ns, "--timeout", "20m"], check=False, timeout=1800).returncode != 0:
             return False

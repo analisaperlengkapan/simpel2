@@ -25,7 +25,14 @@ BEGIN
           AND table_name = 'user_roles'
           AND column_name = 'valid_until'
     ) THEN
+        -- The 008 trigger refuses to remove the last permanent admin. An
+        -- emergency rollback to a pre-007 image must remove windowed grants
+        -- anyway: that image ignores the expiry, so keeping the grant would
+        -- leave a permanent bypass. The console is then locked; a person must
+        -- grant a fresh permanent admin.
+        PERFORM set_config('authenc.allow_last_admin_removal', 'on', true);
         EXECUTE 'DELETE FROM authenc.user_roles
-                 WHERE valid_from IS NOT NULL OR valid_until IS NOT NULL';
+                 WHERE valid_until IS NOT NULL
+                    OR (valid_from IS NOT NULL AND valid_from > now())';
     END IF;
 END $$;

@@ -102,6 +102,7 @@ def base_scenario(**over):
         "helm": [
             {"match": ["lint"], "rc": 0},
             {"match": ["history"], "out": json.dumps(DEPLOYED)},
+            {"match": ["get", "manifest"], "out": "kind: Deployment\nmetadata:\n  annotations:\n    simpel.kejaksaan.go.id/role-windows: \"true\"\n"},
             {"match": ["get", "values", "--all"], "out": json.dumps({"secretonAuth": {"enabled": False}})},
             {"match": ["get", "values"], "out": json.dumps({"global": {"imageTag": "v0.1.0-rc51"}, "secrets": {"jwt": CANARY}})},
             {"match": ["upgrade"], "effects": ["check-overlay"]},
@@ -264,7 +265,28 @@ def run(script: Path) -> int:
     p, calls = e.run_env("staging", "v0.1.0-rc52", base_scenario(), broken=True)
     check(p.returncode == 1, "exit 1 (failed, rolled back)", p.stdout[-500:])
     check("helm rollback simpel 7" in calls, "rolls back to the revision preflight recorded (7)")
+    check("scale deployment/authenc" not in calls, "a window-aware target keeps scheduled grants and stays up")
     check("rolled back to v0.1.0-rc51" in p.stdout, "says what it restored")
+
+    print("S2b rollback to a pre-window image stops authenc first")
+    incompatible = base_scenario(
+        helm=[{"match": ["get", "manifest"], "out": "kind: Deployment\n"}],
+        kubectl=[
+            {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
+            {"match": ["scale", "deployment/authenc"], "out": ""},
+            {"match": ["rollout", "status", "deployment/authenc"], "out": ""},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", incompatible, broken=True)
+    check(p.returncode == 1, "incompatible target still rolls back", p.stdout[-400:])
+    order = [
+        calls.index("delete hpa authenc-hpa"),
+        calls.index("scale deployment/authenc --replicas=0"),
+        calls.index("rollout status deployment/authenc"),
+        calls.index("psql"),
+        calls.index("helm rollback"),
+    ]
+    check(order == sorted(order), "stops authenc, waits, and revokes grants BEFORE helm rollback", calls)
 
     print("S3 the rollback does not verify either")
     sc = base_scenario(helm=[{"match": ["rollback"], "effects": ["mark-rolled"]}])

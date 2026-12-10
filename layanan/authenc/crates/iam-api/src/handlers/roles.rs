@@ -26,6 +26,24 @@ use crate::state::IamApiState;
 use authenc_types::AuthencError;
 use lib_core::authz::RoleWindow;
 
+/// Serializes every mutation that can change the IAM admin roster. The same
+/// key is used by user disable/delete, so two concurrent edits cannot each
+/// count the other admin and together leave nobody able to use the console.
+pub(crate) const ADMIN_ROSTER_LOCK: i64 = 0x1A2B_3C4D_5E6F;
+
+/// A deferred invariant trigger may reject the commit; surface it as a 409.
+fn commit_error(e: tokio_postgres::Error) -> crate::error::ApiError {
+    if e.as_db_error()
+        .is_some_and(|db| db.message().contains("permanent_admin_required"))
+    {
+        crate::error::ApiError(AuthencError::conflict(
+            "Setidaknya satu administrator permanen harus tetap ada.",
+        ))
+    } else {
+        crate::error::ApiError(AuthencError::database(e.to_string()))
+    }
+}
+
 /// A temporary IAM-admin grant must not be able to widen role grants — least of
 /// all make its own grant permanent — or it could outlive the window it was
 /// given. Only a caller holding `admin` with `valid_until IS NULL` may mutate
@@ -207,6 +225,12 @@ pub async fn assign_role_to_user(
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
 
+    if lib_core::authz::is_iam_admin_role(&role_name) {
+        tx.execute("SELECT pg_advisory_xact_lock($1)", &[&ADMIN_ROSTER_LOCK])
+            .await
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    }
+
     if lib_core::authz::is_iam_admin_role(&role_name)
         && (window.valid_from.is_some() || window.valid_until.is_some())
     {
@@ -261,9 +285,8 @@ pub async fn assign_role_to_user(
         )
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
-    tx.commit()
-        .await
-        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    tx.commit().await.map_err(commit_error)?;
+    drop(client);
 
     // Only an assignment that actually changed something is an audit event; a
     // repeat of an existing grant is a no-op, not a privilege change.
@@ -312,9 +335,21 @@ pub async fn remove_role_from_user(
         .map_err(crate::error::ApiError)?;
     let role_name: String = role_rows.first().map(|r| r.get("name")).unwrap_or_default();
 
+    let mut client = state
+        .database
+        .get_connection()
+        .await
+        .map_err(crate::error::ApiError)?;
+    let tx = client
+        .transaction()
+        .await
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+
     if lib_core::authz::is_iam_admin_role(&role_name) {
-        let others = state
-            .database
+        tx.execute("SELECT pg_advisory_xact_lock($1)", &[&ADMIN_ROSTER_LOCK])
+            .await
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+        let others = tx
             .query(
                 r#"SELECT COUNT(*) AS n
                    FROM user_roles ur
@@ -325,29 +360,32 @@ pub async fn remove_role_from_user(
                 &[&role_id, &user_id],
             )
             .await
-            .map_err(crate::error::ApiError)?;
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
         let remaining: i64 = others.first().map(|r| r.get("n")).unwrap_or(0);
         if remaining == 0 {
+            tx.rollback().await.ok();
             return Err(crate::error::ApiError(AuthencError::conflict(
                 "Tidak dapat mencabut role admin dari administrator terakhir.",
             )));
         }
     }
 
-    let affected = state
-        .database
+    let affected = tx
         .execute(
             "DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2",
             &[&user_id, &role_id],
         )
         .await
-        .map_err(crate::error::ApiError)?;
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
 
     if affected == 0 {
+        tx.rollback().await.ok();
         return Err(crate::error::ApiError(AuthencError::not_found(
             "role assignment",
         )));
     }
+    tx.commit().await.map_err(commit_error)?;
+    drop(client);
 
     // A revoked role must stop working now, not when the access token expires.
     state.revoke_user_sessions(user_id, "role revoked").await;
@@ -521,8 +559,8 @@ pub async fn bulk_assign_role(
                 SET valid_from = EXCLUDED.valid_from,
                     valid_until = EXCLUDED.valid_until
                 WHERE NOT (
-                        user_roles.valid_from IS NULL
-                        AND user_roles.valid_until IS NULL
+                        user_roles.valid_until IS NULL
+                        AND authenc.role_grant_active(user_roles.valid_from, user_roles.valid_until)
                         AND (EXCLUDED.valid_from IS NOT NULL OR EXCLUDED.valid_until IS NOT NULL)
                       )
                   AND (
@@ -564,8 +602,8 @@ pub async fn bulk_assign_role(
                 SET valid_from = EXCLUDED.valid_from,
                     valid_until = EXCLUDED.valid_until
                 WHERE NOT (
-                        user_roles.valid_from IS NULL
-                        AND user_roles.valid_until IS NULL
+                        user_roles.valid_until IS NULL
+                        AND authenc.role_grant_active(user_roles.valid_from, user_roles.valid_until)
                         AND (EXCLUDED.valid_from IS NOT NULL OR EXCLUDED.valid_until IS NOT NULL)
                       )
                   AND (
@@ -597,6 +635,12 @@ pub async fn bulk_assign_role(
         .transaction()
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+
+    if lib_core::authz::is_iam_admin_role(&role_name) {
+        tx.execute("SELECT pg_advisory_xact_lock($1)", &[&ADMIN_ROSTER_LOCK])
+            .await
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    }
 
     // A bounded bulk grant never shortens an existing permanent grant (the
     // upsert WHERE preserves those), so the permanent-admin set is unchanged.
@@ -656,9 +700,8 @@ pub async fn bulk_assign_role(
     let changed_ids: Vec<Uuid> = row
         .get::<_, Option<Vec<Uuid>>>("changed_ids")
         .unwrap_or_default();
-    tx.commit()
-        .await
-        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    tx.commit().await.map_err(commit_error)?;
+    drop(client);
 
     let changed = changed_ids.len() as u64;
     let unchanged = (matched as u64).saturating_sub(changed);
