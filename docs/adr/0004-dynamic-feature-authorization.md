@@ -29,7 +29,12 @@ Pakaian Dinas sampai administrator membuka fitur lain lewat halaman admin.
    (V024). Tanpa baris = pakai bawaan; array kosong = sengaja tanpa fitur.
 4. Administrator mengeditnya di `/admin/roles` (`GET/PUT/DELETE
    /admin/rbac[/{role}]`). `GET /authz/features` mengembalikan fitur efektif
-   pemanggil (gabungan semua role-nya).
+   pemanggil (gabungan semua role-nya). Setiap role membawa `revision`; simpan
+   dan reset mengirim revisi yang menjadi dasar draft. Server membandingkannya
+   di dalam transaksi yang sama dengan advisory lock dan menjawab `409` bila
+   sudah berubah, sehingga dua editor tidak saling menimpa secara diam-diam.
+   Tanpa baris override = bawaan kode dengan revisi 0; baris eksplisit mulai
+   revisi 1.
 5. Sidebar dan `FeatureGate` (pembungkus rute terautentikasi) memakai
    jawaban yang sama; deep link ke halaman yang tidak di-grant ditolak.
 6. Halaman admin tidak pernah bisa di-grant ke role non-admin: server
@@ -45,7 +50,12 @@ Pakaian Dinas sampai administrator membuka fitur lain lewat halaman admin.
   `Capability` dan scoping satker; matriks ini mengatur layar yang dibuka,
   bukan baris yang boleh dibaca.
 - Satu query tambahan saat memuat sesi (`/authz/features`) dan saat admin
-  membuka matriks; hasilnya di-cache di signal sampai sesi berubah.
+  membuka matriks; hasilnya di-cache di signal sampai sesi berubah. Setelah
+  simpan/reset, halaman admin memakai handle refresh yang di-resolve saat
+  setup, sehingga menu administrator yang mengubah grant-nya sendiri ikut
+  berubah tanpa reload dan respons untuk sesi lama tetap diabaikan.
+- Dua administrator yang membuka role yang sama tidak lagi saling menimpa:
+  penyimpan kedua dari revisi lama mendapat konflik dan memuat ulang matriks.
 - Menambah permukaan baru menuntut entri `Feature` + pemetaan path di
   `navigation::feature_for_path`; tanpa itu halaman dianggap selalu boleh
   dibuka.

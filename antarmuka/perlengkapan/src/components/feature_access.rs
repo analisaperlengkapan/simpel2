@@ -29,6 +29,57 @@ fn identity(session: &UserSession) -> (String, Vec<String>) {
     (session.user_id.clone(), roles)
 }
 
+/// A refresh handle that already owns the session and request generation.
+///
+/// `spawn_local` does not carry a Leptos owner, so looking the feature signal up
+/// with `use_context` after an HTTP request returns nothing. The admin page
+/// resolves this handle during setup instead, then calls [`refresh`](Self::refresh)
+/// from the request task. The call uses the same identity and generation checks
+/// as the initial load, so an answer for a superseded session is discarded.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[derive(Clone, Copy)]
+pub struct FeatureRefresh {
+    session: ReadSignal<Option<UserSession>>,
+    features: RwSignal<FeatureSet>,
+    generation: RwSignal<u32>,
+}
+
+impl FeatureRefresh {
+    pub fn refresh(&self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            use leptos::task::spawn_local;
+
+            let Some(current) = self.session.get_untracked() else {
+                return;
+            };
+            let id = identity(&current);
+            let request = self.generation.get_untracked().wrapping_add(1);
+            self.generation.set(request);
+            let generation = self.generation;
+            let session = self.session;
+            let features = self.features;
+            spawn_local(async move {
+                let Ok(resp) = crate::api::rbac::fetch_my_features().await else {
+                    return;
+                };
+                if generation.get_untracked() != request {
+                    return;
+                }
+                let still_current = session
+                    .get_untracked()
+                    .as_ref()
+                    .is_some_and(|cur| identity(cur) == id);
+                if still_current {
+                    features.set(FeatureSet::from_keys(
+                        resp.features.iter().map(String::as_str),
+                    ));
+                }
+            });
+        }
+    }
+}
+
 /// Create the app-wide feature signal from the session signal.
 ///
 /// Call once at the app root. Children read it through [`use_features`].
@@ -38,23 +89,26 @@ pub fn provide_feature_access(session: ReadSignal<Option<UserSession>>) -> RwSig
         .map(|s| FeatureSet::default_for_roles(s.roles.iter().map(String::as_str)))
         .unwrap_or_default();
     let features = RwSignal::new(initial);
+    // Monotonic request id: a slower answer from an older session must not
+    // overwrite the features of the session that replaced it.
+    let generation = RwSignal::new(0_u32);
     provide_context(features);
+    provide_context(FeatureRefresh {
+        session,
+        features,
+        generation,
+    });
 
     #[cfg(target_arch = "wasm32")]
     {
         use leptos::task::spawn_local;
-        use std::cell::Cell;
-        use std::rc::Rc;
 
         let mut last_identity: Option<(String, Vec<String>)> = None;
-        // Monotonic request id: a slower answer from an older session must not
-        // overwrite the features of the session that replaced it.
-        let generation = Rc::new(Cell::new(0_u64));
 
         Effect::new(move |_| {
             let current = session.get();
-            generation.set(generation.get().wrapping_add(1));
-            let request = generation.get();
+            let request = generation.get_untracked().wrapping_add(1);
+            generation.set(request);
             match current {
                 Some(s) => {
                     let id = identity(&s);
@@ -64,12 +118,11 @@ pub fn provide_feature_access(session: ReadSignal<Option<UserSession>>) -> RwSig
                         ));
                         last_identity = Some(id.clone());
                     }
-                    let generation = Rc::clone(&generation);
                     spawn_local(async move {
                         let Ok(resp) = crate::api::rbac::fetch_my_features().await else {
                             return;
                         };
-                        if generation.get() != request {
+                        if generation.get_untracked() != request {
                             return;
                         }
                         let still_current = session
@@ -104,30 +157,10 @@ pub fn use_features() -> Signal<FeatureSet> {
     }
 }
 
-/// The writable feature signal, for a page that changes the matrix (the admin
-/// Otorisasi page) and wants the change reflected without a reload.
-pub fn feature_signal() -> Option<RwSignal<FeatureSet>> {
-    use_context::<RwSignal<FeatureSet>>()
-}
-
-/// Re-read the server's answer after an administrator saves the matrix, so the
-/// change is visible without a reload for the person who made it.
-pub fn refresh_features_from_server(features: RwSignal<FeatureSet>) {
-    #[cfg(target_arch = "wasm32")]
-    {
-        use leptos::task::spawn_local;
-        spawn_local(async move {
-            if let Ok(resp) = crate::api::rbac::fetch_my_features().await {
-                features.set(FeatureSet::from_keys(
-                    resp.features.iter().map(String::as_str),
-                ));
-            }
-        });
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = features;
-    }
+/// The refresh handle for a page that changes the matrix (the admin Otorisasi
+/// page), resolved during setup so it survives into `spawn_local`.
+pub fn use_feature_refresh() -> Option<FeatureRefresh> {
+    use_context::<FeatureRefresh>()
 }
 
 #[cfg(test)]

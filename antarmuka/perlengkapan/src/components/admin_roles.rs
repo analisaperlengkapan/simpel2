@@ -23,9 +23,7 @@ use crate::api::error::AppError;
 use crate::api::rbac::{
     RbacFeature, RbacMatrix, RbacRole, fetch_rbac_matrix, reset_rbac_role, update_rbac_role,
 };
-use crate::components::feature_access::{
-    feature_signal, refresh_features_from_server, use_features,
-};
+use crate::components::feature_access::{use_feature_refresh, use_features};
 use crate::components::layout::{
     EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
@@ -72,6 +70,7 @@ pub fn AdminRolesPage() -> impl IntoView {
     let (action_error, set_action_error) = signal::<Option<String>>(None);
     let latest = LatestOnly::new();
     let features = use_features();
+    let refresh_features = use_feature_refresh();
 
     Effect::new(move |_| {
         let _ = reload_tick.get();
@@ -151,20 +150,25 @@ pub fn AdminRolesPage() -> impl IntoView {
         set_draft.set(set);
     };
 
+    let refresh_after_save = refresh_features;
+    let refresh_after_reset = refresh_features;
+
     let save = move |_: ()| {
         if saving.get_untracked() {
             return;
         }
-        let Some(role) = selected.get_untracked() else {
+        let Some(role) = selected_role.get_untracked() else {
             return;
         };
+        let expected_revision = role.revision;
+        let role_for_request = role.role;
         let features: Vec<String> = draft.get_untracked().into_iter().collect();
+        let refresh = refresh_after_save;
         set_saving.set(true);
         set_notice.set(None);
         set_action_error.set(None);
-        let role_for_request = role.clone();
         spawn_local(async move {
-            match update_rbac_role(&role_for_request, features).await {
+            match update_rbac_role(&role_for_request, features, expected_revision).await {
                 Ok(m) => {
                     let saved = features_of(&m, &role_for_request);
                     set_matrix.set(Some(m));
@@ -175,11 +179,20 @@ pub fn AdminRolesPage() -> impl IntoView {
                         "Otorisasi role '{}' disimpan.",
                         role_for_request
                     )));
-                    if let Some(signal) = feature_signal() {
-                        refresh_features_from_server(signal);
+                    if let Some(refresh) = refresh {
+                        refresh.refresh();
                     }
                 }
-                Err(e) => set_action_error.set(Some(e.to_string())),
+                Err(AppError::Conflict(_)) => {
+                    set_action_error.set(Some(
+                        "Otorisasi role ini sudah diubah administrator lain. Matriks dimuat ulang; periksa perubahan terbaru."
+                            .to_string(),
+                    ));
+                    set_matrix.set(None);
+                    set_loading.set(true);
+                    set_reload_tick.update(|t| *t = t.wrapping_add(1));
+                }
+                Err(e) => set_action_error.set(Some(e.user_message())),
             }
             set_saving.set(false);
         });
@@ -189,15 +202,17 @@ pub fn AdminRolesPage() -> impl IntoView {
         if saving.get_untracked() {
             return;
         }
-        let Some(role) = selected.get_untracked() else {
+        let Some(role) = selected_role.get_untracked() else {
             return;
         };
+        let expected_revision = role.revision;
+        let role_for_request = role.role;
+        let refresh = refresh_after_reset;
         set_saving.set(true);
         set_notice.set(None);
         set_action_error.set(None);
-        let role_for_request = role.clone();
         spawn_local(async move {
-            match reset_rbac_role(&role_for_request).await {
+            match reset_rbac_role(&role_for_request, expected_revision).await {
                 Ok(m) => {
                     let restored = features_of(&m, &role_for_request);
                     set_matrix.set(Some(m));
@@ -208,11 +223,20 @@ pub fn AdminRolesPage() -> impl IntoView {
                         "Role '{}' kembali ke bawaan.",
                         role_for_request
                     )));
-                    if let Some(signal) = feature_signal() {
-                        refresh_features_from_server(signal);
+                    if let Some(refresh) = refresh {
+                        refresh.refresh();
                     }
                 }
-                Err(e) => set_action_error.set(Some(e.to_string())),
+                Err(AppError::Conflict(_)) => {
+                    set_action_error.set(Some(
+                        "Otorisasi role ini sudah diubah administrator lain. Matriks dimuat ulang; periksa perubahan terbaru."
+                            .to_string(),
+                    ));
+                    set_matrix.set(None);
+                    set_loading.set(true);
+                    set_reload_tick.update(|t| *t = t.wrapping_add(1));
+                }
+                Err(e) => set_action_error.set(Some(e.user_message())),
             }
             set_saving.set(false);
         });

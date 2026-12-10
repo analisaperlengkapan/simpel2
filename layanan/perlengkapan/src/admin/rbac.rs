@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 use deadpool_postgres::Pool;
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,8 @@ pub struct RbacRole {
     /// True when the row exists in `rbac_role_features`; false means the
     /// displayed list is the built-in default.
     pub configured: bool,
+    /// Optimistic-lock token. 0 for the built-in default, >=1 for an override.
+    pub revision: i64,
     pub features: Vec<String>,
 }
 
@@ -65,6 +67,12 @@ pub struct RbacMatrix {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RbacUpdateRequest {
     pub features: Vec<String>,
+    pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RbacRevisionQuery {
+    pub expected_revision: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,8 +84,14 @@ pub struct MyFeatures {
 // Repository
 // ═════════════════════════════════════════════════════════════════════════
 
-const SELECT_ROLE_FEATURES: &str = "SELECT role_key, features \
+const SELECT_ROLE_FEATURES: &str = "SELECT role_key, features, revision \
      FROM perlengkapan.rbac_role_features";
+
+#[derive(Debug, Clone)]
+struct RoleOverride {
+    features: Vec<String>,
+    revision: i64,
+}
 
 /// Advisory lock held for the whole matrix write. The invariant "at least one
 /// administrator keeps Otorisasi" spans different role keys, so a per-role row
@@ -89,19 +103,26 @@ async fn load_overrides_where<C: deadpool_postgres::GenericClient>(
     client: &C,
     sql: &str,
     params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
-) -> AppResult<BTreeMap<String, Vec<String>>> {
+) -> AppResult<BTreeMap<String, RoleOverride>> {
     let rows = client.query(sql, params).await?;
     let mut out = BTreeMap::new();
     for row in rows {
         let role: String = row.get("role_key");
         let features: Vec<String> = row.get("features");
-        out.insert(role.trim().to_ascii_lowercase(), features);
+        let revision: i64 = row.get("revision");
+        out.insert(
+            role.trim().to_ascii_lowercase(),
+            RoleOverride { features, revision },
+        );
     }
     Ok(out)
 }
 
 /// Overrides for exactly the roles the caller holds.
-async fn load_overrides(pool: &Pool, roles: &[String]) -> AppResult<BTreeMap<String, Vec<String>>> {
+async fn load_overrides(
+    pool: &Pool,
+    roles: &[String],
+) -> AppResult<BTreeMap<String, RoleOverride>> {
     if roles.is_empty() {
         return Ok(BTreeMap::new());
     }
@@ -117,7 +138,7 @@ async fn load_overrides(pool: &Pool, roles: &[String]) -> AppResult<BTreeMap<Str
 
 async fn load_all_overrides<C: deadpool_postgres::GenericClient>(
     client: &C,
-) -> AppResult<BTreeMap<String, Vec<String>>> {
+) -> AppResult<BTreeMap<String, RoleOverride>> {
     load_overrides_where(client, SELECT_ROLE_FEATURES, &[]).await
 }
 
@@ -125,25 +146,28 @@ async fn save_role_features<C: deadpool_postgres::GenericClient>(
     client: &C,
     role: &str,
     features: &[String],
+    revision: i64,
     updated_by: Option<Uuid>,
 ) -> AppResult<()> {
     let features = features.to_vec();
     let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
-        vec![&role, &features, &updated_by];
+        vec![&role, &features, &revision, &updated_by];
     client
         .execute(
-            "INSERT INTO perlengkapan.rbac_role_features (role_key, features, updated_at, updated_by) \
-             VALUES ($1, $2, NOW(), $3) \
+            "INSERT INTO perlengkapan.rbac_role_features (role_key, features, revision, updated_at, updated_by) \
+             VALUES ($1, $2, $3, NOW(), $4) \
              ON CONFLICT (role_key) DO UPDATE \
-             SET features = EXCLUDED.features, updated_at = NOW(), updated_by = EXCLUDED.updated_by",
+             SET features = EXCLUDED.features, revision = EXCLUDED.revision, updated_at = NOW(), updated_by = EXCLUDED.updated_by",
             &params,
         )
         .await?;
     Ok(())
 }
 
-async fn delete_role_features(pool: &Pool, role: &str) -> AppResult<bool> {
-    let client = pool.get().await?;
+async fn delete_role_features<C: deadpool_postgres::GenericClient>(
+    client: &C,
+    role: &str,
+) -> AppResult<bool> {
     let rows = client
         .execute(
             "DELETE FROM perlengkapan.rbac_role_features WHERE role_key = $1",
@@ -157,9 +181,13 @@ async fn delete_role_features(pool: &Pool, role: &str) -> AppResult<bool> {
 /// default.
 pub async fn effective_features(pool: &Pool, roles: &[String]) -> AppResult<FeatureSet> {
     let overrides = load_overrides(pool, roles).await?;
+    let features: BTreeMap<String, Vec<String>> = overrides
+        .into_iter()
+        .map(|(role, entry)| (role, entry.features))
+        .collect();
     Ok(FeatureSet::resolve(
         roles.iter().map(String::as_str),
-        &overrides,
+        &features,
     ))
 }
 
@@ -183,7 +211,7 @@ fn feature_catalog() -> Vec<RbacFeature> {
 /// Role keys in the order the admin page shows them: the shared catalogue
 /// first, then any override rows for roles the catalogue does not know yet
 /// (a role minted in authenc before `ROLE_CATALOG` caught up).
-fn role_keys(overrides: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+fn role_keys(overrides: &BTreeMap<String, RoleOverride>) -> Vec<String> {
     let mut keys: Vec<String> = ROLE_CATALOG.iter().map(|r| r.key.to_string()).collect();
     for key in overrides.keys() {
         if !keys.iter().any(|k| k == key) {
@@ -193,10 +221,10 @@ fn role_keys(overrides: &BTreeMap<String, Vec<String>>) -> Vec<String> {
     keys
 }
 
-fn features_for_role(role: &str, overrides: &BTreeMap<String, Vec<String>>) -> FeatureSet {
+fn features_for_role(role: &str, overrides: &BTreeMap<String, RoleOverride>) -> FeatureSet {
     let configured = overrides
         .get(&role.trim().to_ascii_lowercase())
-        .map(|features| FeatureSet::from_keys(features.iter().map(String::as_str)))
+        .map(|entry| FeatureSet::from_keys(entry.features.iter().map(String::as_str)))
         .unwrap_or_else(|| FeatureSet::default_for_role(role));
 
     // Admin pages are unreachable for non-admin roles (AdminLayout), so do not
@@ -222,6 +250,7 @@ async fn build_matrix(pool: &Pool) -> AppResult<RbacMatrix> {
                     .unwrap_or_else(|| "Role dari penyedia identitas".to_string()),
                 is_admin: is_admin_role(&role),
                 configured: overrides.contains_key(&role.to_ascii_lowercase()),
+                revision: revision_of(&role, &overrides),
                 features: features_for_role(&role, &overrides)
                     .keys()
                     .into_iter()
@@ -275,10 +304,34 @@ fn sanitize_features(role: &str, requested: &[String]) -> AppResult<BTreeSet<Fea
     Ok(features)
 }
 
+fn revision_of(role: &str, overrides: &BTreeMap<String, RoleOverride>) -> i64 {
+    overrides
+        .get(&role.trim().to_ascii_lowercase())
+        .map(|entry| entry.revision)
+        .unwrap_or(0)
+}
+
+/// Reject a save built from an outdated matrix. A missing row is the built-in
+/// default (revision 0); an explicit override starts at revision 1.
+fn check_revision(
+    role: &str,
+    expected: i64,
+    overrides: &BTreeMap<String, RoleOverride>,
+) -> AppResult<()> {
+    if expected == revision_of(role, overrides) {
+        Ok(())
+    } else {
+        Err(AppError::Conflict(format!(
+            "Otorisasi role '{}' sudah diubah administrator lain. Muat ulang matriks sebelum menyimpan.",
+            role_label(role)
+        )))
+    }
+}
+
 /// Refuse an update that would leave every administrator without the
 /// Otorisasi page: the page is how the next change is made, so removing it
 /// from all admin roles locks the installation out of its own configuration.
-fn ensure_admin_retains_otorisasi(overrides: &BTreeMap<String, Vec<String>>) -> AppResult<()> {
+fn ensure_admin_retains_otorisasi(overrides: &BTreeMap<String, RoleOverride>) -> AppResult<()> {
     let retained = ADMIN_ROLES
         .iter()
         .any(|role| features_for_role(role, overrides).contains(Feature::AdminOtorisasi));
@@ -334,9 +387,17 @@ pub async fn update_rbac_role(
     .await?;
 
     let mut hypothetical = load_all_overrides(&tx).await?;
-    hypothetical.insert(role.clone(), keys.clone());
+    check_revision(&role, req.expected_revision, &hypothetical)?;
+    let next_revision = revision_of(&role, &hypothetical) + 1;
+    hypothetical.insert(
+        role.clone(),
+        RoleOverride {
+            features: keys.clone(),
+            revision: next_revision,
+        },
+    );
     ensure_admin_retains_otorisasi(&hypothetical)?;
-    save_role_features(&tx, &role, &keys, Some(claims.user_id)).await?;
+    save_role_features(&tx, &role, &keys, next_revision, Some(claims.user_id)).await?;
     tx.commit().await?;
 
     let matrix = build_matrix(&pool).await?;
@@ -351,10 +412,23 @@ pub async fn reset_rbac_role(
     State(pool): State<Pool>,
     claims: Claims,
     Path(role): Path<String>,
+    Query(revision): Query<RbacRevisionQuery>,
 ) -> AppResult<Json<ApiResponse<RbacMatrix>>> {
     require_admin(&claims)?;
     let role = normalize_role(&role)?;
-    let removed = delete_role_features(&pool, &role).await?;
+
+    let mut client = pool.get().await?;
+    let tx = client.transaction().await?;
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
+        &[&RBAC_WRITE_LOCK],
+    )
+    .await?;
+    let overrides = load_all_overrides(&tx).await?;
+    check_revision(&role, revision.expected_revision, &overrides)?;
+    let removed = delete_role_features(&tx, &role).await?;
+    tx.commit().await?;
+
     let matrix = build_matrix(&pool).await?;
     let message = if removed {
         format!(
@@ -393,6 +467,13 @@ mod tests {
 
     fn keys(features: &[&str]) -> Vec<String> {
         features.iter().map(|f| f.to_string()).collect()
+    }
+
+    fn entry(features: &[&str], revision: i64) -> RoleOverride {
+        RoleOverride {
+            features: keys(features),
+            revision,
+        }
     }
 
     #[test]
@@ -441,11 +522,43 @@ mod tests {
     fn every_admin_role_cannot_lose_the_otorisasi_page_at_once() {
         let mut overrides = BTreeMap::new();
         for role in ADMIN_ROLES {
-            overrides.insert(role.to_string(), Vec::new());
+            overrides.insert(role.to_string(), entry(&[], 1));
         }
         assert!(ensure_admin_retains_otorisasi(&overrides).is_err());
 
-        overrides.insert("admin".to_string(), keys(&["admin_otorisasi"]));
+        overrides.insert("admin".to_string(), entry(&["admin_otorisasi"], 1));
         assert!(ensure_admin_retains_otorisasi(&overrides).is_ok());
+    }
+
+    #[test]
+    fn the_default_has_revision_zero_and_an_override_starts_at_one() {
+        let mut overrides = BTreeMap::new();
+        assert_eq!(revision_of("operator_satker", &overrides), 0);
+        overrides.insert(
+            "operator_satker".to_string(),
+            entry(&["pakaian_pengajuan"], 1),
+        );
+        assert_eq!(revision_of(" Operator_Satker ", &overrides), 1);
+    }
+
+    #[test]
+    fn two_editors_from_the_same_revision_cannot_both_save() {
+        let mut overrides = BTreeMap::new();
+        // Both editors loaded the built-in default (revision 0).
+        assert!(check_revision("operator_satker", 0, &overrides).is_ok());
+
+        // The first save creates revision 1.
+        overrides.insert(
+            "operator_satker".to_string(),
+            entry(&["pakaian_pengajuan", "helpdesk"], 1),
+        );
+
+        // The second save still carries revision 0 and must be refused.
+        assert!(matches!(
+            check_revision("operator_satker", 0, &overrides),
+            Err(AppError::Conflict(_))
+        ));
+        // A fresh editor that loaded revision 1 can save.
+        assert!(check_revision("operator_satker", 1, &overrides).is_ok());
     }
 }

@@ -42,7 +42,7 @@ use chrono::{Datelike, Timelike};
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
 use leptos_meta::Title;
-use lib_core::authz::Feature;
+use lib_core::authz::{Feature, FeatureSet};
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use phosphor_leptos::{BUILDINGS, CALENDAR, CARET_RIGHT, SHIELD};
 
@@ -344,6 +344,12 @@ async fn query_pakaian_menunggu(
 /// `cargo check` runs (see antarmuka/AGENTS.md on dual-cfg crates).
 #[cfg(target_arch = "wasm32")]
 const REFRESH_MS: u64 = 60_000;
+
+/// Both Pakaian Dinas dashboard summaries stay visible (they carry counts the
+/// role may still need) but only become links when the role may open Pengajuan.
+fn pakaian_links_enabled(features: &FeatureSet) -> bool {
+    features.contains(Feature::PakaianPengajuan)
+}
 
 /// Assets in a given condition, from the SIMAN `kondisi_breakdown`.
 ///
@@ -872,26 +878,35 @@ pub fn DashboardHome() -> impl IntoView {
                     } else {
                         "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
                     };
+                    let pakaian_ok = pakaian_links_enabled(&features.get());
                     let tile_pakaian = menunggu.map(|m| {
                         let subtitle = match m.peran.as_str() {
                             "validator_wilayah" => "Satker menunggu pemeriksaan Anda",
                             "validator_pusat" => "Satker menunggu persetujuan Anda",
                             _ => "Satker dikembalikan untuk diperbaiki",
                         };
-                        view! {
-                            <a
-                                data-testid="menunggu-pakaian-dinas"
-                                href=routes::path::PAKAIAN_PENGAJUAN
-                                class="block transition hover:opacity-90"
-                            >
-                                <StatCard
-                                    icon="fas fa-shirt"
-                                    label="Pakaian Dinas Menunggu"
-                                    value=format_number(m.jumlah)
-                                    subtitle=subtitle
-                                    tone="amber"
-                                />
-                            </a>
+                        let kartu = view! {
+                            <StatCard
+                                icon="fas fa-shirt"
+                                label="Pakaian Dinas Menunggu"
+                                value=format_number(m.jumlah)
+                                subtitle=subtitle
+                                tone="amber"
+                            />
+                        };
+                        if pakaian_ok {
+                            view! {
+                                <a
+                                    data-testid="menunggu-pakaian-dinas"
+                                    href=routes::path::PAKAIAN_PENGAJUAN
+                                    class="block transition hover:opacity-90"
+                                >
+                                    {kartu}
+                                </a>
+                            }
+                            .into_any()
+                        } else {
+                            kartu.into_any()
                         }
                     });
                     view! {
@@ -937,6 +952,7 @@ pub fn DashboardHome() -> impl IntoView {
             // Only campaigns in which the caller has satker, newest first. Silent when there are
             // none (or the list cannot be read): the tile is an addition, never a blocker.
             {move || {
+                let pakaian_ok = pakaian_links_enabled(&features.get());
                 let kegiatan: Vec<_> = progres_resource
                     .get()
                     .and_then(|r| r.ok())
@@ -954,22 +970,38 @@ pub fn DashboardHome() -> impl IntoView {
                             {kegiatan
                                 .into_iter()
                                 .map(|k| {
-                                    let tautan = routes::url::pakaian_satker_list(&k.id);
                                     let blok = k.progres.as_ref().map(progres_ringkas);
-                                    view! {
-                                        <a
-                                            data-testid="progres-pakaian-kegiatan"
-                                            href=tautan
-                                            class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10"
-                                        >
-                                            <h3 class="truncate text-sm font-semibold text-slate-100">
-                                                {k.nama.clone()}
-                                            </h3>
-                                            <p class="text-xs text-slate-400">
-                                                {format!("Tahun {}", k.tahun)}
-                                            </p>
-                                            {blok}
-                                        </a>
+                                    let kartu = view! {
+                                        <h3 class="truncate text-sm font-semibold text-slate-100">
+                                            {k.nama.clone()}
+                                        </h3>
+                                        <p class="text-xs text-slate-400">
+                                            {format!("Tahun {}", k.tahun)}
+                                        </p>
+                                        {blok}
+                                    };
+                                    if pakaian_ok {
+                                        let tautan = routes::url::pakaian_satker_list(&k.id);
+                                        view! {
+                                            <a
+                                                data-testid="progres-pakaian-kegiatan"
+                                                href=tautan
+                                                class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10"
+                                            >
+                                                {kartu}
+                                            </a>
+                                        }
+                                        .into_any()
+                                    } else {
+                                        view! {
+                                            <div
+                                                data-testid="progres-pakaian-kegiatan"
+                                                class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5"
+                                            >
+                                                {kartu}
+                                            </div>
+                                        }
+                                        .into_any()
                                     }
                                 })
                                 .collect_view()}
@@ -1230,5 +1262,18 @@ pub fn DashboardHome() -> impl IntoView {
                 </section>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pakaian_summaries_link_only_with_the_pengajuan_grant() {
+        let daftar = FeatureSet::from_keys([Feature::KebutuhanDaftar.key()]);
+        let pakaian = FeatureSet::from_keys([Feature::PakaianPengajuan.key()]);
+        assert!(!pakaian_links_enabled(&daftar));
+        assert!(pakaian_links_enabled(&pakaian));
     }
 }

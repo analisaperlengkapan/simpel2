@@ -25,6 +25,8 @@ pub struct RbacRole {
     pub description: String,
     pub is_admin: bool,
     pub configured: bool,
+    /// 0 = built-in default, >=1 = explicit override revision.
+    pub revision: i64,
     pub features: Vec<String>,
 }
 
@@ -37,6 +39,7 @@ pub struct RbacMatrix {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RbacUpdateRequest {
     pub features: Vec<String>,
+    pub expected_revision: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,15 +75,22 @@ pub async fn fetch_rbac_matrix() -> AppResult<RbacMatrix> {
     unwrap_response(resp)
 }
 
-pub async fn update_rbac_role(role: &str, features: Vec<String>) -> AppResult<RbacMatrix> {
+pub async fn update_rbac_role(
+    role: &str,
+    features: Vec<String>,
+    expected_revision: i64,
+) -> AppResult<RbacMatrix> {
     let url = format!("{API_BASE}/admin/rbac/{role}");
-    let body = RbacUpdateRequest { features };
+    let body = RbacUpdateRequest {
+        features,
+        expected_revision,
+    };
     let resp: Wrap<RbacMatrix> = api_put(&url, &body).await?;
     unwrap_response(resp)
 }
 
-pub async fn reset_rbac_role(role: &str) -> AppResult<RbacMatrix> {
-    let url = format!("{API_BASE}/admin/rbac/{role}");
+pub async fn reset_rbac_role(role: &str, expected_revision: i64) -> AppResult<RbacMatrix> {
+    let url = format!("{API_BASE}/admin/rbac/{role}?expected_revision={expected_revision}");
     let resp: Wrap<RbacMatrix> = api_delete(&url).await?;
     unwrap_response(resp)
 }
