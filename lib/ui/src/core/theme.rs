@@ -45,7 +45,7 @@ impl std::str::FromStr for ThemeMode {
 // ============================================================================
 
 /// Tema yang sudah dipilih pengguna, bila ada. Tidak jatuh ke preferensi sistem: aplikasi yang punya
-/// tema awal sendiri (Perlengkapan: gelap) memakai ini dengan `unwrap_or` miliknya.
+/// tema awal sendiri (Perlengkapan: terang) memakai ini dengan `unwrap_or` miliknya.
 pub fn stored_theme() -> Option<ThemeMode> {
     use std::str::FromStr;
     let storage = window()?.local_storage().ok().flatten()?;

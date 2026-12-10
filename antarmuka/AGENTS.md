@@ -62,7 +62,7 @@ Aturan yang tak boleh dilanggar (tiap butir adalah cacat yang nyata atau nyaris 
 
 ### Tema terang/gelap (Perlengkapan)
 
-Perlengkapan punya dua tema, **gelap (awal)** dan **terang**, dipilih dengan tombol di header. Atribut `data-theme` dan kelas `dark`/`light` ada di `<html>`; pilihan disimpan di `localStorage` (`simpelv2_theme`, kunci milik `lib_ui::core::theme`) dan dipasang oleh skrip kecil di `index.html` **sebelum cat pertama** (tanpa itu layar berkedip). Tema awal sengaja gelap, bukan "ikut sistem operasi": aplikasi ini lahir gelap.
+Perlengkapan punya dua tema, **terang (awal)** dan **gelap**, dipilih dengan tombol di header. Atribut `data-theme` dan kelas `dark`/`light` ada di `<html>`; pilihan disimpan di `localStorage` (`simpelv2_theme`, kunci milik `lib_ui::core::theme`) dan dipasang oleh skrip kecil di `index.html` **sebelum cat pertama** (tanpa itu layar berkedip). Tema awal sengaja terang, bukan "ikut sistem operasi": hanya pilihan gelap yang eksplisit yang mengubahnya.
 
 Warna berasal dari **variabel CSS** di `styles/tailwind.css` (blok `[data-theme="dark"]` dan `[data-theme="light"]`), dibaca Tailwind lewat `tailwind.config.js`. Aturan menulis kelas:
 

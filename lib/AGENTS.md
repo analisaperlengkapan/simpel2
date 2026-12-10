@@ -85,7 +85,7 @@ Masing-masing pustaka memiliki file `AGENTS.md` yang lebih detail di dalam direk
    memerlukan browser.
 6. **Tampilan**: komponen baru/ubahan di `lib-ui` = perubahan frontend ⇒
    wajib Skill **`unslop`** (`.claude/skills/unslop/`): lihat hasil render di
-   kedua aplikasi (Portal terang, Perlengkapan gelap) sebelum menyatakan selesai.
+   kedua aplikasi (Portal terang, Perlengkapan terang/gelap) sebelum menyatakan selesai.
 
 ### 2. Verify a `lib/` crate stays WASM-safe
 
