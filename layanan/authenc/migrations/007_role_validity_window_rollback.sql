@@ -29,17 +29,19 @@ BEGIN
         -- Deleting the grant is not enough: the pre-007 IAM guard trusts the
         -- token's admin claim. Revoke every token issued before now for the
         -- affected users (8 days covers the refresh token lifetime).
+        -- DISTINCT + ON CONFLICT: one row per user even when they hold two
+        -- temporary grants, and an existing (even expired) row is advanced to
+        -- this cutoff instead of colliding with the (kind, value) primary key.
         EXECUTE 'INSERT INTO authenc.token_revocations (kind, value, revoked_at, expires_at, reason)
-                 SELECT ''user'', ur.user_id::text, now(), now() + interval ''8 days'',
+                 SELECT DISTINCT ''user'', ur.user_id::text, now(), now() + interval ''8 days'',
                         ''role window rollback: temporary grant removed''
                  FROM authenc.user_roles ur
-                 WHERE (ur.valid_until IS NOT NULL
-                        OR (ur.valid_from IS NOT NULL AND ur.valid_from > now()))
-                   AND NOT EXISTS (
-                       SELECT 1 FROM authenc.token_revocations r
-                       WHERE r.kind = ''user'' AND r.value = ur.user_id::text
-                         AND r.expires_at > now()
-                   )';
+                 WHERE ur.valid_until IS NOT NULL
+                    OR (ur.valid_from IS NOT NULL AND ur.valid_from > now())
+                 ON CONFLICT (kind, value) DO UPDATE
+                 SET revoked_at = now(),
+                     expires_at = GREATEST(authenc.token_revocations.expires_at, EXCLUDED.expires_at),
+                     reason = EXCLUDED.reason';
         -- The 008 trigger refuses to remove the last permanent admin. An
         -- emergency rollback to a pre-007 image must remove windowed grants
         -- anyway: that image ignores the expiry, so keeping the grant would

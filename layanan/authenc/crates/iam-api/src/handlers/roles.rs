@@ -227,6 +227,14 @@ pub async fn assign_role_to_user(
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
 
+    // Same lock order as remove_role_from_user: roster lock, then the row.
+    // The deferred 008 trigger re-acquires it (re-entrant) at commit.
+    if lib_core::authz::is_iam_admin_role(&role_name) {
+        tx.execute("SELECT pg_advisory_xact_lock($1)", &[&ADMIN_ROSTER_LOCK])
+            .await
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    }
+
     // Upsert so re-assignment can widen, shorten, or clear a window. The
     // `WHERE` on DO UPDATE keeps a repeat of the identical grant a no-op (zero
     // rows), which is what makes the audit call below "changed only".
