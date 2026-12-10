@@ -18,7 +18,7 @@ use crate::Database;
 
 /// A concurrent create that loses the NIP race hits the unique index; turn it
 /// into the same conflict the pre-check returns instead of a 500.
-fn map_create_error(err: tokio_postgres::Error) -> AuthencError {
+fn map_write_error(err: tokio_postgres::Error) -> AuthencError {
     if let Some(db_err) = err.as_db_error()
         && db_err.code() == &tokio_postgres::error::SqlState::UNIQUE_VIOLATION
     {
@@ -304,7 +304,7 @@ impl UserStore for PostgresUserStore {
                 ],
             )
             .await
-            .map_err(map_create_error)?;
+            .map_err(map_write_error)?;
 
         let user = row_to_user(row)?;
         info!("User created successfully: {}", user.id);
@@ -449,7 +449,17 @@ impl UserStore for PostgresUserStore {
         let now = Utc::now();
         params.push(&now);
 
-        let row = self.db.query_one(&query, &params).await?;
+        // The update can collide on the unique NIP index too; use the raw
+        // client so the constraint name survives for the 409 mapping.
+        let client = self.db.get_connection().await?;
+        let stmt = client
+            .prepare_cached(&query)
+            .await
+            .map_err(|e| AuthencError::database(format!("Failed to prepare statement: {}", e)))?;
+        let row = client
+            .query_one(&stmt, &params)
+            .await
+            .map_err(map_write_error)?;
 
         let mut user = row_to_user(row)?;
         user.roles = load_user_roles(&self.db, &user.id).await;

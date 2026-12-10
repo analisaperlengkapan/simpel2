@@ -775,6 +775,87 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     }
   });
 
+  test('editing an account to a taken NIP returns 409 and keeps the original', async ({
+    page,
+  }) => {
+    const token = await pageToken(page);
+    const stamp = Date.now();
+    const nipA = '288888888888888801';
+    const nipB = '288888888888888802';
+    const usernameA = `nipeditA${stamp}`;
+    const usernameB = `nipeditB${stamp}`;
+    const cleanupNip = async (nip: string) => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanupNip(nipA);
+    await cleanupNip(nipB);
+
+    const created: string[] = [];
+    try {
+      const create = (username: string, nip: string) =>
+        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: {
+            username,
+            email: `${username}@kejaksaan.go.id`,
+            password: 'RahasiaKuat2026',
+            first_name: 'Nip',
+            last_name: 'Edit',
+            enabled: true,
+            satker_code: '0100000',
+            nip,
+          },
+        });
+      const responseA = await create(usernameA, nipA);
+      const responseB = await create(usernameB, nipB);
+      expect(responseA.status()).toBe(201);
+      expect(responseB.status()).toBe(201);
+      const userA = (await responseA.json()) as { id: string };
+      const userB = (await responseB.json()) as { id: string; nip?: string | null };
+      created.push(userA.id, userB.id);
+
+      // The update trims the padded NIP, then the unique index rejects it.
+      const update = await page.request.put(
+        `${AUTHENC_URL}/api/v1/iam/users/${userB.id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          data: { nip: `  ${nipA}  ` },
+        },
+      );
+      expect(update.status()).toBe(409);
+      const body = (await update.json()) as { message?: string };
+      expect(body.message ?? '').toContain('NIP ini sudah memiliki akun');
+
+      const after = await page.request.get(`${AUTHENC_URL}/api/v1/iam/users/${userB.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(after.status()).toBe(200);
+      const afterBody = (await after.json()) as { nip?: string | null };
+      expect(afterBody.nip).toBe(nipB);
+    } finally {
+      for (const id of created) {
+        await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+      await cleanupNip(nipA);
+      await cleanupNip(nipB);
+    }
+  });
+
   test('roles page lists the real IAM roles', async ({ page }) => {
     await clickSidebarLink(page, '/portal/admin/roles');
     await expect(
