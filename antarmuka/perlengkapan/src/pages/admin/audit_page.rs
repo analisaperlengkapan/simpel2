@@ -1,6 +1,7 @@
-//! Admin audit log viewer — the paginated cross-module trail
+//! Audit log viewer — the paginated cross-module trail
 //! (`perlengkapan.audit_log`, via `GET /audit`) with user / module / entity /
-//! action / date-range filters.
+//! action / date-range filters. The same view serves every user's own trail at
+//! `/aktivitas` (`GET /audit/saya`, scoped server-side to the caller).
 //!
 //! The module, entity and action dropdowns are filled from `GET /audit/facets`,
 //! i.e. from what the trail actually contains. They used to be hand-written and
@@ -20,6 +21,7 @@ use web_sys::{HtmlSelectElement, SubmitEvent};
 
 use crate::api::admin::{
     AuditFacets, AuditFilter, AuditTrailEntry, fetch_audit_facets, fetch_audit_logs,
+    fetch_my_audit_facets, fetch_my_audit_logs,
 };
 use crate::api::error::AppError;
 use crate::components::layout::{
@@ -28,8 +30,23 @@ use crate::components::layout::{
 
 const PER_PAGE: i32 = 25;
 
+/// The administrator's cross-satker trail (`GET /audit`), gated by
+/// `AdminLayout` and the server's audit-reader check.
 #[component]
 pub fn AdminAuditPage() -> impl IntoView {
+    view! { <AuditPageView mine=false /> }
+}
+
+/// The caller's own activity trail (`GET /audit/saya`). Every authenticated
+/// user may open this; the server scopes it to the token's user id, so the
+/// page cannot read anyone else's rows even if the query tried to.
+#[component]
+pub fn MyAuditPage() -> impl IntoView {
+    view! { <AuditPageView mine=true /> }
+}
+
+#[component]
+fn AuditPageView(mine: bool) -> impl IntoView {
     let (entries, set_entries) = signal::<Vec<AuditTrailEntry>>(Vec::new());
     let (total, set_total) = signal(0_i64);
     let (page, set_page) = signal(1_i32);
@@ -49,10 +66,16 @@ pub fn AdminAuditPage() -> impl IntoView {
     let latest = LatestOnly::new();
 
     // What the trail actually contains, for the dropdowns. One answer per visit,
-    // so there is no later question for an earlier one to overwrite.
+    // so there is no later question for an earlier one to overwrite. The
+    // self-service page gets the values of its own rows only.
     let (facets, set_facets) = signal(AuditFacets::default());
     spawn_local(async move {
-        match fetch_audit_facets().await {
+        let result = if mine {
+            fetch_my_audit_facets().await
+        } else {
+            fetch_audit_facets().await
+        };
+        match result {
             Ok(f) => set_facets.set(f),
             Err(e) => leptos::logging::warn!("audit facets unavailable: {e:?}"),
         }
@@ -67,6 +90,7 @@ pub fn AdminAuditPage() -> impl IntoView {
             module: Some(module.get()).filter(|s| !s.trim().is_empty()),
             entity: Some(entity.get()).filter(|s| !s.trim().is_empty()),
             action: Some(action.get()).filter(|s| !s.trim().is_empty()),
+            actor_role: None,
             date_from: Some(date_from.get()).filter(|s| !s.trim().is_empty()),
             date_to: Some(date_to.get()).filter(|s| !s.trim().is_empty()),
             search: Some(search.get()).filter(|s| !s.trim().is_empty()),
@@ -75,7 +99,11 @@ pub fn AdminAuditPage() -> impl IntoView {
         set_error.set(None);
         let ticket = latest.ticket();
         spawn_local(async move {
-            let result = fetch_audit_logs(&filter).await;
+            let result = if mine {
+                fetch_my_audit_logs(&filter).await
+            } else {
+                fetch_audit_logs(&filter).await
+            };
             if !latest.is_current(ticket) {
                 return;
             }
@@ -111,11 +139,34 @@ pub fn AdminAuditPage() -> impl IntoView {
         set_reload_tick.update(|t| *t += 1);
     };
 
-    let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
-        PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_WORKFLOW),
-        PageBreadcrumb::leaf("Audit Log"),
-    ];
+    let breadcrumbs = if mine {
+        vec![
+            PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
+            PageBreadcrumb::leaf("Aktivitas Saya"),
+        ]
+    } else {
+        vec![
+            PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
+            PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_WORKFLOW),
+            PageBreadcrumb::leaf("Audit Log"),
+        ]
+    };
+    let (judul, keterangan) = if mine {
+        (
+            "Aktivitas Saya",
+            "Jejak aktivitas Anda sendiri: apa yang Anda lakukan, kapan, dan rekaman yang terdampak.",
+        )
+    } else {
+        (
+            "Audit Log",
+            "Jejak audit lintas modul: siapa, apa, kapan, dan rekaman yang terdampak.",
+        )
+    };
+    let kosong = if mine {
+        "Belum ada aktivitas Anda untuk filter saat ini."
+    } else {
+        "Belum ada entri audit untuk filter saat ini."
+    };
 
     let total_pages = move || {
         let t = total.get();
@@ -128,24 +179,29 @@ pub fn AdminAuditPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Audit Log"
-            description="Jejak audit lintas modul: siapa, apa, kapan, dan rekaman yang terdampak."
+            title=judul
+            description=keterangan
             icon="fas fa-history"
             breadcrumbs=breadcrumbs
         >
             <SectionCard title="Filter" icon="fas fa-filter" dense=true>
                 <form class="flex flex-col gap-3" on:submit=apply_filters>
                     <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        <label class="flex flex-col gap-1 text-xs">
-                            <span class="font-semibold text-slate-300">"Pengguna"</span>
-                            <input
-                                type="text"
-                                placeholder="nama pengguna atau ID pengguna"
-                                prop:value=move || actor.get()
-                                on:input=move |e| set_actor.set(event_target_value(&e))
-                                class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
-                            />
-                        </label>
+                        {(!mine)
+                            .then(|| {
+                                view! {
+                                    <label class="flex flex-col gap-1 text-xs">
+                                        <span class="font-semibold text-slate-300">"Pengguna"</span>
+                                        <input
+                                            type="text"
+                                            placeholder="nama pengguna atau ID pengguna"
+                                            prop:value=move || actor.get()
+                                            on:input=move |e| set_actor.set(event_target_value(&e))
+                                            class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
+                                        />
+                                    </label>
+                                }
+                            })}
                         <FacetSelect
                             label="Modul"
                             value=module
@@ -236,7 +292,7 @@ pub fn AdminAuditPage() -> impl IntoView {
                         view! {
                             <EmptyState
                                 title="Tidak ada aktivitas"
-                                description="Belum ada entri audit untuk filter saat ini."
+                                description=kosong
                                 icon="fas fa-inbox"
                             />
                         }
@@ -335,6 +391,7 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                     <tr class="bg-tinta/[0.02]">
                         <th class=TH>"Waktu"</th>
                         <th class=TH>"Pengguna"</th>
+                        <th class=TH>"Peran"</th>
                         <th class=TH>"Aksi"</th>
                         <th class=TH>"Entitas"</th>
                         <th class=TH>"Hasil"</th>
@@ -359,6 +416,12 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                 let resource_id = entry.resource_id.clone().unwrap_or_default();
                                 let resource_id_attr = resource_id.clone();
                                 let message = entry.message.clone().unwrap_or_default();
+                                let role = entry
+                                    .actor_role
+                                    .clone()
+                                    .filter(|r| !r.trim().is_empty())
+                                    .map(|r| lib_core::authz::role_label(&r))
+                                    .unwrap_or_else(|| "—".to_string());
                                 let ip = entry
                                     .actor_ip
                                     .clone()
@@ -392,6 +455,9 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                         </td>
                                         <td class="px-3 py-2 font-semibold text-slate-50 break-all">
                                             {actor_label}
+                                        </td>
+                                        <td class="px-3 py-2 text-[0.7rem] text-slate-400">
+                                            {role}
                                         </td>
                                         <td class="px-3 py-2">
                                             <span class=format!(

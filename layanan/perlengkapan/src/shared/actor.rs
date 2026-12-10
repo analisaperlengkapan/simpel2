@@ -52,6 +52,9 @@ const PLACEHOLDER: &str = "unknown";
 struct Pelaku {
     id: Uuid,
     label: Option<String>,
+    /// The authority the request acts under. Every audit event written inside the
+    /// request can carry it without threading `Claims` through the writer.
+    role: Option<String>,
 }
 
 tokio::task_local! {
@@ -59,13 +62,19 @@ tokio::task_local! {
 }
 
 /// Run `kerja` as the request of `claims`: any audit event it writes for that user names them as
-/// this request's token does.
+/// this request's token does, under the role that request acts with.
 pub async fn scope<F: Future>(claims: &Claims, kerja: F) -> F::Output {
+    let roles = claims.role_set();
+    let role = roles
+        .primary()
+        .map(str::to_string)
+        .or_else(|| Some(claims.role.clone()).filter(|r| !r.is_empty()));
     PELAKU
         .scope(
             Pelaku {
                 id: claims.user_id,
                 label: label_of(claims),
+                role,
             },
             kerja,
         )
@@ -151,6 +160,19 @@ pub fn resolve(id: Uuid, given: Option<&str>) -> String {
         .unwrap_or_else(|| format!("Pengguna {}", &id.simple().to_string()[..8]))
 }
 
+/// The role the current request acts under, when `id` is the person making it.
+///
+/// Writers that know their caller (`Claims`) set the role themselves; this lets the sink fill it
+/// for the rest (a ticket transition, a workflow move, a break-glass), so "which authority did
+/// this?" has an answer on every row a person caused, not only on the ones a module remembered to
+/// annotate. Outside a request, or for another user, there is no role to borrow.
+pub fn resolve_role(id: Uuid) -> Option<String> {
+    PELAKU
+        .try_with(|p| if p.id == id { p.role.clone() } else { None })
+        .ok()
+        .flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +249,19 @@ mod tests {
                 .count(),
             MAKS_PANJANG
         );
+    }
+
+    #[tokio::test]
+    async fn the_scope_names_the_request_user_and_their_role() {
+        let id = Uuid::new_v4();
+        let c = claims(id, "budi", Some("Budi"), Some("198001"));
+        assert_eq!(resolve_role(id), None, "outside a request there is no role");
+        scope(&c, async {
+            assert_eq!(resolve(id, None), "Budi (198001)");
+            assert_eq!(resolve_role(id).as_deref(), Some("operator_satker"));
+        })
+        .await;
+        assert_eq!(resolve_role(id), None);
     }
 
     #[test]

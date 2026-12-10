@@ -36,6 +36,9 @@ pub mod path {
     // creates, and user administration belongs to authenc (portal provides it).
     pub const ADMIN_ROLES: &str = "/perlengkapan/simpel/admin/roles";
     pub const ADMIN_AUDIT: &str = "/perlengkapan/simpel/admin/audit";
+    /// Every authenticated user's own activity trail. Not under `/admin`: it
+    /// is not an administrator page, and the server scopes it to the caller.
+    pub const AKTIVITAS: &str = "/perlengkapan/simpel/aktivitas";
     pub const ADMIN_MASTER: &str = "/perlengkapan/simpel/admin/master";
     pub const ADMIN_TEMPLATES: &str = "/perlengkapan/simpel/admin/templates";
     pub const ADMIN_SYNC_STATUS: &str = "/perlengkapan/simpel/admin/status-sinkronisasi";

@@ -102,10 +102,12 @@ test.describe('Admin audit log shows the real trail', () => {
     await expect.poll(() => optionsOf(page, 'Modul'), { timeout: 20000 }).toContain('bantuan');
     expect(await optionsOf(page, 'Jenis Entitas')).toContain('tiket');
     expect(await optionsOf(page, 'Aksi')).toContain('create');
-    // … and the values the old hand-written lists invented are not.
+    // … and the values the old hand-written lists invented are not. `delete` is
+    // NOT in this list: pakaian dinas now audits its deletes, so the trail can
+    // legitimately hold that verb.
     for (const [label, invented] of [
       ['Jenis Entitas', ['bank_aset', 'master_data', 'user', 'workflow']],
-      ['Aksi', ['login', 'logout', 'delete']],
+      ['Aksi', ['login', 'logout']],
     ] as const) {
       const offered = await optionsOf(page, label);
       for (const v of invented) {

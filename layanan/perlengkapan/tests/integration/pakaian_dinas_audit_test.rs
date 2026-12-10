@@ -1,0 +1,288 @@
+//! Every pakaian dinas activity must leave a row in `perlengkapan.audit_log`,
+//! carrying who did it and which role they acted under.
+//!
+//! The module only audited the validator's approval move and the profile
+//! import. Creating a campaign, editing a size, importing a roster or
+//! downloading a report changed data or moved it out of the system with no
+//! trace, so the admin page could not answer "who did this?" for most of the
+//! module. These tests drive the real handlers and read the trail back through
+//! the same endpoints the pages call.
+
+use super::pakaian_dinas_pengisian_test::{
+    ADMIN, OPERATOR, PUSAT, SATKER_A, SATKER_B, get, periode_berjalan, post,
+};
+use crate::common::{setup_test_app, teardown_test_db};
+use axum_test::TestServer;
+use serde_json::{Value, json};
+
+async fn trail(server: &TestServer, path: &str, role: &str, user: &str) -> Value {
+    let res = get(server, path, role, user, SATKER_A).await;
+    assert_eq!(res.status_code(), 200, "{path}: {:?}", res.text());
+    res.json::<Value>()["data"].clone()
+}
+
+fn entry_with<'a>(rows: &'a Value, action_name: &str) -> &'a Value {
+    rows.as_array()
+        .expect("array")
+        .iter()
+        .find(|r| r["action_name"].as_str() == Some(action_name))
+        .unwrap_or_else(|| panic!("no audit row with action_name {action_name}: {rows}"))
+}
+
+/// Creates a jenis, a spesifikasi and a campaign through the real handlers, so
+/// the trail has an activity from an administrator and one from a pusat
+/// validator.
+async fn tiga_aktivitas(server: &TestServer) -> String {
+    let res = post(
+        server,
+        "/pakaian-dinas/jenis",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"nama": "PDH Audit", "deskripsi": "Pakaian Dinas Harian Audit", "is_active": true}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "buat jenis: {:?}", res.text());
+    let jenis_id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let res = post(
+        server,
+        "/pakaian-dinas/spesifikasi",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({
+            "jenis_pakaian_dinas_id": jenis_id, "nama": "Baju Audit",
+            "gender": "SEMUA", "ukuran_group": "BAJU", "is_active": true
+        }),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "buat spesifikasi: {:?}", res.text());
+    let spesifikasi_id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (mulai, selesai) = periode_berjalan();
+    let res = post(
+        server,
+        "/pakaian-dinas/pengajuan",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({
+            "nama": "Kampanye Audit", "tgl_mulai": mulai, "tgl_selesai": selesai,
+            "is_reguler": true, "tahun": 2026, "pilihan_satker": "sebagian",
+            "jenis_pakaian_dinas_id": jenis_id, "spesifikasi_ids": [spesifikasi_id],
+            "satker_ids": [SATKER_A, SATKER_B]
+        }),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "buat pengajuan: {:?}", res.text());
+    res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn pakaian_dinas_activities_carry_the_actor_and_the_role_they_acted_with() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tiga_aktivitas(&server).await;
+
+    let rows = trail(
+        &server,
+        "/audit?module=pakaian_dinas&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+
+    let jenis = entry_with(&rows, "pakaian_dinas.jenis.create");
+    assert_eq!(jenis["actor_id"], json!(ADMIN));
+    assert_eq!(jenis["actor_role"], json!("admin"));
+    assert_eq!(jenis["module"], json!("pakaian_dinas"));
+    assert_eq!(jenis["success"], json!(true));
+    assert!(
+        jenis["actor_name"]
+            .as_str()
+            .is_some_and(|n| !n.trim().is_empty()),
+        "the trail must name the person, not leave it blank: {jenis}"
+    );
+
+    let kampanye = entry_with(&rows, "pakaian_dinas.pengajuan.create");
+    assert_eq!(kampanye["actor_id"], json!(PUSAT));
+    assert_eq!(kampanye["actor_role"], json!("validator_pusat"));
+
+    let spesifikasi = entry_with(&rows, "pakaian_dinas.spesifikasi.create");
+    assert_eq!(spesifikasi["actor_id"], json!(ADMIN));
+    assert_eq!(spesifikasi["actor_role"], json!("admin"));
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn a_user_sees_their_own_activity_and_an_administrator_sees_everyone() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tiga_aktivitas(&server).await;
+
+    // The pusat validator's own page: their campaign, not the admin's master data.
+    let pusat = trail(
+        &server,
+        "/audit/saya?per_page=200",
+        "validator_pusat",
+        PUSAT,
+    )
+    .await;
+    assert!(
+        !pusat.as_array().unwrap().is_empty(),
+        "own trail is not empty"
+    );
+    assert!(
+        pusat
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["actor_id"] == json!(PUSAT)),
+        "a person's own page may not show anyone else: {pusat}"
+    );
+    assert!(
+        pusat
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["action_name"] != json!("pakaian_dinas.jenis.create")),
+        "the admin's activity must not leak into the validator's own page"
+    );
+
+    // Naming someone else in the query does not widen it: the server overwrites
+    // `actor` with the authenticated user id.
+    let dipaksa = trail(
+        &server,
+        &format!("/audit/saya?per_page=200&actor={ADMIN}"),
+        "validator_pusat",
+        PUSAT,
+    )
+    .await;
+    assert!(
+        dipaksa
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["actor_id"] == json!(PUSAT)),
+        "the self-service endpoint must ignore a client-supplied actor: {dipaksa}"
+    );
+
+    // The administrator's cross-satker trail still holds both people's rows.
+    let semua = trail(&server, "/audit?per_page=200", "admin", ADMIN).await;
+    let ids: Vec<&str> = semua
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["actor_id"].as_str())
+        .collect();
+    assert!(ids.contains(&ADMIN), "admin rows: {semua}");
+    assert!(ids.contains(&PUSAT), "pusat rows: {semua}");
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn the_self_service_page_is_open_to_ordinary_users_and_the_full_trail_is_not() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+
+    let own = get(
+        &server,
+        "/audit/saya",
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(own.status_code(), 200, "{:?}", own.text());
+
+    let all = get(&server, "/audit", "operator_satker", OPERATOR, SATKER_A).await;
+    assert_eq!(
+        all.status_code(),
+        403,
+        "cross-satker audit stays administrator-only: {:?}",
+        all.text()
+    );
+
+    // Facets for the self-service page are derived from the caller's own rows.
+    let facets = get(
+        &server,
+        "/audit/saya/facets",
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(facets.status_code(), 200, "{:?}", facets.text());
+
+    teardown_test_db(&db_name).await;
+}
+
+/// A UUID-looking `actor` must not be mistaken for a name fragment, and the
+/// role filter matches exactly. Both are exercised on the admin trail.
+#[tokio::test]
+async fn the_admin_trail_filters_by_the_role_the_person_acted_with() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tiga_aktivitas(&server).await;
+
+    let admin_only = trail(
+        &server,
+        "/audit?module=pakaian_dinas&actor_role=admin&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert!(!admin_only.as_array().unwrap().is_empty());
+    assert!(
+        admin_only
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["actor_role"] == json!("admin")),
+        "{admin_only}"
+    );
+
+    let pusat_only = trail(
+        &server,
+        "/audit?module=pakaian_dinas&actor_role=validator_pusat&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert!(
+        !pusat_only.as_array().unwrap().is_empty(),
+        "the validator's campaign must carry its role: {pusat_only}"
+    );
+    assert!(
+        pusat_only
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["actor_role"] == json!("validator_pusat")),
+        "{pusat_only}"
+    );
+
+    // A role nobody used matches nothing rather than being ignored.
+    let none = trail(
+        &server,
+        "/audit?actor_role=tidak_ada&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert_eq!(none.as_array().unwrap().len(), 0);
+
+    teardown_test_db(&db_name).await;
+}

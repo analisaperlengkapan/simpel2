@@ -70,3 +70,42 @@ pub async fn list_audit_facets(
         "Audit facets retrieved successfully".to_string(),
     )))
 }
+
+/// GET /audit/saya — the caller's own activity trail.
+///
+/// Every authenticated user may read this; it is scoped to the caller by
+/// construction. Whatever `actor` the query carries is overwritten with the
+/// authenticated user id, so this endpoint can never be used to read another
+/// person's trail. Cross-satker audit remains the administrator's `/audit`.
+pub async fn list_my_audit_trail(
+    State(pool): State<Pool>,
+    claims: Claims,
+    Query(mut query): Query<AuditTrailQuery>,
+) -> AppResult<Json<PaginatedResponse<AuditTrailEntry>>> {
+    query.actor = Some(claims.user_id.to_string());
+    let page = query.page.unwrap_or(1).max(1);
+    let per_page = query.per_page.unwrap_or(25).clamp(1, 200);
+
+    let (entries, total) = repository::list_audit_trail(&pool, &query).await?;
+
+    Ok(Json(PaginatedResponse::new(
+        entries,
+        total,
+        page,
+        per_page,
+        "Aktivitas Anda berhasil diambil".to_string(),
+    )))
+}
+
+/// GET /audit/saya/facets — the values that occur in the caller's own trail,
+/// for the self-service page's dropdowns. Scoped like the trail it describes.
+pub async fn list_my_audit_facets(
+    State(pool): State<Pool>,
+    claims: Claims,
+) -> AppResult<Json<ApiResponse<AuditFacets>>> {
+    let facets = repository::list_audit_facets_for(&pool, Some(claims.user_id)).await?;
+    Ok(Json(ApiResponse::success(
+        facets,
+        "Faset aktivitas Anda berhasil diambil".to_string(),
+    )))
+}

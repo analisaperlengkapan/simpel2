@@ -653,6 +653,7 @@ impl PakaianDinasService {
             };
             let event = AuditEvent::new("pakaian_dinas", action, "pengajuan_satker")
                 .actor(aktor.id, aktor.nama_audit())
+                .role(user_role)
                 .resource_id(request.pengajuan_satker_id.to_string())
                 .action_name("pakaian_dinas.validator_action")
                 .message(request.komentar.clone().unwrap_or_default())
@@ -758,6 +759,21 @@ impl PakaianDinasService {
             .await
         {
             tracing::warn!(error = %e, "could not record the pakaian dinas user");
+        }
+    }
+
+    /// Write one pakaian dinas activity to the cross-module audit trail.
+    ///
+    /// Best-effort, exactly like the validator transition's own emission: a
+    /// sink having a bad day is logged and swallowed so an audit hiccup never
+    /// fails the person's action. When the sink is not injected (some unit
+    /// harnesses), the call is a no-op rather than an error.
+    pub async fn catat_audit(&self, event: AuditEvent) {
+        let Some(sink) = &self.audit_sink else {
+            return;
+        };
+        if let Err(e) = sink.log(event).await {
+            tracing::warn!(error = %e, "could not record a pakaian dinas activity");
         }
     }
 

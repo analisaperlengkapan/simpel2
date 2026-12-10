@@ -57,6 +57,10 @@ pub struct AuditEvent {
     pub occurred_at: DateTime<Utc>,
     pub actor_user_id: Option<Uuid>,
     pub actor_username: Option<String>,
+    /// The authority the person acted under (`operator_satker`, `validator_pusat`, ...).
+    /// `None` for events no person caused (a scheduler, the workflow engine's internal actor).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub actor_role: Option<String>,
     pub actor_ip: Option<String>,
     pub action: AuditAction,
     /// Free-form action name when `action == Custom` (e.g. "workflow.delegate").
@@ -83,6 +87,7 @@ impl AuditEvent {
             occurred_at: Utc::now(),
             actor_user_id: None,
             actor_username: None,
+            actor_role: None,
             actor_ip: None,
             action,
             action_name: None,
@@ -98,6 +103,14 @@ impl AuditEvent {
     pub fn actor(mut self, user_id: Uuid, username: impl Into<String>) -> Self {
         self.actor_user_id = Some(user_id);
         self.actor_username = Some(username.into());
+        self
+    }
+
+    /// Set the role the actor was acting under. The sink also fills this from
+    /// the request's own identity when a writer does not name it, so every
+    /// activity a person triggers carries the authority it was taken with.
+    pub fn role(mut self, role: impl Into<String>) -> Self {
+        self.actor_role = Some(role.into());
         self
     }
 

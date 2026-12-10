@@ -65,6 +65,11 @@ pub fn build_filter(q: &AuditTrailQuery) -> (String, Vec<AuditParam>) {
         sql.push_str(&format!(" AND action = ${}", params.len()));
     }
 
+    if let Some(role) = q.actor_role.as_ref().filter(|s| !s.is_empty()) {
+        params.push(AuditParam::Text(role.clone()));
+        sql.push_str(&format!(" AND actor_role = ${}", params.len()));
+    }
+
     if let Some(actor) = q.actor.as_ref().filter(|s| !s.is_empty()) {
         if let Ok(uuid) = Uuid::parse_str(actor) {
             params.push(AuditParam::Uuid(uuid));
@@ -122,7 +127,7 @@ pub async fn list_audit_trail(
         .get(0);
 
     let list_sql = format!(
-        "SELECT id, occurred_at, actor_user_id, actor_username, actor_ip, \
+        "SELECT id, occurred_at, actor_user_id, actor_username, actor_role, actor_ip, \
                 action, action_name, resource_type, resource_id, module, \
                 success, message, metadata, retention_until \
          FROM perlengkapan.audit_log {where_sql} \
@@ -143,6 +148,13 @@ pub async fn list_audit_trail(
 /// columns scan the table, which is acceptable for a page an administrator
 /// opens occasionally and keeps the vocabulary honest.
 pub async fn list_audit_facets(pool: &Pool) -> AppResult<AuditFacets> {
+    list_audit_facets_for(pool, None).await
+}
+
+/// Like [`list_audit_facets`], but optionally narrowed to one actor's rows.
+/// The self-service page uses `Some(user_id)` so its dropdowns can only offer
+/// values that occur in that person's own trail.
+pub async fn list_audit_facets_for(pool: &Pool, actor: Option<Uuid>) -> AppResult<AuditFacets> {
     let client = pool.get().await?;
 
     // Column names are fixed literals (never user input), so interpolating them
@@ -150,23 +162,32 @@ pub async fn list_audit_facets(pool: &Pool) -> AppResult<AuditFacets> {
     async fn distinct(
         client: &deadpool_postgres::Client,
         column: &'static str,
+        actor: Option<Uuid>,
     ) -> AppResult<Vec<String>> {
-        let sql = format!(
-            "SELECT DISTINCT {column} FROM perlengkapan.audit_log \
-             WHERE {column} IS NOT NULL AND {column} <> '' ORDER BY {column}"
-        );
-        Ok(client
-            .query(sql.as_str(), &[])
-            .await?
-            .into_iter()
-            .map(|r| r.get::<_, String>(0))
-            .collect())
+        let rows = match actor {
+            Some(id) => {
+                let sql = format!(
+                    "SELECT DISTINCT {column} FROM perlengkapan.audit_log \
+                     WHERE {column} IS NOT NULL AND {column} <> '' AND actor_user_id = $1 \
+                     ORDER BY {column}"
+                );
+                client.query(sql.as_str(), &[&id]).await?
+            }
+            None => {
+                let sql = format!(
+                    "SELECT DISTINCT {column} FROM perlengkapan.audit_log \
+                     WHERE {column} IS NOT NULL AND {column} <> '' ORDER BY {column}"
+                );
+                client.query(sql.as_str(), &[]).await?
+            }
+        };
+        Ok(rows.into_iter().map(|r| r.get::<_, String>(0)).collect())
     }
 
     Ok(AuditFacets {
-        modules: distinct(&client, "module").await?,
-        entities: distinct(&client, "resource_type").await?,
-        actions: distinct(&client, "action").await?,
+        modules: distinct(&client, "module", actor).await?,
+        entities: distinct(&client, "resource_type", actor).await?,
+        actions: distinct(&client, "action", actor).await?,
     })
 }
 
@@ -179,6 +200,7 @@ fn row_to_entry(row: tokio_postgres::Row) -> AuditTrailEntry {
         occurred_at: occurred_at.to_rfc3339(),
         actor_id: actor_id.map(|u| u.to_string()),
         actor_name: row.try_get("actor_username").ok().flatten(),
+        actor_role: row.try_get("actor_role").ok().flatten(),
         actor_ip: row.try_get("actor_ip").ok().flatten(),
         action: row.get("action"),
         action_name: row.try_get("action_name").ok().flatten(),
@@ -257,6 +279,20 @@ mod tests {
             params
                 .iter()
                 .any(|p| matches!(p, AuditParam::Text(t) if t.contains("DROP TABLE")))
+        );
+    }
+
+    /// The role filter is exact and bound, not interpolated.
+    #[test]
+    fn actor_role_binds_exactly() {
+        let (sql, params) = build_filter(&AuditTrailQuery {
+            actor_role: Some("validator_pusat".to_string()),
+            ..Default::default()
+        });
+        assert!(sql.contains("actor_role = $1"));
+        assert_eq!(
+            params,
+            vec![AuditParam::Text("validator_pusat".to_string())]
         );
     }
 

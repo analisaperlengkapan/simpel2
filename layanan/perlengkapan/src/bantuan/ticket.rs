@@ -153,10 +153,13 @@ impl TicketService {
             return;
         };
         let mut event = AuditEvent::new("bantuan", action, "tiket")
-            // The name is resolved HERE, before `tokio::spawn` below: a spawned task does not
-            // inherit the request's identity (`shared::actor`), a ticket has only the id.
+            // The name and role are resolved HERE, before `tokio::spawn` below: a spawned task
+            // does not inherit the request's identity (`shared::actor`), a ticket has only the id.
             .actor(actor, crate::shared::actor::resolve(actor, None))
             .resource_id(ticket_id.to_string());
+        if let Some(role) = crate::shared::actor::resolve_role(actor) {
+            event = event.role(role);
+        }
         event.action_name = Some(action_name.to_string());
         event.success = true;
         event.message = message;

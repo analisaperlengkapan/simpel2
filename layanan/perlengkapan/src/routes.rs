@@ -691,6 +691,13 @@ pub fn create_routes(state: AppState) -> Router {
         // filter dropdown can never offer a value nothing was ever logged under.
         .route("/audit", get(crate::audit::list_audit_trail))
         .route("/audit/facets", get(crate::audit::list_audit_facets))
+        // Self-service: every authenticated user may read their OWN trail. Scoped
+        // server-side to the token's user id; cross-satker audit stays `/audit`.
+        .route("/audit/saya", get(crate::audit::list_my_audit_trail))
+        .route(
+            "/audit/saya/facets",
+            get(crate::audit::list_my_audit_facets),
+        )
         // ============ Admin Routes (master data + templates) ============
         // Audited emergency override (reason mandatory, logged before acting) and
         // its review log — see `admin::break_glass`.

@@ -6,7 +6,7 @@ pub mod master_data_page;
 pub mod sync_status_page;
 pub mod templates_page;
 
-pub use audit_page::AdminAuditPage;
+pub use audit_page::{AdminAuditPage, MyAuditPage};
 pub use master_data_page::AdminMasterDataPage;
 pub use sync_status_page::AdminSyncStatusPage;
 pub use templates_page::AdminTemplatesPage;

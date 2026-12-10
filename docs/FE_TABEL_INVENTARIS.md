@@ -36,7 +36,7 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 | `perlengkapan: components/pemakaian_bmn_monitoring.rs:418` | ? | ? | belum | belum |
 | `perlengkapan: components/pemakaian_bmn_monitoring.rs:578` | ? | ? | belum | belum |
 | `perlengkapan: components/pemakaian_bmn_monitoring.rs:661` | ? | ? | belum | belum |
-| `perlengkapan: pages/admin/audit_page.rs:333` | ? | ? | belum | belum |
+| `perlengkapan: pages/admin/audit_page.rs:388` (Audit Log admin + Aktivitas Saya) | data | **server** (25 per halaman) | **ya**: kotak "Pencarian bebas" (`q` di server: ringkasan, nama aksi, pengguna) + filter modul/entitas/aksi/tanggal | belum. Audit berhalaman dan lintas modul; ekspor harus memakai filter yang sama di server (bukan satu halaman di browser). Butuh endpoint ekspor `/audit` lebih dulu |
 | `perlengkapan: pages/admin/master_data_page.rs:431` | ? | ? | belum | belum |
 | `perlengkapan: pages/admin/sync_status_page.rs:232` | ? | ? | belum | belum |
 | `perlengkapan: pages/bank_aset/dashboard_page.rs:316` | ? | ? | belum | belum |

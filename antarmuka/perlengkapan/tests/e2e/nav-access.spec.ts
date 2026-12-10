@@ -29,6 +29,8 @@ const CORE_ROUTES = [
   `${BASE}/pakaian-dinas/referensi-ukuran`,
   `${BASE}/pengelolaan/pemakaian`,
   `${BASE}/pengelolaan/penghapusan`,
+  // Every authenticated user's own audit trail (server-scoped to the caller).
+  `${BASE}/aktivitas`,
 ];
 
 // Cross-satker / admin-leaning modules (assert reachability with the admin user).

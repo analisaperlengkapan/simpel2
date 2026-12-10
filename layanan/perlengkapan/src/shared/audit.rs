@@ -48,22 +48,35 @@ impl AuditSink for PgAuditSink {
             .actor_user_id
             .map(|id| crate::shared::actor::resolve(id, event.actor_username.as_deref()))
             .or_else(|| event.actor_username.clone());
+        // The role the person acted under. Writers that know their caller set it; for the rest
+        // (workflow moves, tickets, break-glass) borrow it from the request this event was written
+        // in, so every activity a person caused says which authority it was taken with.
+        let actor_role: Option<String> = event
+            .actor_role
+            .clone()
+            .filter(|r| !r.trim().is_empty())
+            .or_else(|| {
+                event
+                    .actor_user_id
+                    .and_then(crate::shared::actor::resolve_role)
+            });
 
         client
             .execute(
                 r#"
                 INSERT INTO perlengkapan.audit_log
-                    (id, occurred_at, actor_user_id, actor_username, actor_ip,
+                    (id, occurred_at, actor_user_id, actor_username, actor_role, actor_ip,
                      action, action_name, resource_type, resource_id, module,
                      success, message, metadata)
                 VALUES
-                    ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                    ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
                 "#,
                 &[
                     &event.id,
                     &event.occurred_at,
                     &event.actor_user_id,
                     &actor_username,
+                    &actor_role,
                     &event.actor_ip,
                     &action_str,
                     &event.action_name,

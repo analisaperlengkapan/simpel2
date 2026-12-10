@@ -269,6 +269,7 @@ impl KebutuhanBmnService {
         };
         let mut event =
             AuditEvent::new("kebutuhan_bmn", AuditAction::Custom, "kebutuhan_bmn_satker")
+                .role(actor.role)
                 .action_name("workflow.transition")
                 .resource_id(from.id.to_string())
                 .message(match komentar.filter(|k| !k.trim().is_empty()) {
