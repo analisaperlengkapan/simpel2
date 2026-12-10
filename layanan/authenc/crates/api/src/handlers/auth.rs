@@ -193,6 +193,25 @@ type FotoCacheMap = std::collections::HashMap<String, FotoCacheEntry>;
 static FOTO_CACHE: std::sync::LazyLock<tokio::sync::RwLock<FotoCacheMap>> =
     std::sync::LazyLock::new(|| tokio::sync::RwLock::new(std::collections::HashMap::new()));
 
+/// Map one integrasi answer to `(file_name, authoritative)`.
+///
+/// `Ok(None)` is a successful "no such employee" answer and is cached as one
+/// (the avatar stays initials for the full TTL). `Err` is a service failure,
+/// not a verdict, so it is non-authoritative and cached only briefly; login
+/// treats both as "no photo" and never fails on them.
+fn foto_lookup_outcome(
+    result: Result<
+        Option<authenc_federation::integrasi_client::integrasi_proto::MysimkariPegawai>,
+        authenc_types::AuthencError,
+    >,
+) -> (String, bool) {
+    match result {
+        Ok(Some(pegawai)) => (pegawai.foto.trim().to_string(), true),
+        Ok(None) => (String::new(), true),
+        Err(_) => (String::new(), false),
+    }
+}
+
 /// Resolve an employee's MySIMKARI photo file name via integrasi.
 ///
 /// Same shape as [`resolve_satuan_kerja`], and for the same reason: `/auth/me`
@@ -221,17 +240,14 @@ async fn resolve_foto_pegawai(
     }
 
     let (resolved, authoritative) = if let Some(client) = integrasi_client {
-        match client.get_pegawai_by_nip(nip).await {
-            Ok(Some(pegawai)) => (pegawai.foto.trim().to_string(), true),
-            Ok(None) => (String::new(), true),
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    "Failed to resolve pegawai photo from integrasi; falling back to initials"
-                );
-                (String::new(), false)
-            }
+        let result = client.get_pegawai_by_nip(nip).await;
+        if let Err(e) = &result {
+            tracing::warn!(
+                error = %e,
+                "Failed to resolve pegawai photo from integrasi; falling back to initials"
+            );
         }
+        foto_lookup_outcome(result)
     } else {
         (String::new(), false)
     };
@@ -1478,5 +1494,26 @@ mod password_update_error_tests {
         assert_eq!(r.status_code, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(r.error, "internal_error");
         assert!(!r.message.contains("db down"), "{}", r.message);
+    }
+}
+
+#[cfg(test)]
+mod foto_lookup_tests {
+    use super::foto_lookup_outcome;
+    use authenc_types::AuthencError;
+
+    #[test]
+    fn a_successful_empty_lookup_is_authoritative_no_photo() {
+        let (foto, authoritative) = foto_lookup_outcome(Ok(None));
+        assert_eq!(foto, "");
+        assert!(authoritative);
+    }
+
+    #[test]
+    fn a_service_error_is_a_non_authoritative_fallback() {
+        let (foto, authoritative) =
+            foto_lookup_outcome(Err(AuthencError::internal("integrasi down")));
+        assert_eq!(foto, "");
+        assert!(!authoritative);
     }
 }
