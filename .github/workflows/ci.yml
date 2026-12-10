@@ -576,8 +576,10 @@ jobs:
         run: python3 ./infra/scripts/check-rust-job-gating.py
       # Staging proves a route table; production serves a different one. Production's
       # was a pre-F5 copy with no authenc route at all, so login was impossible on
-      # day one and nothing could have noticed before the first real deploy.
-      - name: Production routes are the routes staging proved
+      # day one and nothing could have noticed before the first real deploy. The
+      # chart's default values.yaml is deployable too: its root 302 must land on the
+      # Perlengkapan frontend, never on the API (which has no login page).
+      - name: Route tables agree and the default profile serves the FE
         shell: bash
         run: python3 ./infra/scripts/check-route-parity.py
       # `namespace.retain: false` is for the throwaway rehearsal only; a real environment
