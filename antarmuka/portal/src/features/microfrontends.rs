@@ -98,7 +98,7 @@ impl AppCategory {
             Self::Prosecution => "Penyidikan & Penuntutan",
             Self::Training => "Pendidikan & Pelatihan",
             Self::Legal => "Perdata & Tata Usaha Negara",
-            Self::Asset => "Pengelolaan Aset",
+            Self::Asset => "Perlengkapan",
             Self::Intelligence => "Intelijen",
             Self::Supervision => "Pengawasan",
         }
@@ -144,7 +144,7 @@ impl MicrofrontendRegistry {
         vec![MicrofrontendApp {
             id: "perlengkapan".to_string(),
             name: "SIMPEL".to_string(),
-            description: "Manajemen Aset dan Logistik".to_string(),
+            description: "Sistem Informasi Manajemen Perlengkapan".to_string(),
             icon: "📦".to_string(),
             url: "/perlengkapan/simpel".to_string(),
             color: AppColor::Orange,
