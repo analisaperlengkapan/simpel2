@@ -850,7 +850,7 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
             if before is not None:
                 image = current_authenc_image(ns)
                 failed_tag = str(state.get("failed_tag") or "")
-                safe = not compatible or (bool(failed_tag) and image.endswith(f":{failed_tag}"))
+                safe = compatible or (bool(failed_tag) and image.endswith(f":{failed_tag}"))
                 restore_authenc(ns, before, safe=safe)
             return False
         if not compatible:

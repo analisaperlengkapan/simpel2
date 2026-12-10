@@ -402,6 +402,7 @@ def run(script: Path) -> int:
     p, calls = e.run_env("staging", "v0.1.0-rc52", helm_fail, broken=True)
     check(p.returncode == 3, "failed Helm rollback needs a person", p.stdout[-400:])
     check("scale deployment/authenc --replicas=0" in calls, "keeps a legacy image down after a failed Helm rollback", calls)
+    check("scale deployment/authenc --replicas=2" not in calls, "does not resume a legacy image after a failed Helm rollback", calls)
 
     print("S3 the rollback does not verify either")
     sc = base_scenario(helm=[{"match": ["rollback"], "effects": ["mark-rolled"]}])
