@@ -464,7 +464,7 @@ pub async fn bulk_assign_role(
             ),
             upserted AS (
                 INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
-                SELECT id, $1, $2, $3 FROM eligible
+                SELECT id, $1, $2, $3 FROM eligible WHERE true
                 ON CONFLICT (user_id, role_id) DO UPDATE
                 SET valid_from = EXCLUDED.valid_from,
                     valid_until = EXCLUDED.valid_until
@@ -500,7 +500,7 @@ pub async fn bulk_assign_role(
             ),
             upserted AS (
                 INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
-                SELECT id, $1, $2, $3 FROM eligible
+                SELECT id, $1, $2, $3 FROM eligible WHERE true
                 ON CONFLICT (user_id, role_id) DO UPDATE
                 SET valid_from = EXCLUDED.valid_from,
                     valid_until = EXCLUDED.valid_until
