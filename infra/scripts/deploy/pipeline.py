@@ -666,6 +666,28 @@ def revoke_temporary_grants(ns: str) -> None:
     )
 
 
+def count_windowed_grants(ns: str) -> int:
+    """Number of grants a pre-007 image would treat as permanent."""
+    sql = (
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns "
+        "WHERE table_schema='authenc' AND table_name='user_roles' AND column_name='valid_until') "
+        "THEN (SELECT count(*) FROM authenc.user_roles WHERE valid_until IS NOT NULL "
+        "OR (valid_from IS NOT NULL AND valid_from > now())) ELSE 0 END"
+    )
+    proc = sh(
+        ["kubectl", "-n", ns, "exec", POSTGRES_POD, "-c", POSTGRES_CONTAINER, "--", "sh", "-c",
+         f'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d {DATABASE} -tA -c "{sql}"'],
+        check=False,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        raise Failed(f"cannot count windowed grants: {(proc.stderr or '').strip()}")
+    try:
+        return int((proc.stdout or "0").strip() or "0")
+    except ValueError:
+        raise Failed(f"unexpected windowed-grant count: {(proc.stdout or '').strip()!r}")
+
+
 def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: int, pause: float, host_header: str | None = None) -> bool:
     ns = ENVS[env]["namespace"]
     rev = state.get("previous_revision")
@@ -673,7 +695,8 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         log("rollback impossible: no previous revision was recorded")
         return False
     log(f"ROLLBACK: helm rollback {RELEASE} to revision {rev}")
-    if target_supports_role_windows(ns, rev):
+    compatible = target_supports_role_windows(ns, rev)
+    if compatible:
         log("ROLLBACK: target understands role windows; keeping scheduled grants")
     else:
         # A pre-007 image ignores the bounds, so stop the window-aware API first
@@ -691,6 +714,13 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
     try:
         if sh(["helm", "rollback", RELEASE, str(rev), "-n", ns, "--timeout", "20m"], check=False, timeout=1800).returncode != 0:
             return False
+        if not compatible:
+            # The old image is up. Delete anything that slipped in during the
+            # restore and prove none remains before verifying it.
+            revoke_temporary_grants(ns)
+            remaining = count_windowed_grants(ns)
+            if remaining:
+                raise Failed(f"{remaining} windowed grant(s) survived the rollback")
         prev = state.get("previous_tag") or ""
         problems = verify(env, prev, base_url, wait=wait, max_restarts=max_restarts, pause=pause, state=state, host_header=host_header) if prev else wait_rollouts(ns, wait)
     except Failed as e:
