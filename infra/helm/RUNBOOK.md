@@ -425,15 +425,37 @@ kubectl delete namespace simpelv2-<env>   # ⚠️ destroys PVCs
 
 > **Authenc migration 007 (jendela peran).** Image authenc pra-007 tidak
 > memfilter `valid_from`/`valid_until`; grant sementara akan dianggap permanen.
-> Sebelum rollback ke image tersebut, cabut semua grant berjendela:
+> Selain itu, guard IAM pra-007 mempercayai klaim `admin` di token, jadi
+> menghapus grant saja tidak cukup — token user yang terdampak harus dicabut.
 >
 > ```bash
+> # 1) Hentikan authenc (dan HPA) agar tidak ada grant baru saat cleanup.
+> kubectl -n simpelv2-<env> delete hpa authenc-hpa --ignore-not-found
+> kubectl -n simpelv2-<env> scale deployment/authenc --replicas=0
+> # Tunggu sampai status.replicas dan readyReplicas 0 DAN pod authenc hilang.
+> kubectl -n simpelv2-<env> get deployment authenc \
+>   -o jsonpath='{.spec.replicas} {.status.replicas} {.status.readyReplicas}'
+> kubectl -n simpelv2-<env> get pods -l app.kubernetes.io/name=authenc
+>
+> # 2) Cabut grant berjendela DAN token user yang terdampak.
 > kubectl -n simpelv2-<env> exec -i postgres-0 -c postgres -- \
->   sh -c 'psql -U "$POSTGRES_USER" -d dbsimpelv2' \
+>   sh -c 'psql -U "$POSTGRES_USER" -d dbsimpelv2 -v ON_ERROR_STOP=1' \
 >   < layanan/authenc/migrations/007_role_validity_window_rollback.sql
+>
+> # 3) Rollback; revisi sebelumnya mengembalikan replika/HPA.
+> helm rollback simpel <REVISION> -n simpelv2-<env> --wait
+>
+> # 4) Jalankan guard sekali lagi dan pastikan tidak ada jendela tersisa.
+> kubectl -n simpelv2-<env> exec -i postgres-0 -c postgres -- \
+>   sh -c 'psql -U "$POSTGRES_USER" -d dbsimpelv2 -v ON_ERROR_STOP=1' \
+>   < layanan/authenc/migrations/007_role_validity_window_rollback.sql
+> kubectl -n simpelv2-<env> exec postgres-0 -c postgres -- \
+>   sh -c 'psql -U "$POSTGRES_USER" -d dbsimpelv2 -tA -c \
+>   "SELECT count(*) FROM authenc.user_roles WHERE valid_until IS NOT NULL OR (valid_from IS NOT NULL AND valid_from > now())"'
 > ```
 >
-> Grant permanen (kedua bound `NULL`) tidak tersentuh.
+> Grant permanen (kedua bound `NULL`) tidak tersentuh. Jika langkah 4
+> mengembalikan nilai selain `0`, jangan anggap rollback pulih: eskalasi.
 
 ---
 

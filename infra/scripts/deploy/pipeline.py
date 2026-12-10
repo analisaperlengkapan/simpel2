@@ -387,12 +387,21 @@ def wait_authenc_stopped(ns: str, timeout_s: int = 300) -> None:
         spec = parts[0] if len(parts) > 0 and parts[0] else "0"
         status = parts[1] if len(parts) > 1 and parts[1] else "0"
         ready = parts[2] if len(parts) > 2 and parts[2] else "0"
-        if spec == "0" and status == "0" and ready == "0":
+        # A terminating pod can still finish an in-flight request after the
+        # Deployment reports zero replicas; wait until the pods are gone too.
+        pods = kubectl_json(
+            ns,
+            "get",
+            "pods",
+            "-l",
+            f"app.kubernetes.io/name=authenc,app.kubernetes.io/instance={RELEASE}",
+        ).get("items", [])
+        if not pods and spec == "0" and status == "0" and ready == "0":
             return
         if time.monotonic() >= deadline:
             raise Failed(
-                "authenc did not reach zero replicas before the timeout "
-                f"(spec={spec}, status={status}, ready={ready})"
+                "authenc did not stop before the timeout "
+                f"(spec={spec}, status={status}, ready={ready}, pods={len(pods)})"
             )
         time.sleep(min(5, max(1, deadline - time.monotonic())))
 

@@ -213,8 +213,10 @@ pub async fn assign_role_to_user(
         .validate(Utc::now())
         .map_err(|e| crate::error::ApiError(AuthencError::validation(e.to_string())))?;
 
-    // Re-windowing an admin grant can remove the last permanent admin just as
-    // surely as deleting the row; the removal path has the same guard.
+    // The deferred database invariant (migration 008) validates the post-update
+    // roster: a past start with no expiry stays permanent, and a disabled
+    // target is not counted. A real last-admin removal is rejected at commit
+    // and mapped to 409 by `commit_error`.
     let mut client = state
         .database
         .get_connection()
@@ -224,48 +226,6 @@ pub async fn assign_role_to_user(
         .transaction()
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
-
-    if lib_core::authz::is_iam_admin_role(&role_name) {
-        tx.execute("SELECT pg_advisory_xact_lock($1)", &[&ADMIN_ROSTER_LOCK])
-            .await
-            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
-    }
-
-    if lib_core::authz::is_iam_admin_role(&role_name)
-        && (window.valid_from.is_some() || window.valid_until.is_some())
-    {
-        let permanent = tx
-            .query(
-                r#"SELECT COUNT(*) AS n
-                   FROM user_roles ur
-                   JOIN users u ON u.id = ur.user_id AND u.enabled AND u.deleted_at IS NULL
-                   WHERE ur.role_id = $1
-                     AND ur.valid_until IS NULL
-                     AND authenc.role_grant_active(ur.valid_from, ur.valid_until)"#,
-                &[&role_id],
-            )
-            .await
-            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
-        let total: i64 = permanent.first().map(|r| r.get("n")).unwrap_or(0);
-        let target = tx
-            .query(
-                r#"SELECT 1 FROM user_roles
-                   WHERE user_id = $1 AND role_id = $2
-                     AND valid_until IS NULL
-                     AND authenc.role_grant_active(valid_from, valid_until)"#,
-                &[&user_id, &role_id],
-            )
-            .await
-            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
-        let target_is_permanent = !target.is_empty();
-        let after = total - if target_is_permanent { 1 } else { 0 };
-        if after == 0 {
-            tx.rollback().await.ok();
-            return Err(crate::error::ApiError(AuthencError::conflict(
-                "Tidak dapat mengubah administrator permanen terakhir menjadi sementara.",
-            )));
-        }
-    }
 
     // Upsert so re-assignment can widen, shorten, or clear a window. The
     // `WHERE` on DO UPDATE keeps a repeat of the identical grant a no-op (zero
