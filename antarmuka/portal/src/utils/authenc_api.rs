@@ -803,6 +803,11 @@ impl AuthencApiClient {
     /// Look up one employee by NIP before creating the account. Exact match
     /// only; the backend refuses to search by name so the national roster
     /// cannot be paged through from this form.
+    ///
+    /// Trust boundary: this uses the same admin-authenticated IAM REST API as
+    /// `iam_create_user`. The handler requires an `AdminUser`, and the roster
+    /// itself stays in Authenc behind gRPC; the portal never calls integrasi.
+    /// The admin audience is unchanged, so this is not a new data path.
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_lookup_pegawai(&self, nip: &str) -> Result<PegawaiLookup, String> {
         let resp = self
