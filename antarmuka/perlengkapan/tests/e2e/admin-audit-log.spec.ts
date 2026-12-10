@@ -256,6 +256,76 @@ test.describe('Admin audit log shows the real trail', () => {
     }
   });
 
+  // Choosing a facet fetches immediately. On page 2, a role with fewer than a
+  // page of matches used to be requested against page 2: the server counted the
+  // matches but returned no rows, and the empty table hid the pager.
+  test('choosing a role on page 2 returns to page 1 with the matching rows', async ({
+    page,
+    request,
+  }) => {
+    const operatorToken = await tokenFor(request, 'operator_b');
+    const adminToken = await tokenFor(request, 'admin');
+    const stamp = Date.now();
+
+    const tickets = await Promise.all(
+      Array.from({ length: 26 }, (_, i) =>
+        request.post(`${API}/bantuan/tiket`, {
+          headers: { Authorization: `Bearer ${operatorToken}` },
+          data: {
+            subject: `E2E halaman peran ${stamp}-${i}`,
+            description: 'Baris untuk mengisi halaman kedua audit.',
+            priority: 'low',
+          },
+        }),
+      ),
+    );
+    for (const res of tickets) expect(res.ok(), await res.text()).toBeTruthy();
+
+    const jenis = await request.post(`${API}/pakaian-dinas/jenis`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { nama: `E2E peran ${stamp}`, is_active: true },
+    });
+    expect(jenis.ok(), await jenis.text()).toBeTruthy();
+    const jenisId = (await jenis.json()).data.id as string;
+
+    // Ticket audits are dispatched asynchronously; wait until page 2 exists.
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get(`${API}/audit?per_page=1`, {
+            headers: { Authorization: `Bearer ${adminToken}` },
+          });
+          return (await res.json()).total as number;
+        },
+        { timeout: 20000 },
+      )
+      .toBeGreaterThan(25);
+
+    // Precondition for the regression: the chosen role must fit on one page.
+    const countRes = await request.get(`${API}/audit?actor_role=admin&per_page=1`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(countRes.ok(), await countRes.text()).toBeTruthy();
+    const adminTotal = (await countRes.json()).total as number;
+    expect(adminTotal).toBeGreaterThan(0);
+    expect(adminTotal).toBeLessThan(25);
+
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    await expect(
+      page.getByLabel('Peran', { exact: true }).locator('option[value="admin"]'),
+    ).toHaveCount(1, { timeout: 20000 });
+    await page.getByRole('button', { name: 'Berikutnya' }).click();
+    await expect(page.getByText(/Halaman\s*2\s*dari/)).toBeVisible();
+
+    await page.getByLabel('Peran', { exact: true }).selectOption('admin');
+
+    await expect(page.getByText(/Halaman\s*1\s*dari/)).toBeVisible({ timeout: 20000 });
+    await expect(
+      page.locator(`[data-testid="audit-row"][data-resource-id="${jenisId}"]`),
+    ).toBeVisible({ timeout: 20000 });
+  });
+
   // An unfinished date reports "no date" to the page; Reset must clear the draft too, or the
   // field stays invalid and the browser blocks the next "Terapkan".
   test('Reset clears a half-typed date and the filter can be applied again', async ({ page }) => {

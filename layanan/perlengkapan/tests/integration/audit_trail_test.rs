@@ -87,6 +87,64 @@ fn strings(v: &Value) -> BTreeSet<String> {
         .collect()
 }
 
+/// The page shows `Administrator` for `actor_role = 'admin'`; a search for the
+/// displayed word must find that row even when no stored field contains it.
+#[tokio::test]
+async fn searching_a_displayed_role_name_finds_the_stored_key() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let sink = PgAuditSink::new(db.pool().clone());
+    let admin_row = Uuid::new_v4().to_string();
+    let operator_row = Uuid::new_v4().to_string();
+
+    sink.log(
+        AuditEvent::new("pemakaian_bmn", AuditAction::Custom, "izin_pemakaian_bmn")
+            .action_name("workflow.break_glass")
+            .actor(Uuid::parse_str(ADMIN).unwrap(), "admin.satu")
+            .role("admin")
+            .resource_id(admin_row.clone())
+            .message("izin dicabut"),
+    )
+    .await
+    .expect("admin audit row");
+    sink.log(
+        AuditEvent::new("pemakaian_bmn", AuditAction::Custom, "izin_pemakaian_bmn")
+            .action_name("workflow.break_glass")
+            .actor(Uuid::parse_str(OPERATOR).unwrap(), "operator.satu")
+            .role("operator_satker")
+            .resource_id(operator_row.clone())
+            .message("izin dicabut"),
+    )
+    .await
+    .expect("operator audit row");
+
+    let res = get(
+        &server,
+        "/audit?q=Administrator&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    let body = res.json::<Value>();
+    let ids: BTreeSet<String> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["resource_id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        ids.contains(&admin_row),
+        "searching the displayed label must find actor_role=admin: {body}"
+    );
+    assert!(
+        !ids.contains(&operator_row),
+        "an unrelated role must not match: {body}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
 #[tokio::test]
 async fn what_the_system_audits_is_what_the_page_can_list() {
     let (app, db, db_name) = setup_test_app().await;

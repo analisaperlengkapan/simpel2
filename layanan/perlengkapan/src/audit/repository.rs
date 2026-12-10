@@ -21,6 +21,7 @@ use super::models::{AuditFacets, AuditTrailEntry, AuditTrailQuery};
 pub enum AuditParam {
     Uuid(Uuid),
     Text(String),
+    TextArray(Vec<String>),
     Ts(DateTime<Utc>),
 }
 
@@ -29,9 +30,20 @@ impl AuditParam {
         match self {
             AuditParam::Uuid(v) => v,
             AuditParam::Text(v) => v,
+            AuditParam::TextArray(v) => v,
             AuditParam::Ts(v) => v,
         }
     }
+}
+
+/// Stored role keys whose shared display label contains the search term.
+fn role_keys_matching_label(term: &str) -> Vec<String> {
+    let needle = term.to_lowercase();
+    lib_core::authz::ROLE_CATALOG
+        .iter()
+        .filter(|r| r.label.to_lowercase().contains(&needle))
+        .map(|r| r.key.to_string())
+        .collect()
 }
 
 /// Build the parameterized `WHERE` clause for an audit-trail query.
@@ -101,11 +113,21 @@ pub fn build_filter(q: &AuditTrailQuery) -> (String, Vec<AuditParam>) {
         for term in text.split_whitespace() {
             params.push(AuditParam::Text(format!("%{term}%")));
             let n = params.len();
-            sql.push_str(&format!(
-                " AND (message ILIKE ${n} OR action_name ILIKE ${n} \
+            let mut predicate = format!(
+                "(message ILIKE ${n} OR action_name ILIKE ${n} \
                  OR actor_username ILIKE ${n} OR actor_role ILIKE ${n} \
-                 OR resource_id ILIKE ${n})"
-            ));
+                 OR resource_id ILIKE ${n}"
+            );
+            // The table shows "Administrator", the column stores `admin`; let a
+            // search for the displayed label still find the row.
+            let role_keys = role_keys_matching_label(term);
+            if !role_keys.is_empty() {
+                params.push(AuditParam::TextArray(role_keys));
+                predicate.push_str(&format!(" OR actor_role = ANY(${}::text[])", params.len()));
+            }
+            predicate.push(')');
+            sql.push_str(" AND ");
+            sql.push_str(&predicate);
         }
     }
 
@@ -322,6 +344,24 @@ mod tests {
             vec![
                 AuditParam::Text("%rusak%".to_string()),
                 AuditParam::Text("%printer%".to_string()),
+            ]
+        );
+    }
+
+    /// The table shows `Administrator`; the stored key is `admin`. A search for
+    /// the displayed label must also match the key.
+    #[test]
+    fn displayed_role_labels_match_the_stored_key() {
+        let (sql, params) = build_filter(&AuditTrailQuery {
+            q: Some("Administrator".to_string()),
+            ..Default::default()
+        });
+        assert!(sql.contains("actor_role = ANY($2::text[])"));
+        assert_eq!(
+            params,
+            vec![
+                AuditParam::Text("%Administrator%".to_string()),
+                AuditParam::TextArray(vec!["admin".to_string(), "superadmin".to_string()]),
             ]
         );
     }

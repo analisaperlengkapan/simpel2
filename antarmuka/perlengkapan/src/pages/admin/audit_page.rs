@@ -125,6 +125,11 @@ fn AuditPageView(mine: bool) -> impl IntoView {
         set_reload_tick.update(|t| *t += 1);
     };
 
+    // Facet dropdowns fetch as soon as they change, so a filter that shortens
+    // the result set must start at page 1 in the same handler; otherwise the
+    // new filter is requested against the old page and can return no rows.
+    let reset_page = Callback::new(move |_| set_page.set(1));
+
     // Bumped by Reset so the two date fields drop a half-typed draft too (see `DateInput`).
     let (reset_tanggal, set_reset_tanggal) = signal(0u32);
     let clear_filters = move |_| {
@@ -209,18 +214,21 @@ fn AuditPageView(mine: bool) -> impl IntoView {
                             value=module
                             set_value=set_module
                             options=Signal::derive(move || facets.with(|f| f.modules.clone()))
+                            on_change=reset_page
                         />
                         <FacetSelect
                             label="Jenis Entitas"
                             value=entity
                             set_value=set_entity
                             options=Signal::derive(move || facets.with(|f| f.entities.clone()))
+                            on_change=reset_page
                         />
                         <FacetSelect
                             label="Aksi"
                             value=action
                             set_value=set_action
                             options=Signal::derive(move || facets.with(|f| f.actions.clone()))
+                            on_change=reset_page
                         />
                         <FacetSelect
                             label="Peran"
@@ -228,6 +236,7 @@ fn AuditPageView(mine: bool) -> impl IntoView {
                             set_value=set_actor_role
                             options=Signal::derive(move || facets.with(|f| f.roles.clone()))
                             label_for=lib_core::authz::role_label
+                            on_change=reset_page
                         />
                         <label class="flex flex-col gap-1 text-xs">
                             <span class="font-semibold text-slate-300">"Dari tanggal"</span>
@@ -336,6 +345,9 @@ fn FacetSelect(
     /// stays the raw key (roles: `validator_pusat` → "Validator Pusat").
     #[prop(optional)]
     label_for: Option<fn(&str) -> String>,
+    /// Runs after the new value is written, in the same change handler.
+    #[prop(optional)]
+    on_change: Option<Callback<()>>,
 ) -> impl IntoView {
     view! {
         <label class="flex flex-col gap-1 text-xs">
@@ -350,6 +362,9 @@ fn FacetSelect(
                     let v = e.target().and_then(|t| t.dyn_into::<HtmlSelectElement>().ok());
                     if let Some(sel) = v {
                         set_value.set(sel.value());
+                        if let Some(on_change) = on_change {
+                            on_change.run(());
+                        }
                     }
                 }
                 class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50"
