@@ -33,8 +33,11 @@ Pakaian Dinas sampai administrator membuka fitur lain lewat halaman admin.
    dan reset mengirim revisi yang menjadi dasar draft. Server membandingkannya
    di dalam transaksi yang sama dengan advisory lock dan menjawab `409` bila
    sudah berubah, sehingga dua editor tidak saling menimpa secara diam-diam.
-   Tanpa baris override = bawaan kode dengan revisi 0; baris eksplisit mulai
-   revisi 1.
+   Revisi disimpan terpisah di `perlengkapan.rbac_role_revisions` (V026) agar
+   bertahan setelah reset: reset menghapus override tetapi menaikkan revisi,
+   jadi editor yang masih memegang revisi lama tetap ditolak. Tanpa baris
+   revisi = bawaan kode dengan revisi 0; setiap simpan/reset yang mengubah
+   keadaan menaikkannya.
 5. Sidebar dan `FeatureGate` (pembungkus rute terautentikasi) memakai
    jawaban yang sama; deep link ke halaman yang tidak di-grant ditolak.
 6. Halaman admin tidak pernah bisa di-grant ke role non-admin: server
@@ -56,6 +59,8 @@ Pakaian Dinas sampai administrator membuka fitur lain lewat halaman admin.
   berubah tanpa reload dan respons untuk sesi lama tetap diabaikan.
 - Dua administrator yang membuka role yang sama tidak lagi saling menimpa:
   penyimpan kedua dari revisi lama mendapat konflik dan memuat ulang matriks.
+  Revisi bertahan setelah reset, jadi simpan–reset–simpan ulang tidak membuka
+  kembali revisi yang sudah basi.
 - Menambah permukaan baru menuntut entri `Feature` + pemetaan path di
   `navigation::feature_for_path`; tanpa itu halaman dianggap selalu boleh
   dibuka.

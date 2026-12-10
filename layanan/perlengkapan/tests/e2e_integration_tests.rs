@@ -2,6 +2,7 @@ mod common;
 
 #[cfg(test)]
 mod integration {
+    mod admin_rbac_revision_test;
     mod admin_sync_status_test;
     mod audit_trail_test;
     mod bank_aset_dashboard_breakdown_test;
