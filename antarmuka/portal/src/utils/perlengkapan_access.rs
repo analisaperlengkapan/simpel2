@@ -9,8 +9,10 @@ use leptos::prelude::*;
 use lib_core::authz::FeatureSet;
 
 use crate::features::auth::UserSession;
+#[cfg(target_arch = "wasm32")]
 use crate::utils::api;
 
+#[cfg(target_arch = "wasm32")]
 fn identity(session: &UserSession) -> (String, Vec<String>) {
     let mut roles: Vec<String> = session
         .roles

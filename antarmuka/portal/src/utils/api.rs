@@ -151,9 +151,32 @@ pub struct PerlengkapanFeatures {
     pub features: Vec<String>,
 }
 
+/// The success envelope emitted by `layanan-perlengkapan`.
+///
+/// It carries `message`, not the Portal's `timestamp` and `request_id`, so it
+/// needs its own decoder even though both services share the `/api/v1` prefix.
+#[derive(Debug, Deserialize)]
+struct PerlengkapanResponse<T> {
+    success: bool,
+    data: T,
+    message: String,
+}
+
+fn decode_perlengkapan_response<T: for<'de> Deserialize<'de>>(body: &str) -> Result<T, String> {
+    let response: PerlengkapanResponse<T> =
+        serde_json::from_str(body).map_err(|e| e.to_string())?;
+    if response.success {
+        Ok(response.data)
+    } else {
+        Err(response.message)
+    }
+}
+
 /// Fetch the Perlengkapan feature matrix resolved for the current caller.
 pub async fn get_perlengkapan_features() -> Result<PerlengkapanFeatures, String> {
-    fetch_api("/perlengkapan/authz/features").await
+    let resp = get_authed("/perlengkapan/authz/features").await?;
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    decode_perlengkapan_response(&body)
 }
 
 /// List secrets
@@ -237,8 +260,8 @@ pub async fn delete_secret(path: &str) -> Result<(), String> {
     }
 }
 
-/// Helper to fetch API data
-async fn fetch_api<T: for<'de> Deserialize<'de>>(endpoint: &str) -> Result<T, String> {
+/// Authenticated GET shared by the Portal and Perlengkapan envelopes.
+async fn get_authed(endpoint: &str) -> Result<gloo_net::http::Response, String> {
     let url = format!("{}{}", API_BASE_URL, endpoint);
     let token = AuthService::get_token().ok_or("Not authenticated")?;
 
@@ -251,7 +274,12 @@ async fn fetch_api<T: for<'de> Deserialize<'de>>(endpoint: &str) -> Result<T, St
     if !resp.ok() {
         return Err(format!("API Error: {}", resp.status()));
     }
+    Ok(resp)
+}
 
+/// Helper to fetch API data
+async fn fetch_api<T: for<'de> Deserialize<'de>>(endpoint: &str) -> Result<T, String> {
+    let resp = get_authed(endpoint).await?;
     let api_resp: ApiResponse<T> = resp.json().await.map_err(|e| e.to_string())?;
 
     if api_resp.success {
@@ -261,5 +289,28 @@ async fn fetch_api<T: for<'de> Deserialize<'de>>(endpoint: &str) -> Result<T, St
             .error
             .map(|e| e.message)
             .unwrap_or_else(|| "Unknown error".to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lib_core::authz::{Feature, FeatureSet};
+
+    #[test]
+    fn a_saved_grant_survives_the_perlengkapan_feature_envelope() {
+        let body = r#"{"success":true,"data":{"features":["pengelolaan_pemakaian"]},"message":"Fitur untuk sesi ini dimuat"}"#;
+        let decoded: PerlengkapanFeatures =
+            decode_perlengkapan_response(body).expect("Perlengkapan envelope must decode");
+
+        let defaults = FeatureSet::default_for_role("approver_satker");
+        assert!(!defaults.contains(Feature::PengelolaanPemakaian));
+
+        let granted = FeatureSet::from_keys(decoded.features.iter().map(String::as_str));
+        assert!(granted.contains(Feature::PengelolaanPemakaian));
+        assert!(lib_core::perlengkapan::notification_allowed(
+            "/perlengkapan/simpel/pengelolaan/pemakaian/detail/abc",
+            &granted
+        ));
     }
 }
