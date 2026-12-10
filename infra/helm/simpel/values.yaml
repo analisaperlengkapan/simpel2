@@ -968,6 +968,12 @@ istio:
     # Daftar route di-render in-order. Setiap entry mendukung match.uri.{exact,prefix},
     # rewrite, redirect, route[].destination.{host,port}, timeout, retries, corsPolicy.
     routes:
+      # Root "/" on a single-origin deployment goes straight to the
+      # Perlengkapan login. When the portal is opened on its OWN origin
+      # (docker compose / trunk serve), the portal's inline script handles
+      # "/" → "/portal" instead; there is no Perlengkapan on that origin.
+      - match: { exact: / }
+        redirect: { uri: /perlengkapan/simpel/login, code: 302 }
       - match: { prefix: /api/captcha }
         destination: { host: authenc, port: 8088 }
       - match: { prefix: /api/v1/auth }

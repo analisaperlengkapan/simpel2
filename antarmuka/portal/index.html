@@ -9,10 +9,13 @@
     <meta name="description" content="Portal Utama SIMPEL - Kejaksaan Agung Republik Indonesia">
     <meta name="theme-color" content="#1e3a5f">
 
-    <!-- Redirect bare root "/" straight to the SIMPEL login page before WASM loads -->
+    <!-- Portal served on its own origin (docker compose / trunk serve): send
+         bare root "/" to the portal landing route. Deployments that serve both
+         apps on ONE origin (Istio / cross-app ingress) redirect "/" to the
+         Perlengkapan login at the edge instead. -->
     <script>
         if (window.location.pathname === '/') {
-            window.location.replace('/perlengkapan/simpel/login');
+            window.location.replace('/portal');
         }
     </script>
 
