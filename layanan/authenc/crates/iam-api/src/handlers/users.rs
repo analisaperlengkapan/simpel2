@@ -210,9 +210,8 @@ pub async fn create_user(
     let nip = req
         .nip
         .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .map(str::to_string);
+        .map(authenc_types::normalize_nip)
+        .filter(|n| !n.is_empty());
     let mut satker_code = req
         .satker_code
         .as_deref()
@@ -355,8 +354,8 @@ pub async fn update_user(
     // Normalize a NIP update the same way as create; a padded value must not
     // become a second exact-lookup miss.
     if let Some(nip) = req.nip.as_deref() {
-        let trimmed = nip.trim();
-        req.nip = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        let normalized = authenc_types::normalize_nip(nip);
+        req.nip = (!normalized.is_empty()).then_some(normalized);
     }
     // Names of the fields this request carries, for the audit row (no values).
     let audit_fields = changed_fields(&[

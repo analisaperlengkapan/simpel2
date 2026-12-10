@@ -1,9 +1,10 @@
--- Normalize employee numbers written before trimming was enforced. A padded
--- value is the same NIP and must match exact lookups.
+-- Normalize employee numbers written before normalization was enforced.
+-- Grouping spaces are not part of the identity, so `2000 0000 ...` and
+-- `2000...` must collapse to one value before the unique index is built.
 UPDATE authenc.users
-SET nip = btrim(nip)
+SET nip = regexp_replace(nip, '\s', '', 'g')
 WHERE nip IS NOT NULL
-  AND nip <> btrim(nip);
+  AND nip <> regexp_replace(nip, '\s', '', 'g');
 
 -- One employee number per realm among active accounts. Soft-deleted rows are
 -- excluded so a deleted account can be recreated.

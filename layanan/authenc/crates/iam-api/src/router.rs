@@ -56,7 +56,7 @@ pub fn create_iam_router(state: Arc<IamApiState>) -> Router {
         // ============================================================
         // MySIMKARI Employee Lookup (user provisioning by NIP)
         // ============================================================
-        .route("/api/v1/iam/pegawai/lookup", get(pegawai::lookup_pegawai))
+        .route("/api/v1/iam/pegawai/lookup", post(pegawai::lookup_pegawai))
         // ============================================================
         // Role Listing and Assignment
         // ============================================================

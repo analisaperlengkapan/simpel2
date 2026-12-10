@@ -820,6 +820,72 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     }
   });
 
+  test('a grouped NIP resolves the roster and cannot create a duplicate', async ({
+    page,
+  }) => {
+    const token = await pageToken(page);
+    const nip = '200000000000000009';
+    const grouped = '20000000 000000 0009';
+    const username = `grouped${Date.now()}`;
+    const cleanup = async () => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanup();
+
+    try {
+      // The lookup normalizes the grouped spelling before the roster query.
+      const lookup = await page.request.post(
+        `${AUTHENC_URL}/api/v1/iam/pegawai/lookup`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          data: { nip: grouped },
+        },
+      );
+      expect(lookup.status()).toBe(200);
+      const pegawai = (await lookup.json()) as { nip: string; nama: string };
+      expect(pegawai.nip).toBe(nip);
+      expect(pegawai.nama).toContain('E2E Pegawai Bandung');
+
+      const create = (username: string) =>
+        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: {
+            username,
+            email: `${username}@kejaksaan.go.id`,
+            password: 'RahasiaKuat2026',
+            first_name: 'Grouped',
+            last_name: 'Nip',
+            enabled: true,
+            satker_code: '0300010',
+            nip: grouped,
+          },
+        });
+      const first = await create(username);
+      expect(first.status()).toBe(201);
+      const firstUser = (await first.json()) as { id: string; nip?: string | null };
+      expect(firstUser.nip).toBe(nip);
+
+      // The second create uses the same employee number, grouped differently.
+      const second = await create(`${username}b`);
+      expect(second.status()).toBe(409);
+    } finally {
+      await cleanup();
+    }
+  });
+
   test('search accepts reordered names and grouped NIPs', async ({ page }) => {
     const token = await pageToken(page);
     const search = async (query: string) => {

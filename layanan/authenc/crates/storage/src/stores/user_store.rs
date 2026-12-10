@@ -299,9 +299,10 @@ impl UserStore for PostgresUserStore {
     }
 
     async fn get_users_by_nip(&self, nip: &str, realm_id: RealmId) -> Result<Vec<User>> {
+        let nip = authenc_types::normalize_nip(nip);
         debug!(
             "Getting users by NIP: {} in realm: {}",
-            authenc_types::mask_nip(nip),
+            authenc_types::mask_nip(&nip),
             realm_id
         );
 
@@ -359,6 +360,11 @@ impl UserStore for PostgresUserStore {
         "#;
 
         let enabled = req.enabled.unwrap_or(true);
+        let normalized_nip = req
+            .nip
+            .as_deref()
+            .map(authenc_types::normalize_nip)
+            .filter(|nip| !nip.is_empty());
         // Use the raw client so a unique-index race can be told apart from
         // other database errors; the `Database::query_one` wrapper stringifies
         // the error and loses the constraint name.
@@ -382,7 +388,7 @@ impl UserStore for PostgresUserStore {
                     &req.satker_code,
                     &req.first_name,
                     &req.last_name,
-                    &req.nip,
+                    &normalized_nip,
                     &req.nama,
                     &req.jabatan,
                     &req.phone_number,
@@ -402,6 +408,11 @@ impl UserStore for PostgresUserStore {
     async fn update_user(&self, id: UserId, req: UpdateUserRequest) -> Result<User> {
         info!("Updating user: {}", id);
 
+        let normalized_nip = req
+            .nip
+            .as_deref()
+            .map(authenc_types::normalize_nip)
+            .filter(|nip| !nip.is_empty());
         // Build dynamic UPDATE query based on provided fields
         let mut updates = Vec::new();
         let mut param_index = 2; // $1 is reserved for user ID
@@ -438,7 +449,7 @@ impl UserStore for PostgresUserStore {
             updates.push(format!("satker_code = ${}", param_index));
             param_index += 1;
         }
-        if req.nip.is_some() {
+        if normalized_nip.is_some() {
             updates.push(format!("nip = ${}", param_index));
             param_index += 1;
         }
@@ -512,7 +523,7 @@ impl UserStore for PostgresUserStore {
         if let Some(ref satker_code) = req.satker_code {
             params.push(satker_code);
         }
-        if let Some(ref nip) = req.nip {
+        if let Some(ref nip) = normalized_nip {
             params.push(nip);
         }
         if let Some(ref nama) = req.nama {

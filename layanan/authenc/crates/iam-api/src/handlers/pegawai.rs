@@ -12,10 +12,7 @@
 //! roster. Every lookup is audited: NIP, name, post and photo are personal
 //! data, and an admin opening one is an event worth keeping.
 
-use axum::{
-    Extension, Json,
-    extract::{Query, State},
-};
+use axum::{Extension, Json, extract::State};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -127,14 +124,17 @@ fn to_response(p: MysimkariPegawai, check: DuplicateCheck) -> PegawaiLookupRespo
     }
 }
 
-/// GET /api/v1/iam/pegawai/lookup?nip=...
+/// POST /api/v1/iam/pegawai/lookup with `{ "nip": "..." }`.
+///
+/// The NIP travels in the body, not the URL, so the portal proxy's request
+/// log does not record an employee number.
 pub async fn lookup_pegawai(
     State(state): State<Arc<IamApiState>>,
     Extension(admin): Extension<AdminUser>,
     Extension(addr): Extension<ClientAddr>,
-    Query(params): Query<LookupPegawaiQuery>,
+    Json(params): Json<LookupPegawaiQuery>,
 ) -> ApiResult<Json<PegawaiLookupResponse>> {
-    let nip = params.nip.trim();
+    let nip = authenc_types::normalize_nip(&params.nip);
     if nip.is_empty() {
         return Err(ApiError::from(AuthencError::validation("NIP wajib diisi.")));
     }
@@ -151,7 +151,7 @@ pub async fn lookup_pegawai(
     };
 
     let pegawai = client
-        .get_pegawai_by_nip(nip)
+        .get_pegawai_by_nip(&nip)
         .await
         .map_err(ApiError::from)?
         .ok_or_else(|| {
@@ -164,13 +164,17 @@ pub async fn lookup_pegawai(
     // The stored NIP is the employee identity. Looking only at
     // `username = NIP` misses an account created with a custom username, and
     // the portal would then offer a second account for the same employee.
-    let by_nip = state.user_service.get_users_by_nip(nip, realm_id).await?;
-    let by_username = match state.user_service.get_user_by_username(nip, realm_id).await {
+    let by_nip = state.user_service.get_users_by_nip(&nip, realm_id).await?;
+    let by_username = match state
+        .user_service
+        .get_user_by_username(&nip, realm_id)
+        .await
+    {
         Ok(user) => Some(user),
         Err(AuthencError::UserNotFound(_)) => None,
         Err(e) => return Err(ApiError::from(e)),
     };
-    let check = duplicate_check(&by_nip, by_username.as_ref(), nip);
+    let check = duplicate_check(&by_nip, by_username.as_ref(), &nip);
 
     record_admin_action(
         &state,

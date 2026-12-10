@@ -813,11 +813,13 @@ impl AuthencApiClient {
     /// The admin audience is unchanged, so this is not a new data path.
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_lookup_pegawai(&self, nip: &str) -> Result<PegawaiLookup, String> {
+        // The NIP goes in the body, not the URL: the portal proxy logs request
+        // lines, and an employee number is personal data.
         let resp = self
-            .get(&format!(
-                "/api/v1/iam/pegawai/lookup?nip={}",
-                urlencoding::encode(nip.trim())
-            ))
+            .post(
+                "/api/v1/iam/pegawai/lookup",
+                &serde_json::json!({ "nip": nip.trim() }),
+            )
             .await?;
         Self::parse_response(resp).await
     }
