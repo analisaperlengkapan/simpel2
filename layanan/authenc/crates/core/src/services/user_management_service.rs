@@ -393,38 +393,6 @@ impl UserManagementServiceImpl {
             request.password = Some(password_hash);
         }
 
-        // Keep `nama` in step with the displayed name parts. Manual accounts
-        // created before this rule stored `nama` as a copy of first+last;
-        // renaming one must not leave the old name matching searches. A
-        // roster account keeps its authoritative MySIMKARI spelling when it
-        // differs from first+last.
-        if (request.first_name.is_some() || request.last_name.is_some()) && request.nama.is_none() {
-            let old_full = format!(
-                "{} {}",
-                existing_user.first_name.as_deref().unwrap_or_default(),
-                existing_user.last_name.as_deref().unwrap_or_default()
-            )
-            .trim()
-            .to_string();
-            if existing_user
-                .nama
-                .as_deref()
-                .is_some_and(|nama| nama.trim() == old_full)
-            {
-                let first = request
-                    .first_name
-                    .as_deref()
-                    .or(existing_user.first_name.as_deref())
-                    .unwrap_or_default();
-                let last = request
-                    .last_name
-                    .as_deref()
-                    .or(existing_user.last_name.as_deref())
-                    .unwrap_or_default();
-                request.nama = Some(format!("{first} {last}").trim().to_string());
-            }
-        }
-
         // Step 3: Update user in database
         let user = self.user_store.update_user(user_id, request).await?;
 
@@ -974,6 +942,13 @@ mod tests {
                             .as_ref()
                             .map(|n| n.to_lowercase().contains(&query_lower))
                             .unwrap_or(false)
+                        || format!(
+                            "{} {}",
+                            u.first_name.as_deref().unwrap_or_default(),
+                            u.last_name.as_deref().unwrap_or_default()
+                        )
+                        .to_lowercase()
+                        .contains(&query_lower)
                 })
                 .cloned()
                 .collect();
@@ -1015,6 +990,13 @@ mod tests {
                             .as_ref()
                             .map(|n| n.to_lowercase().contains(&query_lower))
                             .unwrap_or(false)
+                        || format!(
+                            "{} {}",
+                            u.first_name.as_deref().unwrap_or_default(),
+                            u.last_name.as_deref().unwrap_or_default()
+                        )
+                        .to_lowercase()
+                        .contains(&query_lower)
                 })
                 .count() as i64)
         }
@@ -1297,7 +1279,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn renaming_a_manual_account_moves_nama_with_the_display_parts() {
+    async fn renaming_a_roster_account_keeps_the_provisioned_nama() {
         let user_store = Arc::new(MockUserStore::new());
         let password_hasher = Arc::new(MockPasswordHasher);
         let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
@@ -1310,9 +1292,10 @@ mod tests {
             None,
             Some(realm_uuid),
         );
+        // The exact values roster provisioning writes: the MySIMKARI name and
+        // its split display parts are equal.
         user.first_name = Some("Budi".to_string());
         user.last_name = Some("Santoso".to_string());
-        // A manual account created before the rule stored a copy of first+last.
         user.nama = Some("Budi Santoso".to_string());
         let user_id = user.id;
         user_store.users.lock().await.insert(user_id, user);
@@ -1327,11 +1310,11 @@ mod tests {
 
         assert_eq!(updated.first_name.as_deref(), Some("Budi"));
         assert_eq!(updated.last_name.as_deref(), Some("Pratama"));
-        assert_eq!(updated.nama.as_deref(), Some("Budi Pratama"));
+        assert_eq!(updated.nama.as_deref(), Some("Budi Santoso"));
     }
 
     #[tokio::test]
-    async fn renaming_a_roster_account_keeps_the_authoritative_nama() {
+    async fn renaming_a_manual_account_without_nama_keeps_it_empty() {
         let user_store = Arc::new(MockUserStore::new());
         let password_hasher = Arc::new(MockPasswordHasher);
         let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
@@ -1346,8 +1329,8 @@ mod tests {
         );
         user.first_name = Some("Budi".to_string());
         user.last_name = Some("Santoso".to_string());
-        // The roster spelling carries a title the display parts do not.
-        user.nama = Some("Budi Santoso, S.H.".to_string());
+        // A manual account keeps first/last as the only name copy.
+        user.nama = None;
         let user_id = user.id;
         user_store.users.lock().await.insert(user_id, user);
 
@@ -1359,8 +1342,40 @@ mod tests {
             .await
             .unwrap();
 
+        assert_eq!(updated.first_name.as_deref(), Some("Budi"));
         assert_eq!(updated.last_name.as_deref(), Some("Pratama"));
-        assert_eq!(updated.nama.as_deref(), Some("Budi Santoso, S.H."));
+        assert_eq!(updated.nama, None);
+    }
+
+    #[tokio::test]
+    async fn search_matches_a_full_name_split_across_the_display_parts() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let mut user = User::new(
+            "budi23".to_string(),
+            "budi23@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user.first_name = Some("Budi".to_string());
+        user.last_name = Some("Pratama".to_string());
+        // Manual accounts leave `nama` empty; the full name lives only in the
+        // display parts, so the search must combine them.
+        user.nama = None;
+        user_store.users.lock().await.insert(user.id, user);
+
+        let (users, total) = service
+            .search_users_paginated(RealmId::from_uuid(realm_uuid), "Budi Pratama", None, 0, 20)
+            .await
+            .unwrap();
+
+        assert_eq!(total, 1);
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].username, "budi23");
     }
 
     #[tokio::test]

@@ -655,6 +655,12 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       await page.getByRole('button', { name: /Cari/ }).click();
       await expect(page.locator('tr', { hasText: username })).toBeVisible({ timeout: 15000 });
 
+      // The table shows first + last together, so the full name must match
+      // even though `nama` is empty for a manual account.
+      await search.fill('Budi Pratama');
+      await page.getByRole('button', { name: /Cari/ }).click();
+      await expect(page.locator('tr', { hasText: username })).toBeVisible({ timeout: 15000 });
+
       await search.fill('Santoso');
       await page.getByRole('button', { name: /Cari/ }).click();
       await expect(page.locator('tr', { hasText: username })).toHaveCount(0, {
