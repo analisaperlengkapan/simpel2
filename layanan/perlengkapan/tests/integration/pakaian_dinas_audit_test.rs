@@ -354,6 +354,59 @@ async fn a_dual_role_campaign_creator_is_recorded_under_the_authorizing_role() {
     teardown_test_db(&db_name).await;
 }
 
+/// An administrator who also holds `validator_pusat` edits a reference. The
+/// guard passes on the admin check first, so the trail must say `admin`; using
+/// the narrower role would hide the edit from the administrator filter.
+#[tokio::test]
+async fn a_dual_role_admin_edits_references_as_admin() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+
+    let res = post(
+        &server,
+        "/pakaian-dinas/ukuran-grup",
+        "admin,validator_pusat",
+        ADMIN,
+        SATKER_A,
+        json!({"kode": "DUAL_AUDIT", "nama": "Dual Audit"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+
+    let rows = trail(
+        &server,
+        "/audit?module=pakaian_dinas&resource_id=DUAL_AUDIT&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    let row = entry_with(&rows, "pakaian_dinas.ukuran_grup.create");
+    assert_eq!(row["actor_id"], json!(ADMIN));
+    assert_eq!(
+        row["actor_role"],
+        json!("admin"),
+        "require_any_role_or_admin authorizes the administrator first: {row}"
+    );
+
+    let filtered = trail(
+        &server,
+        "/audit?module=pakaian_dinas&actor_role=admin&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert!(
+        filtered
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["resource_id"] == json!("DUAL_AUDIT")),
+        "the edit must be visible under the administrator role filter: {filtered}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
 /// An account holding both operator and wilayah-validator roles saves its own
 /// satker's roster. The write is authorized by `operator_satker`, not the
 /// higher-ranked `validator_wilayah`.
@@ -456,12 +509,90 @@ async fn a_browser_roster_export_is_recorded_with_its_format() {
     .await;
     let row = entry_with(&rows, "pakaian_dinas.roster.export");
     assert_eq!(row["actor_id"], json!(OPERATOR));
+    assert_eq!(row["actor_role"], json!("operator_satker"));
     assert_eq!(row["metadata"]["format"], json!("csv"));
     assert_eq!(row["metadata"]["search"], json!("budi"));
     assert_eq!(row["metadata"]["generated_in"], json!("browser"));
+    assert_eq!(row["metadata"]["file_created"], json!(true));
     assert_eq!(
         row["resource_id"],
         json!(format!("{pengajuan_id}/{SATKER_A}"))
+    );
+
+    // The PDF button only opens the browser print dialog; canceling it creates
+    // no file. Record the print request as its own activity, never as a PDF.
+    let res = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "print", "search": null}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+
+    let rows = trail(
+        &server,
+        "/audit?module=pakaian_dinas&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    let print = entry_with(&rows, "pakaian_dinas.roster.print");
+    assert_eq!(print["action"], json!("custom"));
+    assert_eq!(print["metadata"]["format"], json!("print"));
+    assert_eq!(print["metadata"]["file_created"], json!(false));
+    assert!(
+        print["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("dialog cetak"),
+        "{print}"
+    );
+
+    let res = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "pdf"}),
+    )
+    .await;
+    assert_eq!(
+        res.status_code(),
+        400,
+        "a browser print dialog is not a PDF export: {:?}",
+        res.text()
+    );
+
+    // The self-service exception is bounded by the roster read scope: another
+    // satker's roster cannot be reported.
+    let res = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_B}/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "csv"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 404, "{:?}", res.text());
+
+    let rows = trail(
+        &server,
+        &format!(
+            "/audit?module=pakaian_dinas&resource_id={pengajuan_id}%2F{SATKER_B}&per_page=200"
+        ),
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert_eq!(
+        rows.as_array().unwrap().len(),
+        0,
+        "no row for a roster outside the caller's scope: {rows}"
     );
 
     teardown_test_db(&db_name).await;

@@ -135,7 +135,7 @@ pub async fn pasang_gambar_jenis(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Update,
             "pakaian_dinas.gambar.jenis.pasang",
             "jenis_pakaian_dinas",
@@ -160,7 +160,7 @@ pub async fn hapus_gambar_jenis(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Delete,
             "pakaian_dinas.gambar.jenis.hapus",
             "jenis_pakaian_dinas",
@@ -205,7 +205,7 @@ pub async fn pasang_gambar_spesifikasi(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Update,
             "pakaian_dinas.gambar.spesifikasi.pasang",
             "spesifikasi_pakaian_dinas",
@@ -230,7 +230,7 @@ pub async fn hapus_gambar_spesifikasi(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Delete,
             "pakaian_dinas.gambar.spesifikasi.hapus",
             "spesifikasi_pakaian_dinas",

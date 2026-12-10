@@ -1657,6 +1657,8 @@ struct CatatEksporRosterRequest {
 /// The file is built locally, so the server cannot observe the download. This
 /// posts the same identifying context (campaign, satker, format, search) to the
 /// audit endpoint; the backend still enforces the caller's satker scope.
+/// `format` is `excel`, `csv`, or `print`: the PDF button opens the browser
+/// print dialog, and canceling it creates no file.
 #[cfg(target_arch = "wasm32")]
 pub async fn catat_ekspor_roster(
     pengajuan_id: String,

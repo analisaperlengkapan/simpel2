@@ -332,6 +332,22 @@ impl Claims {
             .unwrap_or_else(|| self.role.clone())
     }
 
+    /// The role to record for a handler guarded by
+    /// [`Claims::require_any_role_or_admin`]: administrator roles first, then
+    /// `allowed`, matching the guard's own order.
+    ///
+    /// Using [`Claims::acting_role`] here would disagree with the guard for an
+    /// administrator who also holds the allowed role: the guard passes through
+    /// the admin check, but the selector would record the narrower role. The
+    /// administrator role filter would then miss the activity.
+    pub fn acting_role_or_admin(&self, allowed: &[&str]) -> String {
+        if self.is_admin() {
+            self.acting_role(lib_core::authz::ADMIN_ROLES)
+        } else {
+            self.acting_role(allowed)
+        }
+    }
+
     /// The role to act as for a move INTO `to_state` under `config`: the role
     /// the workflow names for that state if the caller holds it, else the
     /// primary role.
@@ -640,6 +656,23 @@ mod policy_tests {
         assert_eq!(c.acting_role(&["operator_satker"]), "operator_satker");
         // ...and a rule the caller does not satisfy falls back to the primary.
         assert_eq!(c.acting_role(&["validator_pusat"]), "validator_wilayah");
+    }
+
+    #[test]
+    fn acting_role_or_admin_matches_the_guard_order() {
+        let admin = Claims::with_roles(Uuid::nil(), "u", ["admin", "validator_pusat"]);
+        assert_eq!(
+            admin.acting_role_or_admin(&["validator_pusat"]),
+            "admin",
+            "require_any_role_or_admin passes on admin before looking at the list"
+        );
+
+        let validator =
+            Claims::with_roles(Uuid::nil(), "u", ["operator_satker", "validator_pusat"]);
+        assert_eq!(
+            validator.acting_role_or_admin(&["validator_pusat"]),
+            "validator_pusat"
+        );
     }
 
     /// The satker boundary is enforced by `is_cross_satker_role`, so this pins

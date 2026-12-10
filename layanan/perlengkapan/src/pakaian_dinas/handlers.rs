@@ -567,7 +567,7 @@ pub async fn create_ukuran_grup(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Create,
             "pakaian_dinas.ukuran_grup.create",
             "ukuran_grup",
@@ -596,7 +596,7 @@ pub async fn update_ukuran_grup(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Update,
             "pakaian_dinas.ukuran_grup.update",
             "ukuran_grup",
@@ -621,7 +621,7 @@ pub async fn delete_ukuran_grup(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Delete,
             "pakaian_dinas.ukuran_grup.delete",
             "ukuran_grup",
@@ -648,7 +648,7 @@ pub async fn create_ukuran(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Create,
             "pakaian_dinas.ukuran.create",
             "ukuran",
@@ -679,7 +679,7 @@ pub async fn update_ukuran_urutan(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Update,
             "pakaian_dinas.ukuran.update",
             "ukuran",
@@ -709,7 +709,7 @@ pub async fn update_ukuran_deskripsi(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Update,
             "pakaian_dinas.ukuran.deskripsi",
             "ukuran",
@@ -737,7 +737,7 @@ pub async fn urutkan_ukuran(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Update,
             "pakaian_dinas.ukuran.urutkan",
             "ukuran_grup",
@@ -762,7 +762,7 @@ pub async fn delete_ukuran(
     service
         .catat_audit(jejak::event(
             &claims,
-            &claims.acting_role(REFERENSI_UKURAN_EDITOR),
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
             AuditAction::Delete,
             "pakaian_dinas.ukuran.delete",
             "ukuran",
@@ -1829,6 +1829,11 @@ pub struct CatatEksporRosterRequest {
 /// client-reported activity, not a server-generated download. The roster read
 /// still enforces the caller's satker scope; metadata marks the origin so an
 /// auditor can tell it apart from `/ukuran-excel` downloads.
+///
+/// Authorization is the same read scope that let the caller see the roster.
+/// This is a self-service activity record, not a business mutation, so it has
+/// no separate write role; `check-authz-guards.py` allowlists it with that
+/// reason.
 pub async fn catat_ekspor_roster(
     State(service): State<PakaianDinasService>,
     Path((pengajuan_id, satker_code)): Path<(Uuid, String)>,
@@ -1836,8 +1841,8 @@ pub async fn catat_ekspor_roster(
     Json(request): Json<CatatEksporRosterRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
     let format = request.format.trim().to_ascii_lowercase();
-    if !matches!(format.as_str(), "excel" | "csv" | "pdf") {
-        return Err(bad_request("Format ekspor harus excel, csv, atau pdf"));
+    if !matches!(format.as_str(), "excel" | "csv" | "print") {
+        return Err(bad_request("Format ekspor harus excel, csv, atau print"));
     }
     // Authorize by reading the same roster the screen exported; this applies the
     // caller's satker scope and returns 404 for a satker outside it.
@@ -1849,15 +1854,34 @@ pub async fn catat_ekspor_roster(
             &SatkerScope::from_claims(&claims),
         )
         .await?;
+    // PDF is a browser print dialog, not a generated file: the user may cancel
+    // it. Record that request distinctly instead of claiming a PDF export.
+    let (action, action_name, message, file_created) = if format == "print" {
+        (
+            AuditAction::Custom,
+            "pakaian_dinas.roster.print",
+            format!(
+                "Membuka dialog cetak roster ukuran satker {satker_code} (belum tentu disimpan)"
+            ),
+            false,
+        )
+    } else {
+        (
+            AuditAction::Export,
+            "pakaian_dinas.roster.export",
+            format!(
+                "Mengekspor roster ukuran satker {satker_code} sebagai {format} (dibuat di browser)"
+            ),
+            true,
+        )
+    };
     let event = jejak::event_primary(
         &claims,
-        AuditAction::Export,
-        "pakaian_dinas.roster.export",
+        action,
+        action_name,
         "roster_pakaian_dinas",
         Some(format!("{pengajuan_id}/{satker_code}")),
-        format!(
-            "Mengekspor roster ukuran satker {satker_code} sebagai {format} (dibuat di browser)"
-        ),
+        message,
     );
     let event = jejak::add_metadata(
         event,
@@ -1865,12 +1889,13 @@ pub async fn catat_ekspor_roster(
             "format": format,
             "search": request.search,
             "generated_in": "browser",
+            "file_created": file_created,
         }),
     );
     service.catat_audit(event).await;
     Ok(Json(ApiResponse::success(
         serde_json::json!({ "recorded": true }),
-        "Ekspor roster dicatat".to_string(),
+        "Aktivitas ekspor roster dicatat".to_string(),
     )))
 }
 

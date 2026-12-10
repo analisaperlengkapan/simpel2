@@ -28,6 +28,16 @@ impl Format {
             Self::Pdf => "PDF",
         }
     }
+
+    /// Token for audit callbacks. PDF is `print`, not `pdf`: this button only
+    /// opens the browser print dialog, and the user may cancel it.
+    fn audit_format(self) -> &'static str {
+        match self {
+            Self::Excel => "excel",
+            Self::Csv => "csv",
+            Self::Pdf => "print",
+        }
+    }
 }
 
 /// Susun keluaran lalu serahkan ke pengguna. Galat teknis dicatat di konsol; pengguna dapat kalimat
@@ -79,8 +89,9 @@ pub fn ExportBar(
     /// Dasar `data-testid`: grupnya, `<dasar>-excel`, `<dasar>-csv`, `<dasar>-pdf`.
     #[prop(default = "tabel-ekspor")]
     testid: &'static str,
-    /// Dipanggil setelah berkas berhasil dibuat atau dialog cetak dibuka. Layar
-    /// yang mengekspor data lokal memakainya untuk mencatat aktivitas ke server.
+    /// Dipanggil setelah berkas berhasil dibuat atau dialog cetak dibuka, dengan
+    /// token `excel`, `csv`, atau `print`. `print` hanya berarti dialog dibuka;
+    /// pengguna masih bisa membatalkannya, jadi jangan dicatat sebagai PDF.
     #[prop(optional)]
     on_export: Option<Callback<String, ()>>,
 ) -> impl IntoView {
@@ -102,7 +113,7 @@ pub fn ExportBar(
                     match jalankan(format, &ambil.run(())) {
                         Ok(()) => {
                             if let Some(cb) = on_export {
-                                cb.run(format.label().to_string());
+                                cb.run(format.audit_format().to_string());
                             }
                         }
                         Err(pesan) => galat.set(Some(pesan)),
@@ -136,5 +147,21 @@ pub fn ExportBar(
                 </p>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Format;
+
+    #[test]
+    fn the_pdf_button_reports_a_print_request_not_a_pdf_file() {
+        assert_eq!(Format::Excel.audit_format(), "excel");
+        assert_eq!(Format::Csv.audit_format(), "csv");
+        assert_eq!(
+            Format::Pdf.audit_format(),
+            "print",
+            "window.print does not report whether the user saved or canceled"
+        );
     }
 }

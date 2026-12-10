@@ -2001,7 +2001,17 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
         });
       };
     });
+    const dicetak = page.waitForRequest((r) => {
+      if (r.method() !== "POST" || !r.url().endsWith("/ekspor")) return false;
+      try {
+        return (r.postDataJSON() as { format?: string }).format === "print";
+      } catch {
+        return false;
+      }
+    });
     await page.getByTestId("pengisian-ekspor-pdf").click();
+    const laporanCetak = await dicetak;
+    expect(laporanCetak.postDataJSON()).toMatchObject({ format: "print", search: "jakpus" });
     const cetak = (await page.evaluate(() => (window as unknown as { __cetak: Array<{ baris: number; kepala: string[] }> }).__cetak))[0];
     expect(cetak.baris, "the print copy has the one searched row").toBe(1);
     expect(cetak.kepala.slice(0, 4)).toEqual(["Nama", "NIP", "Jabatan", "Pangkat"]);

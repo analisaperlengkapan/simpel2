@@ -92,6 +92,50 @@ async fn versi_jenis(server: &TestServer, id: &str) -> Option<String> {
 }
 
 #[tokio::test]
+async fn admin_yang_juga_validator_pusat_memasang_gambar_dicatat_sebagai_admin() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let id = jenis_pertama(&server).await;
+    let jalan = format!("/pakaian-dinas/jenis/{id}/gambar");
+
+    let r = unggah(
+        &server,
+        &jalan,
+        "admin,validator_pusat",
+        ADMIN,
+        "pdh.png",
+        &png(1),
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+
+    let r = get(
+        &server,
+        &format!("/audit?module=pakaian_dinas&resource_id={id}&per_page=200"),
+        "admin",
+        ADMIN,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    let rows = &r.json::<Value>()["data"];
+    let row = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["action_name"] == json!("pakaian_dinas.gambar.jenis.pasang"))
+        .unwrap_or_else(|| panic!("no image audit row: {rows}"));
+    assert_eq!(
+        row["actor_role"],
+        json!("admin"),
+        "require_any_role_or_admin authorizes the administrator first: {row}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
 async fn gambar_jenis_dipasang_pusat_dan_admin_dan_dibaca_semua_peran() {
     let (app, _db, db_name) = setup_test_app().await;
     let server = TestServer::new(app);
