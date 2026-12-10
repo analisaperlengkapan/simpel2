@@ -276,6 +276,7 @@ def run(script: Path) -> int:
             {"match": ["scale", "deployment/authenc"], "out": ""},
             {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
             {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
+            {"match": ["delete", "secret", "authenc-jwt"], "out": ""},
             {"match": ["information_schema.columns", "column_name IN"], "out": "1\n"},
             {"match": ["count(*)", "user_roles"], "out": "0\n"},
         ],
@@ -287,11 +288,13 @@ def run(script: Path) -> int:
         calls.index("scale deployment/authenc --replicas=0"),
         calls.index("get deployment authenc"),
         calls.index("psql"),
+        calls.index("delete secret authenc-jwt"),
         calls.index("helm rollback"),
     ]
     check(order == sorted(order), "stops authenc, waits for zero replicas, and revokes grants BEFORE helm rollback", calls)
     check("rollout status deployment/authenc" not in calls, "does not depend on a failed rollout status")
     check("app.kubernetes.io/name=authenc" in calls, "waits for the authenc pods to disappear", calls)
+    check("delete secret authenc-jwt" in calls, "rotates the JWT key before the old image starts", calls)
     check(calls.count("psql") >= 4, "re-checks windowed grants after the rollback", calls)
     check("information_schema.columns" in calls, "checks the columns before counting", calls)
     check("count(*) FROM authenc.user_roles" in calls, "verifies no windowed grants remain after the rollback", calls)
@@ -304,6 +307,7 @@ def run(script: Path) -> int:
             {"match": ["scale", "deployment/authenc"], "out": ""},
             {"match": ["get", "deployment", "authenc"], "out": "0 0 0"},
             {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
+            {"match": ["delete", "secret", "authenc-jwt"], "out": ""},
             {"match": ["information_schema.columns", "column_name IN"], "out": "0\n"},
             {"match": ["count(*)", "user_roles"], "out": "2549\n"},
         ],

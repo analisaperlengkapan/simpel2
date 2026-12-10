@@ -556,7 +556,7 @@ impl AuthencApiClient {
         let resp = self
             .post(
                 "/api/v1/auth/webauthn/register/start",
-                &serde_json::json!({}),
+                &serde_json::json!({ "mode": "add_only" }),
             )
             .await?;
         Self::parse_response(resp).await

@@ -83,6 +83,18 @@ async fn require_permanent_iam_admin(state: &IamApiState, admin: &AdminUser) -> 
 /// Absent or empty means a permanent grant, so the original
 /// `POST .../roles/{role_id}` callers (which send `{}` or no body) keep working.
 /// Supplying `valid_until` turns it into a time-boxed grant.
+/// How a body-bearing assignment treats an existing grant. `replace` (the
+/// default, and what an empty body means) rewrites the window; `add_only`
+/// creates the grant if absent and leaves an existing one — including a
+/// scheduled future window — untouched.
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AssignMode {
+    #[default]
+    Replace,
+    AddOnly,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssignRoleBody {
@@ -90,6 +102,8 @@ pub struct AssignRoleBody {
     pub valid_from: Option<DateTime<Utc>>,
     #[serde(default)]
     pub valid_until: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub mode: AssignMode,
 }
 
 /// Role response DTO (shape shared with the portal `RoleInfo`)
@@ -196,18 +210,21 @@ pub async fn assign_role_to_user(
     // Empty body (or `{}`) is a permanent grant: the original callers send no
     // body at all. Parsing `Bytes` rather than `Json` keeps that working
     // regardless of whether the caller set a Content-Type.
-    let window = if body.is_empty() {
-        RoleWindow::default()
+    let (window, add_only) = if body.is_empty() {
+        (RoleWindow::default(), false)
     } else {
         let requested: AssignRoleBody = serde_json::from_slice(&body).map_err(|e| {
             crate::error::ApiError(AuthencError::validation(format!(
                 "Body permintaan tidak valid: {e}"
             )))
         })?;
-        RoleWindow {
-            valid_from: requested.valid_from,
-            valid_until: requested.valid_until,
-        }
+        (
+            RoleWindow {
+                valid_from: requested.valid_from,
+                valid_until: requested.valid_until,
+            },
+            requested.mode == AssignMode::AddOnly,
+        )
     };
     window
         .validate(Utc::now())
@@ -246,10 +263,17 @@ pub async fn assign_role_to_user(
             ON CONFLICT (user_id, role_id) DO UPDATE
             SET valid_from = EXCLUDED.valid_from,
                 valid_until = EXCLUDED.valid_until
-            WHERE user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
-               OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+            WHERE NOT $5
+              AND (user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
+                   OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until)
             "#,
-            &[&user_id, &role_id, &window.valid_from, &window.valid_until],
+            &[
+                &user_id,
+                &role_id,
+                &window.valid_from,
+                &window.valid_until,
+                &add_only,
+            ],
         )
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
@@ -727,6 +751,14 @@ mod tests {
             };
             assert_eq!(window, RoleWindow::permanent());
         }
+    }
+
+    #[test]
+    fn an_add_only_body_does_not_replace_an_existing_window() {
+        let b: AssignRoleBody = serde_json::from_slice(br#"{"mode":"add_only"}"#).unwrap();
+        assert_eq!(b.mode, AssignMode::AddOnly);
+        let b: AssignRoleBody = serde_json::from_slice(b"{}").unwrap();
+        assert_eq!(b.mode, AssignMode::Replace);
     }
 
     #[test]

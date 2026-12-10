@@ -675,6 +675,29 @@ def revoke_temporary_grants(ns: str) -> None:
     )
 
 
+def rotate_jwt_key(ns: str) -> None:
+    """Invalidate every token signed before a pre-007 rollback.
+
+    The old image's `require_admin` trusts the token's admin claim and does not
+    consult the revocation store, so a revoked temporary admin's live token must
+    fail signature verification. Deleting the chart's Secret makes the restored
+    release mint a fresh key; everyone logs in again.
+    """
+    pinned = ((helm_values(ns, all_values=True).get("secrets") or {}).get("authencJwtSecret") or "").strip()
+    if pinned:
+        # The chart prefers the value over the live Secret; deleting the Secret
+        # would just recreate the same key, so the rollback would be unsafe.
+        raise Failed(
+            "secrets.authencJwtSecret is pinned; rotate it before rolling back to a pre-window image"
+        )
+    proc = sh(
+        ["kubectl", "-n", ns, "delete", "secret", "authenc-jwt", "--ignore-not-found"],
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise Failed(f"cannot rotate the JWT secret: {(proc.stderr or '').strip()}")
+
+
 def count_windowed_grants(ns: str) -> int:
     """Number of grants a pre-007 image would treat as permanent.
 
@@ -735,6 +758,7 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
             sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], timeout=300)
             wait_authenc_stopped(ns)
             revoke_temporary_grants(ns)
+            rotate_jwt_key(ns)
         except (Failed, OSError) as e:
             log(f"ROLLBACK ABORTED: could not freeze authenc / revoke temporary grants: {e}")
             return False
