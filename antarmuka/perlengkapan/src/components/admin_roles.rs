@@ -57,6 +57,17 @@ fn grouped_features(features: &[RbacFeature]) -> Vec<(String, String, Vec<RbacFe
     groups
 }
 
+fn konfirmasi_buang_draf() -> bool {
+    web_sys::window()
+        .and_then(|w| {
+            w.confirm_with_message(
+                "Ada perubahan otorisasi yang belum disimpan. Buang perubahan itu dan pindah role?",
+            )
+            .ok()
+        })
+        .unwrap_or(false)
+}
+
 #[component]
 pub fn AdminRolesPage() -> impl IntoView {
     let (matrix, set_matrix) = signal::<Option<RbacMatrix>>(None);
@@ -119,6 +130,9 @@ pub fn AdminRolesPage() -> impl IntoView {
 
     let select_role = move |role: String| {
         if saving.get_untracked() || selected.get_untracked().as_deref() == Some(role.as_str()) {
+            return;
+        }
+        if dirty.get_untracked() && !konfirmasi_buang_draf() {
             return;
         }
         if let Some(matrix) = matrix.get_untracked() {

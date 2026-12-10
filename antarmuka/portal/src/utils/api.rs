@@ -145,6 +145,17 @@ pub async fn get_system_metrics() -> Result<SystemMetrics, String> {
     fetch_api("/admin/metrics").await
 }
 
+/// The effective Perlengkapan feature grants for the current caller.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct PerlengkapanFeatures {
+    pub features: Vec<String>,
+}
+
+/// Fetch the Perlengkapan feature matrix resolved for the current caller.
+pub async fn get_perlengkapan_features() -> Result<PerlengkapanFeatures, String> {
+    fetch_api("/perlengkapan/authz/features").await
+}
+
 /// List secrets
 pub async fn list_secrets() -> Result<Vec<SecretListItem>, String> {
     fetch_api("/secrets").await

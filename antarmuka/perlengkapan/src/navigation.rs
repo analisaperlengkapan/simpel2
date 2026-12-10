@@ -274,123 +274,15 @@ pub fn belongs_to(path: &str, href: &str) -> bool {
 /// Which configurable feature a URL belongs to, or `None` for a page that is
 /// always reachable (dashboard, notifications, unknown routes).
 ///
-/// Detail, edit and create pages inherit the feature of the list they are
-/// reached from, so hiding "Daftar Kebutuhan" also closes a deep link to
-/// `/kebutuhan-bmn/detail/<id>`.
+/// The mapping lives in `lib_core::perlengkapan` so the Portal can apply the
+/// same rule to notification links.
 pub fn feature_for_path(path: &str) -> Option<Feature> {
-    use routes::path::*;
-
-    // Administrasi
-    if belongs_to(path, ADMIN_ROLES) {
-        return Some(Feature::AdminOtorisasi);
-    }
-    if belongs_to(path, ADMIN_AUDIT) {
-        return Some(Feature::AdminAudit);
-    }
-    if belongs_to(path, ADMIN_MASTER) {
-        return Some(Feature::AdminMaster);
-    }
-    if belongs_to(path, ADMIN_TEMPLATES) {
-        return Some(Feature::AdminTemplates);
-    }
-    if belongs_to(path, ADMIN_WORKFLOW_MONITORING) {
-        return Some(Feature::AdminWorkflowMonitoring);
-    }
-    if belongs_to(path, ADMIN_WORKFLOW) {
-        return Some(Feature::AdminWorkflow);
-    }
-    if belongs_to(path, ADMIN_SYNC_STATUS) {
-        return Some(Feature::AdminSyncStatus);
-    }
-
-    // Bank Aset
-    if belongs_to(path, BANK_ASET_DASHBOARD) {
-        return Some(Feature::BankAsetDashboard);
-    }
-    if belongs_to(path, BANK_ASET_DAFTAR) {
-        return Some(Feature::BankAsetDaftar);
-    }
-    if belongs_to(path, BANK_ASET_SEBARAN) {
-        return Some(Feature::BankAsetSebaran);
-    }
-    if belongs_to(path, BANK_ASET_QRCODE) {
-        return Some(Feature::BankAsetQrcode);
-    }
-
-    // Kebutuhan BMN: edit belongs to "Buat", detail/satker/periode to "Daftar".
-    if belongs_to(path, KEBUTUHAN_LAPORAN) {
-        return Some(Feature::KebutuhanLaporan);
-    }
-    if belongs_to(path, KEBUTUHAN_BUAT) {
-        return Some(Feature::KebutuhanBuat);
-    }
-    if let Some((modul, _)) = KEBUTUHAN_DAFTAR.rsplit_once('/') {
-        if belongs_to(path, modul) {
-            return Some(if path.trim_end_matches('/').ends_with("/edit") {
-                Feature::KebutuhanBuat
-            } else {
-                Feature::KebutuhanDaftar
-            });
-        }
-    }
-
-    // Pakaian Dinas
-    if belongs_to(path, PAKAIAN_JENIS) {
-        return Some(Feature::PakaianJenis);
-    }
-    if belongs_to(path, PAKAIAN_PENGAJUAN) {
-        return Some(Feature::PakaianPengajuan);
-    }
-    if belongs_to(path, PAKAIAN_REFERENSI_UKURAN) {
-        return Some(Feature::PakaianReferensiUkuran);
-    }
-    if belongs_to(path, PAKAIAN_LAPORAN) {
-        return Some(Feature::PakaianLaporan);
-    }
-
-    // Pengelolaan BMN
-    if belongs_to(path, PENGELOLAAN_PEMAKAIAN) {
-        return Some(Feature::PengelolaanPemakaian);
-    }
-    if belongs_to(path, PENGELOLAAN_PENGHAPUSAN) {
-        return Some(Feature::PengelolaanPenghapusan);
-    }
-
-    // Analitik
-    if belongs_to(path, ANALITIK_ROADMAP) {
-        return Some(Feature::AnalitikRoadmap);
-    }
-
-    // Bantuan
-    if belongs_to(path, BANTUAN_PANDUAN) {
-        return Some(Feature::BantuanPanduan);
-    }
-    if belongs_to(path, BANTUAN_FAQ) {
-        return Some(Feature::BantuanFaq);
-    }
-    if belongs_to(path, BANTUAN_HELPDESK) {
-        return Some(Feature::BantuanHelpdesk);
-    }
-
-    None
-}
-
-/// The feature a resolved notification URL belongs to, if it is a known
-/// Perlengkapan screen. Query and fragment are stripped first; a notification
-/// may point at `/bank-aset/daftar?kode_siman=...`.
-pub fn feature_for_notification_url(url: &str) -> Option<Feature> {
-    let path = url.split(['?', '#']).next().unwrap_or(url);
-    feature_for_path(path)
+    lib_core::perlengkapan::feature_for_path(path)
 }
 
 /// Whether a resolved notification URL may be opened with `features`.
-///
-/// URLs outside the known Perlengkapan routes (the portal, the inbox itself,
-/// unknown screens) have no feature and stay reachable. A known screen whose
-/// grant is missing must not be followed, because the route guard would show
-/// "Akses Ditolak" after the click.
 pub fn notification_allowed(url: &str, features: &FeatureSet) -> bool {
-    feature_for_notification_url(url).is_none_or(|feature| features.contains(feature))
+    lib_core::perlengkapan::notification_allowed(url, features)
 }
 
 #[cfg(test)]
@@ -447,13 +339,15 @@ mod feature_path_tests {
     #[test]
     fn a_notification_url_strips_query_and_fragment_before_mapping() {
         assert_eq!(
-            feature_for_notification_url(
+            lib_core::perlengkapan::feature_for_notification_url(
                 "/perlengkapan/simpel/pakaian-dinas/pengajuan/4f28/satker?page=2#rekap"
             ),
             Some(Feature::PakaianPengajuan)
         );
         assert_eq!(
-            feature_for_notification_url("/perlengkapan/simpel/bank-aset/daftar?kode_siman=01"),
+            lib_core::perlengkapan::feature_for_notification_url(
+                "/perlengkapan/simpel/bank-aset/daftar?kode_siman=01"
+            ),
             Some(Feature::BankAsetDaftar)
         );
     }

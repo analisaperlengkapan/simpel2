@@ -3,6 +3,7 @@
 //! Provides reusable notification UI components
 
 use crate::components::floating::Popover;
+use crate::components::icon::AppIcon;
 use crate::hooks::use_notifications::{
     Notification, NotificationCategory, SyncState, use_notifications,
 };
@@ -49,12 +50,18 @@ pub fn NotificationBell(
     /// Where "Lihat semua notifikasi" leads (default: the portal's history page)
     #[prop(into, default = "/portal/notifications".to_string())]
     all_href: String,
+    /// Whether a notification's resolved destination may be opened. `None`
+    /// keeps every stored link, which is the safe default for hosts without a
+    /// feature matrix.
+    #[prop(optional)]
+    destination_allowed: Option<Callback<String, bool>>,
 ) -> impl IntoView {
     let notif_ctx = use_notifications();
     let is_open = RwSignal::new(false);
     let trigger_ref = AnyNodeRef::new();
     let max_display = max_display.unwrap_or(10);
     let all_href = StoredValue::new(all_href);
+    let destination_allowed = StoredValue::new(destination_allowed);
 
     // The inbox is fetched once when the bell mounts; a notification raised since then would be
     // missing from the panel. Opening it asks again, so what is listed is what is there now.
@@ -128,6 +135,7 @@ pub fn NotificationBell(
                     max_display=max_display
                     all_href=all_href
                     set_open=is_open.write_only()
+                    destination_allowed=destination_allowed.get_value()
                 />
             </Popover>
         </div>
@@ -140,8 +148,10 @@ fn NotificationPanel(
     max_display: usize,
     all_href: StoredValue<String>,
     set_open: WriteSignal<bool>,
+    destination_allowed: Option<Callback<String, bool>>,
 ) -> impl IntoView {
     let notif_ctx = use_notifications();
+    let destination_allowed = StoredValue::new(destination_allowed);
 
     // Opening a notification reads it and closes the panel; the link it carries (if any) does the
     // rest, as an ordinary navigation.
@@ -175,7 +185,15 @@ fn NotificationPanel(
                 if !notifs.is_empty() {
                     return notifs
                         .into_iter()
-                        .map(|notif| view! { <NotificationRow notif=notif on_open=open_one /> })
+                        .map(|notif| {
+                            view! {
+                                <NotificationRow
+                                    notif=notif
+                                    on_open=open_one
+                                    destination_allowed=destination_allowed.get_value()
+                                />
+                            }
+                        })
                         .collect_view()
                         .into_any();
                 }
@@ -237,17 +255,24 @@ fn NotificationPanel(
     }
 }
 
-/// One row of the panel. A link when the notification points somewhere (see
-/// [`resolve_action_url`]), otherwise a button that only marks it read — a row that does nothing
-/// when clicked is what this replaces.
+/// One row of the panel. A link when the notification points somewhere the
+/// destination predicate allows, otherwise a button that only marks it read.
 #[component]
 fn NotificationRow(
     notif: Notification,
     /// Called with the notification's id when the row is opened.
     #[prop(into)]
     on_open: Callback<String>,
+    destination_allowed: Option<Callback<String, bool>>,
 ) -> impl IntoView {
-    let href = notif.action_url.as_deref().and_then(resolve_action_url);
+    let raw_href = notif.action_url.as_deref().and_then(resolve_action_url);
+    let href = Memo::new(move |_| {
+        raw_href.clone().filter(|url| {
+            destination_allowed
+                .as_ref()
+                .is_none_or(|allowed| allowed.run(url.clone()))
+        })
+    });
     let id = notif.id.clone();
     let unread = !notif.read;
     let row_class = format!(
@@ -260,49 +285,67 @@ fn NotificationRow(
     );
     let color_classes = notif.category.color_classes();
     let icon = notif.category.icon();
-
-    let body = view! {
-        <div class="flex items-start space-x-3">
-            <div class=format!("flex-shrink-0 p-2 rounded-lg {color_classes}")>
-                <span class="text-lg" aria-hidden="true">
-                    {icon}
-                </span>
-            </div>
-            <div class="flex-1 min-w-0">
-                <div class="flex items-center justify-between">
-                    <p class="text-sm font-semibold text-gray-900 dark:text-white truncate">
-                        {notif.title.clone()}
-                    </p>
-                    {unread
-                        .then(|| {
-                            view! {
-                                <span class="ml-2 w-2 h-2 bg-blue-600 rounded-full flex-shrink-0">
-                                    <span class="sr-only">"Belum dibaca"</span>
-                                </span>
-                            }
-                        })}
+    let title = notif.title.clone();
+    let message = notif.message.clone();
+    let timestamp = notif.timestamp.clone();
+    let body = move || {
+        view! {
+            <div class="flex items-start space-x-3">
+                <div class=format!("flex-shrink-0 p-2 rounded-lg {color_classes}")>
+                    <AppIcon icon=icon size=18 />
                 </div>
-                <p class="text-sm text-gray-600 dark:text-gray-400 mt-1">{notif.message.clone()}</p>
-                <p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
-                    {crate::utils::formatters::format_iso_local(&notif.timestamp)}
-                </p>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between">
+                        <p class="text-sm font-semibold text-gray-900 dark:text-white truncate">
+                            {title.clone()}
+                        </p>
+                        {unread
+                            .then(|| {
+                                view! {
+                                    <span class="ml-2 w-2 h-2 bg-blue-600 rounded-full flex-shrink-0">
+                                        <span class="sr-only">"Belum dibaca"</span>
+                                    </span>
+                                }
+                            })}
+                    </div>
+                    <p class="text-sm text-gray-600 dark:text-gray-400 mt-1">
+                        {message.clone()}
+                    </p>
+                    <p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
+                        {crate::utils::formatters::format_iso_local(&timestamp)}
+                    </p>
+                </div>
             </div>
-        </div>
+        }
     };
 
-    match href {
-        Some(href) => view! {
-            <a href=href class=row_class on:click=move |_| on_open.run(id.clone())>
-                {body}
-            </a>
-        }
-        .into_any(),
-        None => view! {
-            <button type="button" class=row_class on:click=move |_| on_open.run(id.clone())>
-                {body}
-            </button>
-        }
-        .into_any(),
+    view! {
+        {move || {
+            let row_class = row_class.clone();
+            let id = id.clone();
+            match href.get() {
+                Some(href) => {
+                    view! {
+                        <a href=href class=row_class on:click=move |_| on_open.run(id.clone())>
+                            {body()}
+                        </a>
+                    }
+                        .into_any()
+                }
+                None => {
+                    view! {
+                        <button
+                            type="button"
+                            class=row_class
+                            on:click=move |_| on_open.run(id.clone())
+                        >
+                            {body()}
+                        </button>
+                    }
+                        .into_any()
+                }
+            }
+        }}
     }
 }
 
@@ -331,8 +374,13 @@ pub fn NotificationList(
     /// Optional: Show category filter buttons
     #[prop(optional)]
     show_filters: bool,
+    /// Whether a notification's resolved destination may be opened. `None`
+    /// keeps every stored link.
+    #[prop(optional)]
+    destination_allowed: Option<Callback<String, bool>>,
 ) -> impl IntoView {
     let notif_ctx = use_notifications();
+    let destination_allowed = StoredValue::new(destination_allowed);
     let (filter, set_filter) = signal(None::<NotificationCategory>);
 
     let filtered_notifications = move || {
@@ -492,7 +540,17 @@ pub fn NotificationList(
                             .map(|notif| {
                                 let notif_id = notif.id.clone();
                                 let open_id = notif.id.clone();
-                                let href = notif.action_url.as_deref().and_then(resolve_action_url);
+                                let raw_href =
+                                    notif.action_url.as_deref().and_then(resolve_action_url);
+                                let href = Memo::new(move |_| {
+                                    raw_href.clone().filter(|url| {
+                                        destination_allowed.with_value(|allowed| {
+                                            allowed.as_ref().is_none_or(|allowed| {
+                                                allowed.run(url.clone())
+                                            })
+                                        })
+                                    })
+                                });
                                 let color_classes = notif.category.color_classes();
                                 let icon = notif.category.icon();
 
@@ -506,7 +564,7 @@ pub fn NotificationList(
                                                 "flex-shrink-0 p-3 rounded-lg {}",
                                                 color_classes,
                                             )>
-                                                <span class="text-2xl">{icon}</span>
+                                                <AppIcon icon=icon size=20 />
                                             </div>
                                             <div class="flex-1 min-w-0">
                                                 <div class="flex items-center justify-between mb-2">
@@ -530,20 +588,24 @@ pub fn NotificationList(
                                                         {crate::utils::formatters::format_iso_local(&notif.timestamp)}
                                                     </p>
                                                     <div class="flex items-center gap-4">
-                                                        {href
-                                                            .map(|href| {
-                                                                view! {
-                                                                    <a
-                                                                        href=href
-                                                                        on:click=move |_| {
-                                                                            notif_ctx.mark_as_read(&open_id);
-                                                                        }
-                                                                        class="text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                                                                    >
-                                                                        "Buka"
-                                                                    </a>
-                                                                }
-                                                            })}
+                                                        {move || {
+                                                            href
+                                                                .get()
+                                                                .map(|href| {
+                                                                    let open_id = open_id.clone();
+                                                                    view! {
+                                                                        <a
+                                                                            href=href
+                                                                            on:click=move |_| {
+                                                                                notif_ctx.mark_as_read(&open_id);
+                                                                            }
+                                                                            class="text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                                                                        >
+                                                                            "Buka"
+                                                                        </a>
+                                                                    }
+                                                                })
+                                                        }}
                                                         {(!notif.read)
                                                             .then(|| {
                                                                 view! {

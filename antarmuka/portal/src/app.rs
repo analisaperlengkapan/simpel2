@@ -61,6 +61,10 @@ pub fn App() -> impl IntoView {
     provide_context(user_session);
     provide_context(set_user_session);
 
+    // Effective Perlengkapan grants, used to keep notification links inside
+    // the screens the caller's role may actually open.
+    crate::utils::perlengkapan_access::provide_perlengkapan_features(user_session);
+
     // Session timeout countdown (in seconds)
     let (timeout_countdown, set_timeout_countdown) = signal(0i64);
     let (show_timeout_warning, set_show_timeout_warning) = signal(false);
