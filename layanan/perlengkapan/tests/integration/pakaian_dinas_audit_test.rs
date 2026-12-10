@@ -816,6 +816,70 @@ async fn browser_progress_and_specification_exports_are_recorded_as_client_repor
     teardown_test_db(&db_name).await;
 }
 
+/// A successful read of an empty progress result is not authorization: an
+/// operator whose satker is not in the campaign must not be able to write an
+/// export entry into that campaign's audit trail.
+#[tokio::test]
+async fn progress_export_is_refused_for_a_campaign_outside_the_callers_scope() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (jenis_id, spesifikasi_id) = master_pakaian(&server).await;
+    let (mulai, selesai) = periode_berjalan();
+    let res = post(
+        &server,
+        "/pakaian-dinas/pengajuan",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        json!({
+            "nama": "Kampanye Satker Lain", "tgl_mulai": mulai, "tgl_selesai": selesai,
+            "is_reguler": true, "tahun": 2026, "pilihan_satker": "sebagian",
+            "jenis_pakaian_dinas_id": jenis_id, "spesifikasi_ids": [spesifikasi_id],
+            "satker_ids": [SATKER_B]
+        }),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "buat pengajuan: {:?}", res.text());
+    let pengajuan_id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let res = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "csv", "search": null}),
+    )
+    .await;
+    assert_eq!(
+        res.status_code(),
+        404,
+        "another satker's campaign must not accept an export report: {:?}",
+        res.text()
+    );
+
+    let rows = trail(
+        &server,
+        &format!("/audit?module=pakaian_dinas&resource_id={pengajuan_id}&per_page=200"),
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert!(
+        !rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action_name"] == json!("pakaian_dinas.progres.export")),
+        "a refused export must leave no audit row: {rows}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
 /// A report export records the selected satker and the effective scope, not
 /// only the caller's own satker.
 #[tokio::test]

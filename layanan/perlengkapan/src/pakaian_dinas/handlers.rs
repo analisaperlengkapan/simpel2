@@ -1941,9 +1941,18 @@ pub async fn catat_ekspor_progres(
     Json(request): Json<CatatEksporTabelRequest>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
     let format = format_ekspor_tabel(&request)?;
-    service
+    let progres = service
         .progres(pengajuan_id, &SatkerScope::from_claims(&claims))
         .await?;
+    // An empty result means the campaign is outside the caller's scope (or does
+    // not exist). A successful read is not authorization: without this check any
+    // signed-in user could add a client-reported export to another campaign's
+    // audit trail. 404 keeps the existence of an out-of-scope campaign hidden.
+    if progres.per_wilayah.is_empty() {
+        return Err(AppError::NotFound(
+            "pengajuan pakaian dinas tidak ditemukan dalam cakupan Anda".to_string(),
+        ));
+    }
     let event = event_ekspor_tabel(
         &claims,
         &format,
