@@ -144,6 +144,11 @@ def sh(cmd: list[str], *, check: bool = True, input_text: str | None = None, tim
     try:
         proc = subprocess.run(cmd, input=input_text, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
+        if not check:
+            # A best-effort caller (the rollback's emergency stop) must not be
+            # turned into an exception by a slow API server: the rollback error
+            # path has to keep returning False so cmd_run reaches exit 3.
+            return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout}s")
         # A timeout is a failure of the step like any other: raised as the bare exception it would skip the
         # rollback below, and the cluster would be left as the half-finished upgrade made it.
         raise Failed(f"`{cmd[0]} {cmd[1] if len(cmd) > 1 else ''}` did not finish within {timeout}s") from e
@@ -704,6 +709,14 @@ def current_authenc_image(ns: str) -> str:
     return (proc.stdout or "").strip() if proc.returncode == 0 else ""
 
 
+def emergency_stop_authenc(ns: str) -> None:
+    """Best-effort stop; never raises out of the rollback error path."""
+    try:
+        sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], check=False, timeout=300)
+    except (Failed, OSError) as e:
+        log(f"ROLLBACK: could not stop authenc: {e}")
+
+
 def restore_authenc(ns: str, before: dict, *, safe: bool) -> None:
     """Resume authenc after a pre-Helm abort (or a safe Helm failure).
 
@@ -714,14 +727,17 @@ def restore_authenc(ns: str, before: dict, *, safe: bool) -> None:
     """
     if not safe:
         log("ROLLBACK: stopping authenc; the restored image cannot be verified as window-aware")
-        sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], check=False, timeout=300)
+        emergency_stop_authenc(ns)
         return
     replicas = int(before.get("replicas") or 0) or 1
-    sh(["kubectl", "-n", ns, "scale", "deployment/authenc", f"--replicas={replicas}"], check=False, timeout=300)
-    hpa = before.get("hpa")
-    if hpa:
-        sh(["kubectl", "apply", "-f", "-"], input_text=hpa, check=False)
-    log(f"ROLLBACK: restored authenc to {replicas} replica(s)")
+    try:
+        sh(["kubectl", "-n", ns, "scale", "deployment/authenc", f"--replicas={replicas}"], check=False, timeout=300)
+        hpa = before.get("hpa")
+        if hpa:
+            sh(["kubectl", "apply", "-f", "-"], input_text=hpa, check=False)
+        log(f"ROLLBACK: restored authenc to {replicas} replica(s)")
+    except (Failed, OSError) as e:
+        log(f"ROLLBACK: could not restore authenc: {e}")
 
 
 def jwt_key_pinned(ns: str) -> bool:
@@ -855,7 +871,7 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         if not compatible and not rotated:
             # The legacy image may be running with the old key; stop it so the
             # revoked temporary-admin token cannot be used.
-            sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], check=False, timeout=300)
+            emergency_stop_authenc(ns)
             log("ROLLBACK: authenc stopped; the key rotation did not complete")
         return False
     for p in problems:

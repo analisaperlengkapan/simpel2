@@ -231,6 +231,9 @@ def run(script: Path) -> int:
     spec.loader.exec_module(pl)
     e = Env(script)
 
+    proc = pl.sh(["sleep", "1"], check=False, timeout=0.05)
+    check(proc.returncode == 124, "a check=False timeout returns a failed proc, not a raise", proc.stderr)
+
     print("values file parser")
     t = e.tmp / "v.yaml"
     t.write_text("x:\n  imageTag: wrong\nglobal:\n  # imageTag: commented\n  imageTag: v1.2.3-rc4  # trailing\n  y: 1\n")
@@ -377,6 +380,7 @@ def run(script: Path) -> int:
     p, calls = e.run_env("staging", "v0.1.0-rc52", rotate_fail, broken=True)
     check(p.returncode == 3, "failed key rotation needs a person", p.stdout[-400:])
     check(calls.count("scale deployment/authenc --replicas=0") >= 2, "stops the legacy image after a failed rotation", calls)
+    check("MANUAL INTERVENTION" in p.stdout and "Dump:" in p.stdout, "names the backup location when a person is needed", p.stdout[-400:])
 
     print("S2g a failed Helm rollback with a legacy image keeps authenc down")
     helm_fail = base_scenario(
