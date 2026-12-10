@@ -81,12 +81,14 @@ impl PemakaianBmnService {
     /// Caller (handler) supplies the originating client IP so the workflow
     /// activity log gets a real address instead of a placeholder. Use the
     /// `ClientIp` axum extractor on the handler side.
+    #[allow(clippy::too_many_arguments)]
     pub async fn transition_permit_status(
         &self,
         id: Uuid,
         request: WorkflowTransitionRequest,
         user_id: Uuid,
         user_role: String,
+        audit_role: Option<String>,
         client_ip: String,
         scope: &SatkerScope,
     ) -> AppResult<IzinPemakaianBmn> {
@@ -160,6 +162,7 @@ impl PemakaianBmnService {
             to_state: to_state.to_string(),
             user_id,
             user_role,
+            audit_role,
             catatan: request.catatan.clone(),
             ip_address: client_ip.clone(),
         };

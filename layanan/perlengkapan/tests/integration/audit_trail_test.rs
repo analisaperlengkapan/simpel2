@@ -48,25 +48,30 @@ async fn seed_like_the_real_writers(sink: &PgAuditSink) {
         AuditEvent::new("bantuan", AuditAction::Create, "tiket")
             .action_name("tiket.create")
             .actor(who, "operator.satu")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string())
             .message("subject=Printer rusak"),
         AuditEvent::new("bantuan", AuditAction::Update, "tiket")
             .action_name("tiket.status_change")
             .actor(who, "operator.satu")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string())
             .message("open -> in_progress"),
         AuditEvent::new("pakaian_dinas", AuditAction::Approve, "pengajuan_satker")
             .action_name("pakaian_dinas.validator_action")
             .actor(who, "operator.satu")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string()),
         AuditEvent::new("penghapusan_bmn", AuditAction::Custom, "penghapusan_bmn")
             .action_name("workflow.transition")
             .actor(who, "")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string())
             .message("4000 → 4001"),
         AuditEvent::new("pemakaian_bmn", AuditAction::Custom, "pemakaian_bmn")
             .action_name("workflow.transition")
             .actor(who, "")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string()),
     ];
     for e in events {
@@ -157,6 +162,10 @@ async fn every_dropdown_option_matches_a_row_and_no_row_is_unreachable() {
             .map(String::from)
             .into()
     );
+    assert_eq!(
+        strings(&f["roles"]),
+        ["operator_satker"].map(String::from).into()
+    );
 
     // The property that closes the class: choosing any offered option shows at
     // least one row. A dropdown that offers a value nothing was logged under is
@@ -165,6 +174,7 @@ async fn every_dropdown_option_matches_a_row_and_no_row_is_unreachable() {
         ("modules", "module"),
         ("entities", "entity"),
         ("actions", "action"),
+        ("roles", "actor_role"),
     ] {
         for value in strings(&f[facet]) {
             let r = get(

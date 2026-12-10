@@ -111,7 +111,11 @@ async fn run_transition(
     ip: &str,
 ) -> AppResult<()> {
     let note = request.activity_note();
+    // Two roles on purpose: `system` is the engine's execution role (it bypasses
+    // the workflow's per-state role table), while the audit trail must name the
+    // administrator whose authority actually authorized the override.
     let role = INTERNAL_ACTOR_ROLE.to_string();
+    let audit_role = claims.acting_role(lib_core::authz::ADMIN_ROLES);
     // An administrator's break-glass reaches every satker's records.
     let scope = SatkerScope::All;
 
@@ -127,6 +131,7 @@ async fn run_transition(
                     },
                     claims.user_id,
                     role,
+                    Some(audit_role.clone()),
                     ip.to_string(),
                     &scope,
                 )
@@ -141,6 +146,7 @@ async fn run_transition(
                     TransitionActor {
                         user_id: claims.user_id,
                         user_role: role,
+                        audit_role: Some(audit_role.clone()),
                         catatan: Some(note),
                         ip_address: ip.to_string(),
                     },
@@ -172,9 +178,10 @@ async fn run_transition(
                         nama: claims.nama.clone(),
                         pangkat: None,
                         jabatan: claims.jabatan.clone(),
-                        role: Some(INTERNAL_ACTOR_ROLE.to_string()),
+                        role: Some(audit_role.clone()),
                     }),
                     role,
+                    Some(audit_role),
                     ip.to_string(),
                 )
                 .await?;

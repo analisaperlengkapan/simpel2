@@ -816,6 +816,81 @@ async fn browser_progress_and_specification_exports_are_recorded_as_client_repor
     teardown_test_db(&db_name).await;
 }
 
+/// These three endpoints exist only to write an audit row. If that write fails,
+/// reporting success would tell the browser the export is in the trail when it
+/// is not, and nothing else in the request has already happened that a failure
+/// could protect.
+#[tokio::test]
+async fn export_reports_fail_when_the_audit_insert_fails() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (jenis_id, spesifikasi_id) = master_pakaian(&server).await;
+    let pengajuan_id = buat_kampanye_audit(
+        &server,
+        "validator_pusat",
+        PUSAT,
+        &jenis_id,
+        &spesifikasi_id,
+    )
+    .await;
+
+    let client = db.pool().get().await.unwrap();
+    client
+        .batch_execute("DROP TABLE perlengkapan.audit_log")
+        .await
+        .unwrap();
+
+    let roster = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "csv"}),
+    )
+    .await;
+    assert_eq!(
+        roster.status_code(),
+        500,
+        "roster export must not claim a record it could not write: {:?}",
+        roster.text()
+    );
+
+    let progres = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor"),
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"format": "excel"}),
+    )
+    .await;
+    assert_eq!(
+        progres.status_code(),
+        500,
+        "progress export must not claim a record it could not write: {:?}",
+        progres.text()
+    );
+
+    let spesifikasi = post(
+        &server,
+        &format!("/pakaian-dinas/jenis/{jenis_id}/spesifikasi/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "print"}),
+    )
+    .await;
+    assert_eq!(
+        spesifikasi.status_code(),
+        500,
+        "specification export must not claim a record it could not write: {:?}",
+        spesifikasi.text()
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
 /// A successful read of an empty progress result is not authorization: an
 /// operator whose satker is not in the campaign must not be able to write an
 /// export entry into that campaign's audit trail.

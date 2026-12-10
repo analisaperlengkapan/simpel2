@@ -191,7 +191,7 @@ pub async fn transition_permit_status(
     let acting_role = PemakaianBmnPolicy.authorize_as(&claims, action, Some(from_state))?;
 
     let permit = service
-        .transition_permit_status(id, request, claims.user_id, acting_role, ip, &scope)
+        .transition_permit_status(id, request, claims.user_id, acting_role, None, ip, &scope)
         .await?;
 
     Ok(Json(ApiResponse::success(

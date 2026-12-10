@@ -617,6 +617,25 @@ async fn break_glass_needs_an_admin_a_reason_and_leaves_a_row() {
     assert_eq!(row.get::<_, String>(4), "DRAFT");
     assert_eq!(row.get::<_, String>(5), "CANCELLED");
 
+    // The workflow transition is attributed to the administrator's authority,
+    // not to the engine's internal `system` execution role. Filtering the trail
+    // by `actor_role=admin` must find the transition, not only the break-glass
+    // entry.
+    let workflow = client
+        .query_one(
+            "SELECT actor_user_id::text, actor_role
+               FROM perlengkapan.audit_log
+              WHERE resource_id = $1 AND action_name = 'workflow.transition'",
+            &[&id],
+        )
+        .await
+        .expect("workflow transition audit row");
+    assert_eq!(workflow.get::<_, String>(0), ADMIN);
+    assert_eq!(
+        workflow.get::<_, Option<String>>(1).as_deref(),
+        Some("admin")
+    );
+
     // The overridden side can read the log; an operator cannot.
     let r = call(
         &server,

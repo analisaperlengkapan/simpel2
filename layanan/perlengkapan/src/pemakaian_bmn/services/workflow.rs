@@ -188,6 +188,7 @@ impl PemakaianBmnService {
                 transition_request,
                 user_id,
                 "system".to_string(),
+                None,
                 "system".to_string(),
                 // System-driven: the caller's scope was applied by whichever
                 // handler reached this, and auto-activation must not skip a

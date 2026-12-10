@@ -1,9 +1,9 @@
 //! Audit log viewer — the paginated cross-module trail
-//! (`perlengkapan.audit_log`, via `GET /audit`) with user / module / entity /
-//! action / date-range filters. The same view serves every user's own trail at
+//! (`perlengkapan.audit_log`, via `GET /audit`) with user / role / module /
+//! entity / action / date-range filters. The same view serves every user's own trail at
 //! `/aktivitas` (`GET /audit/saya`, scoped server-side to the caller).
 //!
-//! The module, entity and action dropdowns are filled from `GET /audit/facets`,
+//! The role, module, entity and action dropdowns are filled from `GET /audit/facets`,
 //! i.e. from what the trail actually contains. They used to be hand-written and
 //! described a system that was never audited (`bank_aset`, `login`, ...) while
 //! omitting what was (`tiket`, `pengajuan_satker`), and the page itself read two
@@ -57,6 +57,7 @@ fn AuditPageView(mine: bool) -> impl IntoView {
     let (module, set_module) = signal::<String>(String::new());
     let (entity, set_entity) = signal::<String>(String::new());
     let (action, set_action) = signal::<String>(String::new());
+    let (actor_role, set_actor_role) = signal::<String>(String::new());
     let (date_from, set_date_from) = signal::<String>(String::new());
     let (date_to, set_date_to) = signal::<String>(String::new());
     let (search, set_search) = signal::<String>(String::new());
@@ -90,7 +91,7 @@ fn AuditPageView(mine: bool) -> impl IntoView {
             module: Some(module.get()).filter(|s| !s.trim().is_empty()),
             entity: Some(entity.get()).filter(|s| !s.trim().is_empty()),
             action: Some(action.get()).filter(|s| !s.trim().is_empty()),
-            actor_role: None,
+            actor_role: Some(actor_role.get()).filter(|s| !s.trim().is_empty()),
             date_from: Some(date_from.get()).filter(|s| !s.trim().is_empty()),
             date_to: Some(date_to.get()).filter(|s| !s.trim().is_empty()),
             search: Some(search.get()).filter(|s| !s.trim().is_empty()),
@@ -132,6 +133,7 @@ fn AuditPageView(mine: bool) -> impl IntoView {
         set_module.set(String::new());
         set_entity.set(String::new());
         set_action.set(String::new());
+        set_actor_role.set(String::new());
         set_date_from.set(String::new());
         set_date_to.set(String::new());
         set_search.set(String::new());
@@ -219,6 +221,13 @@ fn AuditPageView(mine: bool) -> impl IntoView {
                             value=action
                             set_value=set_action
                             options=Signal::derive(move || facets.with(|f| f.actions.clone()))
+                        />
+                        <FacetSelect
+                            label="Peran"
+                            value=actor_role
+                            set_value=set_actor_role
+                            options=Signal::derive(move || facets.with(|f| f.roles.clone()))
+                            label_for=lib_core::authz::role_label
                         />
                         <label class="flex flex-col gap-1 text-xs">
                             <span class="font-semibold text-slate-300">"Dari tanggal"</span>
@@ -323,6 +332,10 @@ fn FacetSelect(
     value: ReadSignal<String>,
     set_value: WriteSignal<String>,
     options: Signal<Vec<String>>,
+    /// Optional human-readable text for an option; the value sent to the API
+    /// stays the raw key (roles: `validator_pusat` → "Validator Pusat").
+    #[prop(optional)]
+    label_for: Option<fn(&str) -> String>,
 ) -> impl IntoView {
     view! {
         <label class="flex flex-col gap-1 text-xs">
@@ -352,7 +365,9 @@ fn FacetSelect(
                             // The macro moves a child before it reads the attributes, so
                             // each use gets its own copy.
                             let current = opt.clone();
-                            let text = opt.clone();
+                            let text = label_for
+                                .map(|f| f(&opt))
+                                .unwrap_or_else(|| opt.clone());
                             view! {
                                 <option value=opt selected=move || value.get() == current>
                                     {text}

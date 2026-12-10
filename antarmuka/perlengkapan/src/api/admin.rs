@@ -55,6 +55,9 @@ pub struct AuditFacets {
     pub modules: Vec<String>,
     pub entities: Vec<String>,
     pub actions: Vec<String>,
+    /// Exact `actor_role` keys; the page displays their labels.
+    #[serde(default)]
+    pub roles: Vec<String>,
 }
 
 #[derive(Default, Debug, Clone)]

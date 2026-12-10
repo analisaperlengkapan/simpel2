@@ -778,6 +778,27 @@ impl PakaianDinasService {
         }
     }
 
+    /// Write an audit event that is the request's whole purpose, and fail the
+    /// request when it cannot be written.
+    ///
+    /// The browser-generated export endpoints only report that a file was made;
+    /// unlike a business mutation, nothing else has already happened that a
+    /// failed audit write could protect. Returning success without a row would
+    /// silently lose the export from the trail, so these callers must wait for
+    /// the sink to confirm the insert.
+    pub async fn catat_audit_required(&self, event: AuditEvent) -> AppResult<()> {
+        let Some(sink) = &self.audit_sink else {
+            tracing::error!("audit sink is not configured; refusing a report-only request");
+            return Err(AppError::Internal(
+                "jejak audit tidak tersedia; aktivitas tidak dicatat".to_string(),
+            ));
+        };
+        sink.log(event).await.map_err(|e| {
+            tracing::error!(error = %e, "could not record a required audit activity");
+            AppError::Internal("jejak audit gagal ditulis; aktivitas tidak dicatat".to_string())
+        })
+    }
+
     /// Notify the users the satker's move hands work to.
     async fn beri_tahu_transisi(&self, satker: &PengajuanSatker, ke: i32, catatan: Option<&str>) {
         use crate::contracts::{NotificationChannel, NotificationMessage};

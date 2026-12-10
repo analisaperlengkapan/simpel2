@@ -162,7 +162,7 @@ pub async fn transition_pengajuan_status(
 
     let acting_role = acting_role_for_target(&claims, request.target_status);
     let pengajuan = service
-        .transition_pengajuan_status(id, request, user_id, user_info, acting_role, ip)
+        .transition_pengajuan_status(id, request, user_id, user_info, acting_role, None, ip)
         .await?;
 
     Ok(Json(ApiResponse::success(

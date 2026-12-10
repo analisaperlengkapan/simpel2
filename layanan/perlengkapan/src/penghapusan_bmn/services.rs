@@ -34,6 +34,9 @@ use uuid::Uuid;
 pub struct TransitionActor {
     pub user_id: Uuid,
     pub user_role: String,
+    /// Role to attribute in the audit trail when the engine runs under another
+    /// role (break-glass uses `system` to bypass the workflow role table).
+    pub audit_role: Option<String>,
     pub catatan: Option<String>,
     pub ip_address: String,
 }
@@ -46,6 +49,7 @@ impl TransitionActor {
         Self {
             user_id,
             user_role,
+            audit_role: None,
             catatan,
             ip_address: action.to_string(),
         }
@@ -873,6 +877,7 @@ impl PenghapusanBmnService {
             to_state: to_state.clone(),
             user_id: actor.user_id,
             user_role: actor.user_role,
+            audit_role: actor.audit_role,
             catatan: actor.catatan,
             ip_address: actor.ip_address,
         };

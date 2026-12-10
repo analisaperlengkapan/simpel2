@@ -103,7 +103,8 @@ pub fn build_filter(q: &AuditTrailQuery) -> (String, Vec<AuditParam>) {
             let n = params.len();
             sql.push_str(&format!(
                 " AND (message ILIKE ${n} OR action_name ILIKE ${n} \
-                 OR actor_username ILIKE ${n} OR resource_id ILIKE ${n})"
+                 OR actor_username ILIKE ${n} OR actor_role ILIKE ${n} \
+                 OR resource_id ILIKE ${n})"
             ));
         }
     }
@@ -147,10 +148,11 @@ pub async fn list_audit_trail(
     Ok((entries, total))
 }
 
-/// Distinct `module` / `resource_type` / `action` values present in the trail.
+/// Distinct `module` / `resource_type` / `action` / `actor_role` values present
+/// in the trail.
 ///
-/// Three small `SELECT DISTINCT`s rather than a hard-coded list: see
-/// [`AuditFacets`]. `module` is covered by `idx_audit_log_module`; the other two
+/// Four small `SELECT DISTINCT`s rather than a hard-coded list: see
+/// [`AuditFacets`]. `module` is covered by `idx_audit_log_module`; the other
 /// columns scan the table, which is acceptable for a page an administrator
 /// opens occasionally and keeps the vocabulary honest.
 pub async fn list_audit_facets(pool: &Pool) -> AppResult<AuditFacets> {
@@ -194,6 +196,7 @@ pub async fn list_audit_facets_for(pool: &Pool, actor: Option<Uuid>) -> AppResul
         modules: distinct(&client, "module", actor).await?,
         entities: distinct(&client, "resource_type", actor).await?,
         actions: distinct(&client, "action", actor).await?,
+        roles: distinct(&client, "actor_role", actor).await?,
     })
 }
 
@@ -310,7 +313,8 @@ mod tests {
             q: Some("rusak printer".to_string()),
             ..Default::default()
         });
-        assert_eq!(sql.matches("ILIKE").count(), 8);
+        assert_eq!(sql.matches("ILIKE").count(), 10);
+        assert!(sql.contains("actor_role ILIKE $1"));
         assert!(sql.contains("ILIKE $1"));
         assert!(sql.contains("ILIKE $2"));
         assert_eq!(

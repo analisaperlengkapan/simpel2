@@ -95,8 +95,16 @@ pub struct TransitionRequest {
     /// User performing the transition
     pub user_id: Uuid,
 
-    /// Role of the user (from JWT claims)
+    /// Role the engine executes under (from JWT claims, or `system` for an
+    /// audited break-glass override).
     pub user_role: String,
+
+    /// Role to attribute in the audit trail when it differs from the execution
+    /// role. Break-glass runs as `system` so the engine bypasses the workflow's
+    /// role table, but the human who authorized it is an administrator; without
+    /// this, filtering by the administrator's role would miss the transition.
+    #[serde(default)]
+    pub audit_role: Option<String>,
 
     /// Optional notes/comments
     pub catatan: Option<String>,

@@ -1923,7 +1923,7 @@ pub async fn catat_ekspor_roster(
         "pakaian_dinas.roster",
         &format!("roster ukuran satker {satker_code}"),
     );
-    service.catat_audit(event).await;
+    service.catat_audit_required(event).await?;
     Ok(Json(ApiResponse::success(
         serde_json::json!({ "recorded": true }),
         "Aktivitas ekspor roster dicatat".to_string(),
@@ -1962,7 +1962,7 @@ pub async fn catat_ekspor_progres(
         "pakaian_dinas.progres",
         "progres kegiatan pakaian dinas",
     );
-    service.catat_audit(event).await;
+    service.catat_audit_required(event).await?;
     Ok(Json(ApiResponse::success(
         serde_json::json!({ "recorded": true }),
         "Aktivitas ekspor progres dicatat".to_string(),
@@ -1990,7 +1990,7 @@ pub async fn catat_ekspor_spesifikasi(
         "pakaian_dinas.spesifikasi",
         "daftar spesifikasi pakaian dinas",
     );
-    service.catat_audit(event).await;
+    service.catat_audit_required(event).await?;
     Ok(Json(ApiResponse::success(
         serde_json::json!({ "recorded": true }),
         "Aktivitas ekspor spesifikasi dicatat".to_string(),

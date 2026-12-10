@@ -68,7 +68,7 @@ pub struct AuditTrailQuery {
     /// RFC3339 upper bound (inclusive) on occurred_at.
     #[serde(default)]
     pub to: Option<String>,
-    /// Free-text search over message / action_name / actor_username.
+    /// Free-text search over message / action_name / actor_username / actor_role.
     #[serde(default)]
     pub q: Option<String>,
 }
@@ -90,4 +90,8 @@ pub struct AuditFacets {
     pub entities: Vec<String>,
     /// `action` verbs, sorted.
     pub actions: Vec<String>,
+    /// `actor_role` keys, sorted. The filter matches these exact keys; the page
+    /// displays their human-readable labels.
+    #[serde(default)]
+    pub roles: Vec<String>,
 }
