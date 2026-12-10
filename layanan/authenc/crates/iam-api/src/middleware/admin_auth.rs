@@ -127,10 +127,43 @@ fn client_addr(request: &Request) -> ClientAddr {
     )))
 }
 
+/// Whether the caller holds an **active, non-expiring** IAM-admin grant.
+///
+/// The token only proves the role was active when it was issued. A temporary
+/// admin could otherwise reset a permanent admin's password or MFA, log in as
+/// them, and keep access after its own window ends. Every IAM console route
+/// therefore requires a permanent grant, not merely the role in the token.
+async fn holds_permanent_iam_admin_grant(
+    state: &IamApiState,
+    user_id: uuid::Uuid,
+) -> Result<bool, String> {
+    let rows = state
+        .database
+        .query(
+            r#"
+            SELECT r.name
+            FROM user_roles ur
+            JOIN roles r ON r.id = ur.role_id
+            WHERE ur.user_id = $1
+              AND r.deleted_at IS NULL
+              AND ur.valid_until IS NULL
+              AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
+            "#,
+            &[&user_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(rows.iter().any(|row| {
+        let name: String = row.get("name");
+        lib_core::authz::is_iam_admin_role(&name)
+    }))
+}
+
 /// Admin authentication middleware
 ///
 /// Verifies the JWT, refuses half-authenticated (`mfa_pending`) and revoked
-/// tokens, and requires an IAM administrator role.
+/// tokens, and requires a **permanent** IAM administrator grant.
 pub async fn admin_auth_middleware(
     State(state): State<Arc<IamApiState>>,
     mut request: Request,
@@ -202,6 +235,29 @@ pub async fn admin_auth_middleware(
         let mut response = (denial.status(), denial.message()).into_response();
         response.extensions_mut().insert(actor);
         return Err(response);
+    }
+
+    match holds_permanent_iam_admin_grant(&state, user_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let mut response = (
+                StatusCode::FORBIDDEN,
+                "Hanya admin permanen yang dapat mengakses konsol IAM.",
+            )
+                .into_response();
+            response.extensions_mut().insert(actor);
+            return Err(response);
+        }
+        Err(e) => {
+            tracing::error!("admin auth: permanent-admin check failed: {e}");
+            let mut response = (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Pemeriksaan otorisasi admin gagal.",
+            )
+                .into_response();
+            response.extensions_mut().insert(actor);
+            return Err(response);
+        }
     }
 
     // Extract username from JWT preferred_username claim

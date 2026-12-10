@@ -55,8 +55,8 @@ async fn require_permanent_iam_admin(state: &IamApiState, admin: &AdminUser) -> 
         return Ok(());
     }
 
-    Err(crate::error::ApiError(AuthencError::forbidden(
-        "Hanya admin permanen yang dapat mengubah peran.",
+    Err(crate::error::ApiError(AuthencError::AuthorizationFailed(
+        "Hanya admin permanen yang dapat mengubah peran.".into(),
     )))
 }
 
@@ -66,6 +66,7 @@ async fn require_permanent_iam_admin(state: &IamApiState, admin: &AdminUser) -> 
 /// `POST .../roles/{role_id}` callers (which send `{}` or no body) keep working.
 /// Supplying `valid_until` turns it into a time-boxed grant.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AssignRoleBody {
     #[serde(default)]
     pub valid_from: Option<DateTime<Utc>>,
@@ -194,11 +195,58 @@ pub async fn assign_role_to_user(
         .validate(Utc::now())
         .map_err(|e| crate::error::ApiError(AuthencError::validation(e.to_string())))?;
 
+    // Re-windowing an admin grant can remove the last permanent admin just as
+    // surely as deleting the row; the removal path has the same guard.
+    let mut client = state
+        .database
+        .get_connection()
+        .await
+        .map_err(crate::error::ApiError)?;
+    let tx = client
+        .transaction()
+        .await
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+
+    if lib_core::authz::is_iam_admin_role(&role_name)
+        && (window.valid_from.is_some() || window.valid_until.is_some())
+    {
+        let permanent = tx
+            .query(
+                r#"SELECT COUNT(*) AS n
+                   FROM user_roles ur
+                   JOIN users u ON u.id = ur.user_id AND u.enabled AND u.deleted_at IS NULL
+                   WHERE ur.role_id = $1
+                     AND ur.valid_until IS NULL
+                     AND authenc.role_grant_active(ur.valid_from, ur.valid_until)"#,
+                &[&role_id],
+            )
+            .await
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+        let total: i64 = permanent.first().map(|r| r.get("n")).unwrap_or(0);
+        let target = tx
+            .query(
+                r#"SELECT 1 FROM user_roles
+                   WHERE user_id = $1 AND role_id = $2
+                     AND valid_until IS NULL
+                     AND authenc.role_grant_active(valid_from, valid_until)"#,
+                &[&user_id, &role_id],
+            )
+            .await
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+        let target_is_permanent = !target.is_empty();
+        let after = total - if target_is_permanent { 1 } else { 0 };
+        if after == 0 {
+            tx.rollback().await.ok();
+            return Err(crate::error::ApiError(AuthencError::conflict(
+                "Tidak dapat mengubah administrator permanen terakhir menjadi sementara.",
+            )));
+        }
+    }
+
     // Upsert so re-assignment can widen, shorten, or clear a window. The
     // `WHERE` on DO UPDATE keeps a repeat of the identical grant a no-op (zero
     // rows), which is what makes the audit call below "changed only".
-    let inserted = state
-        .database
+    let inserted = tx
         .execute(
             r#"
             INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
@@ -212,7 +260,10 @@ pub async fn assign_role_to_user(
             &[&user_id, &role_id, &window.valid_from, &window.valid_until],
         )
         .await
-        .map_err(crate::error::ApiError)?;
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+    tx.commit()
+        .await
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
 
     // Only an assignment that actually changed something is an audit event; a
     // repeat of an existing grant is a no-op, not a privilege change.
@@ -327,6 +378,7 @@ pub async fn remove_role_from_user(
 /// list) are mutually exclusive. The window is optional and applies to every
 /// grant in the call.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BulkAssignRoleBody {
     pub role_id: Uuid,
     #[serde(default)]
@@ -468,8 +520,15 @@ pub async fn bulk_assign_role(
                 ON CONFLICT (user_id, role_id) DO UPDATE
                 SET valid_from = EXCLUDED.valid_from,
                     valid_until = EXCLUDED.valid_until
-                WHERE user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
-                   OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+                WHERE NOT (
+                        user_roles.valid_from IS NULL
+                        AND user_roles.valid_until IS NULL
+                        AND (EXCLUDED.valid_from IS NOT NULL OR EXCLUDED.valid_until IS NOT NULL)
+                      )
+                  AND (
+                        user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
+                        OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+                      )
                 RETURNING user_id
             )
             SELECT (SELECT count(*) FROM eligible) AS matched,
@@ -504,8 +563,15 @@ pub async fn bulk_assign_role(
                 ON CONFLICT (user_id, role_id) DO UPDATE
                 SET valid_from = EXCLUDED.valid_from,
                     valid_until = EXCLUDED.valid_until
-                WHERE user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
-                   OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+                WHERE NOT (
+                        user_roles.valid_from IS NULL
+                        AND user_roles.valid_until IS NULL
+                        AND (EXCLUDED.valid_from IS NOT NULL OR EXCLUDED.valid_until IS NOT NULL)
+                      )
+                  AND (
+                        user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
+                        OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until
+                      )
                 RETURNING user_id
             )
             SELECT (SELECT count(*) FROM eligible) AS matched,
@@ -531,6 +597,35 @@ pub async fn bulk_assign_role(
         .transaction()
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+
+    // A bounded bulk grant never shortens an existing permanent grant (the
+    // upsert WHERE preserves those), so the permanent-admin set is unchanged.
+    // Refuse only the case where there is no permanent admin to begin with:
+    // the call would leave the IAM console with nobody who can recover it.
+    if lib_core::authz::is_iam_admin_role(&role_name)
+        && (window.valid_from.is_some() || window.valid_until.is_some())
+    {
+        let permanent = tx
+            .query(
+                r#"SELECT COUNT(*) AS n
+                   FROM user_roles ur
+                   JOIN users u ON u.id = ur.user_id AND u.enabled AND u.deleted_at IS NULL
+                   WHERE ur.role_id = $1
+                     AND ur.valid_until IS NULL
+                     AND authenc.role_grant_active(ur.valid_from, ur.valid_until)"#,
+                &[&req.role_id],
+            )
+            .await
+            .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+        let total: i64 = permanent.first().map(|r| r.get("n")).unwrap_or(0);
+        if total == 0 {
+            tx.rollback().await.ok();
+            return Err(crate::error::ApiError(AuthencError::conflict(
+                "Tidak ada administrator permanen; grant sementara akan mengunci konsol IAM.",
+            )));
+        }
+    }
+
     let row = tx
         .query_one(sql, &params)
         .await
@@ -631,5 +726,21 @@ mod tests {
         .unwrap();
         assert_eq!(b.valid_from, Some("2026-12-11T00:00:00Z".parse().unwrap()));
         assert_eq!(b.valid_until, Some("2026-12-31T23:59:59Z".parse().unwrap()));
+    }
+
+    /// A misspelled field must not silently turn a temporary grant into a
+    /// permanent one.
+    #[test]
+    fn misspelled_window_field_is_rejected() {
+        assert!(
+            serde_json::from_slice::<AssignRoleBody>(br#"{"valid_untill":"2027-01-01T00:00:00Z"}"#)
+                .is_err()
+        );
+        assert!(
+            serde_json::from_slice::<BulkAssignRoleBody>(
+                br#"{"role_id":"00000000-0000-0000-0000-000000000002","satker_code":"02.28","valid_until_":"2027-01-01T00:00:00Z"}"#
+            )
+            .is_err()
+        );
     }
 }

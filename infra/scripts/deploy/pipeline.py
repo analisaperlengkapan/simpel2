@@ -43,7 +43,9 @@ verify either (a person is needed; the dump path is printed).
 
 Rollback is `helm rollback`, which is only safe because migrations here are additive
 (expand/contract). A release that ships a destructive migration needs the dump restored by
-hand; this script prints the dump name for that and does not pretend otherwise.
+hand; this script prints the dump name for that and does not pretend otherwise. Before
+every rollback it also revokes windowed role grants: a pre-007 authenc image does not
+filter `valid_from`/`valid_until` and would treat a temporary grant as permanent.
 
 Standard library only (the CI runner image has no PyYAML), and secret values are never
 printed: `helm get values` output is parsed in memory and only the `secrets` object is
@@ -590,6 +592,27 @@ def reseed(env: str, fixtures: Path) -> None:
     log(f"reseed ok: {len(seeds)} fixture file(s)")
 
 
+ROLLBACK_GUARD = Path(__file__).resolve().parents[3] / "layanan/authenc/migrations/007_role_validity_window_rollback.sql"
+
+
+def revoke_temporary_grants(ns: str) -> None:
+    """Revoke windowed role grants before restoring a previous image.
+
+    A pre-007 authenc binary does not filter `valid_from`/`valid_until` and would
+    treat a temporary grant as permanent. The guard deletes every windowed grant
+    (permanent grants stay) and is a no-op when the columns do not exist, so it is
+    safe whether the target image is pre- or post-007.
+    """
+    if not ROLLBACK_GUARD.exists():
+        raise Failed(f"rollback guard not found: {ROLLBACK_GUARD}")
+    sh(
+        ["kubectl", "-n", ns, "exec", "-i", POSTGRES_POD, "-c", POSTGRES_CONTAINER, "--", "sh", "-c",
+         f'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d {DATABASE} -v ON_ERROR_STOP=1'],
+        input_text=ROLLBACK_GUARD.read_text(encoding="utf-8"),
+        timeout=600,
+    )
+
+
 def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: int, pause: float, host_header: str | None = None) -> bool:
     ns = ENVS[env]["namespace"]
     rev = state.get("previous_revision")
@@ -597,6 +620,12 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         log("rollback impossible: no previous revision was recorded")
         return False
     log(f"ROLLBACK: helm rollback {RELEASE} to revision {rev}")
+    try:
+        log("ROLLBACK: revoking windowed role grants before restoring the previous image")
+        revoke_temporary_grants(ns)
+    except (Failed, OSError) as e:
+        log(f"ROLLBACK ABORTED: could not revoke temporary grants: {e}")
+        return False
     try:
         if sh(["helm", "rollback", RELEASE, str(rev), "-n", ns, "--timeout", "20m"], check=False, timeout=1800).returncode != 0:
             return False
