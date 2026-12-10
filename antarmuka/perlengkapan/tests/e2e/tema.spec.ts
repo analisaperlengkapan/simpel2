@@ -1,7 +1,7 @@
 /**
  * Tema terang/gelap — tombol di header, tema yang diingat, dan bahwa tema terang benar-benar terbaca.
  *
- * Keadaan awal gelap (aplikasi lahir gelap; sistem operasi yang terang tidak boleh mengubahnya).
+ * Keadaan awal terang (aplikasi lahir terang; sistem operasi yang gelap tidak boleh mengubahnya).
  * SELURUH tampilan berganti bersama: header, menu kiri, area konten, footer, halaman masuk, dan
  * logonya (satu berkas per tema).
  *
@@ -74,12 +74,12 @@ async function buka(page: Page, path: string, tersimpan?: 'light' | 'dark') {
 }
 
 test.describe('Perlengkapan — tema terang/gelap', () => {
-  test('awalnya gelap, walau sistem operasinya terang', async ({ browser, baseURL }) => {
-    const ctx = await browser.newContext({ colorScheme: 'light', storageState: 'results/.auth/perlengkapan.json', baseURL });
+  test('awalnya terang, walau sistem operasinya gelap', async ({ browser, baseURL }) => {
+    const ctx = await browser.newContext({ colorScheme: 'dark', storageState: 'results/.auth/perlengkapan.json', baseURL });
     const page = await ctx.newPage();
     await buka(page, 'dashboard');
-    expect(await tema(page)).toBe('dark');
-    expect(kecerahan(await latarBody(page))).toBeLessThan(60);
+    expect(await tema(page)).toBe('light');
+    expect(kecerahan(await latarBody(page))).toBeGreaterThan(200);
     await ctx.close();
   });
 
@@ -126,7 +126,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
       });
     });
     await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 
   for (const [nama, path] of [

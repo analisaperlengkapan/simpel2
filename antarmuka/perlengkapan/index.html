@@ -6,13 +6,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <base href="/perlengkapan/simpel/" />
     <script>
-        // Pasang tema tersimpan SEBELUM cat pertama; tanpa ini layar gelap berkedip terang saat memuat.
-        // Keadaan awal selalu gelap; hanya pilihan terang yang eksplisit yang mengubahnya. Nama kunci
+        // Pasang tema tersimpan SEBELUM cat pertama; tanpa ini layar terang berkedip gelap saat memuat.
+        // Keadaan awal selalu terang; hanya pilihan gelap yang eksplisit yang mengubahnya. Nama kunci
         // sama dengan lib/ui (STORAGE_KEY_THEME).
         (function () {
-            var tema = "dark";
+            var tema = "light";
             try {
-                if (localStorage.getItem("simpelv2_theme") === "light") { tema = "light"; }
+                if (localStorage.getItem("simpelv2_theme") === "dark") { tema = "dark"; }
             } catch (e) { }
             var html = document.documentElement;
             html.setAttribute("data-theme", tema);
@@ -47,7 +47,7 @@
 
         body {
             font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-            background: var(--halaman-a, #0f172a);
+            background: var(--halaman-a, #f1f5f9);
         }
 
         #loading-screen {
@@ -57,10 +57,10 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            background: var(--halaman-a, #0f172a);
+            background: var(--halaman-a, #f1f5f9);
         }
 
-        /* Logo versi latar gelap (tulisan terang, latar transparan): duduk langsung di layar muat navy. */
+        /* Logo versi latar gelap (tulisan terang, latar transparan): dipakai saat tema gelap. */
         .loader-logo {
             display: block;
             height: 64px;
