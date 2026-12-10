@@ -145,6 +145,26 @@ ON CONFLICT (nip) DO UPDATE SET
   -- and leaving it out means the photo never arrives there.
   foto        = EXCLUDED.foto;
 
+-- An active employee whose satker_id has no `mysimkari_satker` row. The gRPC
+-- roster query uses a LEFT JOIN, so this row arrives with an empty
+-- `kode_satker`; the portal must not turn it into an account without a work
+-- unit.
+INSERT INTO integrasi.mysimkari_pegawai
+  (nip, nama, satker_id, nama_satker, jabatan, golpang, gol_kd, jk, email, no_hp, status_pegawai, foto)
+VALUES
+  ('200000000000000011', 'E2E Pegawai Tanpa Satker',
+   '00000000-0000-0000-0000-0000000000ff', 'KEJAKSAAN TANPA PETA',
+   'Analis', 'Penata', 'III/c', 'L', '200000000000000011@kejaksaan.go.id', '081200000011', 'aktif', NULL)
+ON CONFLICT (nip) DO UPDATE SET
+  nama           = EXCLUDED.nama,
+  satker_id      = EXCLUDED.satker_id,
+  nama_satker    = EXCLUDED.nama_satker,
+  jabatan        = EXCLUDED.jabatan,
+  status_pegawai = EXCLUDED.status_pegawai,
+  email          = EXCLUDED.email,
+  no_hp          = EXCLUDED.no_hp,
+  foto           = EXCLUDED.foto;
+
 -- ----------------------------------------------------------------------------
 -- 3. integrasi: SIMAN assets — 2 for satker A, 2 for B (both DKI), 1 for C
 --    (Bandung). Total 5. Expected scoped counts:

@@ -673,6 +673,108 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     }
   });
 
+  test('manual entry for an employee without a satker is refused', async ({ page }) => {
+    const nip = '200000000000000011';
+    const token = await pageToken(page);
+    const cleanup = async () => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanup();
+
+    try {
+      await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
+      const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
+      await modal.getByTestId('new-user-nip').fill(nip);
+      await modal.getByTestId('lookup-pegawai').click();
+      await expect(page.getByText('E2E Pegawai Tanpa Satker')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('button', { name: 'Buat Pengguna' })).toBeDisabled();
+
+      // Clearing the preview must not let the same known employee through with
+      // a blank work unit.
+      await modal.getByRole('button', { name: 'Kosongkan dan isi manual' }).click();
+      const username = `manualnosatker${Date.now()}`;
+      await modal.getByTestId('new-user-username').fill(username);
+      await modal.getByTestId('new-user-email').fill(`${username}@kejaksaan.go.id`);
+      await modal.getByTestId('new-user-first-name').fill('Tanpa');
+      await modal.getByTestId('new-user-last-name').fill('Satker');
+      await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+      await expect(page.getByText('Satker pegawai belum terpetakan')).toBeVisible({
+        timeout: 15000,
+      });
+
+      const after = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${username}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const rows = ((await after.json()).data ?? []) as Array<{ username: string }>;
+      expect(rows.some((user) => user.username === username)).toBe(false);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test('two concurrent creates for the same NIP leave one account', async ({ page }) => {
+    const token = await pageToken(page);
+    const nip = '299999999999999999';
+    const stamp = Date.now();
+    const cleanup = async () => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanup();
+
+    try {
+      const create = (username: string) =>
+        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: {
+            username,
+            email: `${username}@kejaksaan.go.id`,
+            password: 'RahasiaKuat2026',
+            first_name: 'Race',
+            last_name: 'Employee',
+            enabled: true,
+            satker_code: '0100000',
+            nip,
+          },
+        });
+      const responses = await Promise.all([
+        create(`racea${stamp}`),
+        create(`raceb${stamp}`),
+      ]);
+      const statuses = responses.map((response) => response.status()).sort();
+      expect(statuses).toEqual([201, 409]);
+    } finally {
+      await cleanup();
+    }
+  });
+
   test('roles page lists the real IAM roles', async ({ page }) => {
     await clickSidebarLink(page, '/portal/admin/roles');
     await expect(

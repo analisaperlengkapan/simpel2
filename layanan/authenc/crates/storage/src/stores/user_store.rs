@@ -16,6 +16,21 @@ use tracing::{debug, info, warn};
 
 use crate::Database;
 
+/// A concurrent create that loses the NIP race hits the unique index; turn it
+/// into the same conflict the pre-check returns instead of a 500.
+fn map_create_error(err: tokio_postgres::Error) -> AuthencError {
+    if let Some(db_err) = err.as_db_error()
+        && db_err.code() == &tokio_postgres::error::SqlState::UNIQUE_VIOLATION
+    {
+        return if db_err.constraint() == Some("idx_users_realm_nip_unique") {
+            AuthencError::conflict("NIP ini sudah memiliki akun. Buka detail pengguna yang ada.")
+        } else {
+            AuthencError::conflict("Username atau email sudah dipakai.")
+        };
+    }
+    AuthencError::from(err)
+}
+
 /// Load roles for a single user from the user_roles + roles tables.
 async fn load_user_roles(
     db: &Database,
@@ -257,10 +272,17 @@ impl UserStore for PostgresUserStore {
         "#;
 
         let enabled = req.enabled.unwrap_or(true);
-        let row = self
-            .db
+        // Use the raw client so a unique-index race can be told apart from
+        // other database errors; the `Database::query_one` wrapper stringifies
+        // the error and loses the constraint name.
+        let client = self.db.get_connection().await?;
+        let stmt = client
+            .prepare_cached(query)
+            .await
+            .map_err(|e| AuthencError::database(format!("Failed to prepare statement: {}", e)))?;
+        let row = client
             .query_one(
-                query,
+                &stmt,
                 &[
                     &user_id.0,
                     &req.username,
@@ -281,7 +303,8 @@ impl UserStore for PostgresUserStore {
                     &now,
                 ],
             )
-            .await?;
+            .await
+            .map_err(map_create_error)?;
 
         let user = row_to_user(row)?;
         info!("User created successfully: {}", user.id);
