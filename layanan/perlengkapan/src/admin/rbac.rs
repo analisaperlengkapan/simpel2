@@ -277,9 +277,16 @@ fn features_for_role(role: &str, overrides: &BTreeMap<String, RoleOverride>) -> 
 }
 
 async fn build_matrix(pool: &Pool) -> AppResult<RbacMatrix> {
-    let client = pool.get().await?;
-    let overrides = load_all_overrides(&client).await?;
-    let revisions = load_all_revisions(&client).await?;
+    let mut client = pool.get().await?;
+    let tx = client.transaction().await?;
+    // One snapshot for both tables: a writer committing between the two SELECTs
+    // could otherwise pair old features with a newer revision, and the editor
+    // would load a token that lets a stale save through.
+    tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ", &[])
+        .await?;
+    let overrides = load_all_overrides(&tx).await?;
+    let revisions = load_all_revisions(&tx).await?;
+    tx.commit().await?;
     let roles = role_keys(&overrides, &revisions)
         .into_iter()
         .map(|role| {
