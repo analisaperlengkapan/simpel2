@@ -271,6 +271,9 @@ pub struct PegawaiLookup {
     #[serde(default)]
     pub nip_account_count: u32,
     pub user_id: Option<String>,
+    /// The account that owns `username = NIP`, when it is not `user_id`.
+    #[serde(default)]
+    pub username_owner_id: Option<String>,
 }
 
 /// Update user request

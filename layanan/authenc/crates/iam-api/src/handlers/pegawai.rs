@@ -66,6 +66,9 @@ pub struct PegawaiLookupResponse {
     /// one means the realm already has duplicates an admin must reconcile.
     pub nip_account_count: u32,
     pub user_id: Option<Uuid>,
+    /// The account that owns `username = NIP`, when it is not the same account
+    /// as `user_id`. The portal links to it separately.
+    pub username_owner_id: Option<Uuid>,
 }
 
 /// The two independent collisions the create form must know about: the NIP
@@ -75,17 +78,20 @@ struct DuplicateCheck {
     username_taken: bool,
     nip_account_count: u32,
     user_id: Option<Uuid>,
+    username_owner_id: Option<Uuid>,
 }
 
 fn duplicate_check(by_nip: &[User], by_username: Option<&User>, nip: &str) -> DuplicateCheck {
+    let nip_owner = by_nip.first().map(|u| u.id);
+    let username_owner = by_username
+        .map(|u| u.id)
+        .or_else(|| by_nip.iter().find(|u| u.username == nip).map(|u| u.id));
     DuplicateCheck {
         sudah_terdaftar: !by_nip.is_empty(),
-        username_taken: by_username.is_some() || by_nip.iter().any(|u| u.username.as_str() == nip),
+        username_taken: username_owner.is_some(),
         nip_account_count: by_nip.len() as u32,
-        user_id: by_nip
-            .first()
-            .map(|u| u.id)
-            .or_else(|| by_username.map(|u| u.id)),
+        user_id: nip_owner.or(username_owner),
+        username_owner_id: username_owner.filter(|id| Some(*id) != nip_owner),
     }
 }
 
@@ -116,6 +122,7 @@ fn to_response(p: MysimkariPegawai, check: DuplicateCheck) -> PegawaiLookupRespo
         username_taken: check.username_taken,
         nip_account_count: check.nip_account_count,
         user_id: check.user_id,
+        username_owner_id: check.username_owner_id,
     }
 }
 
@@ -225,6 +232,7 @@ mod tests {
             username_taken: false,
             nip_account_count: 0,
             user_id: None,
+            username_owner_id: None,
         }
     }
 
@@ -255,6 +263,7 @@ mod tests {
                 username_taken: false,
                 nip_account_count: 1,
                 user_id: Some(id),
+                username_owner_id: None,
             },
         );
         assert!(response.sudah_terdaftar);
@@ -274,6 +283,21 @@ mod tests {
         assert!(!check.username_taken);
         assert_eq!(check.nip_account_count, 1);
         assert_eq!(check.user_id, Some(id));
+    }
+
+    /// The stored-NIP owner and the NIP-shaped username owner can be two
+    /// different accounts; the admin needs links to both.
+    #[test]
+    fn a_stored_nip_owner_and_a_username_owner_are_both_reported() {
+        let nip_owner = user("budi.s", Some(NIP));
+        let username_owner = user(NIP, Some("199999999999999999"));
+        let nip_id = nip_owner.id;
+        let username_id = username_owner.id;
+        let check = duplicate_check(&[nip_owner], Some(&username_owner), NIP);
+        assert!(check.sudah_terdaftar);
+        assert!(check.username_taken);
+        assert_eq!(check.user_id, Some(nip_id));
+        assert_eq!(check.username_owner_id, Some(username_id));
     }
 
     /// A different account may already use the NIP-shaped username even when

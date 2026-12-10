@@ -702,6 +702,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                                                     (name, code) => format!("{name} ({code})"),
                                                 };
                                             let user_id = p.user_id.clone();
+                                            let username_owner_id = p.username_owner_id.clone();
                                             let foto = p.foto.clone();
                                             let nama = p.nama.clone();
                                             let status_label = status_pegawai_label(&p.status);
@@ -764,6 +765,16 @@ pub fn UsersManagementPage() -> impl IntoView {
                                                                     " "
                                                                     {detail_link(user_id.clone())}
                                                                 </p>
+                                                                {username_owner_id
+                                                                    .clone()
+                                                                    .map(|id| {
+                                                                        view! {
+                                                                            <p class="mt-1">
+                                                                                "Username NIP ini dipakai akun lain: "
+                                                                                {detail_link(Some(id))}
+                                                                            </p>
+                                                                        }
+                                                                    })}
                                                             </div>
                                                         }
                                                             .into_any()
