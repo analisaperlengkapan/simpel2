@@ -305,6 +305,7 @@ impl UserStore for PostgresUserStore {
             )
             .await
             .map_err(map_write_error)?;
+        drop(client);
 
         let user = row_to_user(row)?;
         info!("User created successfully: {}", user.id);
@@ -460,6 +461,9 @@ impl UserStore for PostgresUserStore {
             .query_one(&stmt, &params)
             .await
             .map_err(map_write_error)?;
+        // Release the checkout before `load_user_roles` asks for another one;
+        // a pool full of updates must not deadlock on its own role queries.
+        drop(client);
 
         let mut user = row_to_user(row)?;
         user.roles = load_user_roles(&self.db, &user.id).await;
