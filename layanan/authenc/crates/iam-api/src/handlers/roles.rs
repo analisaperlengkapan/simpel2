@@ -280,7 +280,11 @@ pub async fn assign_role_to_user(
         .await
         .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
     let outcome = if inserted > 0 {
-        "activated"
+        if window.valid_from.is_some_and(|start| start > Utc::now()) {
+            "scheduled"
+        } else {
+            "activated"
+        }
     } else if add_only {
         let row = tx
             .query_one(

@@ -142,7 +142,7 @@ case "$ACTION" in
       exit 1
     fi
     if ! helm get manifest "$RELEASE" -n "$NAMESPACE" --revision "$rev" 2>/dev/null \
-        | grep -q "simpel.kejaksaan.go.id/role-windows"; then
+        | grep -F "simpel.kejaksaan.go.id/role-windows" >/dev/null; then
       echo "REFUSED: revision $rev predates role windows." >&2
       echo "  A pre-007 image would treat temporary grants as permanent. Run the guarded rollback:" >&2
       echo "  - pipeline.py rollback (stop authenc, revoke grants/tokens, rotate the JWT key)" >&2

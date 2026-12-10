@@ -713,7 +713,8 @@ def restore_authenc(ns: str, before: dict, *, safe: bool) -> None:
     a person, rather than serving temporary grants through the old guard.
     """
     if not safe:
-        log("ROLLBACK: not resuming authenc; the restored image cannot be verified as window-aware")
+        log("ROLLBACK: stopping authenc; the restored image cannot be verified as window-aware")
+        sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], check=False, timeout=300)
         return
     replicas = int(before.get("replicas") or 0) or 1
     sh(["kubectl", "-n", ns, "scale", "deployment/authenc", f"--replicas={replicas}"], check=False, timeout=300)
@@ -827,6 +828,7 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
             if before is not None:
                 restore_authenc(ns, before, safe=True)
             return False
+    rotated = False
     try:
         if sh(["helm", "rollback", RELEASE, str(rev), "-n", ns, "--timeout", "20m"], check=False, timeout=1800).returncode != 0:
             if before is not None:
@@ -843,12 +845,18 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
             if remaining:
                 raise Failed(f"{remaining} windowed grant(s) survived the rollback")
             rotate_jwt_key(ns)
+            rotated = True
         prev = state.get("previous_tag") or ""
         problems = verify(env, prev, base_url, wait=wait, max_restarts=max_restarts, pause=pause, state=state, host_header=host_header) if prev else wait_rollouts(ns, wait)
     except Failed as e:
         # Reading the cluster failed while checking the restored release: that is NOT a verified recovery,
         # and the caller must reach the exit-3 branch that names the dump, not die with a traceback.
         log(f"  the rollback could not be verified: {e}")
+        if not compatible and not rotated:
+            # The legacy image may be running with the old key; stop it so the
+            # revoked temporary-admin token cannot be used.
+            sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], check=False, timeout=300)
+            log("ROLLBACK: authenc stopped; the key rotation did not complete")
         return False
     for p in problems:
         log(f"  after rollback: {p}")
