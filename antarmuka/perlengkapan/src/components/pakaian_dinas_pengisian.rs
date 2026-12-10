@@ -38,9 +38,10 @@ use leptos_router::hooks::use_params_map;
 
 use crate::api::pakaian_dinas::{
     PengajuanPakaianItem, PengajuanSatkerAktivitas, RosterPegawai, RosterPengisian,
-    SimpanUkuranPegawaiRequest, UkuranPegawaiItem, ValidatorActionRequest, fetch_master_ukuran,
-    fetch_pakaian_satker_aktivitas, fetch_roster_pengisian, kampanye_ada_pilihan_hijab,
-    keluarkan_pegawai_dari_pengajuan, process_validator_action, simpan_ukuran_pegawai,
+    SimpanUkuranPegawaiRequest, UkuranPegawaiItem, ValidatorActionRequest, catat_ekspor_roster,
+    fetch_master_ukuran, fetch_pakaian_satker_aktivitas, fetch_roster_pengisian,
+    kampanye_ada_pilihan_hijab, keluarkan_pegawai_dari_pengajuan, process_validator_action,
+    simpan_ukuran_pegawai,
 };
 use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::components::workflow_ui::{ActionTone, ConfirmDialog};
@@ -1348,6 +1349,20 @@ fn daftar_pegawai(
             |nip| baca_isian(&terlihat, nip),
         )
     });
+    let kueri_ekspor = pencarian.query();
+    let pengajuan_ekspor = aksi.pengajuan_id.clone();
+    let satker_ekspor = aksi.satker_kode.clone();
+    let catat_ekspor = Callback::new(move |format: String| {
+        let pengajuan_id = pengajuan_ekspor.clone();
+        let satker_code = satker_ekspor.clone();
+        let search = kueri_ekspor.get_untracked();
+        let search = (!search.trim().is_empty()).then_some(search);
+        spawn_local(async move {
+            if let Err(e) = catat_ekspor_roster(pengajuan_id, satker_code, format, search).await {
+                leptos::logging::warn!("gagal mencatat ekspor roster: {e}");
+            }
+        });
+    });
     let tabel_aktif = tabel(
         aktif,
         pakaian,
@@ -1371,6 +1386,7 @@ fn daftar_pegawai(
                     ambil=ambil_ekspor
                     nonaktif=Signal::derive(move || total_cocok.get() == 0)
                     testid="pengisian-ekspor"
+                    on_export=catat_ekspor
                 />
             </div>
             <Show when=move || tidak_ada.get()>

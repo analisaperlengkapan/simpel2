@@ -1646,6 +1646,40 @@ fn roster_url(pengajuan_id: &str, satker_code: &str) -> String {
     )
 }
 
+#[derive(Serialize)]
+struct CatatEksporRosterRequest {
+    format: String,
+    search: Option<String>,
+}
+
+/// Record a roster export the browser generated from the rows on screen.
+///
+/// The file is built locally, so the server cannot observe the download. This
+/// posts the same identifying context (campaign, satker, format, search) to the
+/// audit endpoint; the backend still enforces the caller's satker scope.
+#[cfg(target_arch = "wasm32")]
+pub async fn catat_ekspor_roster(
+    pengajuan_id: String,
+    satker_code: String,
+    format: String,
+    search: Option<String>,
+) -> Result<(), crate::api::AppError> {
+    let path = format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ekspor");
+    let body = CatatEksporRosterRequest { format, search };
+    let _: ApiResponse<serde_json::Value> = crate::api::client::api_post(&path, &body).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn catat_ekspor_roster(
+    _pengajuan_id: String,
+    _satker_code: String,
+    _format: String,
+    _search: Option<String>,
+) -> Result<(), crate::api::AppError> {
+    Ok(())
+}
+
 #[cfg(target_arch = "wasm32")]
 pub async fn fetch_roster_pengisian(
     pengajuan_id: String,

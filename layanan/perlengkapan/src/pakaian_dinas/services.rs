@@ -1668,7 +1668,7 @@ impl PakaianDinasService {
     pub async fn impor_profil(
         &self,
         request: super::impor_profil::ImporProfilRequest,
-        aktor: Option<(Uuid, String)>,
+        aktor: Option<(Uuid, String, String)>,
     ) -> AppResult<super::impor_profil::ImporProfilHasil> {
         use super::impor_profil::MAKS_BARIS;
         if request.baris.is_empty() {
@@ -1710,8 +1710,8 @@ impl PakaianDinasService {
                 "ukuran_dilewati_sudah_diisi": hasil.ukuran_dilewati_sudah_diisi,
                 "ditolak": hasil.ditolak.len(),
             }));
-            if let Some((id, nama)) = aktor {
-                event = event.actor(id, nama);
+            if let Some((id, nama, role)) = aktor {
+                event = event.actor(id, nama).role(role);
             }
             let _ = sink.log(event).await;
         }

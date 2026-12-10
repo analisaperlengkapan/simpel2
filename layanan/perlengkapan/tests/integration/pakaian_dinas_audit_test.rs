@@ -9,7 +9,7 @@
 //! the same endpoints the pages call.
 
 use super::pakaian_dinas_pengisian_test::{
-    ADMIN, OPERATOR, PUSAT, SATKER_A, SATKER_B, get, periode_berjalan, post,
+    ADMIN, OPERATOR, PUSAT, SATKER_A, SATKER_B, buat_kampanye, get, periode_berjalan, post, put,
 };
 use crate::common::{setup_test_app, teardown_test_db};
 use axum_test::TestServer;
@@ -29,10 +29,9 @@ fn entry_with<'a>(rows: &'a Value, action_name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no audit row with action_name {action_name}: {rows}"))
 }
 
-/// Creates a jenis, a spesifikasi and a campaign through the real handlers, so
-/// the trail has an activity from an administrator and one from a pusat
-/// validator.
-async fn tiga_aktivitas(server: &TestServer) -> String {
+/// Creates a jenis and a spesifikasi through the real handlers and returns
+/// their ids.
+async fn master_pakaian(server: &TestServer) -> (String, String) {
     let res = post(
         server,
         "/pakaian-dinas/jenis",
@@ -65,13 +64,22 @@ async fn tiga_aktivitas(server: &TestServer) -> String {
         .as_str()
         .unwrap()
         .to_string();
+    (jenis_id, spesifikasi_id)
+}
 
+async fn buat_kampanye_audit(
+    server: &TestServer,
+    role: &str,
+    user: &str,
+    jenis_id: &str,
+    spesifikasi_id: &str,
+) -> String {
     let (mulai, selesai) = periode_berjalan();
     let res = post(
         server,
         "/pakaian-dinas/pengajuan",
-        "validator_pusat",
-        PUSAT,
+        role,
+        user,
         SATKER_A,
         json!({
             "nama": "Kampanye Audit", "tgl_mulai": mulai, "tgl_selesai": selesai,
@@ -86,6 +94,14 @@ async fn tiga_aktivitas(server: &TestServer) -> String {
         .as_str()
         .unwrap()
         .to_string()
+}
+
+/// Creates a jenis, a spesifikasi and a campaign through the real handlers, so
+/// the trail has an activity from an administrator and one from a pusat
+/// validator.
+async fn tiga_aktivitas(server: &TestServer) -> String {
+    let (jenis_id, spesifikasi_id) = master_pakaian(server).await;
+    buat_kampanye_audit(server, "validator_pusat", PUSAT, &jenis_id, &spesifikasi_id).await
 }
 
 #[tokio::test]
@@ -283,6 +299,213 @@ async fn the_admin_trail_filters_by_the_role_the_person_acted_with() {
     )
     .await;
     assert_eq!(none.as_array().unwrap().len(), 0);
+
+    teardown_test_db(&db_name).await;
+}
+
+/// A dual-role administrator creates a campaign under `validator_pusat`, the
+/// only role that endpoint accepts. The row must say `validator_pusat`, not the
+/// primary `admin`, or a role filter would hide it.
+#[tokio::test]
+async fn a_dual_role_campaign_creator_is_recorded_under_the_authorizing_role() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (jenis_id, spesifikasi_id) = master_pakaian(&server).await;
+    let kampanye_id = buat_kampanye_audit(
+        &server,
+        "admin,validator_pusat",
+        ADMIN,
+        &jenis_id,
+        &spesifikasi_id,
+    )
+    .await;
+
+    let rows = trail(
+        &server,
+        &format!("/audit?module=pakaian_dinas&resource_id={kampanye_id}&per_page=200"),
+        "admin",
+        ADMIN,
+    )
+    .await;
+    let row = entry_with(&rows, "pakaian_dinas.pengajuan.create");
+    assert_eq!(row["actor_id"], json!(ADMIN));
+    assert_eq!(
+        row["actor_role"],
+        json!("validator_pusat"),
+        "campaign creation is authorized by validator_pusat: {row}"
+    );
+
+    let filtered = trail(
+        &server,
+        "/audit?module=pakaian_dinas&actor_role=validator_pusat&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert!(
+        filtered
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["resource_id"] == json!(kampanye_id)),
+        "the campaign must be visible under the authorizing role filter: {filtered}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// An account holding both operator and wilayah-validator roles saves its own
+/// satker's roster. The write is authorized by `operator_satker`, not the
+/// higher-ranked `validator_wilayah`.
+#[tokio::test]
+async fn a_dual_role_operator_saves_the_roster_under_operator_satker() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (pengajuan_id, pakaian_id) = buat_kampanye(&server).await;
+
+    let res = put(
+        &server,
+        &format!(
+            "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/pegawai/19800101000000001"
+        ),
+        "operator_satker,validator_wilayah",
+        OPERATOR,
+        SATKER_A,
+        json!({"with_hijab": false, "ukuran": [{"pakaian_id": pakaian_id, "ukuran": "L"}]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+
+    let rows = trail(
+        &server,
+        "/audit?module=pakaian_dinas&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    let row = entry_with(&rows, "pakaian_dinas.ukuran_pegawai.save");
+    assert_eq!(row["actor_id"], json!(OPERATOR));
+    assert_eq!(
+        row["actor_role"],
+        json!("operator_satker"),
+        "roster writes are authorized by operator_satker: {row}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// The activity search matches the displayed record id, not only the summary.
+#[tokio::test]
+async fn activity_search_matches_the_record_id() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let kampanye_id = tiga_aktivitas(&server).await;
+
+    let rows = trail(
+        &server,
+        &format!("/audit?module=pakaian_dinas&q={kampanye_id}&per_page=200"),
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["resource_id"] == json!(kampanye_id)),
+        "searching by the campaign UUID must find its row: {rows}"
+    );
+
+    let none = trail(
+        &server,
+        "/audit?module=pakaian_dinas&q=deadbeef-dead-beef-dead-beefdeadbeef&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert_eq!(none.as_array().unwrap().len(), 0);
+
+    teardown_test_db(&db_name).await;
+}
+
+/// The roster table builds its Excel/CSV/PDF locally; the browser reports that
+/// export to this endpoint so the trail is not missing it.
+#[tokio::test]
+async fn a_browser_roster_export_is_recorded_with_its_format() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (pengajuan_id, _pakaian_id) = buat_kampanye(&server).await;
+
+    let res = post(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/ekspor"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"format": "csv", "search": "budi"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+
+    let rows = trail(
+        &server,
+        "/audit?module=pakaian_dinas&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    let row = entry_with(&rows, "pakaian_dinas.roster.export");
+    assert_eq!(row["actor_id"], json!(OPERATOR));
+    assert_eq!(row["metadata"]["format"], json!("csv"));
+    assert_eq!(row["metadata"]["search"], json!("budi"));
+    assert_eq!(row["metadata"]["generated_in"], json!("browser"));
+    assert_eq!(
+        row["resource_id"],
+        json!(format!("{pengajuan_id}/{SATKER_A}"))
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// A report export records the selected satker and the effective scope, not
+/// only the caller's own satker.
+#[tokio::test]
+async fn report_export_records_the_selected_satker_and_scope() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let kampanye_id = tiga_aktivitas(&server).await;
+
+    let res = get(
+        &server,
+        &format!(
+            "/pakaian-dinas/laporan/cetak?jenis_laporan=daftar&jenis_file=excel&pengajuan_id={kampanye_id}&satker_id={SATKER_A}"
+        ),
+        "admin",
+        ADMIN,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+
+    let rows = trail(
+        &server,
+        "/audit?module=pakaian_dinas&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    let row = entry_with(&rows, "pakaian_dinas.laporan.cetak");
+    assert_eq!(row["metadata"]["satker_diminta"], json!(SATKER_A));
+    assert!(
+        row["metadata"]["scope"].as_str().is_some(),
+        "the effective scope must be in the metadata: {row}"
+    );
+    assert!(
+        row["message"]
+            .as_str()
+            .is_some_and(|m| m.contains(SATKER_A)),
+        "the summary must name the selected satker: {row}"
+    );
 
     teardown_test_db(&db_name).await;
 }

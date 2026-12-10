@@ -274,6 +274,11 @@ pub fn create_routes(state: AppState) -> Router {
             "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/pegawai/{nip}/keluarkan",
             delete(pakaian_dinas::masukkan_kembali_pegawai),
         )
+        // Ekspor roster dibuat di browser; endpoint ini hanya mencatatnya.
+        .route(
+            "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ekspor",
+            post(pakaian_dinas::catat_ekspor_roster),
+        )
         // Pengisian lewat Excel: unduh daftar pegawai, unggah kembali yang sudah diisi.
         .route(
             "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ukuran-excel",

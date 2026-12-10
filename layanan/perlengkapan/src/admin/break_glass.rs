@@ -281,6 +281,7 @@ async fn audit(
             claims.user_id,
             crate::shared::actor::label_of(claims).unwrap_or_default(),
         )
+        .role(claims.acting_role(lib_core::authz::ADMIN_ROLES))
         .ip(ip.to_string())
         .resource_id(id.to_string())
         .action_name("workflow.break_glass")

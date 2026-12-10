@@ -98,7 +98,8 @@ pub fn build_filter(q: &AuditTrailQuery) -> (String, Vec<AuditParam>) {
         params.push(AuditParam::Text(format!("%{}%", text)));
         let n = params.len();
         sql.push_str(&format!(
-            " AND (message ILIKE ${n} OR action_name ILIKE ${n} OR actor_username ILIKE ${n})"
+            " AND (message ILIKE ${n} OR action_name ILIKE ${n} \
+             OR actor_username ILIKE ${n} OR resource_id ILIKE ${n})"
         ));
     }
 

@@ -1956,7 +1956,14 @@ test.describe("Pakaian Dinas — pengisian: isian langsung tersimpan sendiri", (
       await route.continue();
     });
     await pilihan.selectOption(opsi[0]);
+    // The file is built in the browser, so the server only knows about it because the page reports
+    // the export after the download starts.
+    const dilaporkan = page.waitForRequest(
+      (r) => r.method() === "POST" && r.url().endsWith("/ekspor"),
+    );
     const csv = await unduh("pengisian-ekspor-csv");
+    const laporan = await dilaporkan;
+    expect(laporan.postDataJSON()).toMatchObject({ format: "csv", search: null });
     expect(csv.nama).toMatch(/^Ukuran-pakaian-dinas-.+_\d{4}-\d{2}-\d{2}\.csv$/);
     const teks = csv.isi.toString("utf8");
     expect(teks.charCodeAt(0), "UTF-8 BOM so Excel reads the names right").toBe(0xfeff);

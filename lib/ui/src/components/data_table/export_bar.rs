@@ -79,6 +79,10 @@ pub fn ExportBar(
     /// Dasar `data-testid`: grupnya, `<dasar>-excel`, `<dasar>-csv`, `<dasar>-pdf`.
     #[prop(default = "tabel-ekspor")]
     testid: &'static str,
+    /// Dipanggil setelah berkas berhasil dibuat atau dialog cetak dibuka. Layar
+    /// yang mengekspor data lokal memakainya untuk mencatat aktivitas ke server.
+    #[prop(optional)]
+    on_export: Option<Callback<String, ()>>,
 ) -> impl IntoView {
     let galat = RwSignal::new(None::<String>);
     // Tanpa ikon: labelnya sudah jelas, dan ikon berkas 16 px tak terbaca. PDF juga bukan unduhan.
@@ -95,8 +99,13 @@ pub fn ExportBar(
                 disabled=move || nonaktif.get()
                 on:click=move |_| {
                     galat.set(None);
-                    if let Err(pesan) = jalankan(format, &ambil.run(())) {
-                        galat.set(Some(pesan));
+                    match jalankan(format, &ambil.run(())) {
+                        Ok(()) => {
+                            if let Some(cb) = on_export {
+                                cb.run(format.label().to_string());
+                            }
+                        }
+                        Err(pesan) => galat.set(Some(pesan)),
                     }
                 }
             >

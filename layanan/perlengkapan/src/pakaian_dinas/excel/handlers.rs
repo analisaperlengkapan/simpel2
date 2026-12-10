@@ -46,7 +46,7 @@ pub async fn unduh_template_ukuran(
         roster.pengajuan_satker_id,
     );
     service
-        .catat_audit(jejak::event(
+        .catat_audit(jejak::event_primary(
             &claims,
             AuditAction::Export,
             "pakaian_dinas.ukuran_excel.download",
@@ -162,6 +162,7 @@ pub async fn impor_ukuran_excel(
     };
     let mut event = jejak::event(
         &claims,
+        &claims.acting_role(&["operator_satker"]),
         AuditAction::Import,
         "pakaian_dinas.ukuran_excel.import",
         "pengajuan_pakaian_dinas",
