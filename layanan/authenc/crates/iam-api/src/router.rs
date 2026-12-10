@@ -14,7 +14,7 @@ use axum::{
 use std::sync::Arc;
 
 use crate::{
-    handlers::{admin, audit, clients, roles, users},
+    handlers::{admin, audit, clients, pegawai, roles, users},
     middleware::admin_auth_middleware,
     state::IamApiState,
 };
@@ -53,6 +53,10 @@ pub fn create_iam_router(state: Arc<IamApiState>) -> Router {
             "/api/v1/iam/users/{id}/mfa/disable",
             post(users::disable_user_mfa),
         )
+        // ============================================================
+        // MySIMKARI Employee Lookup (user provisioning by NIP)
+        // ============================================================
+        .route("/api/v1/iam/pegawai/lookup", get(pegawai::lookup_pegawai))
         // ============================================================
         // Role Listing and Assignment
         // ============================================================

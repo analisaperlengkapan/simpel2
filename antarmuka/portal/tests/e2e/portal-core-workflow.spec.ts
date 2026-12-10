@@ -335,8 +335,8 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
     await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
     const modal = page.locator('form', { has: page.getByText('Username *') });
-    await modal.locator('input').nth(0).fill(username);
-    await modal.locator('input').nth(1).fill(email);
+    await modal.getByTestId('new-user-username').fill(username);
+    await modal.getByTestId('new-user-email').fill(email);
     // Who the account belongs to, and which satker it is scoped to.
     await modal.getByTestId('new-user-nip').fill('199001012015011001');
     await modal.getByTestId('new-user-jabatan').fill('Analis Perlengkapan');
@@ -457,6 +457,66 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await expect(row).toBeVisible({ timeout: 15000 });
     await row.getByRole('button', { name: 'Nonaktifkan' }).click();
     await expect(page.getByText('Pengguna dinonaktifkan')).toBeVisible({ timeout: 15000 });
+  });
+
+  test('admin provisions a user from MySIMKARI by NIP', async ({ page }) => {
+    const nip = '200000000000000009';
+    const token = await pageToken(page);
+
+    // The fixture NIP has an employee row but no seeded account. A previous run
+    // may have created one; soft-delete it so this test stays repeatable.
+    const existing = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=10`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    for (const user of ((await existing.json()).data ?? []) as Array<{
+      id: string;
+      username: string;
+    }>) {
+      if (user.username === nip) {
+        await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    }
+
+    await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
+    await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
+
+    const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
+    await modal.getByTestId('new-user-nip').fill(nip);
+    await modal.getByTestId('lookup-pegawai').click();
+
+    const preview = page.getByTestId('pegawai-preview');
+    await expect(preview).toBeVisible({ timeout: 15000 });
+    await expect(preview.getByText('E2E Pegawai Bandung')).toBeVisible();
+    await expect(preview.getByText(/KEJAKSAAN NEGERI BANDUNG/)).toBeVisible();
+
+    // Identity comes from MySIMKARI and is locked; the username is the NIP.
+    await expect(modal.getByTestId('new-user-username')).toHaveValue(nip);
+    await expect(modal.getByTestId('new-user-username')).toHaveAttribute('readonly', /.*/);
+    await expect(modal.getByTestId('new-user-jabatan')).toHaveValue('Operator Satker');
+    await expect(modal.getByTestId('new-user-satker')).toHaveValue('0300010');
+
+    await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+    await expect(page.getByText('Pengguna berhasil dibuat')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('temp-password')).toBeVisible();
+
+    // Backend truth: the account is keyed by NIP and carries the roster's
+    // identity, not a retyped copy.
+    const found = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=10`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    expect(found.status()).toBe(200);
+    const created = ((await found.json()).data as Array<Record<string, unknown>>).find(
+      (u) => u.username === nip,
+    );
+    expect(created?.nip).toBe(nip);
+    expect(created?.nama).toBe('E2E Pegawai Bandung');
+    expect(created?.jabatan).toBe('Operator Satker');
+    expect(created?.satker_code).toBe('0300010');
   });
 
   test('roles page lists the real IAM roles', async ({ page }) => {

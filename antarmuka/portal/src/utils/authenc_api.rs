@@ -229,12 +229,40 @@ pub struct CreateUserRequest {
     pub first_name: Option<String>,
     pub last_name: Option<String>,
     pub enabled: bool,
+    /// Full employee name as MySIMKARI spells it. `first_name`/`last_name` are
+    /// a display convenience; this is the name the roster is keyed by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nama: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nip: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jabatan: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub satker_code: Option<String>,
+}
+
+/// One MySIMKARI employee, as returned by the admin NIP lookup.
+///
+/// Identity fields are read-only in the create form: they come from the
+/// integrasi read-model, not from what an admin typed. `sudah_terdaftar` is
+/// what stops a second account for the same NIP.
+#[derive(Clone, Debug, Deserialize)]
+pub struct PegawaiLookup {
+    pub nip: String,
+    pub nama: String,
+    pub jabatan: String,
+    pub pangkat: String,
+    pub golongan: String,
+    pub satker_code: String,
+    pub nama_satker: String,
+    pub email: String,
+    pub telepon: String,
+    /// MySIMKARI photo file name (not a URL); build it with `foto_pegawai_url`.
+    #[serde(default)]
+    pub foto: Option<String>,
+    pub status: String,
+    pub sudah_terdaftar: bool,
+    pub user_id: Option<String>,
 }
 
 /// Update user request
@@ -764,6 +792,20 @@ impl AuthencApiClient {
         Self::parse_response(resp).await
     }
 
+    /// Look up one employee by NIP before creating the account. Exact match
+    /// only; the backend refuses to search by name so the national roster
+    /// cannot be paged through from this form.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn iam_lookup_pegawai(&self, nip: &str) -> Result<PegawaiLookup, String> {
+        let resp = self
+            .get(&format!(
+                "/api/v1/iam/pegawai/lookup?nip={}",
+                urlencoding::encode(nip.trim())
+            ))
+            .await?;
+        Self::parse_response(resp).await
+    }
+
     /// Get user by ID
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_get_user(&self, id: &str) -> Result<IamUser, String> {
@@ -1111,6 +1153,10 @@ impl AuthencApiClient {
         })
     }
     #[cfg(not(target_arch = "wasm32"))]
+    pub async fn iam_lookup_pegawai(&self, _nip: &str) -> Result<PegawaiLookup, String> {
+        Err("lookup pegawai hanya tersedia di browser".to_string())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn iam_get_user(&self, _id: &str) -> Result<IamUser, String> {
         self.iam_create_user(&CreateUserRequest {
             username: "mock".to_string(),
@@ -1119,6 +1165,7 @@ impl AuthencApiClient {
             first_name: None,
             last_name: None,
             enabled: true,
+            nama: None,
             nip: None,
             jabatan: None,
             satker_code: None,

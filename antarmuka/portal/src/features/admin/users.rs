@@ -7,9 +7,10 @@ use crate::components::feedback::{EmptyPanel, ErrorBanner, LoadingPanel, Success
 use crate::components::layout::main_layout::MainLayout;
 use crate::features::admin::temp_password;
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
-use crate::utils::authenc_api::{CreateUserRequest, IamUser, UpdateUserRequest};
+use crate::utils::authenc_api::{CreateUserRequest, IamUser, PegawaiLookup, UpdateUserRequest};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::{Avatar, AvatarSize, foto_pegawai_url};
 
 /// Users management page
 #[component]
@@ -42,6 +43,31 @@ pub fn UsersManagementPage() -> impl IntoView {
     let (new_nip, set_new_nip) = signal(String::new());
     let (new_jabatan, set_new_jabatan) = signal(String::new());
     let (new_satker, set_new_satker) = signal(String::new());
+    // Empty the identity fields a previous lookup filled. Without this,
+    // clearing the preview or a failed re-lookup would leave employee A's
+    // name, email and satker next to employee B's NIP.
+    let reset_lookup_fields = move || {
+        set_new_username.set(String::new());
+        set_new_email.set(String::new());
+        set_new_first_name.set(String::new());
+        set_new_last_name.set(String::new());
+        set_new_jabatan.set(String::new());
+        set_new_satker.set(String::new());
+    };
+    // The MySIMKARI record fetched by NIP. When present, the identity fields
+    // below are read-only and the request is built from this record, not from
+    // what the admin typed; `None` keeps the manual fallback for people who
+    // are not in MySIMKARI.
+    let (lookup_result, set_lookup_result) = signal(Option::<PegawaiLookup>::None);
+    let (looking_up, set_looking_up) = signal(false);
+    let (lookup_error, set_lookup_error) = signal(Option::<String>::None);
+    // A retired/inactive employee must not become an active account.
+    let pegawai_nonaktif = Memo::new(move |_| {
+        lookup_result.get().is_some_and(|p| {
+            let status = p.status.trim().to_ascii_lowercase();
+            !status.is_empty() && status != "aktif"
+        })
+    });
     let (creating, set_creating) = signal(false);
     // The password of the account just created. It exists only here, in memory:
     // shown once, never stored, gone when the admin closes the panel or leaves.
@@ -92,6 +118,60 @@ pub fn UsersManagementPage() -> impl IntoView {
         }
     };
 
+    // NIP → MySIMKARI employee data. The lookup fills the identity fields and
+    // locks them; the admin only confirms. A failed lookup leaves the form
+    // usable for the manual fallback (an account that is not a pegawai).
+    let do_lookup = {
+        let api = api.clone();
+        move || {
+            let nip = new_nip.get().trim().to_string();
+            if nip.is_empty() {
+                set_lookup_error.set(Some("Isi NIP terlebih dahulu.".to_string()));
+                return;
+            }
+            if lookup_result.get_untracked().is_some() {
+                reset_lookup_fields();
+            }
+            let api = api.clone();
+            set_looking_up.set(true);
+            set_lookup_error.set(None);
+            set_lookup_result.set(None);
+            spawn_local(async move {
+                match api.iam_lookup_pegawai(&nip).await {
+                    Ok(p) => {
+                        set_new_username.set(p.nip.clone());
+                        // MySIMKARI sometimes has no email; the institutional
+                        // `<nip>@kejaksaan.go.id` is the same fallback the seed uses.
+                        set_new_email.set(if p.email.trim().is_empty() {
+                            format!("{}@kejaksaan.go.id", p.nip)
+                        } else {
+                            p.email.clone()
+                        });
+                        let (first, last) = split_nama(&p.nama);
+                        set_new_first_name.set(first);
+                        set_new_last_name.set(last.unwrap_or_default());
+                        set_new_jabatan.set(p.jabatan.clone());
+                        set_new_satker.set(p.satker_code.clone());
+                        set_lookup_result.set(Some(p));
+                    }
+                    Err(e) => set_lookup_error.set(Some(lookup_error_message(&e))),
+                }
+                set_looking_up.set(false);
+            });
+        }
+    };
+    let handle_lookup = {
+        let do_lookup = do_lookup.clone();
+        move |_| do_lookup()
+    };
+    // Enter in the NIP field searches, it does not submit the account form.
+    let handle_lookup_key = move |ev: web_sys::KeyboardEvent| {
+        if ev.key() == "Enter" {
+            ev.prevent_default();
+            do_lookup();
+        }
+    };
+
     // Trigger signals for create and toggle
     let (create_trigger, set_create_trigger) = signal(0u32);
     let (toggle_trigger, set_toggle_trigger) = signal(Option::<(String, bool)>::None);
@@ -124,6 +204,31 @@ pub fn UsersManagementPage() -> impl IntoView {
             }
 
             spawn_local(async move {
+                let lookup = lookup_result.get_untracked();
+                if lookup.as_ref().is_some_and(|p| {
+                    let status = p.status.trim().to_ascii_lowercase();
+                    !status.is_empty() && status != "aktif"
+                }) {
+                    set_error.set(Some(
+                        "Pegawai ini berstatus tidak aktif di MySIMKARI; akun tidak dibuat."
+                            .to_string(),
+                    ));
+                    set_creating.set(false);
+                    return;
+                }
+
+                // A NIP that already has an account is not a second account.
+                // The lookup told us so; the create endpoint would refuse the
+                // duplicate username too, but this explains it before the round
+                // trip and points at the existing user.
+                if lookup.as_ref().is_some_and(|p| p.sudah_terdaftar) {
+                    set_error.set(Some(
+                        "NIP ini sudah memiliki akun. Buka detail pengguna yang ada.".to_string(),
+                    ));
+                    set_creating.set(false);
+                    return;
+                }
+
                 // One random password per account. No browser randomness, no
                 // account: see `temp_password` for why there is no fallback.
                 let Some(password) = temp_password::generate() else {
@@ -135,7 +240,23 @@ pub fn UsersManagementPage() -> impl IntoView {
                     set_creating.set(false);
                     return;
                 };
-                let username = new_username.get();
+                // When the employee came from MySIMKARI, its identity wins over
+                // the (read-only) inputs: the account is tied to that NIP, post
+                // and satker, not to whatever was left in the form.
+                let username = lookup
+                    .as_ref()
+                    .map(|p| p.nip.clone())
+                    .unwrap_or_else(|| new_username.get());
+                let nama = lookup.as_ref().map(|p| p.nama.clone()).or_else(|| {
+                    let full = format!(
+                        "{} {}",
+                        new_first_name.get().trim(),
+                        new_last_name.get().trim()
+                    )
+                    .trim()
+                    .to_string();
+                    (!full.is_empty()).then_some(full)
+                });
                 let req = CreateUserRequest {
                     username: username.clone(),
                     email: new_email.get(),
@@ -151,9 +272,19 @@ pub fn UsersManagementPage() -> impl IntoView {
                         Some(new_last_name.get())
                     },
                     enabled: true,
-                    nip: non_empty(&new_nip.get()),
-                    jabatan: non_empty(&new_jabatan.get()),
-                    satker_code: non_empty(&new_satker.get()),
+                    nama,
+                    nip: lookup
+                        .as_ref()
+                        .map(|p| p.nip.clone())
+                        .or_else(|| non_empty(&new_nip.get())),
+                    jabatan: lookup
+                        .as_ref()
+                        .map(|p| p.jabatan.clone())
+                        .or_else(|| non_empty(&new_jabatan.get())),
+                    satker_code: lookup
+                        .as_ref()
+                        .map(|p| p.satker_code.clone())
+                        .or_else(|| non_empty(&new_satker.get())),
                 };
 
                 match api.iam_create_user(&req).await {
@@ -189,6 +320,8 @@ pub fn UsersManagementPage() -> impl IntoView {
                         set_new_nip.set(String::new());
                         set_new_jabatan.set(String::new());
                         set_new_satker.set(String::new());
+                        set_lookup_result.set(None);
+                        set_lookup_error.set(None);
                         load();
                     }
                     Err(e) => set_error.set(Some(format!("Gagal membuat pengguna: {}", e))),
@@ -244,7 +377,11 @@ pub fn UsersManagementPage() -> impl IntoView {
                         <h1 class="text-2xl font-bold text-gray-900">"Manajemen Pengguna"</h1>
                     </div>
                     <button
-                        on:click=move |_| set_show_create_modal.set(true)
+                        on:click=move |_| {
+                            set_lookup_result.set(None);
+                            set_lookup_error.set(None);
+                            set_show_create_modal.set(true);
+                        }
                         disabled=move || temp_credential.get().is_some()
                         title=move || {
                             if temp_credential.get().is_some() {
@@ -288,7 +425,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                             type="submit"
                             class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"
                         >
-                            "🔍 Cari"
+                            "Cari"
                         </button>
                     </div>
                 </form>
@@ -433,19 +570,172 @@ pub fn UsersManagementPage() -> impl IntoView {
                                 }
                                 class="space-y-4"
                             >
+                                <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">
+                                        "Cari pegawai dari MySIMKARI"
+                                    </label>
+                                    <div class="flex gap-2">
+                                        <input
+                                            type="text"
+                                            inputmode="numeric"
+                                            data-testid="new-user-nip"
+                                            prop:value=new_nip
+                                            on:input=move |ev| {
+                                                set_new_nip.set(event_target_value(&ev));
+                                                set_lookup_error.set(None);
+                                                // A changed NIP no longer belongs to the record
+                                                // that was fetched; drop it so no stale identity
+                                                // can be submitted under the new number.
+                                                if lookup_result.get_untracked().is_some() {
+                                                    set_lookup_result.set(None);
+                                                    set_new_username.set(String::new());
+                                                    set_new_email.set(String::new());
+                                                    set_new_first_name.set(String::new());
+                                                    set_new_last_name.set(String::new());
+                                                    set_new_jabatan.set(String::new());
+                                                    set_new_satker.set(String::new());
+                                                }
+                                            }
+                                            on:keydown={
+                                                let handle_lookup_key = handle_lookup_key.clone();
+                                                move |ev| handle_lookup_key(ev)
+                                            }
+                                            placeholder="Masukkan NIP"
+                                            class="flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
+                                        />
+                                        <button
+                                            type="button"
+                                            data-testid="lookup-pegawai"
+                                            on:click={
+                                                let handle_lookup = handle_lookup.clone();
+                                                move |ev| handle_lookup(ev)
+                                            }
+                                            disabled=move || looking_up.get()
+                                            class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+                                        >
+                                            {move || {
+                                                if looking_up.get() { "Mencari..." } else { "Cari" }
+                                            }}
+                                        </button>
+                                    </div>
+                                    <p class="mt-1 text-xs text-gray-500">
+                                        "Masukkan NIP, lalu tekan Cari. Nama, jabatan, dan satker diambil "
+                                        "dari MySIMKARI sehingga tidak perlu diketik ulang."
+                                    </p>
+                                </div>
+                                {move || {
+                                    lookup_error
+                                        .get()
+                                        .map(|msg| view! {
+                                            <p
+                                                class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+                                                role="alert"
+                                            >
+                                                {msg}
+                                            </p>
+                                        })
+                                }}
+                                {move || {
+                                    lookup_result
+                                        .get()
+                                        .map(|p| {
+                                            let sudah = p.sudah_terdaftar;
+                                            let user_id = p.user_id.clone();
+                                            let foto = p.foto.clone();
+                                            let nama = p.nama.clone();
+                                            let status_label = status_pegawai_label(&p.status);
+                                            view! {
+                                                <div
+                                                    class="rounded-lg border border-gray-200 bg-white p-4"
+                                                    data-testid="pegawai-preview"
+                                                >
+                                                    <div class="flex items-start gap-3">
+                                                        <Avatar
+                                                            src=foto_pegawai_url(foto.as_deref())
+                                                                .unwrap_or_default()
+                                                            name=nama.clone()
+                                                            size=AvatarSize::Large
+                                                        />
+                                                        <div class="min-w-0 flex-1">
+                                                            <p class="font-semibold text-gray-900 break-words">
+                                                                {nama.clone()}
+                                                            </p>
+                                                            <p class="text-sm text-gray-600 break-words">
+                                                                {p.jabatan.clone()}
+                                                            </p>
+                                                            <p class="text-sm text-gray-500 break-words">
+                                                                {p.nama_satker.clone()} " ("
+                                                                {p.satker_code.clone()} ")"
+                                                            </p>
+                                                            <p class="mt-1 text-xs text-gray-500">
+                                                                "Pangkat: " {p.pangkat.clone()} " / "
+                                                                {p.golongan.clone()}
+                                                            </p>
+                                                            <p class="mt-1 text-xs text-gray-500">
+                                                                {status_label}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    {if sudah {
+                                                        view! {
+                                                            <div class="mt-3 rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">
+                                                                "NIP ini sudah memiliki akun. "
+                                                                {user_id
+                                                                    .map(|id| {
+                                                                        view! {
+                                                                            <a
+                                                                                href=format!("/portal/admin/users/{}", id)
+                                                                                class="underline font-medium"
+                                                                            >
+                                                                                "Buka detail pengguna"
+                                                                            </a>
+                                                                        }
+                                                                    })}
+                                                            </div>
+                                                        }
+                                                            .into_any()
+                                                    } else {
+                                                        view! {
+                                                            <p class="mt-3 text-sm text-gray-600">
+                                                                "Data di atas diambil dari MySIMKARI dan akan "
+                                                                "disimpan apa adanya. Periksa lalu tekan Buat Pengguna."
+                                                            </p>
+                                                        }
+                                                            .into_any()
+                                                    }}
+                                                    <button
+                                                        type="button"
+                                                        on:click=move |_| {
+                                                            set_lookup_result.set(None);
+                                                            set_lookup_error.set(None);
+                                                            reset_lookup_fields();
+                                                        }
+                                                        class="mt-3 text-sm text-gray-500 underline hover:text-gray-700"
+                                                    >
+                                                        "Kosongkan dan isi manual"
+                                                    </button>
+                                                </div>
+                                            }
+                                        })
+                                }}
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-1">
                                         "Username *"
                                     </label>
                                     <input
                                         type="text"
+                                        data-testid="new-user-username"
                                         prop:value=new_username
                                         on:input=move |ev| {
                                             set_new_username.set(event_target_value(&ev))
                                         }
+                                        readonly=move || lookup_result.get().is_some()
                                         required=true
-                                        class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
+                                        class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
                                     />
+                                    <p class="mt-1 text-xs text-gray-500">
+                                        "Saat data diambil dari MySIMKARI, username diisi NIP dan tidak diubah."
+                                    </p>
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-1">
@@ -453,12 +743,14 @@ pub fn UsersManagementPage() -> impl IntoView {
                                     </label>
                                     <input
                                         type="email"
+                                        data-testid="new-user-email"
                                         prop:value=new_email
                                         on:input=move |ev| {
                                             set_new_email.set(event_target_value(&ev))
                                         }
+                                        readonly=move || lookup_result.get().is_some()
                                         required=true
-                                        class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
+                                        class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
                                     />
                                 </div>
                                 <div class="grid grid-cols-2 gap-4">
@@ -472,7 +764,8 @@ pub fn UsersManagementPage() -> impl IntoView {
                                             on:input=move |ev| {
                                                 set_new_first_name.set(event_target_value(&ev))
                                             }
-                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
+                                            readonly=move || lookup_result.get().is_some()
+                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
                                         />
                                     </div>
                                     <div>
@@ -485,24 +778,12 @@ pub fn UsersManagementPage() -> impl IntoView {
                                             on:input=move |ev| {
                                                 set_new_last_name.set(event_target_value(&ev))
                                             }
-                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
+                                            readonly=move || lookup_result.get().is_some()
+                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
                                         />
                                     </div>
                                 </div>
                                 <div class="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                                            "NIP"
-                                        </label>
-                                        <input
-                                            type="text"
-                                            inputmode="numeric"
-                                            data-testid="new-user-nip"
-                                            prop:value=new_nip
-                                            on:input=move |ev| set_new_nip.set(event_target_value(&ev))
-                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                        />
-                                    </div>
                                     <div>
                                         <label class="block text-sm font-medium text-gray-700 mb-1">
                                             "Jabatan"
@@ -514,26 +795,30 @@ pub fn UsersManagementPage() -> impl IntoView {
                                             on:input=move |ev| {
                                                 set_new_jabatan.set(event_target_value(&ev))
                                             }
-                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
+                                            readonly=move || lookup_result.get().is_some()
+                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                                            "Kode Satker"
+                                        </label>
+                                        <input
+                                            type="text"
+                                            data-testid="new-user-satker"
+                                            prop:value=new_satker
+                                            on:input=move |ev| {
+                                                set_new_satker.set(event_target_value(&ev))
+                                            }
+                                            readonly=move || lookup_result.get().is_some()
+                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
                                         />
                                     </div>
                                 </div>
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-1">
-                                        "Kode Satker"
-                                    </label>
-                                    <input
-                                        type="text"
-                                        data-testid="new-user-satker"
-                                        prop:value=new_satker
-                                        on:input=move |ev| set_new_satker.set(event_target_value(&ev))
-                                        class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                    />
-                                    <p class="mt-1 text-xs text-gray-500">
-                                        "Kode satuan kerja MySIMKARI. Kode ini menentukan data yang dapat "
-                                        "dilihat akun; tanpa kode, akun tidak terkait satker mana pun."
-                                    </p>
-                                </div>
+                                <p class="text-xs text-gray-500">
+                                    "Kode satker menentukan data yang dapat dilihat akun. Saat memakai data "
+                                    "MySIMKARI, kode ini terisi otomatis."
+                                </p>
                                 <p class="text-sm text-gray-500">
                                     "Password sementara dibuat otomatis dan ditampilkan sekali setelah "
                                     "pengguna dibuat. Pengguna wajib menggantinya saat login pertama."
@@ -541,14 +826,23 @@ pub fn UsersManagementPage() -> impl IntoView {
                                 <div class="flex justify-end gap-3 pt-2">
                                     <button
                                         type="button"
-                                        on:click=move |_| set_show_create_modal.set(false)
+                                        on:click=move |_| {
+                                            set_show_create_modal.set(false);
+                                            set_lookup_result.set(None);
+                                            set_lookup_error.set(None);
+                                        }
                                         class="px-4 py-2 text-gray-700 border rounded-lg hover:bg-gray-50"
                                     >
                                         "Batal"
                                     </button>
                                     <button
                                         type="submit"
-                                        disabled=move || creating.get()
+                                        disabled=move || {
+                                            creating.get()
+                                                || looking_up.get()
+                                                || lookup_result.get().is_some_and(|p| p.sudah_terdaftar)
+                                                || pegawai_nonaktif.get()
+                                        }
                                         class="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50"
                                     >
                                         {move || {
@@ -570,6 +864,44 @@ pub fn UsersManagementPage() -> impl IntoView {
 pub(crate) fn non_empty(value: &str) -> Option<String> {
     let value = value.trim();
     (!value.is_empty()).then(|| value.to_string())
+}
+
+/// Split a full name into the display pair the users table renders. The full
+/// name is still sent in `nama`; this only keeps the existing "Nama" column
+/// (first + last) showing the name MySIMKARI gave instead of a blank.
+pub(crate) fn split_nama(nama: &str) -> (String, Option<String>) {
+    let nama = nama.trim();
+    match nama.split_once(char::is_whitespace) {
+        Some((first, rest)) => {
+            let rest = rest.trim();
+            (
+                first.to_string(),
+                (!rest.is_empty()).then(|| rest.to_string()),
+            )
+        }
+        None => (nama.to_string(), None),
+    }
+}
+
+/// `parse_response` wraps a non-2xx body as `HTTP <status>: <json>`. Show the
+/// backend's `message` (the sentence written for a person) when there is one.
+pub(crate) fn lookup_error_message(raw: &str) -> String {
+    if let Some((_, body)) = raw.split_once(": ")
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(body)
+        && let Some(message) = value.get("message").and_then(|m| m.as_str())
+    {
+        return message.to_string();
+    }
+    raw.to_string()
+}
+
+/// Label for the employee status shown in the lookup preview.
+pub(crate) fn status_pegawai_label(status: &str) -> String {
+    match status.trim().to_ascii_lowercase().as_str() {
+        "" | "aktif" => "Status pegawai: aktif".to_string(),
+        "nonaktif" => "Status pegawai: nonaktif".to_string(),
+        other => format!("Status pegawai: {other}"),
+    }
 }
 
 /// A form field as the value to send on an edit: only what the admin actually
@@ -638,7 +970,7 @@ pub fn TempPasswordPanel(credential: TempCredential, on_close: Callback<()>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{changed, non_empty};
+    use super::{changed, lookup_error_message, non_empty, split_nama, status_pegawai_label};
 
     #[test]
     fn blank_form_fields_are_not_given() {
@@ -681,5 +1013,43 @@ mod tests {
             Some("199203142014031001".to_string())
         );
         assert_eq!(non_empty("Kepala Seksi"), Some("Kepala Seksi".to_string()));
+    }
+
+    #[test]
+    fn a_full_name_splits_into_the_display_pair() {
+        assert_eq!(
+            split_nama("EFFENDI MARUAPEY, S.H., M.H."),
+            (
+                "EFFENDI".to_string(),
+                Some("MARUAPEY, S.H., M.H.".to_string())
+            )
+        );
+        assert_eq!(
+            split_nama("  BUDI   SANTOSO "),
+            ("BUDI".to_string(), Some("SANTOSO".to_string()))
+        );
+        assert_eq!(split_nama("SUDIRMAN"), ("SUDIRMAN".to_string(), None));
+        assert_eq!(split_nama("   "), (String::new(), None));
+    }
+
+    #[test]
+    fn a_backend_message_is_shown_instead_of_the_http_envelope() {
+        let raw =
+            r#"HTTP 404: {"error":"NotFound","message":"NIP 1 tidak ditemukan di MySIMKARI."}"#;
+        assert_eq!(
+            lookup_error_message(raw),
+            "NIP 1 tidak ditemukan di MySIMKARI."
+        );
+        assert_eq!(
+            lookup_error_message("Network error: offline"),
+            "Network error: offline"
+        );
+    }
+
+    #[test]
+    fn employee_status_is_labelled() {
+        assert_eq!(status_pegawai_label("aktif"), "Status pegawai: aktif");
+        assert_eq!(status_pegawai_label(""), "Status pegawai: aktif");
+        assert_eq!(status_pegawai_label("nonaktif"), "Status pegawai: nonaktif");
     }
 }
