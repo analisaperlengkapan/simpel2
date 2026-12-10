@@ -11,7 +11,8 @@ const UPSERT: &str = "INSERT INTO user_roles (user_id, role_id, valid_from, vali
      VALUES ($1, $2, NULL, NULL) \
      ON CONFLICT (user_id, role_id) DO UPDATE \
      SET valid_from = EXCLUDED.valid_from, valid_until = EXCLUDED.valid_until \
-     WHERE NOT $3 \
+     WHERE (NOT $3 \
+            OR (user_roles.valid_until IS NOT NULL AND user_roles.valid_until <= now())) \
        AND (user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from \
             OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until)";
 
@@ -76,6 +77,32 @@ async fn add_only_keeps_a_scheduled_window() {
         (false, false),
         "an explicit replace still clears the window"
     );
+
+    db.execute(
+        "UPDATE user_roles SET valid_from = now() - interval '2 days', \
+         valid_until = now() - interval '1 day' WHERE user_id = $1 AND role_id = $2",
+        &[&user_id, &role],
+    )
+    .await
+    .expect("expire");
+    db.execute(UPSERT, &[&user_id, &role, &true])
+        .await
+        .expect("add only expired");
+    assert_eq!(
+        bounds(&db, user_id, role).await,
+        (false, false),
+        "add_only must replace an expired grant, not leave it dead"
+    );
+    let active: bool = db
+        .query_one(
+            "SELECT authenc.role_grant_active(valid_from, valid_until) \
+             FROM user_roles WHERE user_id = $1 AND role_id = $2",
+            &[&user_id, &role],
+        )
+        .await
+        .expect("active")
+        .get(0);
+    assert!(active, "the replaced grant takes effect");
 
     db.execute("DELETE FROM user_roles WHERE user_id = $1", &[&user_id])
         .await

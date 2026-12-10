@@ -263,7 +263,8 @@ pub async fn assign_role_to_user(
             ON CONFLICT (user_id, role_id) DO UPDATE
             SET valid_from = EXCLUDED.valid_from,
                 valid_until = EXCLUDED.valid_until
-            WHERE NOT $5
+            WHERE (NOT $5
+                   OR (user_roles.valid_until IS NOT NULL AND user_roles.valid_until <= now()))
               AND (user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
                    OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until)
             "#,
