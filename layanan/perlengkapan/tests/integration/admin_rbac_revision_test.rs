@@ -73,8 +73,10 @@ async fn a_save_reset_recreate_keeps_the_revision_and_rejects_stale_editors() {
     let initial = call(&server, "GET", "/admin/rbac", None).await;
     assert_eq!(initial.status_code(), 200, "{:?}", initial.text());
     let initial = initial.json::<Value>();
+    // The first-release seed (V027) has already granted the role its Pakaian
+    // Dinas screens; that row is not an administrator's edit, so it is revision 0.
     assert_eq!(revision(&initial), 0);
-    assert_eq!(role(&initial, ROLE)["configured"].as_bool(), Some(false));
+    assert_eq!(role(&initial, ROLE)["configured"].as_bool(), Some(true));
 
     // Ana's first save: revision 1.
     let saved = call(
@@ -103,6 +105,9 @@ async fn a_save_reset_recreate_keeps_the_revision_and_rejects_stale_editors() {
     let reset = reset.json::<Value>();
     assert_eq!(revision(&reset), 2);
     assert_eq!(role(&reset, ROLE)["configured"].as_bool(), Some(false));
+    // "Back to the default" means the code default, and for a non-administrator
+    // that is no menu at all: the seed is not what a reset returns to.
+    assert!(features(&reset).is_empty(), "{:?}", features(&reset));
 
     // Budi recreates with different grants: revision 3.
     let recreated = call(

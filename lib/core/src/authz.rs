@@ -627,10 +627,10 @@ impl FeatureGroup {
 
 /// Features that belong to the Pakaian Dinas module.
 ///
-/// This is the default surface for a role an administrator has not configured
-/// yet. It is deliberately a named list: the brief for the first release is
-/// that every role other than the administrators and `validator_pusat` sees
-/// only Pakaian Dinas until someone grants more in the admin matrix.
+/// This is the surface the first-release seed (migration V027) grants to the
+/// roles that work with Pakaian Dinas. It is a named list so a test can hold
+/// the SQL seed and the code to the same four features; it is **not** a code
+/// default (see [`FeatureSet::default_for_role`]).
 pub const PAKAIAN_DINAS_FEATURES: &[Feature] = &[
     Feature::PakaianJenis,
     Feature::PakaianPengajuan,
@@ -805,25 +805,21 @@ impl FeatureSet {
         )
     }
 
-    /// The default surface for a role that has no explicit configuration.
+    /// The code default for a role that has no row in `rbac_role_features`.
     ///
-    /// - application administrators see everything;
-    /// - `validator_pusat` sees every business surface but no admin page;
-    /// - every other role sees only Pakaian Dinas.
+    /// - application administrators see everything (they must always be able
+    ///   to reach the matrix that grants everyone else their menus);
+    /// - every other role sees **nothing**. What each role sees is data, not
+    ///   code: the first-release migration (V027) seeds the Pakaian Dinas
+    ///   surface for the roles that use it, and an administrator widens or
+    ///   narrows it from the matrix. A role the seed does not name, or one
+    ///   that is reset, sees no menu until someone grants one.
     pub fn default_for_role(role: &str) -> Self {
         let key = role.trim().to_ascii_lowercase();
         if is_admin_role(&key) {
             return Self::new(Feature::ALL.iter().copied());
         }
-        if key == "validator_pusat" {
-            return Self::new(
-                Feature::ALL
-                    .iter()
-                    .copied()
-                    .filter(|f| !f.is_admin_surface()),
-            );
-        }
-        Self::new(PAKAIAN_DINAS_FEATURES.iter().copied())
+        Self::default()
     }
 
     /// Union of [`FeatureSet::default_for_role`] over every role held.
@@ -1388,41 +1384,57 @@ mod feature_tests {
     }
 
     #[test]
-    fn defaults_follow_the_first_release_brief() {
+    fn the_code_default_is_everything_for_admins_and_nothing_for_everyone_else() {
         let admin = FeatureSet::default_for_role("admin");
         assert_eq!(admin.len(), Feature::ALL.len());
         assert!(admin.contains(Feature::AdminOtorisasi));
 
-        let pusat = FeatureSet::default_for_role("validator_pusat");
-        assert!(pusat.contains(Feature::PakaianLaporan));
-        assert!(pusat.contains(Feature::BankAsetDaftar));
-        assert!(!pusat.contains(Feature::AdminOtorisasi));
-        assert_eq!(pusat.len(), Feature::ALL.len() - 7);
+        for role in ["superadmin", "admin_pusat", " ADMIN "] {
+            assert_eq!(
+                FeatureSet::default_for_role(role).len(),
+                Feature::ALL.len(),
+                "{role}"
+            );
+        }
 
         for role in [
             "operator_satker",
             "validator_satker",
             "approver_satker",
             "validator_wilayah",
+            "validator_pusat",
             "pusat",
             "analis_pusat",
             "role_yang_belum_dikenal",
+            "",
         ] {
-            let set = FeatureSet::default_for_role(role);
-            assert_eq!(set.len(), PAKAIAN_DINAS_FEATURES.len(), "{role}");
-            for feature in PAKAIAN_DINAS_FEATURES {
-                assert!(set.contains(*feature), "{role} should see {feature:?}");
-            }
-            assert!(!set.contains(Feature::BankAsetDaftar), "{role}");
+            assert!(
+                FeatureSet::default_for_role(role).is_empty(),
+                "{role} must see nothing until an administrator (or the seed) grants a menu"
+            );
         }
     }
 
     #[test]
-    fn multiple_roles_union_their_defaults() {
-        let set = FeatureSet::default_for_roles(["operator_satker", "validator_pusat"]);
-        assert!(set.contains(Feature::PakaianLaporan));
-        assert!(set.contains(Feature::KebutuhanDaftar));
-        assert!(!set.contains(Feature::AdminOtorisasi));
+    fn a_role_without_a_row_resolves_to_nothing_and_a_row_resolves_to_exactly_its_list() {
+        let none = BTreeMap::new();
+        assert!(FeatureSet::resolve(["operator_satker"], &none).is_empty());
+        assert_eq!(
+            FeatureSet::resolve(["admin"], &none).len(),
+            Feature::ALL.len()
+        );
+
+        let mut seeded = BTreeMap::new();
+        seeded.insert(
+            "operator_satker".to_string(),
+            PAKAIAN_DINAS_FEATURES
+                .iter()
+                .map(|f| f.key().to_string())
+                .collect::<Vec<_>>(),
+        );
+        let set = FeatureSet::resolve(["operator_satker", "validator_pusat"], &seeded);
+        assert_eq!(set.len(), PAKAIAN_DINAS_FEATURES.len());
+        assert!(!set.contains(Feature::BankAsetDaftar));
     }
 
     #[test]

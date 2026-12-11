@@ -14,19 +14,27 @@ Sebelum ADR ini, jawaban kedua dihitung dari peran di sidebar dan dari
 `AdminLayout`, sehingga setiap kali sebuah modul belum siap, perubahan harus
 dilakukan di kode dan di-deploy.
 
-Kebutuhan nyata: administrator dan `validator_pusat` melihat semua fitur;
-role lain (validator wilayah, operator satker, dan role baru) cukup melihat
-Pakaian Dinas sampai administrator membuka fitur lain lewat halaman admin.
+Kebutuhan nyata: rilis pertama hanya membuka modul Pakaian Dinas; modul lain
+masih dalam pengembangan dan tidak boleh terlihat oleh role operasional.
+Administrator memperluasnya per role lewat halaman admin seiring modul siap.
+Apa yang dilihat tiap role adalah **data** (diatur administrator di
+database), bukan konstanta di kode.
 
 ## Keputusan
 
 1. Tambahkan katalog `Feature` di `lib_core::authz` — satu entri per
    permukaan aplikasi (menu/halaman), terpisah dari `Capability`.
-2. Tetapkan bawaan di kode: admin = semua fitur; `validator_pusat` = semua
-   fitur bisnis (tanpa halaman admin); role lain = fitur Pakaian Dinas.
-   Role yang tidak ada di katalog tetap mendapat bawaan Pakaian Dinas.
-3. Simpan hanya **override** per role di `perlengkapan.rbac_role_features`
-   (V024). Tanpa baris = pakai bawaan; array kosong = sengaja tanpa fitur.
+2. Bawaan di kode: admin = semua fitur (agar matriks selalu terjangkau);
+   **role lain = tanpa menu**. Role yang tidak punya baris, termasuk role yang
+   tidak ada di katalog, tidak melihat apa pun sampai diberi.
+3. Isi per role disimpan di `perlengkapan.rbac_role_features` (V024). Migrasi
+   seed V027 memberi empat fitur Pakaian Dinas (`PAKAIAN_DINAS_FEATURES`) ke
+   `operator_satker`, `validator_satker`, `approver_satker`, `validator_wilayah`
+   dan `validator_pusat` (`ON CONFLICT DO NOTHING`, tidak menimpa simpanan
+   administrator). Administrator memperluas atau mempersempitnya per role dari
+   matriks. Tanpa baris = bawaan kode (nol untuk non-admin); array kosong =
+   sengaja tanpa fitur. Tes menjaga seed SQL tetap sama dengan
+   `PAKAIAN_DINAS_FEATURES`.
 4. Administrator mengeditnya di `/admin/roles` (`GET/PUT/DELETE
    /admin/rbac[/{role}]`). `GET /authz/features` mengembalikan fitur efektif
    pemanggil (gabungan semua role-nya). Setiap role membawa `revision`; simpan
@@ -37,9 +45,15 @@ Pakaian Dinas sampai administrator membuka fitur lain lewat halaman admin.
    bertahan setelah reset: reset menghapus override tetapi menaikkan revisi,
    jadi editor yang masih memegang revisi lama tetap ditolak. Tanpa baris
    revisi = bawaan kode dengan revisi 0; setiap simpan/reset yang mengubah
-   keadaan menaikkannya.
+   keadaan menaikkannya. Baris seed berada di revisi 0 seperti bawaan.
+   "Kembalikan ke bawaan" menghapus baris sehingga role itu kembali ke bawaan
+   kode, yaitu **tanpa menu** untuk non-admin, bukan ke isi seed.
 5. Sidebar dan `FeatureGate` (pembungkus rute terautentikasi) memakai
    jawaban yang sama; deep link ke halaman yang tidak di-grant ditolak.
+   Karena bawaan non-admin kosong, browser tidak boleh menyimpulkan "tidak
+   diberi" sebelum `GET /authz/features` menjawab: `FeatureGate` menunggu
+   (panel "Memuat akses...") sampai jawaban datang, dan bila permintaan
+   gagal tetap menolak (gagal-tertutup) alih-alih menunggu selamanya.
 6. Halaman admin tidak pernah bisa di-grant ke role non-admin: server
    membuangnya saat menyimpan, dan `AdminLayout` tetap mensyaratkan
    `Capability::Administer`. Minimal satu role admin harus mempertahankan
@@ -48,7 +62,11 @@ Pakaian Dinas sampai administrator membuka fitur lain lewat halaman admin.
 ## Konsekuensi
 
 - Modul baru bisa disembunyikan/dibuka tanpa deploy; role baru otomatis
-  aman (hanya Pakaian Dinas).
+  aman (tidak melihat apa pun sampai diberi).
+- Role di luar lima yang di-seed (mis. `pusat`, `analis_pusat`) tidak lagi
+  mendapat Pakaian Dinas secara otomatis; administrator memberinya dari
+  matriks bila perlu.
+- Reset sebuah role membuatnya tanpa menu, bukan kembali ke seed.
 - `Feature` **bukan** pengganti otorisasi data. Endpoint tetap memakai
   `Capability` dan scoping satker; matriks ini mengatur layar yang dibuka,
   bukan baris yang boleh dibaca.

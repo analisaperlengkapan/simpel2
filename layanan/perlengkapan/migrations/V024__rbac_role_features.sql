@@ -5,15 +5,14 @@
 -- "which application screens does this role see", and is meant to be edited by
 -- an administrator while modules are still under construction.
 --
--- A role with NO row here uses the default computed in
+-- A role with NO row here uses the code default computed in
 -- `lib_core::authz::FeatureSet::default_for_role`: administrators see every
--- feature, `validator_pusat` sees every business feature, and every other role
--- sees only Pakaian Dinas. A row with an empty array is an explicit "no
--- features" and is not the same as no row.
---
--- Storing only overrides keeps new features available to the default roles
--- without a migration; the first time an administrator saves a role, its exact
--- feature list is written here.
+-- feature and every other role sees nothing. What the other roles see is the
+-- rows of this table; V027 seeds the first release (Pakaian Dinas) and an
+-- administrator edits them from the matrix. A row with an empty array is an
+-- explicit "no features" and is not the same as no row (for a non-administrator
+-- the two read the same today, but "reset" deletes the row while "save none"
+-- keeps it).
 --
 -- Additive (expand): one new table, no existing object altered. Replay-safe.
 CREATE TABLE IF NOT EXISTS perlengkapan.rbac_role_features (
@@ -24,7 +23,7 @@ CREATE TABLE IF NOT EXISTS perlengkapan.rbac_role_features (
 );
 
 COMMENT ON TABLE perlengkapan.rbac_role_features IS
-    'Override fitur/menu per role. Tanpa baris = pakai bawaan kode (admin & validator_pusat luas, role lain hanya Pakaian Dinas). Array kosong = sengaja tanpa fitur.';
+    'Override fitur/menu per role. Tanpa baris = bawaan kode (admin: semua fitur; role lain: tanpa menu). Isi awal (V027): fitur Pakaian Dinas untuk lima role. Array kosong = sengaja tanpa fitur.';
 
 COMMENT ON COLUMN perlengkapan.rbac_role_features.features IS
     'Kunci fitur dari lib_core::authz::Feature (mis. pakaian_jenis, bank_aset_daftar).';

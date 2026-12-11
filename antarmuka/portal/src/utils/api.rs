@@ -304,7 +304,7 @@ mod tests {
             decode_perlengkapan_response(body).expect("Perlengkapan envelope must decode");
 
         let defaults = FeatureSet::default_for_role("approver_satker");
-        assert!(!defaults.contains(Feature::PengelolaanPemakaian));
+        assert!(defaults.is_empty());
 
         let granted = FeatureSet::from_keys(decoded.features.iter().map(String::as_str));
         assert!(granted.contains(Feature::PengelolaanPemakaian));

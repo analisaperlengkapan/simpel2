@@ -1,10 +1,10 @@
 //! `/admin/roles` — the dynamic Otorisasi matrix.
 //!
 //! An administrator picks a role and checks the surfaces it may see. The
-//! server stores an override per role (V024); a role with no override keeps the
-//! built-in default (administrators and `validator_pusat` broad, everyone else
-//! Pakaian Dinas only). The sidebar and the route guard read the same answer
-//! through `GET /authz/features`.
+//! server stores the grants per role (V024; V027 seeds Pakaian Dinas for the
+//! five roles that use it); a role with no row falls back to the code default
+//! (administrators see everything, everyone else nothing). The sidebar and the
+//! route guard read the same answer through `GET /authz/features`.
 //!
 //! This replaces the old static reference page. User and role *identity*
 //! administration still belongs to authenc/portal; this page only decides
@@ -346,7 +346,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                                                 </span>
                                                 <span class="mt-1.5 flex items-center gap-2 text-[0.7rem] text-slate-500">
                                                     <span>
-                                                        {if role.configured { "Dikustom" } else { "Bawaan" }}
+                                                        {if role.configured { "Diatur" } else { "Tanpa pengaturan" }}
                                                     </span>
                                                     <span aria-hidden="true">"·"</span>
                                                     <span>{format!("{} fitur", role.features.len())}</span>
@@ -440,7 +440,7 @@ fn RoleEditor(
                                 }
                             })}
                         <span class="rounded border border-tinta/10 bg-tinta/[0.04] px-1.5 py-0.5 text-[0.65rem] text-slate-400">
-                            {if configured { "Dikustom" } else { "Bawaan" }}
+                            {if configured { "Diatur" } else { "Tanpa pengaturan" }}
                         </span>
                     </div>
                     <p class="mt-1 text-sm text-slate-400">{role_description}</p>
@@ -466,6 +466,7 @@ fn RoleEditor(
                         type="button"
                         on:click=move |_| on_reset.run(())
                         disabled=move || reset_disabled.get()
+                        title="Hapus pengaturan role ini: administrator kembali melihat semua fitur, role lain tidak melihat menu apa pun"
                         class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <AppIcon icon=ARROW_LEFT size=12 />

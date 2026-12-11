@@ -226,7 +226,8 @@ mod tests {
 
     #[test]
     fn a_notification_link_follows_the_effective_grants() {
-        let operator = FeatureSet::default_for_role("operator_satker");
+        // The grant the first-release seed gives an operator: Pakaian Dinas only.
+        let operator = FeatureSet::new(crate::authz::PAKAIAN_DINAS_FEATURES.iter().copied());
         assert!(notification_allowed(
             "/perlengkapan/simpel/pakaian-dinas/pengajuan/1/satker",
             &operator

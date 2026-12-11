@@ -1,11 +1,19 @@
 //! Reactive feature/menu access for the current session.
 //!
-//! The session's roles are known synchronously from the JWT, so the first
-//! render uses [`FeatureSet::default_for_roles`] — the same default the backend
-//! applies for a role with no override. An effect then asks
-//! `GET /authz/features` for the administrator's overrides and replaces the
-//! set. If that request fails the defaults stay in place: the UI keeps working
-//! and the server remains the authority on data access.
+//! What a role sees is data kept on the server (`rbac_role_features`), so the
+//! browser cannot know it from the JWT alone: the only thing it can compute
+//! synchronously is [`FeatureSet::default_for_roles`], which is *everything*
+//! for an administrator and *nothing* for any other role. The first render
+//! therefore shows the administrators' full menu and a non-administrator's
+//! empty one, and `GET /authz/features` replaces it with the real grants.
+//!
+//! Until that answer arrives the set is not yet known, which is not the same as
+//! "known to be empty": [`use_features_loaded`] tells a gate to wait instead of
+//! showing "Akses Ditolak" for a page the role is in fact granted. If the
+//! request fails the set stays at the code default (nothing for a
+//! non-administrator) and the state becomes loaded, so the gate fails closed
+//! instead of waiting forever; reloading retries. The server remains the
+//! authority on data access either way.
 
 use leptos::prelude::*;
 use lib_core::authz::FeatureSet;
@@ -41,41 +49,65 @@ fn identity(session: &UserSession) -> (String, Vec<String>) {
 pub struct FeatureRefresh {
     session: ReadSignal<Option<UserSession>>,
     features: RwSignal<FeatureSet>,
+    loaded: RwSignal<bool>,
     generation: RwSignal<u32>,
+}
+
+/// Ask the server for the caller's grants and publish the answer, unless the
+/// session or the request was superseded in the meantime.
+///
+/// Whatever the outcome (answer or failure) the set counts as loaded once it is
+/// still the current request: a failure keeps the code default, which fails
+/// closed for a non-administrator, rather than leaving a gate waiting forever.
+#[cfg(target_arch = "wasm32")]
+fn spawn_load(
+    session: ReadSignal<Option<UserSession>>,
+    features: RwSignal<FeatureSet>,
+    loaded: RwSignal<bool>,
+    generation: RwSignal<u32>,
+    request: u32,
+    id: (String, Vec<String>),
+) {
+    use leptos::task::spawn_local;
+
+    spawn_local(async move {
+        let answer = crate::api::rbac::fetch_my_features().await;
+        if generation.get_untracked() != request {
+            return;
+        }
+        let still_current = session
+            .get_untracked()
+            .as_ref()
+            .is_some_and(|cur| identity(cur) == id);
+        if !still_current {
+            return;
+        }
+        if let Ok(resp) = answer {
+            features.set(FeatureSet::from_keys(
+                resp.features.iter().map(String::as_str),
+            ));
+        }
+        loaded.set(true);
+    });
 }
 
 impl FeatureRefresh {
     pub fn refresh(&self) {
         #[cfg(target_arch = "wasm32")]
         {
-            use leptos::task::spawn_local;
-
             let Some(current) = self.session.get_untracked() else {
                 return;
             };
-            let id = identity(&current);
             let request = self.generation.get_untracked().wrapping_add(1);
             self.generation.set(request);
-            let generation = self.generation;
-            let session = self.session;
-            let features = self.features;
-            spawn_local(async move {
-                let Ok(resp) = crate::api::rbac::fetch_my_features().await else {
-                    return;
-                };
-                if generation.get_untracked() != request {
-                    return;
-                }
-                let still_current = session
-                    .get_untracked()
-                    .as_ref()
-                    .is_some_and(|cur| identity(cur) == id);
-                if still_current {
-                    features.set(FeatureSet::from_keys(
-                        resp.features.iter().map(String::as_str),
-                    ));
-                }
-            });
+            spawn_load(
+                self.session,
+                self.features,
+                self.loaded,
+                self.generation,
+                request,
+                identity(&current),
+            );
         }
     }
 }
@@ -89,20 +121,23 @@ pub fn provide_feature_access(session: ReadSignal<Option<UserSession>>) -> RwSig
         .map(|s| FeatureSet::default_for_roles(s.roles.iter().map(String::as_str)))
         .unwrap_or_default();
     let features = RwSignal::new(initial);
+    // False from the moment a session is seen until the server has answered
+    // (or failed) for it; see the module docs.
+    let loaded = RwSignal::new(false);
     // Monotonic request id: a slower answer from an older session must not
     // overwrite the features of the session that replaced it.
     let generation = RwSignal::new(0_u32);
     provide_context(features);
+    provide_context(FeaturesLoaded(loaded));
     provide_context(FeatureRefresh {
         session,
         features,
+        loaded,
         generation,
     });
 
     #[cfg(target_arch = "wasm32")]
     {
-        use leptos::task::spawn_local;
-
         let mut last_identity: Option<(String, Vec<String>)> = None;
 
         Effect::new(move |_| {
@@ -116,29 +151,15 @@ pub fn provide_feature_access(session: ReadSignal<Option<UserSession>>) -> RwSig
                         features.set(FeatureSet::default_for_roles(
                             s.roles.iter().map(String::as_str),
                         ));
+                        loaded.set(false);
                         last_identity = Some(id.clone());
                     }
-                    spawn_local(async move {
-                        let Ok(resp) = crate::api::rbac::fetch_my_features().await else {
-                            return;
-                        };
-                        if generation.get_untracked() != request {
-                            return;
-                        }
-                        let still_current = session
-                            .get_untracked()
-                            .as_ref()
-                            .is_some_and(|cur| identity(cur) == id);
-                        if still_current {
-                            features.set(FeatureSet::from_keys(
-                                resp.features.iter().map(String::as_str),
-                            ));
-                        }
-                    });
+                    spawn_load(session, features, loaded, generation, request, id);
                 }
                 None => {
                     last_identity = None;
                     features.set(FeatureSet::default());
+                    loaded.set(false);
                 }
             }
         });
@@ -154,6 +175,24 @@ pub fn use_features() -> Signal<FeatureSet> {
     match use_context::<RwSignal<FeatureSet>>() {
         Some(signal) => Signal::derive(move || signal.get()),
         None => Signal::derive(FeatureSet::default),
+    }
+}
+
+/// Newtype so the "grants are known" flag has its own context type; a bare
+/// `RwSignal<bool>` would collide with any other boolean signal in context.
+#[derive(Clone, Copy)]
+struct FeaturesLoaded(RwSignal<bool>);
+
+/// Whether the server has answered (or failed) for the current session.
+///
+/// A gate must not conclude "not granted" before this is true, because until
+/// then a non-administrator's set is only the empty code default. A missing
+/// context resolves to `true`: a component outside the app root fails closed
+/// instead of waiting for an answer that will never come.
+pub fn use_features_loaded() -> Signal<bool> {
+    match use_context::<FeaturesLoaded>() {
+        Some(FeaturesLoaded(signal)) => Signal::derive(move || signal.get()),
+        None => Signal::derive(|| true),
     }
 }
 

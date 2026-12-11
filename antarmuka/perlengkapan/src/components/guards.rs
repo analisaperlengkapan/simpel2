@@ -18,7 +18,7 @@
 //! </ParentRoute>
 //! ```
 
-use crate::components::feature_access::use_features;
+use crate::components::feature_access::{use_features, use_features_loaded};
 use crate::features::auth::{AuthService, UserSession};
 use crate::routes;
 use leptos::prelude::*;
@@ -70,22 +70,68 @@ pub fn AuthenticatedLayout() -> impl IntoView {
 /// page. Pages that are always reachable (dashboard, notifications) map to
 /// `None` and pass. The server remains authoritative for the data each endpoint
 /// returns; this gate only decides which screen the browser may open.
+///
+/// What a role is granted is only known once `GET /authz/features` has
+/// answered, so a gated page waits (a short loading panel) instead of showing
+/// "Akses Ditolak" for a page the role will turn out to have.
 #[component]
 fn FeatureGate(children: ChildrenFn) -> impl IntoView {
     let location = use_location();
     let features = use_features();
-    let allowed = Signal::derive(move || {
-        crate::navigation::feature_for_path(&location.pathname.get())
-            .is_none_or(|feature| features.get().contains(feature))
+    let loaded = use_features_loaded();
+    // A memo, so the page is rebuilt only when the decision itself changes: an
+    // unrelated update of the feature set must not remount the open page.
+    let decision = Memo::new(move |_| {
+        gate_decision(
+            crate::navigation::feature_for_path(&location.pathname.get()),
+            &features.get(),
+            loaded.get(),
+        )
     });
 
+    move || match decision.get() {
+        GateDecision::Allow => children().into_any(),
+        GateDecision::Wait => view! { <FeatureLoadingPanel /> }.into_any(),
+        GateDecision::Deny => view! { <ForbiddenPage /> }.into_any(),
+    }
+}
+
+/// What a feature-gated route should do right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GateDecision {
+    /// The page is always reachable, or the role holds its feature.
+    Allow,
+    /// The grants are not known yet; neither open nor refuse.
+    Wait,
+    /// The grants are known and do not include this page.
+    Deny,
+}
+
+/// A page with no feature always opens. A page with one opens when it is in the
+/// set, is refused only once the set is known, and waits before that.
+fn gate_decision(
+    feature: Option<lib_core::authz::Feature>,
+    features: &FeatureSet,
+    loaded: bool,
+) -> GateDecision {
+    match feature {
+        None => GateDecision::Allow,
+        Some(feature) if features.contains(feature) => GateDecision::Allow,
+        Some(_) if !loaded => GateDecision::Wait,
+        Some(_) => GateDecision::Deny,
+    }
+}
+
+#[component]
+fn FeatureLoadingPanel() -> impl IntoView {
     view! {
-        <Show
-            when=move || allowed.get()
-            fallback=move || view! { <ForbiddenPage /> }
+        <div
+            class="flex min-h-[280px] items-center justify-center rounded-xl border border-slate-700/60 bg-slate-900/80 p-6 text-slate-300"
+            role="status"
+            data-testid="fitur-memuat"
         >
-            {children()}
-        </Show>
+            "Memuat akses..."
+        </div>
     }
 }
 
@@ -182,6 +228,24 @@ fn ForbiddenPage() -> impl IntoView {
 mod tests {
     use super::*;
     use lib_core::authz::Feature;
+
+    #[test]
+    fn a_gated_page_waits_for_the_grants_then_opens_or_refuses() {
+        let none = FeatureSet::default();
+        let granted = FeatureSet::from_keys(["pakaian_laporan"]);
+        let page = Some(Feature::PakaianLaporan);
+
+        // Not known yet: a role that will turn out to be granted must not see a refusal.
+        assert_eq!(gate_decision(page, &none, false), GateDecision::Wait);
+        // Known and granted.
+        assert_eq!(gate_decision(page, &granted, true), GateDecision::Allow);
+        // Known and not granted (also what a failed request ends as).
+        assert_eq!(gate_decision(page, &none, true), GateDecision::Deny);
+        // Granted before the flag flips (an administrator's default).
+        assert_eq!(gate_decision(page, &granted, false), GateDecision::Allow);
+        // A page with no feature never waits.
+        assert_eq!(gate_decision(None, &none, false), GateDecision::Allow);
+    }
 
     #[test]
     fn a_disabled_admin_feature_is_blocked_by_url() {

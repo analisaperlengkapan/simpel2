@@ -54,6 +54,7 @@ mod integration {
     mod penghapusan_items_from_siman_test;
     mod rbac_403_test;
     mod rbac_bfla_test;
+    mod rbac_seed_test;
     mod satker_wilayah_test;
     mod siman_dead_columns_test;
     mod sql_relations_exist_test;
