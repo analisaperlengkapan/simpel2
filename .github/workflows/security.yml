@@ -278,6 +278,35 @@ jobs:
           done
           exit "$fail"
 
+      # RUSTSEC-2026-0651 (pqcrypto-falcon) di-ignore HANYA karena fitur `serialization`
+      # crate itu tak menyala: cacatnya ada pada deserialisasi serde `DetachedSignature`. Baris
+      # fitur muncul di pohon fitur bila ada yang mengaktifkannya, jadi tegakkan secara mekanis.
+      - name: Assert pqcrypto-falcon serialization stays off
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=$(pwd)
+          tmp=$(mktemp -d)
+          python3 "$repo/infra/scripts/retry-dependency-check.py" \
+            --name "cargo tree (fitur pqcrypto-falcon)" \
+            --attempts 3 --timeout 300 \
+            --capture "$tmp/falcon.txt" \
+            -- cargo tree --workspace --all-features --target all -e features -i pqcrypto-falcon
+          if [ ! -s "$tmp/falcon.txt" ]; then
+            echo "::notice::cargo tree tak pernah menjawab (jaringan) — probe dilewati, bukan dianggap lulus."
+            exit 0
+          fi
+          # Pastikan probe benar-benar melihat crate-nya, bukan keluaran kosong yang sah.
+          if ! grep -qE "^pqcrypto-falcon v" "$tmp/falcon.txt"; then
+            echo "::error::pqcrypto-falcon tak ada di keluaran probe. Bila Falcon sudah dibuang, cabut ignore RUSTSEC-2026-0651 di deny.toml dan .cargo/audit.toml, lalu hapus langkah ini."
+            exit 1
+          fi
+          if grep -qF 'pqcrypto-falcon feature "serialization"' "$tmp/falcon.txt"; then
+            echo "::error file=.cargo/audit.toml::fitur serialization pqcrypto-falcon MENYALA — RUSTSEC-2026-0651 (OOB read) kini terjangkau. Cabut ignore-nya dan tangani advisory sungguhan."
+            exit 1
+          fi
+          echo "ok: serialization pqcrypto-falcon tetap mati (RUSTSEC-2026-0651 tak terjangkau)"
+
       # cargo-audit tak punya padanan `-D advisory-not-detected`, jadi
       # kebasian daftar ignore-nya dijaga di sini. `cargo audit --json`
       # dijalankan dari direktori SEMENTARA yang tak memuat .cargo/audit.toml,
