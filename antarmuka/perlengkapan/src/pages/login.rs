@@ -7,10 +7,12 @@
 //! heading on the gradient, a white card, gold primary button), so someone who arrives here
 //! and is sent on to the Portal sees one continuous design instead of two unrelated ones.
 //!
-//! The backdrop is navy in BOTH themes, exactly like the Portal's: only the card follows the
-//! theme (white in the light theme, the app's navy panel in the dark one). That is why the colours on the backdrop are fixed values (the brand's own navy and
-//! gold, `#d4a843`) instead of the theme tokens: `gold-*` and `slate-*` turn dark in the light
-//! theme, which is right on a light surface and unreadable on this navy one.
+//! The whole page looks the same in the light and the dark theme, exactly like the Portal's:
+//! `kunci_tema_terang` pins `<html>` to the light theme while the page is mounted (the stored
+//! choice is untouched and comes back when the user leaves). The colours on the backdrop are
+//! fixed values (the brand's own navy and gold, `#d4a843`) instead of theme tokens: `gold-*` and
+//! `slate-*` turn dark in the light theme, which is right on a light surface and unreadable on
+//! this navy one.
 
 use crate::routes;
 use leptos::prelude::*;
@@ -20,6 +22,10 @@ use phosphor_leptos::SIGN_IN;
 
 #[component]
 pub fn LoginPage() -> impl IntoView {
+    // Halaman masuk tampil sama di tema terang maupun gelap (sama dengan Portal): `<html>` dikunci
+    // terang selama halaman terpasang, dan tema pilihan pengguna dikembalikan saat ia pergi.
+    let kunci = lib_ui::core::theme::kunci_tema_terang();
+    on_cleanup(move || kunci.lepas());
     view! {
         <Title text="Login — SIMPEL Perlengkapan" />
         <div class="min-h-screen flex flex-col bg-gradient-to-br from-navy-800 via-navy-900 to-navy-950 overflow-x-hidden">
