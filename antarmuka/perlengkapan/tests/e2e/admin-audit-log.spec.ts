@@ -295,9 +295,10 @@ test.describe('Admin audit log shows the real trail', () => {
       .toBeGreaterThan(25);
 
     // The roles in the trail come from rows that carry the role their writer acted under. Ticket audits
-    // do not, and when this project runs alone against a fresh database nothing else has written one, so
-    // the facet list is EMPTY (the first CI run of the role-from-the-trail version failed exactly there).
-    // Write one row that certainly names its role: an administrator creating a type of Pakaian Dinas.
+    // may not, and when this project runs alone against a fresh database nothing else has written one,
+    // so make sure one row certainly names its role: an administrator creating a type of Pakaian Dinas.
+    // (The first CI run of the role-from-the-trail version failed on an empty list; the cause turned
+    // out to be reading `roles` from the top of the answer instead of from `data`, not an empty trail.)
     const jenis = await request.post(`${API}/pakaian-dinas/jenis`, {
       headers: { Authorization: `Bearer ${adminToken}` },
       data: { nama: `E2E peran ${stamp}`, is_active: true },
@@ -312,7 +313,8 @@ test.describe('Admin audit log shows the real trail', () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(facetRes.ok(), await facetRes.text()).toBeTruthy();
-    const roles = ((await facetRes.json()).roles ?? []) as string[];
+    // The server wraps its answer in { success, data, message }: the lists are under `data`.
+    const roles = ((await facetRes.json()).data?.roles ?? []) as string[];
     expect(roles.length, 'the trail lists at least one role').toBeGreaterThan(0);
     const hitungan: { role: string; total: number }[] = [];
     for (const role of roles) {
