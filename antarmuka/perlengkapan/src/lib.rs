@@ -30,7 +30,9 @@ use components::sidebar::Sidebar;
 use features::auth::AuthService;
 use features::pakaian_dinas::ReferensiUkuranPage;
 use lib_ui::components::app_shell::AppShell;
-use pages::admin::{AdminAuditPage, AdminMasterDataPage, AdminSyncStatusPage, AdminTemplatesPage};
+use pages::admin::{
+    AdminAuditPage, AdminMasterDataPage, AdminSyncStatusPage, AdminTemplatesPage, MyAuditPage,
+};
 use pages::bank_aset::{
     BankAsetDashboardPage, BankAsetDetailPage, BankAsetListPage, BankAsetQrCodePage,
     BankAsetSebaranPage,
@@ -348,6 +350,11 @@ pub fn App() -> impl IntoView {
 
                                             // ── Notifikasi ───────────────────────
                                             <Route path=path!("/notifikasi") view=NotifikasiInboxPage />
+
+                                            // ── Akun ─────────────────────────────
+                                            // Every user's own audit trail; the
+                                            // server scopes it to the token's user.
+                                            <Route path=path!("/aktivitas") view=MyAuditPage />
 
                                             // ── Bantuan ──────────────────────────
                                             <Route

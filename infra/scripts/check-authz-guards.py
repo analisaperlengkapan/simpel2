@@ -71,6 +71,9 @@ WRITE_ALLOWLIST: dict[tuple[str, str], str] = {
     ("PUT", "/bantuan/tiket/{id}/status"): "khusus staf helpdesk; TicketActor.require_staff() di repository/service",
     ("POST", "/pakaian-dinas/ukuran-pakaian-pegawai"): "swalayan: NIP diambil dari klaim, bukan dari body",
     ("PUT", "/pakaian-dinas/ukuran-profil"): "swalayan: NIP diambil dari klaim, bukan dari body (V019)",
+    ("POST", "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ekspor"): "swalayan: mencatat ekspor yang dibuat peramban; handler membaca ulang roster dengan SatkerScope dari klaim, jadi hanya satker yang boleh dilihat pemanggil yang dapat dicatat",
+    ("POST", "/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor"): "swalayan: mencatat ekspor progres yang dibuat peramban; handler membaca progres dengan SatkerScope dari klaim",
+    ("POST", "/pakaian-dinas/jenis/{jenis_id}/spesifikasi/ekspor"): "swalayan: mencatat ekspor daftar spesifikasi yang dibuat peramban; handler memvalidasi jenis yang boleh dibaca semua pengguna",
 }
 
 READ_ALLOWLIST: dict[tuple[str, str], str] = {

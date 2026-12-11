@@ -8,11 +8,13 @@ use axum::{
 };
 use uuid::Uuid;
 
+use crate::pakaian_dinas::audit as jejak;
 use crate::pakaian_dinas::handlers::REFERENSI_UKURAN_EDITOR;
 use crate::pakaian_dinas::repository::gambar::PemilikGambar;
 use crate::pakaian_dinas::services::PakaianDinasService;
 use crate::shared::error::{AppError, bad_request};
 use crate::shared::middleware::Claims;
+use lib_perlengkapan::audit::AuditAction;
 use lib_perlengkapan::response::ApiResponse;
 
 /// Jawaban pemasangan gambar: versi barunya, untuk layar yang langsung menampilkannya.
@@ -130,6 +132,17 @@ pub async fn pasang_gambar_jenis(
             claims.user_id,
         )
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Update,
+            "pakaian_dinas.gambar.jenis.pasang",
+            "jenis_pakaian_dinas",
+            Some(id.to_string()),
+            "Memasang gambar referensi jenis pakaian dinas",
+        ))
+        .await;
     Ok(Json(ApiResponse::success(
         GambarDipasang { gambar_versi },
         "Gambar berhasil disimpan".to_string(),
@@ -144,6 +157,17 @@ pub async fn hapus_gambar_jenis(
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     service.hapus_gambar(PemilikGambar::Jenis(id)).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Delete,
+            "pakaian_dinas.gambar.jenis.hapus",
+            "jenis_pakaian_dinas",
+            Some(id.to_string()),
+            "Menghapus gambar referensi jenis pakaian dinas",
+        ))
+        .await;
     Ok(Json(ApiResponse::success(
         (),
         "Gambar berhasil dihapus".to_string(),
@@ -178,6 +202,17 @@ pub async fn pasang_gambar_spesifikasi(
             claims.user_id,
         )
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Update,
+            "pakaian_dinas.gambar.spesifikasi.pasang",
+            "spesifikasi_pakaian_dinas",
+            Some(id.to_string()),
+            "Memasang gambar referensi spesifikasi pakaian dinas",
+        ))
+        .await;
     Ok(Json(ApiResponse::success(
         GambarDipasang { gambar_versi },
         "Gambar berhasil disimpan".to_string(),
@@ -192,6 +227,17 @@ pub async fn hapus_gambar_spesifikasi(
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     service.hapus_gambar(PemilikGambar::Spesifikasi(id)).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Delete,
+            "pakaian_dinas.gambar.spesifikasi.hapus",
+            "spesifikasi_pakaian_dinas",
+            Some(id.to_string()),
+            "Menghapus gambar referensi spesifikasi pakaian dinas",
+        ))
+        .await;
     Ok(Json(ApiResponse::success(
         (),
         "Gambar berhasil dihapus".to_string(),

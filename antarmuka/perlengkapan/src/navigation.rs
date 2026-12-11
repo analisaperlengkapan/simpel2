@@ -163,6 +163,19 @@ const ANALITIK_GROUPS: &[NavGroup] = &[NavGroup {
     }],
 }];
 
+const AKUN_GROUPS: &[NavGroup] = &[NavGroup {
+    icon: "fas fa-user-clock",
+    label: "Akun",
+    accent: "rgb(var(--gold-400))",
+    admin_only: false,
+    items: &[NavItem {
+        href: routes::path::AKTIVITAS,
+        icon: "fas fa-clock-rotate-left",
+        label: "Aktivitas Saya",
+        feature: None,
+    }],
+}];
+
 const ADMINISTRASI_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-shield-alt",
@@ -252,6 +265,10 @@ pub const SIDEBAR_SECTIONS: &[NavSection] = &[
     NavSection {
         title: "ANALITIK",
         groups: ANALITIK_GROUPS,
+    },
+    NavSection {
+        title: "AKUN",
+        groups: AKUN_GROUPS,
     },
     NavSection {
         title: "ADMINISTRASI",

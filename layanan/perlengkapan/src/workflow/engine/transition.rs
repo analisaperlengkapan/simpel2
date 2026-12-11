@@ -179,6 +179,12 @@ impl WorkflowEngine {
                 AuditEvent::new(entity_type, AuditAction::Custom, entity_type)
                     .action_name("workflow.transition")
                     .actor(request.user_id, "")
+                    .role(
+                        request
+                            .audit_role
+                            .as_deref()
+                            .unwrap_or(request.user_role.as_str()),
+                    )
                     .ip(&request.ip_address)
                     .resource_id(request.entity_id.to_string())
                     .message(request.catatan.clone().unwrap_or_else(|| {

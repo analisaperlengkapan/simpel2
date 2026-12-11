@@ -102,10 +102,12 @@ test.describe('Admin audit log shows the real trail', () => {
     await expect.poll(() => optionsOf(page, 'Modul'), { timeout: 20000 }).toContain('bantuan');
     expect(await optionsOf(page, 'Jenis Entitas')).toContain('tiket');
     expect(await optionsOf(page, 'Aksi')).toContain('create');
-    // … and the values the old hand-written lists invented are not.
+    // … and the values the old hand-written lists invented are not. `delete` is
+    // NOT in this list: pakaian dinas now audits its deletes, so the trail can
+    // legitimately hold that verb.
     for (const [label, invented] of [
       ['Jenis Entitas', ['bank_aset', 'master_data', 'user', 'workflow']],
-      ['Aksi', ['login', 'logout', 'delete']],
+      ['Aksi', ['login', 'logout']],
     ] as const) {
       const offered = await optionsOf(page, label);
       for (const v of invented) {
@@ -252,6 +254,97 @@ test.describe('Admin audit log shows the real trail', () => {
       await page.keyboard.press(tecan);
       await expect(dari, `selected slash + ${tecan}`).toHaveValue('15/08/2026');
     }
+  });
+
+  // Choosing a facet fetches immediately. On page 2, a role with fewer than a
+  // page of matches used to be requested against page 2: the server counted the
+  // matches but returned no rows, and the empty table hid the pager.
+  test('choosing a role on page 2 returns to page 1 with the matching rows', async ({
+    page,
+    request,
+  }) => {
+    const operatorToken = await tokenFor(request, 'operator_b');
+    const adminToken = await tokenFor(request, 'admin');
+    const stamp = Date.now();
+
+    const tickets = await Promise.all(
+      Array.from({ length: 26 }, (_, i) =>
+        request.post(`${API}/bantuan/tiket`, {
+          headers: { Authorization: `Bearer ${operatorToken}` },
+          data: {
+            subject: `E2E halaman peran ${stamp}-${i}`,
+            description: 'Baris untuk mengisi halaman kedua audit.',
+            priority: 'low',
+          },
+        }),
+      ),
+    );
+    for (const res of tickets) expect(res.ok(), await res.text()).toBeTruthy();
+
+    // Ticket audits are dispatched asynchronously; wait until page 2 exists.
+    await expect
+      .poll(
+        async () => {
+          const res = await request.get(`${API}/audit?per_page=1`, {
+            headers: { Authorization: `Bearer ${adminToken}` },
+          });
+          return (await res.json()).total as number;
+        },
+        { timeout: 20000 },
+      )
+      .toBeGreaterThan(25);
+
+    // The roles in the trail come from rows that carry the role their writer acted under. Ticket audits
+    // may not, and when this project runs alone against a fresh database nothing else has written one,
+    // so make sure one row certainly names its role: an administrator creating a type of Pakaian Dinas.
+    // (The first CI run of the role-from-the-trail version failed on an empty list; the cause turned
+    // out to be reading `roles` from the top of the answer instead of from `data`, not an empty trail.)
+    const jenis = await request.post(`${API}/pakaian-dinas/jenis`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { nama: `E2E peran ${stamp}`, is_active: true },
+    });
+    expect(jenis.ok(), await jenis.text()).toBeTruthy();
+
+    // Precondition for the regression: the chosen role must fit on one page. The role is CHOSEN from
+    // what the trail holds now, not hard-coded: "admin" fit when this test was written, but every
+    // module that writes to the trail adds admin rows (a full run holds 30+), so a fixed role turns
+    // this into a test of the other specs' leftovers. The least-used role is the one that fits.
+    const facetRes = await request.get(`${API}/audit/facets`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(facetRes.ok(), await facetRes.text()).toBeTruthy();
+    // The server wraps its answer in { success, data, message }: the lists are under `data`.
+    const roles = ((await facetRes.json()).data?.roles ?? []) as string[];
+    expect(roles.length, 'the trail lists at least one role').toBeGreaterThan(0);
+    const hitungan: { role: string; total: number }[] = [];
+    for (const role of roles) {
+      const res = await request.get(`${API}/audit?actor_role=${encodeURIComponent(role)}&per_page=1`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      expect(res.ok(), await res.text()).toBeTruthy();
+      hitungan.push({ role, total: (await res.json()).total as number });
+    }
+    const terkecil = hitungan.filter((h) => h.total > 0).sort((x, y) => x.total - y.total)[0];
+    expect(
+      terkecil && terkecil.total < 25,
+      `some role must match fewer than one page of rows; counts: ${JSON.stringify(hitungan)}`,
+    ).toBeTruthy();
+
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    await expect(
+      page.getByLabel('Peran', { exact: true }).locator(`option[value="${terkecil.role}"]`),
+    ).toHaveCount(1, { timeout: 20000 });
+    await page.getByRole('button', { name: 'Berikutnya' }).click();
+    await expect(page.getByText(/Halaman\s*2\s*dari/)).toBeVisible();
+
+    await page.getByLabel('Peran', { exact: true }).selectOption(terkecil.role);
+
+    // Back on page 1 of the filtered trail, with ALL of that role's rows on it (the old behaviour asked
+    // page 2 of a one-page result: the count was right and the table was empty).
+    await expect(page.getByText(/Halaman\s*1\s*dari/)).toBeVisible({ timeout: 20000 });
+    await expect(total(page)).toHaveText(String(terkecil.total), { timeout: 20000 });
+    await expect(rows(page)).toHaveCount(terkecil.total, { timeout: 20000 });
   });
 
   // An unfinished date reports "no date" to the page; Reset must clear the draft too, or the

@@ -48,25 +48,30 @@ async fn seed_like_the_real_writers(sink: &PgAuditSink) {
         AuditEvent::new("bantuan", AuditAction::Create, "tiket")
             .action_name("tiket.create")
             .actor(who, "operator.satu")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string())
             .message("subject=Printer rusak"),
         AuditEvent::new("bantuan", AuditAction::Update, "tiket")
             .action_name("tiket.status_change")
             .actor(who, "operator.satu")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string())
             .message("open -> in_progress"),
         AuditEvent::new("pakaian_dinas", AuditAction::Approve, "pengajuan_satker")
             .action_name("pakaian_dinas.validator_action")
             .actor(who, "operator.satu")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string()),
         AuditEvent::new("penghapusan_bmn", AuditAction::Custom, "penghapusan_bmn")
             .action_name("workflow.transition")
             .actor(who, "")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string())
             .message("4000 → 4001"),
         AuditEvent::new("pemakaian_bmn", AuditAction::Custom, "pemakaian_bmn")
             .action_name("workflow.transition")
             .actor(who, "")
+            .role("operator_satker")
             .resource_id(Uuid::new_v4().to_string()),
     ];
     for e in events {
@@ -80,6 +85,64 @@ fn strings(v: &Value) -> BTreeSet<String> {
         .iter()
         .map(|x| x.as_str().expect("string").to_string())
         .collect()
+}
+
+/// The page shows `Administrator` for `actor_role = 'admin'`; a search for the
+/// displayed word must find that row even when no stored field contains it.
+#[tokio::test]
+async fn searching_a_displayed_role_name_finds_the_stored_key() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let sink = PgAuditSink::new(db.pool().clone());
+    let admin_row = Uuid::new_v4().to_string();
+    let operator_row = Uuid::new_v4().to_string();
+
+    sink.log(
+        AuditEvent::new("pemakaian_bmn", AuditAction::Custom, "izin_pemakaian_bmn")
+            .action_name("workflow.break_glass")
+            .actor(Uuid::parse_str(ADMIN).unwrap(), "admin.satu")
+            .role("admin")
+            .resource_id(admin_row.clone())
+            .message("izin dicabut"),
+    )
+    .await
+    .expect("admin audit row");
+    sink.log(
+        AuditEvent::new("pemakaian_bmn", AuditAction::Custom, "izin_pemakaian_bmn")
+            .action_name("workflow.break_glass")
+            .actor(Uuid::parse_str(OPERATOR).unwrap(), "operator.satu")
+            .role("operator_satker")
+            .resource_id(operator_row.clone())
+            .message("izin dicabut"),
+    )
+    .await
+    .expect("operator audit row");
+
+    let res = get(
+        &server,
+        "/audit?q=Administrator&per_page=200",
+        "admin",
+        ADMIN,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    let body = res.json::<Value>();
+    let ids: BTreeSet<String> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["resource_id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        ids.contains(&admin_row),
+        "searching the displayed label must find actor_role=admin: {body}"
+    );
+    assert!(
+        !ids.contains(&operator_row),
+        "an unrelated role must not match: {body}"
+    );
+
+    teardown_test_db(&db_name).await;
 }
 
 #[tokio::test]
@@ -157,6 +220,10 @@ async fn every_dropdown_option_matches_a_row_and_no_row_is_unreachable() {
             .map(String::from)
             .into()
     );
+    assert_eq!(
+        strings(&f["roles"]),
+        ["operator_satker"].map(String::from).into()
+    );
 
     // The property that closes the class: choosing any offered option shows at
     // least one row. A dropdown that offers a value nothing was logged under is
@@ -165,6 +232,7 @@ async fn every_dropdown_option_matches_a_row_and_no_row_is_unreachable() {
         ("modules", "module"),
         ("entities", "entity"),
         ("actions", "action"),
+        ("roles", "actor_role"),
     ] {
         for value in strings(&f[facet]) {
             let r = get(

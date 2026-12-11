@@ -1,8 +1,9 @@
-//! Admin audit log viewer — the paginated cross-module trail
-//! (`perlengkapan.audit_log`, via `GET /audit`) with user / module / entity /
-//! action / date-range filters.
+//! Audit log viewer — the paginated cross-module trail
+//! (`perlengkapan.audit_log`, via `GET /audit`) with user / role / module /
+//! entity / action / date-range filters. The same view serves every user's own trail at
+//! `/aktivitas` (`GET /audit/saya`, scoped server-side to the caller).
 //!
-//! The module, entity and action dropdowns are filled from `GET /audit/facets`,
+//! The role, module, entity and action dropdowns are filled from `GET /audit/facets`,
 //! i.e. from what the trail actually contains. They used to be hand-written and
 //! described a system that was never audited (`bank_aset`, `login`, ...) while
 //! omitting what was (`tiket`, `pengajuan_satker`), and the page itself read two
@@ -20,6 +21,7 @@ use web_sys::{HtmlSelectElement, SubmitEvent};
 
 use crate::api::admin::{
     AuditFacets, AuditFilter, AuditTrailEntry, fetch_audit_facets, fetch_audit_logs,
+    fetch_my_audit_facets, fetch_my_audit_logs,
 };
 use crate::api::error::AppError;
 use crate::components::layout::{
@@ -28,8 +30,23 @@ use crate::components::layout::{
 
 const PER_PAGE: i32 = 25;
 
+/// The administrator's cross-satker trail (`GET /audit`), gated by
+/// `AdminLayout` and the server's audit-reader check.
 #[component]
 pub fn AdminAuditPage() -> impl IntoView {
+    view! { <AuditPageView mine=false /> }
+}
+
+/// The caller's own activity trail (`GET /audit/saya`). Every authenticated
+/// user may open this; the server scopes it to the token's user id, so the
+/// page cannot read anyone else's rows even if the query tried to.
+#[component]
+pub fn MyAuditPage() -> impl IntoView {
+    view! { <AuditPageView mine=true /> }
+}
+
+#[component]
+fn AuditPageView(mine: bool) -> impl IntoView {
     let (entries, set_entries) = signal::<Vec<AuditTrailEntry>>(Vec::new());
     let (total, set_total) = signal(0_i64);
     let (page, set_page) = signal(1_i32);
@@ -40,6 +57,7 @@ pub fn AdminAuditPage() -> impl IntoView {
     let (module, set_module) = signal::<String>(String::new());
     let (entity, set_entity) = signal::<String>(String::new());
     let (action, set_action) = signal::<String>(String::new());
+    let (actor_role, set_actor_role) = signal::<String>(String::new());
     let (date_from, set_date_from) = signal::<String>(String::new());
     let (date_to, set_date_to) = signal::<String>(String::new());
     let (search, set_search) = signal::<String>(String::new());
@@ -49,10 +67,16 @@ pub fn AdminAuditPage() -> impl IntoView {
     let latest = LatestOnly::new();
 
     // What the trail actually contains, for the dropdowns. One answer per visit,
-    // so there is no later question for an earlier one to overwrite.
+    // so there is no later question for an earlier one to overwrite. The
+    // self-service page gets the values of its own rows only.
     let (facets, set_facets) = signal(AuditFacets::default());
     spawn_local(async move {
-        match fetch_audit_facets().await {
+        let result = if mine {
+            fetch_my_audit_facets().await
+        } else {
+            fetch_audit_facets().await
+        };
+        match result {
             Ok(f) => set_facets.set(f),
             Err(e) => leptos::logging::warn!("audit facets unavailable: {e:?}"),
         }
@@ -67,6 +91,7 @@ pub fn AdminAuditPage() -> impl IntoView {
             module: Some(module.get()).filter(|s| !s.trim().is_empty()),
             entity: Some(entity.get()).filter(|s| !s.trim().is_empty()),
             action: Some(action.get()).filter(|s| !s.trim().is_empty()),
+            actor_role: Some(actor_role.get()).filter(|s| !s.trim().is_empty()),
             date_from: Some(date_from.get()).filter(|s| !s.trim().is_empty()),
             date_to: Some(date_to.get()).filter(|s| !s.trim().is_empty()),
             search: Some(search.get()).filter(|s| !s.trim().is_empty()),
@@ -75,7 +100,11 @@ pub fn AdminAuditPage() -> impl IntoView {
         set_error.set(None);
         let ticket = latest.ticket();
         spawn_local(async move {
-            let result = fetch_audit_logs(&filter).await;
+            let result = if mine {
+                fetch_my_audit_logs(&filter).await
+            } else {
+                fetch_audit_logs(&filter).await
+            };
             if !latest.is_current(ticket) {
                 return;
             }
@@ -96,6 +125,11 @@ pub fn AdminAuditPage() -> impl IntoView {
         set_reload_tick.update(|t| *t += 1);
     };
 
+    // Facet dropdowns fetch as soon as they change, so a filter that shortens
+    // the result set must start at page 1 in the same handler; otherwise the
+    // new filter is requested against the old page and can return no rows.
+    let reset_page = Callback::new(move |_| set_page.set(1));
+
     // Bumped by Reset so the two date fields drop a half-typed draft too (see `DateInput`).
     let (reset_tanggal, set_reset_tanggal) = signal(0u32);
     let clear_filters = move |_| {
@@ -104,6 +138,7 @@ pub fn AdminAuditPage() -> impl IntoView {
         set_module.set(String::new());
         set_entity.set(String::new());
         set_action.set(String::new());
+        set_actor_role.set(String::new());
         set_date_from.set(String::new());
         set_date_to.set(String::new());
         set_search.set(String::new());
@@ -111,12 +146,35 @@ pub fn AdminAuditPage() -> impl IntoView {
         set_reload_tick.update(|t| *t += 1);
     };
 
-    let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
-        // Admin has no index route; Otorisasi is the always-reachable admin home.
-        PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_ROLES),
-        PageBreadcrumb::leaf("Audit Log"),
-    ];
+    let breadcrumbs = if mine {
+        vec![
+            PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
+            PageBreadcrumb::leaf("Aktivitas Saya"),
+        ]
+    } else {
+        vec![
+            PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
+            // Admin has no index route; Otorisasi is the always-reachable admin home.
+            PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_ROLES),
+            PageBreadcrumb::leaf("Audit Log"),
+        ]
+    };
+    let (judul, keterangan) = if mine {
+        (
+            "Aktivitas Saya",
+            "Jejak aktivitas Anda sendiri: apa yang Anda lakukan, kapan, dan rekaman yang terdampak.",
+        )
+    } else {
+        (
+            "Audit Log",
+            "Jejak audit lintas modul: siapa, apa, kapan, dan rekaman yang terdampak.",
+        )
+    };
+    let kosong = if mine {
+        "Belum ada aktivitas Anda untuk filter saat ini."
+    } else {
+        "Belum ada entri audit untuk filter saat ini."
+    };
 
     let total_pages = move || {
         let t = total.get();
@@ -129,41 +187,57 @@ pub fn AdminAuditPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Audit Log"
-            description="Jejak audit lintas modul: siapa, apa, kapan, dan rekaman yang terdampak."
+            title=judul
+            description=keterangan
             icon="fas fa-history"
             breadcrumbs=breadcrumbs
         >
             <SectionCard title="Filter" icon="fas fa-filter" dense=true>
                 <form class="flex flex-col gap-3" on:submit=apply_filters>
                     <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        <label class="flex flex-col gap-1 text-xs">
-                            <span class="font-semibold text-slate-300">"Pengguna"</span>
-                            <input
-                                type="text"
-                                placeholder="nama pengguna atau ID pengguna"
-                                prop:value=move || actor.get()
-                                on:input=move |e| set_actor.set(event_target_value(&e))
-                                class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
-                            />
-                        </label>
+                        {(!mine)
+                            .then(|| {
+                                view! {
+                                    <label class="flex flex-col gap-1 text-xs">
+                                        <span class="font-semibold text-slate-300">"Pengguna"</span>
+                                        <input
+                                            type="text"
+                                            placeholder="nama pengguna atau ID pengguna"
+                                            prop:value=move || actor.get()
+                                            on:input=move |e| set_actor.set(event_target_value(&e))
+                                            class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
+                                        />
+                                    </label>
+                                }
+                            })}
                         <FacetSelect
                             label="Modul"
                             value=module
                             set_value=set_module
                             options=Signal::derive(move || facets.with(|f| f.modules.clone()))
+                            on_change=reset_page
                         />
                         <FacetSelect
                             label="Jenis Entitas"
                             value=entity
                             set_value=set_entity
                             options=Signal::derive(move || facets.with(|f| f.entities.clone()))
+                            on_change=reset_page
                         />
                         <FacetSelect
                             label="Aksi"
                             value=action
                             set_value=set_action
                             options=Signal::derive(move || facets.with(|f| f.actions.clone()))
+                            on_change=reset_page
+                        />
+                        <FacetSelect
+                            label="Peran"
+                            value=actor_role
+                            set_value=set_actor_role
+                            options=Signal::derive(move || facets.with(|f| f.roles.clone()))
+                            label_for=lib_core::authz::role_label
+                            on_change=reset_page
                         />
                         <label class="flex flex-col gap-1 text-xs">
                             <span class="font-semibold text-slate-300">"Dari tanggal"</span>
@@ -237,7 +311,7 @@ pub fn AdminAuditPage() -> impl IntoView {
                         view! {
                             <EmptyState
                                 title="Tidak ada aktivitas"
-                                description="Belum ada entri audit untuk filter saat ini."
+                                description=kosong
                                 icon="fas fa-inbox"
                             />
                         }
@@ -268,6 +342,13 @@ fn FacetSelect(
     value: ReadSignal<String>,
     set_value: WriteSignal<String>,
     options: Signal<Vec<String>>,
+    /// Optional human-readable text for an option; the value sent to the API
+    /// stays the raw key (roles: `validator_pusat` → "Validator Pusat").
+    #[prop(optional)]
+    label_for: Option<fn(&str) -> String>,
+    /// Runs after the new value is written, in the same change handler.
+    #[prop(optional)]
+    on_change: Option<Callback<()>>,
 ) -> impl IntoView {
     view! {
         <label class="flex flex-col gap-1 text-xs">
@@ -282,6 +363,9 @@ fn FacetSelect(
                     let v = e.target().and_then(|t| t.dyn_into::<HtmlSelectElement>().ok());
                     if let Some(sel) = v {
                         set_value.set(sel.value());
+                        if let Some(on_change) = on_change {
+                            on_change.run(());
+                        }
                     }
                 }
                 class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50"
@@ -297,7 +381,9 @@ fn FacetSelect(
                             // The macro moves a child before it reads the attributes, so
                             // each use gets its own copy.
                             let current = opt.clone();
-                            let text = opt.clone();
+                            let text = label_for
+                                .map(|f| f(&opt))
+                                .unwrap_or_else(|| opt.clone());
                             view! {
                                 <option value=opt selected=move || value.get() == current>
                                     {text}
@@ -336,6 +422,7 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                     <tr class="bg-tinta/[0.02]">
                         <th class=TH>"Waktu"</th>
                         <th class=TH>"Pengguna"</th>
+                        <th class=TH>"Peran"</th>
                         <th class=TH>"Aksi"</th>
                         <th class=TH>"Entitas"</th>
                         <th class=TH>"Hasil"</th>
@@ -360,6 +447,12 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                 let resource_id = entry.resource_id.clone().unwrap_or_default();
                                 let resource_id_attr = resource_id.clone();
                                 let message = entry.message.clone().unwrap_or_default();
+                                let role = entry
+                                    .actor_role
+                                    .clone()
+                                    .filter(|r| !r.trim().is_empty())
+                                    .map(|r| lib_core::authz::role_label(&r))
+                                    .unwrap_or_else(|| "—".to_string());
                                 let ip = entry
                                     .actor_ip
                                     .clone()
@@ -376,6 +469,14 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                         "border-danger-500/30 bg-danger-500/10 text-danger-400",
                                     )
                                 };
+                                // A client-reported export is a claim, not proof of a
+                                // file: show it apart from server-generated exports.
+                                let client_reported = entry
+                                    .metadata
+                                    .as_ref()
+                                    .and_then(|m| m.get("origin"))
+                                    .and_then(|v| v.as_str())
+                                    == Some("client_reported");
                                 view! {
                                     <tr
                                         class="border-b border-tinta/[0.04] align-top text-xs"
@@ -393,6 +494,9 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                         </td>
                                         <td class="px-3 py-2 font-semibold text-slate-50 break-all">
                                             {actor_label}
+                                        </td>
+                                        <td class="px-3 py-2 text-[0.7rem] text-slate-400">
+                                            {role}
                                         </td>
                                         <td class="px-3 py-2">
                                             <span class=format!(
@@ -427,6 +531,18 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                             <span class=format!(
                                                 "inline-flex items-center rounded-lg border px-2 py-0.5 text-[0.7rem] font-semibold {result_class}",
                                             )>{result_label}</span>
+                                            {client_reported
+                                                .then(|| {
+                                                    view! {
+                                                        <div
+                                                            class="mt-1 inline-flex items-center rounded-lg border border-warning-500/30 bg-warning-500/10 px-2 py-0.5 text-[0.65rem] text-warning-300"
+                                                            title="Berkas dibuat di browser; server tidak memverifikasi bahwa berkas tersimpan"
+                                                            data-testid="audit-client-reported"
+                                                        >
+                                                            "Dilaporkan klien"
+                                                        </div>
+                                                    }
+                                                })}
                                         </td>
                                         <td class="px-3 py-2 text-slate-300">{message}</td>
                                         <td class="px-3 py-2 text-[0.7rem] text-slate-500">{ip}</td>

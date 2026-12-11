@@ -9,10 +9,12 @@ use axum::{
 };
 use uuid::Uuid;
 
+use crate::pakaian_dinas::audit as jejak;
 use crate::pakaian_dinas::services::PakaianDinasService;
 use crate::shared::error::*;
 use crate::shared::middleware::Claims;
 use crate::shared::satker_scope::SatkerScope;
+use lib_perlengkapan::audit::AuditAction;
 use lib_perlengkapan::response::ApiResponse;
 
 /// GET /pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ukuran-excel
@@ -43,6 +45,16 @@ pub async fn unduh_template_ukuran(
         &roster.satker_kode,
         roster.pengajuan_satker_id,
     );
+    service
+        .catat_audit(jejak::event_primary(
+            &claims,
+            AuditAction::Export,
+            "pakaian_dinas.ukuran_excel.download",
+            "pengajuan_pakaian_dinas",
+            Some(pengajuan_id.to_string()),
+            format!("Mengunduh templat Excel pengisian ukuran satker {satker_code}"),
+        ))
+        .await;
     Ok((
         [
             (
@@ -148,5 +160,18 @@ pub async fn impor_ukuran_excel(
             hasil.galat_total
         )
     };
+    let mut event = jejak::event(
+        &claims,
+        &claims.acting_role(&["operator_satker"]),
+        AuditAction::Import,
+        "pakaian_dinas.ukuran_excel.import",
+        "pengajuan_pakaian_dinas",
+        Some(pengajuan_id.to_string()),
+        pesan.clone(),
+    );
+    if !hasil.diterapkan {
+        event = event.failure(pesan.clone());
+    }
+    service.catat_audit(event).await;
     Ok(Json(ApiResponse::success(hasil, pesan)))
 }

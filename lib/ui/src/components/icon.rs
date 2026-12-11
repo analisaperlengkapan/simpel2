@@ -169,6 +169,7 @@ pub fn icon_from_fa_class(class: &str) -> IconData {
         "fa-upload" => UPLOAD_SIMPLE,
         "fa-user" | "fa-user-tie" => USER,
         "fa-user-check" => USER_CHECK,
+        "fa-user-clock" => CLOCK_USER,
         "fa-user-plus" => USER_PLUS,
         "fa-user-shield" => USER_CHECK,
         "fa-user-tag" => USER_LIST,

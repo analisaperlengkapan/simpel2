@@ -1,9 +1,8 @@
 //! Frontend API for admin-only endpoints: audit log viewer and master data hub.
 //!
-//! Backend endpoints are scheduled to land in commit 19 of the refactor plan.
-//! The shapes here mirror what the backend is expected to return so the pages
-//! can be implemented against a stable contract and simply switch from empty
-//! states to real data once the endpoints are live.
+//! The audit viewer reads the canonical cross-module trail (`GET /audit`,
+//! `perlengkapan.audit_log`); the self-service page reads the caller-scoped
+//! `GET /audit/saya`. The DTOs mirror the backend wire shapes.
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +27,9 @@ pub struct AuditTrailEntry {
     pub occurred_at: String,
     pub actor_id: Option<String>,
     pub actor_name: Option<String>,
+    /// The role the person acted under (`operator_satker`, ...).
+    #[serde(default)]
+    pub actor_role: Option<String>,
     pub actor_ip: Option<String>,
     /// Stable verb (`create`, `approve`, `custom`, ...).
     pub action: String,
@@ -53,6 +55,9 @@ pub struct AuditFacets {
     pub modules: Vec<String>,
     pub entities: Vec<String>,
     pub actions: Vec<String>,
+    /// Exact `actor_role` keys; the page displays their labels.
+    #[serde(default)]
+    pub roles: Vec<String>,
 }
 
 #[derive(Default, Debug, Clone)]
@@ -63,6 +68,8 @@ pub struct AuditFilter {
     pub module: Option<String>,
     pub entity: Option<String>,
     pub action: Option<String>,
+    /// Exact role the person acted under (`operator_satker`, ...).
+    pub actor_role: Option<String>,
     /// `YYYY-MM-DD` from an `<input type="date">`, as the viewer sees the day.
     pub date_from: Option<String>,
     /// `YYYY-MM-DD`, inclusive of the whole day.
@@ -103,8 +110,13 @@ fn day_bound(date: &str, end_of_day: bool) -> Option<String> {
 }
 
 /// The request URL for `filter`. Pure, so the exact query keys can be asserted.
-fn audit_url(filter: &AuditFilter) -> String {
-    let mut url = format!("{API_BASE}/audit");
+///
+/// `base` is `/audit` for the administrator's cross-satker trail and
+/// `/audit/saya` for the caller's own. The self-service URL never sends
+/// `actor`: the server overwrites it with the authenticated user id, and
+/// offering the field on that page would suggest it could read someone else.
+fn audit_url_for(filter: &AuditFilter, base: &str) -> String {
+    let mut url = format!("{API_BASE}{base}");
     let page = if filter.page < 1 { 1 } else { filter.page };
     let per_page = if filter.per_page < 1 {
         25
@@ -113,14 +125,20 @@ fn audit_url(filter: &AuditFilter) -> String {
     };
     push_query(&mut url, "page", &page.to_string());
     push_query(&mut url, "per_page", &per_page.to_string());
+    let actor = if base == "/audit" {
+        filter.actor.as_deref()
+    } else {
+        None
+    };
     for (key, value) in [
-        ("actor", &filter.actor),
-        ("module", &filter.module),
-        ("entity", &filter.entity),
-        ("action", &filter.action),
-        ("q", &filter.search),
+        ("actor", actor),
+        ("module", filter.module.as_deref()),
+        ("entity", filter.entity.as_deref()),
+        ("action", filter.action.as_deref()),
+        ("actor_role", filter.actor_role.as_deref()),
+        ("q", filter.search.as_deref()),
     ] {
-        if let Some(v) = value.as_deref().filter(|v| !v.trim().is_empty()) {
+        if let Some(v) = value.filter(|v| !v.trim().is_empty()) {
             push_query(&mut url, key, v.trim());
         }
     }
@@ -137,15 +155,37 @@ fn audit_url(filter: &AuditFilter) -> String {
     url
 }
 
+fn audit_url(filter: &AuditFilter) -> String {
+    audit_url_for(filter, "/audit")
+}
+
 pub async fn fetch_audit_logs(
     filter: &AuditFilter,
 ) -> AppResult<PaginatedResponse<AuditTrailEntry>> {
     api_get::<PaginatedResponse<AuditTrailEntry>>(&audit_url(filter)).await
 }
 
+/// The caller's own activity trail (`GET /audit/saya`). Scoped server-side to
+/// the authenticated user; no `actor` filter is sent, by design.
+pub async fn fetch_my_audit_logs(
+    filter: &AuditFilter,
+) -> AppResult<PaginatedResponse<AuditTrailEntry>> {
+    api_get::<PaginatedResponse<AuditTrailEntry>>(&audit_url_for(filter, "/audit/saya")).await
+}
+
 /// The modules / entities / actions that occur in the trail, for the dropdowns.
 pub async fn fetch_audit_facets() -> AppResult<AuditFacets> {
     let url = format!("{API_BASE}/audit/facets");
+    let resp: Wrap<AuditFacets> = api_get(&url).await?;
+    if !resp.success {
+        return Err(AppError::server(resp.message));
+    }
+    Ok(resp.data)
+}
+
+/// Facets restricted to the caller's own rows (`GET /audit/saya/facets`).
+pub async fn fetch_my_audit_facets() -> AppResult<AuditFacets> {
+    let url = format!("{API_BASE}/audit/saya/facets");
     let resp: Wrap<AuditFacets> = api_get(&url).await?;
     if !resp.success {
         return Err(AppError::server(resp.message));
@@ -199,6 +239,7 @@ mod audit_tests {
             entity: Some("tiket".into()),
             action: Some("create".into()),
             actor: Some(" budi ".into()),
+            actor_role: Some("operator_satker".into()),
             search: Some("rusak".into()),
             date_from: Some("2026-11-06".into()),
             date_to: Some("2026-11-07".into()),
@@ -209,6 +250,7 @@ mod audit_tests {
             "entity=tiket",
             "action=create",
             "actor=budi",
+            "actor_role=operator_satker",
             "q=rusak",
         ] {
             assert!(url.contains(pair), "{pair} missing from {url}");
@@ -230,6 +272,28 @@ mod audit_tests {
             ..Default::default()
         });
         assert!(url.ends_with("/audit?page=1&per_page=25"), "{url}");
+    }
+
+    /// The self-service URL points at `/audit/saya` and never sends `actor`:
+    /// the server scopes it to the token's user, and a client-side actor
+    /// parameter would be a lie about what the page can read.
+    #[test]
+    fn the_self_service_url_never_names_an_actor() {
+        let url = audit_url_for(
+            &AuditFilter {
+                page: 1,
+                per_page: 25,
+                actor: Some("someone-else".into()),
+                module: Some("pakaian_dinas".into()),
+                ..Default::default()
+            },
+            "/audit/saya",
+        );
+        assert!(
+            url.ends_with("/audit/saya?page=1&per_page=25&module=pakaian_dinas"),
+            "{url}"
+        );
+        assert!(!url.contains("actor="), "{url}");
     }
 }
 

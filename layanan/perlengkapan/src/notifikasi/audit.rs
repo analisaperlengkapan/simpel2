@@ -47,20 +47,25 @@ pub async fn insert_audit_log(
     }
 
     let row_id = Uuid::new_v4();
+    // Name and role the person acted under, when this runs inside their request.
+    let actor_username = user_id.map(|id| crate::shared::actor::resolve(id, None));
+    let actor_role = user_id.and_then(crate::shared::actor::resolve_role);
     client
         .execute(
             r#"
             INSERT INTO perlengkapan.audit_log
-                (id, occurred_at, actor_user_id, actor_ip,
+                (id, occurred_at, actor_user_id, actor_username, actor_role, actor_ip,
                  action, resource_type, resource_id, module,
                  success, metadata)
             VALUES
-                ($1, NOW(), $2, $3, $4, 'notification', $5, 'notifikasi',
-                 TRUE, $6)
+                ($1, NOW(), $2, $3, $4, $5, $6, 'notification', $7, 'notifikasi',
+                 TRUE, $8)
             "#,
             &[
                 &row_id,
                 &user_id,
+                &actor_username,
+                &actor_role,
                 &ip_address,
                 &action,
                 &notification_id.map(|n| n.to_string()),

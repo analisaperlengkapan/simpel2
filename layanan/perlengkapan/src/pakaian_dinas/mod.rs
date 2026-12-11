@@ -9,6 +9,7 @@
 //! - Employee size tracking integrated with MySIMKARI
 //! - Report generation for uniform distribution
 
+pub mod audit;
 pub mod excel;
 pub mod gambar;
 pub mod handlers;

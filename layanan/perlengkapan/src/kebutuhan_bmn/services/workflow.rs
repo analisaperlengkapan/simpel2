@@ -25,6 +25,7 @@ impl KebutuhanBmnService {
     /// - Activity tracking
     ///
     /// Requirements: REQ-K004, REQ-W004, REQ-W005
+    #[allow(clippy::too_many_arguments)]
     pub async fn transition_pengajuan_status(
         &self,
         id: Uuid,
@@ -32,6 +33,7 @@ impl KebutuhanBmnService {
         user_id: Option<Uuid>,
         user_info: Option<UserInfo>,
         user_role: String,
+        audit_role: Option<String>,
         client_ip: String,
     ) -> AppResult<PengajuanKebutuhanBmn> {
         let current = self.repository.get_pengajuan_by_id(id).await?;
@@ -81,6 +83,7 @@ impl KebutuhanBmnService {
             to_state: to_state.to_string(),
             user_id: user_id.unwrap_or_else(Uuid::nil),
             user_role: user_role.clone(),
+            audit_role,
             catatan: request.komentar.clone(),
             ip_address: client_ip.clone(),
         };
@@ -269,6 +272,7 @@ impl KebutuhanBmnService {
         };
         let mut event =
             AuditEvent::new("kebutuhan_bmn", AuditAction::Custom, "kebutuhan_bmn_satker")
+                .role(actor.role)
                 .action_name("workflow.transition")
                 .resource_id(from.id.to_string())
                 .message(match komentar.filter(|k| !k.trim().is_empty()) {

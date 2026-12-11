@@ -376,6 +376,7 @@ impl ParallelApprovalEngine {
                 to_state: target_state,
                 user_id: Uuid::nil(),            // System user
                 user_role: "system".to_string(), // System transition; engine bypasses role check
+                audit_role: None,
                 catatan: Some(format!(
                     "Parallel approval threshold reached ({}/{})",
                     approved_count, required_approvals

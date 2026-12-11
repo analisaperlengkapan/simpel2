@@ -11,12 +11,14 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::audit as jejak;
 use super::models::*;
 use super::services::{Aktor, PakaianDinasService};
 use crate::shared::error::*;
 use crate::shared::middleware::Claims;
 use crate::shared::pagination::PaginationQuery;
 use crate::shared::satker_scope::SatkerScope;
+use lib_perlengkapan::audit::{AuditAction, AuditEvent};
 use lib_perlengkapan::response::{ApiResponse, PaginatedResponse};
 
 // ============ Query Parameters ============
@@ -174,6 +176,17 @@ pub async fn create_jenis_pakaian(
     // RBAC: master jenis pakaian hanya boleh diubah admin (plan §4.1).
     claims.require_admin()?;
     let item = service.create_jenis(request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Create,
+            "pakaian_dinas.jenis.create",
+            "jenis_pakaian_dinas",
+            Some(item.id.to_string()),
+            format!("Menambah jenis pakaian dinas \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok((
         StatusCode::CREATED,
@@ -192,6 +205,17 @@ pub async fn update_jenis_pakaian(
 ) -> Result<Json<ApiResponse<JenisPakaianDinas>>, AppError> {
     claims.require_admin()?;
     let item = service.update_jenis(id, request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Update,
+            "pakaian_dinas.jenis.update",
+            "jenis_pakaian_dinas",
+            Some(item.id.to_string()),
+            format!("Mengubah jenis pakaian dinas \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -210,6 +234,25 @@ pub async fn set_pilihan_hijab_jenis(
     let item = service
         .set_jenis_ada_pilihan_hijab(id, request.ada_pilihan_hijab)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Update,
+            "pakaian_dinas.jenis.hijab",
+            "jenis_pakaian_dinas",
+            Some(item.id.to_string()),
+            format!(
+                "Pilihan hijab jenis \"{}\" diubah menjadi {}",
+                item.nama,
+                if item.ada_pilihan_hijab {
+                    "aktif"
+                } else {
+                    "tidak aktif"
+                }
+            ),
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -224,6 +267,17 @@ pub async fn delete_jenis_pakaian(
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     claims.require_admin()?;
     service.delete_jenis(id).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Delete,
+            "pakaian_dinas.jenis.delete",
+            "jenis_pakaian_dinas",
+            Some(id.to_string()),
+            "Menghapus jenis pakaian dinas",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         (),
@@ -298,6 +352,17 @@ pub async fn create_spesifikasi(
 ) -> Result<(StatusCode, Json<ApiResponse<SpesifikasiPakaianDinas>>), AppError> {
     claims.require_admin()?;
     let item = service.create_spesifikasi(request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Create,
+            "pakaian_dinas.spesifikasi.create",
+            "spesifikasi_pakaian_dinas",
+            Some(item.id.to_string()),
+            format!("Menambah spesifikasi pakaian dinas \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok((
         StatusCode::CREATED,
@@ -316,6 +381,17 @@ pub async fn update_spesifikasi(
 ) -> Result<Json<ApiResponse<SpesifikasiPakaianDinas>>, AppError> {
     claims.require_admin()?;
     let item = service.update_spesifikasi(id, request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Update,
+            "pakaian_dinas.spesifikasi.update",
+            "spesifikasi_pakaian_dinas",
+            Some(item.id.to_string()),
+            format!("Mengubah spesifikasi pakaian dinas \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -330,6 +406,17 @@ pub async fn delete_spesifikasi_handler(
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     claims.require_admin()?;
     service.delete_spesifikasi(id).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Delete,
+            "pakaian_dinas.spesifikasi.delete",
+            "spesifikasi_pakaian_dinas",
+            Some(id.to_string()),
+            "Menghapus spesifikasi pakaian dinas",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         (),
@@ -382,6 +469,17 @@ pub async fn create_subspesifikasi(
 ) -> Result<(StatusCode, Json<ApiResponse<SubSpesifikasiPakaianDinas>>), AppError> {
     claims.require_admin()?;
     let item = service.create_subspesifikasi(request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Create,
+            "pakaian_dinas.subspesifikasi.create",
+            "subspesifikasi_pakaian_dinas",
+            Some(item.id.to_string()),
+            format!("Menambah sub-spesifikasi pakaian dinas \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok((
         StatusCode::CREATED,
@@ -399,6 +497,17 @@ pub async fn delete_subspesifikasi_handler(
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     claims.require_admin()?;
     service.delete_subspesifikasi(id).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(lib_core::authz::ADMIN_ROLES),
+            AuditAction::Delete,
+            "pakaian_dinas.subspesifikasi.delete",
+            "subspesifikasi_pakaian_dinas",
+            Some(id.to_string()),
+            "Menghapus sub-spesifikasi pakaian dinas",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         (),
@@ -459,6 +568,17 @@ pub async fn create_ukuran_grup(
     // ditawarkan pada kampanye). Jenis dan spesifikasi tetap admin saja.
     claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let item = service.create_ukuran_grup(request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Create,
+            "pakaian_dinas.ukuran_grup.create",
+            "ukuran_grup",
+            Some(item.kode.clone()),
+            format!("Menambah grup ukuran \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok((
         StatusCode::CREATED,
@@ -477,6 +597,17 @@ pub async fn update_ukuran_grup(
 ) -> Result<Json<ApiResponse<UkuranGrup>>, AppError> {
     claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let item = service.update_ukuran_grup(&kode, request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Update,
+            "pakaian_dinas.ukuran_grup.update",
+            "ukuran_grup",
+            Some(item.kode.clone()),
+            format!("Mengubah grup ukuran \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -491,6 +622,17 @@ pub async fn delete_ukuran_grup(
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     service.delete_ukuran_grup(&kode).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Delete,
+            "pakaian_dinas.ukuran_grup.delete",
+            "ukuran_grup",
+            Some(kode.clone()),
+            "Menghapus grup ukuran",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         (),
@@ -507,6 +649,17 @@ pub async fn create_ukuran(
 ) -> Result<(StatusCode, Json<ApiResponse<Ukuran>>), AppError> {
     claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let item = service.create_ukuran(request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Create,
+            "pakaian_dinas.ukuran.create",
+            "ukuran",
+            Some(format!("{}/{}", item.group, item.ukuran)),
+            format!("Menambah ukuran {} pada grup {}", item.ukuran, item.group),
+        ))
+        .await;
 
     Ok((
         StatusCode::CREATED,
@@ -527,6 +680,17 @@ pub async fn update_ukuran_urutan(
     let item = service
         .update_ukuran_urutan(&group, &ukuran, request)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Update,
+            "pakaian_dinas.ukuran.update",
+            "ukuran",
+            Some(format!("{}/{}", item.group, item.ukuran)),
+            "Mengubah urutan ukuran",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -546,6 +710,17 @@ pub async fn update_ukuran_deskripsi(
     let item = service
         .update_ukuran_deskripsi(&group, &ukuran, request)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Update,
+            "pakaian_dinas.ukuran.deskripsi",
+            "ukuran",
+            Some(format!("{}/{}", item.group, item.ukuran)),
+            "Mengubah keterangan ukuran",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -563,6 +738,17 @@ pub async fn urutkan_ukuran(
 ) -> Result<Json<ApiResponse<Vec<Ukuran>>>, AppError> {
     claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     let items = service.urutkan_ukuran(&kode, request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Update,
+            "pakaian_dinas.ukuran.urutkan",
+            "ukuran_grup",
+            Some(kode.clone()),
+            "Menyusun ulang daftar ukuran satu grup",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         items,
@@ -577,6 +763,17 @@ pub async fn delete_ukuran(
 ) -> Result<Json<ApiResponse<()>>, AppError> {
     claims.require_any_role_or_admin(REFERENSI_UKURAN_EDITOR)?;
     service.delete_ukuran(&group, &ukuran).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role_or_admin(REFERENSI_UKURAN_EDITOR),
+            AuditAction::Delete,
+            "pakaian_dinas.ukuran.delete",
+            "ukuran",
+            Some(format!("{group}/{ukuran}")),
+            "Menghapus ukuran",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         (),
@@ -649,6 +846,17 @@ pub async fn create_pengajuan_pakaian(
     claims.require_any_role(&["validator_pusat"])?;
     let user_id = Some(claims.user_id);
     let item = service.create_pengajuan(request, user_id).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["validator_pusat"]),
+            AuditAction::Create,
+            "pakaian_dinas.pengajuan.create",
+            "pengajuan_pakaian_dinas",
+            Some(item.id.to_string()),
+            format!("Membuat pengajuan pakaian dinas \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok((
         StatusCode::CREATED,
@@ -668,6 +876,17 @@ pub async fn update_pengajuan_pakaian(
     // Same authority as creating or deleting a campaign.
     claims.require_any_role(&["validator_pusat"])?;
     let item = service.update_pengajuan(id, request).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["validator_pusat"]),
+            AuditAction::Update,
+            "pakaian_dinas.pengajuan.update",
+            "pengajuan_pakaian_dinas",
+            Some(item.id.to_string()),
+            format!("Mengubah pengajuan pakaian dinas \"{}\"", item.nama),
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -684,6 +903,17 @@ pub async fn delete_pengajuan_pakaian(
     // Same authority as creating one.
     claims.require_any_role(&["validator_pusat"])?;
     service.delete_pengajuan(id).await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["validator_pusat"]),
+            AuditAction::Delete,
+            "pakaian_dinas.pengajuan.delete",
+            "pengajuan_pakaian_dinas",
+            Some(id.to_string()),
+            "Menghapus pengajuan pakaian dinas",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         (),
@@ -943,6 +1173,16 @@ pub async fn simpan_ukuran_profil(
         .ok_or_else(|| bad_request("NIP tidak ditemukan"))?;
     let nama = claims.name.as_deref();
     let items = service.simpan_ukuran_profil(nip, nama, request).await?;
+    service
+        .catat_audit(jejak::event_primary(
+            &claims,
+            AuditAction::Update,
+            "pakaian_dinas.ukuran_profil.update",
+            "pegawai_pakaian_dinas",
+            Some(nip.to_string()),
+            "Menyimpan profil ukuran pakaian sendiri",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         items,
@@ -960,10 +1200,8 @@ pub async fn impor_profil(
     claims.require_admin()?;
     let aktor = Some((
         claims.user_id,
-        claims
-            .name
-            .clone()
-            .unwrap_or_else(|| claims.user_id.to_string()),
+        jejak::label(&claims),
+        claims.acting_role(lib_core::authz::ADMIN_ROLES),
     ));
     let dry_run = request.dry_run;
     let hasil = service.impor_profil(request, aktor).await?;
@@ -990,6 +1228,16 @@ pub async fn update_personal_ukuran(
     let nama = claims.name.as_deref();
 
     let item = service.update_personal_ukuran(request, nip, nama).await?;
+    service
+        .catat_audit(jejak::event_primary(
+            &claims,
+            AuditAction::Update,
+            "pakaian_dinas.ukuran_personal.update",
+            "pegawai_pakaian_dinas",
+            Some(nip.to_string()),
+            "Menyimpan ukuran pakaian sendiri",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -1018,6 +1266,17 @@ pub async fn upsert_pegawai_profile(
         .repository
         .upsert_pegawai_profile(&request, &SatkerScope::from_claims(&claims))
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["operator_satker"]),
+            AuditAction::Update,
+            "pakaian_dinas.pegawai_profile.save",
+            "pegawai_pakaian_dinas",
+            Some(item.nip.clone()),
+            "Menyimpan profil dan ukuran pegawai",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -1040,6 +1299,17 @@ pub async fn bulk_upsert_pegawai_profiles(
         .repository
         .bulk_upsert_pegawai_profiles(&requests, &SatkerScope::from_claims(&claims))
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["operator_satker"]),
+            AuditAction::Update,
+            "pakaian_dinas.pegawai_profile.bulk_save",
+            "pegawai_pakaian_dinas",
+            None,
+            format!("Menyimpan {count} profil pegawai sekaligus"),
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         count,
@@ -1235,6 +1505,17 @@ pub async fn submit_pengajuan_handler(
     let item = service
         .submit_pengajuan(id, claims.user_id, catatan)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["validator_pusat"]),
+            AuditAction::Submit,
+            "pakaian_dinas.pengajuan.submit",
+            "pengajuan_pakaian_dinas",
+            Some(item.id.to_string()),
+            "Mengajukan pengajuan pakaian dinas",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -1262,6 +1543,17 @@ pub async fn approve_pengajuan_handler(
     let item = service
         .approve_pengajuan(id, claims.user_id, catatan)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["validator_pusat"]),
+            AuditAction::Approve,
+            "pakaian_dinas.pengajuan.approve",
+            "pengajuan_pakaian_dinas",
+            Some(item.id.to_string()),
+            "Menyetujui pengajuan pakaian dinas",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -1289,6 +1581,17 @@ pub async fn reject_pengajuan_handler(
     let item = service
         .reject_pengajuan(id, claims.user_id, catatan)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["validator_pusat"]),
+            AuditAction::Reject,
+            "pakaian_dinas.pengajuan.reject",
+            "pengajuan_pakaian_dinas",
+            Some(item.id.to_string()),
+            "Menolak pengajuan pakaian dinas",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         item,
@@ -1311,6 +1614,17 @@ pub async fn download_rekapitulasi_handler(
     let document_url = pengajuan
         .aktivitas_label
         .ok_or_else(|| bad_request("Rekapitulasi belum tersedia"))?;
+
+    service
+        .catat_audit(jejak::event_primary(
+            &claims,
+            AuditAction::Export,
+            "pakaian_dinas.rekapitulasi.download",
+            "pengajuan_pakaian_dinas",
+            Some(id.to_string()),
+            "Mengunduh rekapitulasi pengajuan pakaian dinas",
+        ))
+        .await;
 
     Ok(Json(ApiResponse::success(
         serde_json::json!({
@@ -1351,6 +1665,11 @@ pub async fn cetak_laporan(
     // the same scope. `query.satker_id` is a filter the client chooses; it can
     // only narrow what the scope already allows, never widen it.
     let scope = SatkerScope::from_claims(&claims);
+    // Fail before building a file or writing the export audit row. The report
+    // builders check again, but the handler owns the access decision.
+    service
+        .get_pengajuan_by_id_scoped(query.pengajuan_id, &scope)
+        .await?;
 
     let filter = LaporanFilter {
         pengajuan_id: Some(query.pengajuan_id),
@@ -1363,7 +1682,7 @@ pub async fn cetak_laporan(
         ..Default::default()
     };
 
-    match (query.jenis_laporan.as_str(), query.jenis_file.as_str()) {
+    let response = match (query.jenis_laporan.as_str(), query.jenis_file.as_str()) {
         ("rekap", "excel") => {
             let buffer = super::xlsx_export::generate_rekap_xlsx(
                 &service,
@@ -1382,7 +1701,7 @@ pub async fn cetak_laporan(
                     "attachment; filename=\"Laporan_Rekap.xlsx\"",
                 ),
             ];
-            Ok((headers, buffer).into_response())
+            (headers, buffer).into_response()
         }
         ("daftar", "excel") => {
             let buffer = super::xlsx_export::generate_daftar_xlsx(
@@ -1402,7 +1721,7 @@ pub async fn cetak_laporan(
                     "attachment; filename=\"Laporan_Daftar.xlsx\"",
                 ),
             ];
-            Ok((headers, buffer).into_response())
+            (headers, buffer).into_response()
         }
         ("rekap", "pdf") => {
             let buffer = super::pdf_export::generate_rekap_pdf(
@@ -1419,7 +1738,7 @@ pub async fn cetak_laporan(
                     "attachment; filename=\"Laporan_Rekap.pdf\"",
                 ),
             ];
-            Ok((headers, buffer).into_response())
+            (headers, buffer).into_response()
         }
         ("daftar", "pdf") => {
             let buffer = super::pdf_export::generate_daftar_pdf(
@@ -1436,12 +1755,48 @@ pub async fn cetak_laporan(
                     "attachment; filename=\"Laporan_Daftar.pdf\"",
                 ),
             ];
-            Ok((headers, buffer).into_response())
+            (headers, buffer).into_response()
         }
-        _ => Err(bad_request(
-            "Jenis laporan atau file tidak valid. Gunakan jenis_laporan=rekap|daftar dan jenis_file=excel|pdf",
-        )),
-    }
+        _ => {
+            return Err(bad_request(
+                "Jenis laporan atau file tidak valid. Gunakan jenis_laporan=rekap|daftar dan jenis_file=excel|pdf",
+            ));
+        }
+    };
+
+    let satker = filter
+        .satker_id
+        .as_deref()
+        .unwrap_or("semua satker dalam wewenang");
+    let event = jejak::event_primary(
+        &claims,
+        AuditAction::Export,
+        "pakaian_dinas.laporan.cetak",
+        "laporan_pakaian_dinas",
+        Some(query.pengajuan_id.to_string()),
+        format!(
+            "Mengekspor laporan {} sebagai {} untuk satker {}",
+            query.jenis_laporan, query.jenis_file, satker
+        ),
+    );
+    let event = jejak::add_metadata(
+        event,
+        serde_json::json!({
+            "jenis_laporan": query.jenis_laporan,
+            "jenis_file": query.jenis_file,
+            "satker_diminta": filter.satker_id,
+            "scope": format!("{scope:?}"),
+            "filter": {
+                "jenis_pakaian_id": filter.jenis_pakaian_id,
+                "jenis_kelamin": filter.jenis_kelamin,
+                "eselon": filter.eselon,
+                "jenis": filter.jenis,
+            },
+        }),
+    );
+    service.catat_audit(event).await;
+
+    Ok(response)
 }
 
 // ============ Unit Tests ============
@@ -1473,6 +1828,209 @@ pub async fn get_roster_pengisian(
     )))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CatatEksporTabelRequest {
+    /// `excel`, `csv`, or `print`.
+    pub format: String,
+    /// The search text active when the file was generated.
+    #[serde(default)]
+    pub search: Option<String>,
+}
+
+/// Longest search text kept in an export report. The search box filters rows
+/// already on screen; a longer string is not a query anyone typed and would be
+/// copied verbatim into the audit table.
+const MAX_SEARCH_CHARS: usize = 100;
+
+fn format_ekspor_tabel(
+    request: &CatatEksporTabelRequest,
+) -> Result<(String, Option<String>), AppError> {
+    let format = request.format.trim().to_ascii_lowercase();
+    if !matches!(format.as_str(), "excel" | "csv" | "print") {
+        return Err(bad_request("Format ekspor harus excel, csv, atau print"));
+    }
+    let search = request
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if let Some(search) = &search
+        && search.chars().count() > MAX_SEARCH_CHARS
+    {
+        return Err(bad_request(&format!(
+            "Kata pencarian maksimal {MAX_SEARCH_CHARS} karakter"
+        )));
+    }
+    Ok((format, search))
+}
+
+/// Audit event for a table export the browser generated locally.
+///
+/// The server cannot verify that a file exists: the client only reports that it
+/// started a download or opened the print dialog. Mark the origin and keep
+/// `server_file_created` false so an auditor never mistakes this for a
+/// server-generated export. `print` is its own action because `window.print()`
+/// cannot distinguish saving, printing, and canceling.
+fn event_ekspor_tabel(
+    claims: &Claims,
+    format: &str,
+    search: Option<String>,
+    resource_type: &str,
+    resource_id: String,
+    action_prefix: &str,
+    label: &str,
+) -> AuditEvent {
+    let print = format == "print";
+    let action = if print {
+        AuditAction::Custom
+    } else {
+        AuditAction::Export
+    };
+    let action_name = if print {
+        format!("{action_prefix}.print")
+    } else {
+        format!("{action_prefix}.export")
+    };
+    let message = if print {
+        format!("Membuka dialog cetak {label} (belum tentu disimpan)")
+    } else {
+        format!(
+            "Melaporkan ekspor {label} sebagai {format} (dibuat di browser; tidak diverifikasi server)"
+        )
+    };
+    let event = jejak::event_primary(
+        claims,
+        action,
+        &action_name,
+        resource_type,
+        Some(resource_id),
+        message,
+    );
+    jejak::add_metadata(
+        event,
+        serde_json::json!({
+            "format": format,
+            "search": search,
+            "generated_in": "browser",
+            "origin": "client_reported",
+            "server_verified": false,
+            "server_file_created": false,
+        }),
+    )
+}
+
+/// Record a roster export that the browser generated from the rows on screen.
+///
+/// The file never reaches the server (the table is fully loaded), so this is a
+/// client-reported activity, not a server-generated download. The roster read
+/// still enforces the caller's satker scope; metadata marks the origin so an
+/// auditor can tell it apart from `/ukuran-excel` downloads.
+///
+/// Authorization is the same read scope that let the caller see the roster.
+/// This is a self-service activity record, not a business mutation, so it has
+/// no separate write role; `check-authz-guards.py` allowlists it with that
+/// reason.
+pub async fn catat_ekspor_roster(
+    State(service): State<PakaianDinasService>,
+    Path((pengajuan_id, satker_code)): Path<(Uuid, String)>,
+    claims: Claims,
+    Json(request): Json<CatatEksporTabelRequest>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+    let (format, search) = format_ekspor_tabel(&request)?;
+    // Authorize by reading the same roster the screen exported; this applies the
+    // caller's satker scope and returns 404 for a satker outside it.
+    service
+        .repository
+        .get_roster_pengisian(
+            pengajuan_id,
+            &satker_code,
+            &SatkerScope::from_claims(&claims),
+        )
+        .await?;
+    let event = event_ekspor_tabel(
+        &claims,
+        &format,
+        search,
+        "roster_pakaian_dinas",
+        format!("{pengajuan_id}/{satker_code}"),
+        "pakaian_dinas.roster",
+        &format!("roster ukuran satker {satker_code}"),
+    );
+    service.catat_audit_required(event).await?;
+    Ok(Json(ApiResponse::success(
+        serde_json::json!({ "recorded": true }),
+        "Aktivitas ekspor roster dicatat".to_string(),
+    )))
+}
+
+/// Record a progress-table export the browser generated locally.
+///
+/// The progress read applies the caller's `SatkerScope`, so a wilayah validator
+/// can only report exports of the progress they can see.
+pub async fn catat_ekspor_progres(
+    State(service): State<PakaianDinasService>,
+    Path(pengajuan_id): Path<Uuid>,
+    claims: Claims,
+    Json(request): Json<CatatEksporTabelRequest>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+    let (format, search) = format_ekspor_tabel(&request)?;
+    let progres = service
+        .progres(pengajuan_id, &SatkerScope::from_claims(&claims))
+        .await?;
+    // An empty result means the campaign is outside the caller's scope (or does
+    // not exist). A successful read is not authorization: without this check any
+    // signed-in user could add a client-reported export to another campaign's
+    // audit trail. 404 keeps the existence of an out-of-scope campaign hidden.
+    if progres.per_wilayah.is_empty() {
+        return Err(AppError::NotFound(
+            "pengajuan pakaian dinas tidak ditemukan dalam cakupan Anda".to_string(),
+        ));
+    }
+    let event = event_ekspor_tabel(
+        &claims,
+        &format,
+        search,
+        "pengajuan_pakaian_dinas",
+        pengajuan_id.to_string(),
+        "pakaian_dinas.progres",
+        "progres kegiatan pakaian dinas",
+    );
+    service.catat_audit_required(event).await?;
+    Ok(Json(ApiResponse::success(
+        serde_json::json!({ "recorded": true }),
+        "Aktivitas ekspor progres dicatat".to_string(),
+    )))
+}
+
+/// Record a specification-table export the browser generated locally.
+///
+/// The list is readable by every authenticated user; validating the jenis keeps
+/// the reported record id real without adding a write role.
+pub async fn catat_ekspor_spesifikasi(
+    State(service): State<PakaianDinasService>,
+    Path(jenis_id): Path<Uuid>,
+    claims: Claims,
+    Json(request): Json<CatatEksporTabelRequest>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, AppError> {
+    let (format, search) = format_ekspor_tabel(&request)?;
+    service.get_jenis_by_id(jenis_id).await?;
+    let event = event_ekspor_tabel(
+        &claims,
+        &format,
+        search,
+        "jenis_pakaian_dinas",
+        jenis_id.to_string(),
+        "pakaian_dinas.spesifikasi",
+        "daftar spesifikasi pakaian dinas",
+    );
+    service.catat_audit_required(event).await?;
+    Ok(Json(ApiResponse::success(
+        serde_json::json!({ "recorded": true }),
+        "Aktivitas ekspor spesifikasi dicatat".to_string(),
+    )))
+}
+
 /// Simpan ukuran satu pegawai — satu baris, satu simpanan.
 ///
 /// Per pegawai dan bukan satu kiriman raksasa di akhir: satker besar berisi
@@ -1495,6 +2053,17 @@ pub async fn simpan_ukuran_pegawai(
         .repository
         .simpan_ukuran_pegawai(pengajuan_id, &satker_code, &nip, &request, &scope)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["operator_satker"]),
+            AuditAction::Update,
+            "pakaian_dinas.ukuran_pegawai.save",
+            "pengajuan_satker_pegawai",
+            Some(format!("{pengajuan_id}/{satker_code}/{nip}")),
+            "Menyimpan ukuran pakaian seorang pegawai",
+        ))
+        .await;
     // Kembalikan daftar yang sudah diperbarui supaya layar tidak perlu menebak
     // keadaan barunya sendiri.
     let roster = service
@@ -1538,6 +2107,17 @@ pub async fn hapus_pegawai_dari_pengajuan(
         .repository
         .hapus_pegawai_dari_pengajuan(pengajuan_id, &satker_code, &nip, &scope)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["operator_satker"]),
+            AuditAction::Delete,
+            "pakaian_dinas.pegawai.keluarkan",
+            "pengajuan_satker_pegawai",
+            Some(format!("{pengajuan_id}/{satker_code}/{nip}")),
+            "Mengeluarkan pegawai dari pengajuan",
+        ))
+        .await;
     let roster = service
         .repository
         .get_roster_pengisian(pengajuan_id, &satker_code, &scope)
@@ -1562,6 +2142,17 @@ pub async fn masukkan_kembali_pegawai(
         .repository
         .masukkan_kembali_pegawai(pengajuan_id, &satker_code, &nip, &scope)
         .await?;
+    service
+        .catat_audit(jejak::event(
+            &claims,
+            &claims.acting_role(&["operator_satker"]),
+            AuditAction::Update,
+            "pakaian_dinas.pegawai.masukkan",
+            "pengajuan_satker_pegawai",
+            Some(format!("{pengajuan_id}/{satker_code}/{nip}")),
+            "Memasukkan kembali pegawai ke pengajuan",
+        ))
+        .await;
     let roster = service
         .repository
         .get_roster_pengisian(pengajuan_id, &satker_code, &scope)
@@ -1634,5 +2225,40 @@ mod tests {
             r#"{"pengajuan_id": "550e8400-e29b-41d4-a716-446655440000", "jenis_kelamin": "L"}"#;
         let query: LaporanRekapQuery = serde_json::from_str(json).unwrap();
         assert_eq!(query.jenis_kelamin, Some("L".to_string()));
+    }
+
+    #[test]
+    fn export_search_is_trimmed_and_blank_becomes_none() {
+        let (_, search) = format_ekspor_tabel(&CatatEksporTabelRequest {
+            format: "excel".to_string(),
+            search: Some("  budi  ".to_string()),
+        })
+        .unwrap();
+        assert_eq!(search.as_deref(), Some("budi"));
+
+        let (_, search) = format_ekspor_tabel(&CatatEksporTabelRequest {
+            format: "csv".to_string(),
+            search: Some("   ".to_string()),
+        })
+        .unwrap();
+        assert_eq!(search, None);
+    }
+
+    #[test]
+    fn export_search_refuses_text_longer_than_the_search_box_allows() {
+        let accepted = format_ekspor_tabel(&CatatEksporTabelRequest {
+            format: "print".to_string(),
+            search: Some("a".repeat(MAX_SEARCH_CHARS)),
+        });
+        assert!(accepted.is_ok());
+
+        let refused = format_ekspor_tabel(&CatatEksporTabelRequest {
+            format: "print".to_string(),
+            search: Some("a".repeat(MAX_SEARCH_CHARS + 1)),
+        });
+        assert!(
+            matches!(refused, Err(AppError::BadRequest(_))),
+            "{refused:?}"
+        );
     }
 }

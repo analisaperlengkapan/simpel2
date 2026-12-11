@@ -28,11 +28,30 @@ impl Format {
             Self::Pdf => "PDF",
         }
     }
+
+    /// Token for audit callbacks. PDF is `print`, not `pdf`: this button only
+    /// opens the browser print dialog, and the user may cancel it.
+    fn audit_format(self) -> &'static str {
+        match self {
+            Self::Excel => "excel",
+            Self::Csv => "csv",
+            Self::Pdf => "print",
+        }
+    }
 }
 
 /// Susun keluaran lalu serahkan ke pengguna. Galat teknis dicatat di konsol; pengguna dapat kalimat
 /// yang bilang apa yang gagal dan apa yang bisa dicoba.
-fn jalankan(format: Format, tabel: &TabelEkspor) -> Result<(), String> {
+fn jalankan(
+    format: Format,
+    tabel: &TabelEkspor,
+    on_export: Option<Callback<String, ()>>,
+) -> Result<(), String> {
+    let lapor = |token: &'static str| {
+        if let Some(cb) = on_export {
+            cb.run(token.to_string());
+        }
+    };
     let gagal = |e: String| {
         leptos::logging::error!("ekspor {} gagal: {e}", format.label());
         match format {
@@ -54,15 +73,21 @@ fn jalankan(format: Format, tabel: &TabelEkspor) -> Result<(), String> {
                 MIME_XLSX,
                 &isi,
             )
-            .map_err(gagal)
+            .map_err(gagal)?;
+            lapor(Format::Excel.audit_format());
+            Ok(())
         }
-        Format::Csv => unduh_berkas(
-            &nama_berkas(&tabel.judul, &tanggal, "csv"),
-            MIME_CSV,
-            csv(tabel).as_bytes(),
-        )
-        .map_err(gagal),
-        Format::Pdf => cetak_tabel(tabel).map_err(gagal),
+        Format::Csv => {
+            unduh_berkas(
+                &nama_berkas(&tabel.judul, &tanggal, "csv"),
+                MIME_CSV,
+                csv(tabel).as_bytes(),
+            )
+            .map_err(gagal)?;
+            lapor(Format::Csv.audit_format());
+            Ok(())
+        }
+        Format::Pdf => cetak_tabel(tabel, || lapor(Format::Pdf.audit_format())).map_err(gagal),
     }
 }
 
@@ -79,6 +104,11 @@ pub fn ExportBar(
     /// Dasar `data-testid`: grupnya, `<dasar>-excel`, `<dasar>-csv`, `<dasar>-pdf`.
     #[prop(default = "tabel-ekspor")]
     testid: &'static str,
+    /// Dipanggil setelah berkas berhasil dibuat atau dialog cetak dibuka, dengan
+    /// token `excel`, `csv`, atau `print`. `print` hanya berarti dialog dibuka;
+    /// pengguna masih bisa membatalkannya, jadi jangan dicatat sebagai PDF.
+    #[prop(optional)]
+    on_export: Option<Callback<String, ()>>,
 ) -> impl IntoView {
     let galat = RwSignal::new(None::<String>);
     // Tanpa ikon: labelnya sudah jelas, dan ikon berkas 16 px tak terbaca. PDF juga bukan unduhan.
@@ -95,8 +125,9 @@ pub fn ExportBar(
                 disabled=move || nonaktif.get()
                 on:click=move |_| {
                     galat.set(None);
-                    if let Err(pesan) = jalankan(format, &ambil.run(())) {
-                        galat.set(Some(pesan));
+                    match jalankan(format, &ambil.run(()), on_export) {
+                        Ok(()) => {}
+                        Err(pesan) => galat.set(Some(pesan)),
                     }
                 }
             >
@@ -127,5 +158,43 @@ pub fn ExportBar(
                 </p>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pdf_button_reports_a_print_request_not_a_pdf_file() {
+        assert_eq!(Format::Excel.audit_format(), "excel");
+        assert_eq!(Format::Csv.audit_format(), "csv");
+        assert_eq!(
+            Format::Pdf.audit_format(),
+            "print",
+            "window.print does not report whether the user saved or canceled"
+        );
+    }
+
+    #[test]
+    fn an_export_that_fails_is_not_reported_as_activity() {
+        for format in [Format::Excel, Format::Csv, Format::Pdf] {
+            let reported = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let flag = reported.clone();
+            let callback = Callback::new(move |_: String| {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst)
+            });
+            // Outside a browser every output path fails before it can run the
+            // print hook, so nothing must reach the audit callback.
+            assert!(jalankan(format, &TabelEkspor::default(), Some(callback)).is_err());
+            assert!(
+                !std::sync::atomic::AtomicBool::load(
+                    reported.as_ref(),
+                    std::sync::atomic::Ordering::SeqCst
+                ),
+                "{} reported a failed export",
+                format.label()
+            );
+        }
     }
 }

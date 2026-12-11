@@ -36,6 +36,9 @@ pub mod path {
 
     pub const ADMIN_ROLES: &str = "/perlengkapan/simpel/admin/roles";
     pub const ADMIN_AUDIT: &str = "/perlengkapan/simpel/admin/audit";
+    /// Every authenticated user's own activity trail. Not under `/admin` and not a configurable
+    /// feature: the server scopes it to the caller, so nobody needs a grant to read their own.
+    pub const AKTIVITAS: &str = "/perlengkapan/simpel/aktivitas";
     pub const ADMIN_MASTER: &str = "/perlengkapan/simpel/admin/master";
     pub const ADMIN_TEMPLATES: &str = "/perlengkapan/simpel/admin/templates";
     pub const ADMIN_SYNC_STATUS: &str = "/perlengkapan/simpel/admin/status-sinkronisasi";

@@ -13,6 +13,9 @@ pub struct AuditTrailEntry {
     pub occurred_at: String,
     pub actor_id: Option<String>,
     pub actor_name: Option<String>,
+    /// The role the person acted under (`operator_satker`, `validator_pusat`, ...).
+    #[serde(default)]
+    pub actor_role: Option<String>,
     pub actor_ip: Option<String>,
     /// Stable action verb (create/approve/reject/submit/export/custom/…).
     pub action: String,
@@ -53,6 +56,9 @@ pub struct AuditTrailQuery {
     pub module: Option<String>,
     #[serde(default)]
     pub action: Option<String>,
+    /// The role a person acted under (`operator_satker`, ...). Exact match.
+    #[serde(default)]
+    pub actor_role: Option<String>,
     /// Actor: UUID (exact) or name fragment (ILIKE).
     #[serde(default)]
     pub actor: Option<String>,
@@ -62,7 +68,7 @@ pub struct AuditTrailQuery {
     /// RFC3339 upper bound (inclusive) on occurred_at.
     #[serde(default)]
     pub to: Option<String>,
-    /// Free-text search over message / action_name / actor_username.
+    /// Free-text search over message / action_name / actor_username / actor_role.
     #[serde(default)]
     pub q: Option<String>,
 }
@@ -84,4 +90,8 @@ pub struct AuditFacets {
     pub entities: Vec<String>,
     /// `action` verbs, sorted.
     pub actions: Vec<String>,
+    /// `actor_role` keys, sorted. The filter matches these exact keys; the page
+    /// displays their human-readable labels.
+    #[serde(default)]
+    pub roles: Vec<String>,
 }

@@ -647,12 +647,14 @@ impl PakaianDinasService {
         // sink never rolls back a committed transition.
         if let Some(sink) = &self.audit_sink {
             let action = match request.aksi.as_str() {
+                "submit" => AuditAction::Submit,
                 "approve" => AuditAction::Approve,
                 "reject" => AuditAction::Reject,
                 _ => AuditAction::Update,
             };
             let event = AuditEvent::new("pakaian_dinas", action, "pengajuan_satker")
                 .actor(aktor.id, aktor.nama_audit())
+                .role(user_role)
                 .resource_id(request.pengajuan_satker_id.to_string())
                 .action_name("pakaian_dinas.validator_action")
                 .message(request.komentar.clone().unwrap_or_default())
@@ -759,6 +761,42 @@ impl PakaianDinasService {
         {
             tracing::warn!(error = %e, "could not record the pakaian dinas user");
         }
+    }
+
+    /// Write one pakaian dinas activity to the cross-module audit trail.
+    ///
+    /// Best-effort, exactly like the validator transition's own emission: a
+    /// sink having a bad day is logged and swallowed so an audit hiccup never
+    /// fails the person's action. When the sink is not injected (some unit
+    /// harnesses), the call is a no-op rather than an error.
+    pub async fn catat_audit(&self, event: AuditEvent) {
+        let Some(sink) = &self.audit_sink else {
+            return;
+        };
+        if let Err(e) = sink.log(event).await {
+            tracing::warn!(error = %e, "could not record a pakaian dinas activity");
+        }
+    }
+
+    /// Write an audit event that is the request's whole purpose, and fail the
+    /// request when it cannot be written.
+    ///
+    /// The browser-generated export endpoints only report that a file was made;
+    /// unlike a business mutation, nothing else has already happened that a
+    /// failed audit write could protect. Returning success without a row would
+    /// silently lose the export from the trail, so these callers must wait for
+    /// the sink to confirm the insert.
+    pub async fn catat_audit_required(&self, event: AuditEvent) -> AppResult<()> {
+        let Some(sink) = &self.audit_sink else {
+            tracing::error!("audit sink is not configured; refusing a report-only request");
+            return Err(AppError::Internal(
+                "jejak audit tidak tersedia; aktivitas tidak dicatat".to_string(),
+            ));
+        };
+        sink.log(event).await.map_err(|e| {
+            tracing::error!(error = %e, "could not record a required audit activity");
+            AppError::Internal("jejak audit gagal ditulis; aktivitas tidak dicatat".to_string())
+        })
     }
 
     /// Notify the users the satker's move hands work to.
@@ -1139,7 +1177,9 @@ impl PakaianDinasService {
         // From the same snapshot as the rows beneath the header (see `snapshot_laporan_*`).
         cakupan: super::repository::laporan::CakupanLaporan,
     ) -> AppResult<ReportHeader> {
-        let pengajuan = self.get_pengajuan_by_id(pengajuan_id).await?;
+        // A campaign outside the caller's scope must not produce a report
+        // header (or the export audit row that follows a successful download).
+        let pengajuan = self.get_pengajuan_by_id_scoped(pengajuan_id, scope).await?;
         let labels = self
             .repository
             .get_laporan_filter_labels(pengajuan_id, filter)
@@ -1683,7 +1723,7 @@ impl PakaianDinasService {
     pub async fn impor_profil(
         &self,
         request: super::impor_profil::ImporProfilRequest,
-        aktor: Option<(Uuid, String)>,
+        aktor: Option<(Uuid, String, String)>,
     ) -> AppResult<super::impor_profil::ImporProfilHasil> {
         use super::impor_profil::MAKS_BARIS;
         if request.baris.is_empty() {
@@ -1725,8 +1765,8 @@ impl PakaianDinasService {
                 "ukuran_dilewati_sudah_diisi": hasil.ukuran_dilewati_sudah_diisi,
                 "ditolak": hasil.ditolak.len(),
             }));
-            if let Some((id, nama)) = aktor {
-                event = event.actor(id, nama);
+            if let Some((id, nama, role)) = aktor {
+                event = event.actor(id, nama).role(role);
             }
             let _ = sink.log(event).await;
         }

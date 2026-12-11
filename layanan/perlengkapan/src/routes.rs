@@ -274,6 +274,11 @@ pub fn create_routes(state: AppState) -> Router {
             "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/pegawai/{nip}/keluarkan",
             delete(pakaian_dinas::masukkan_kembali_pegawai),
         )
+        // Ekspor roster dibuat di browser; endpoint ini hanya mencatatnya.
+        .route(
+            "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ekspor",
+            post(pakaian_dinas::catat_ekspor_roster),
+        )
         // Pengisian lewat Excel: unduh daftar pegawai, unggah kembali yang sudah diisi.
         .route(
             "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ukuran-excel",
@@ -315,6 +320,11 @@ pub fn create_routes(state: AppState) -> Router {
             "/pakaian-dinas/pengajuan/{pengajuan_id}/progres",
             get(pakaian_dinas::get_progres_pakaian_dinas),
         )
+        // Ekspor tabel progres dibuat di browser; endpoint ini hanya mencatatnya.
+        .route(
+            "/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor",
+            post(pakaian_dinas::catat_ekspor_progres),
+        )
         // Personal Uniform Sizes
         .route(
             "/pakaian-dinas/ukuran-pakaian-pegawai",
@@ -338,6 +348,11 @@ pub fn create_routes(state: AppState) -> Router {
         .route(
             "/pakaian-dinas/jenis/{jenis_id}/spesifikasi",
             get(pakaian_dinas::get_spesifikasi_by_jenis),
+        )
+        // Ekspor daftar spesifikasi dibuat di browser; endpoint ini hanya mencatatnya.
+        .route(
+            "/pakaian-dinas/jenis/{jenis_id}/spesifikasi/ekspor",
+            post(pakaian_dinas::catat_ekspor_spesifikasi),
         )
         // MySIMKARI Integration
         .route(
@@ -691,6 +706,13 @@ pub fn create_routes(state: AppState) -> Router {
         // filter dropdown can never offer a value nothing was ever logged under.
         .route("/audit", get(crate::audit::list_audit_trail))
         .route("/audit/facets", get(crate::audit::list_audit_facets))
+        // Self-service: every authenticated user may read their OWN trail. Scoped
+        // server-side to the token's user id; cross-satker audit stays `/audit`.
+        .route("/audit/saya", get(crate::audit::list_my_audit_trail))
+        .route(
+            "/audit/saya/facets",
+            get(crate::audit::list_my_audit_facets),
+        )
         // ============ Feature/menu authorization (per role) ============
         // The sidebar and route guards ask which surfaces the caller may see.
         // Overrides are edited by administrators below; this read endpoint is
