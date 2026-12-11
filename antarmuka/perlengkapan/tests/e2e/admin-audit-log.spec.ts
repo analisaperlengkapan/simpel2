@@ -281,13 +281,6 @@ test.describe('Admin audit log shows the real trail', () => {
     );
     for (const res of tickets) expect(res.ok(), await res.text()).toBeTruthy();
 
-    const jenis = await request.post(`${API}/pakaian-dinas/jenis`, {
-      headers: { Authorization: `Bearer ${adminToken}` },
-      data: { nama: `E2E peran ${stamp}`, is_active: true },
-    });
-    expect(jenis.ok(), await jenis.text()).toBeTruthy();
-    const jenisId = (await jenis.json()).data.id as string;
-
     // Ticket audits are dispatched asynchronously; wait until page 2 exists.
     await expect
       .poll(
@@ -301,29 +294,45 @@ test.describe('Admin audit log shows the real trail', () => {
       )
       .toBeGreaterThan(25);
 
-    // Precondition for the regression: the chosen role must fit on one page.
-    const countRes = await request.get(`${API}/audit?actor_role=admin&per_page=1`, {
+    // Precondition for the regression: the chosen role must fit on one page. The role is CHOSEN from
+    // what the trail holds now, not hard-coded: "admin" fit when this test was written, but every
+    // module that writes to the trail adds admin rows (a full run holds 30+), so a fixed role turns
+    // this into a test of the other specs' leftovers. The least-used role is the one that fits.
+    const facetRes = await request.get(`${API}/audit/facets`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
-    expect(countRes.ok(), await countRes.text()).toBeTruthy();
-    const adminTotal = (await countRes.json()).total as number;
-    expect(adminTotal).toBeGreaterThan(0);
-    expect(adminTotal).toBeLessThan(25);
+    expect(facetRes.ok(), await facetRes.text()).toBeTruthy();
+    const roles = ((await facetRes.json()).roles ?? []) as string[];
+    expect(roles.length, 'the trail lists at least one role').toBeGreaterThan(0);
+    const hitungan: { role: string; total: number }[] = [];
+    for (const role of roles) {
+      const res = await request.get(`${API}/audit?actor_role=${encodeURIComponent(role)}&per_page=1`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      expect(res.ok(), await res.text()).toBeTruthy();
+      hitungan.push({ role, total: (await res.json()).total as number });
+    }
+    const terkecil = hitungan.filter((h) => h.total > 0).sort((x, y) => x.total - y.total)[0];
+    expect(
+      terkecil && terkecil.total < 25,
+      `some role must match fewer than one page of rows; counts: ${JSON.stringify(hitungan)}`,
+    ).toBeTruthy();
 
     await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
     await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
     await expect(
-      page.getByLabel('Peran', { exact: true }).locator('option[value="admin"]'),
+      page.getByLabel('Peran', { exact: true }).locator(`option[value="${terkecil.role}"]`),
     ).toHaveCount(1, { timeout: 20000 });
     await page.getByRole('button', { name: 'Berikutnya' }).click();
     await expect(page.getByText(/Halaman\s*2\s*dari/)).toBeVisible();
 
-    await page.getByLabel('Peran', { exact: true }).selectOption('admin');
+    await page.getByLabel('Peran', { exact: true }).selectOption(terkecil.role);
 
+    // Back on page 1 of the filtered trail, with ALL of that role's rows on it (the old behaviour asked
+    // page 2 of a one-page result: the count was right and the table was empty).
     await expect(page.getByText(/Halaman\s*1\s*dari/)).toBeVisible({ timeout: 20000 });
-    await expect(
-      page.locator(`[data-testid="audit-row"][data-resource-id="${jenisId}"]`),
-    ).toBeVisible({ timeout: 20000 });
+    await expect(total(page)).toHaveText(String(terkecil.total), { timeout: 20000 });
+    await expect(rows(page)).toHaveCount(terkecil.total, { timeout: 20000 });
   });
 
   // An unfinished date reports "no date" to the page; Reset must clear the draft too, or the
