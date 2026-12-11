@@ -21,6 +21,11 @@ part of the contract): match kind+value, rewrite, redirect, destination
 host:port, timeout, retries, and whether a corsPolicy is attached. The CORS
 *origin* is deliberately not compared — it is the one thing that must differ.
 
+The chart's default `values.yaml` is a deployable profile too, and staging /
+production replace its `routes` list entirely. `check_default_profile` therefore
+checks it separately: following the root 302 must land on the Perlengkapan
+frontend (which has the SPA fallback), never on the API, which has no login page.
+
 STDLIB ONLY: the ARC runner image ships neither PyYAML nor yq.
 """
 from __future__ import annotations
@@ -86,6 +91,44 @@ def parse(lines: list[str], name: str) -> list[tuple]:
     return parsed
 
 
+def check_default_profile() -> int:
+    """Guard the chart's default route list, which staging/production replace.
+
+    The default `exact /` 302s to `/perlengkapan/simpel/login`. That follow-up
+    request must reach the Perlengkapan frontend (nginx SPA fallback), not
+    `layanan-perlengkapan` — the API router has no login page and answers 404.
+    """
+    path = HELM / "values.yaml"
+    routes = parse(routes_block(path.read_text(encoding="utf-8"), path.name), path.name)
+    by_match = {r[0]: r for r in routes}
+    problems: list[str] = []
+
+    root = by_match.get("exact /")
+    if not root or root[2] != "/perlengkapan/simpel/login 302":
+        problems.append(f"exact / must 302 to /perlengkapan/simpel/login (got {root})")
+
+    fe = by_match.get("prefix /perlengkapan/simpel")
+    if not fe or fe[1] is not None or fe[3] != "perlengkapan:8080":
+        problems.append(
+            "prefix /perlengkapan/simpel must go to perlengkapan:8080 without a "
+            f"rewrite (got {fe})"
+        )
+
+    api = by_match.get("prefix /api/v1/perlengkapan")
+    if not api or api[3] != "layanan-perlengkapan:3020":
+        problems.append(
+            f"prefix /api/v1/perlengkapan must go to layanan-perlengkapan:3020 (got {api})"
+        )
+
+    if problems:
+        print("FAIL: default values.yaml route table is not deployable:")
+        for problem in problems:
+            print(f"  - {problem}")
+        return 1
+    print("OK: default values.yaml root 302 target is served by the Perlengkapan frontend.")
+    return 0
+
+
 def main() -> int:
     s = parse(routes_block(STAGING.read_text(encoding="utf-8"), STAGING.name), STAGING.name)
     p = parse(routes_block(PRODUCTION.read_text(encoding="utf-8"), PRODUCTION.name), PRODUCTION.name)
@@ -96,7 +139,7 @@ def main() -> int:
     if s == p:
         print(f"OK: production's {len(p)} routes are identical to staging's "
               f"(same order, destinations, rewrites, timeouts, retries).")
-        return 0
+        return check_default_profile()
 
     print("FAIL: production and staging route tables differ — what staging proved "
           "is not what production would serve:")

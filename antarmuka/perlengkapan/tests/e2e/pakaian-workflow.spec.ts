@@ -3924,3 +3924,224 @@ test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () 
     }
   });
 });
+
+// ── Laporan: Eselon per tingkat dengan "Non Eselon", dan filter berjenjang Wilayah → Satker ─────────────────────
+//
+// MySIMKARI menyimpan eselon sebagai tingkat DAN sub-tingkat ("IV/a", "III/b") dan kosong untuk yang bukan
+// pejabat struktural. Filter lama membandingkan teks utuh ("IV" = "IV"), jadi pada data nyata ia tak pernah
+// cocok dengan "IV/a" (data contoh: 0 dari 1.740), dan tak ada pilihan untuk yang tanpa eselon. Wilayah (Kejati
+// penaung) belum bisa dipilih; Satker memuat seluruh satker pengajuan.
+//
+// Seed 6b (lihat di atas): dua satker, 0200010 dan 0200020, keduanya di bawah Kejati 0200000, masing-masing
+// satu pegawai berstatus eselon "IV".
+test.describe("Pakaian Dinas — laporan: filter Eselon (Non Eselon) dan Wilayah → Satker", () => {
+  test.use({ storageState: storageStatePath("admin") });
+
+  const LAPORAN = `${BASE}/pakaian-dinas/laporan`;
+  const KAMPANYE_LAPORAN = "d1000000-0000-4d00-8d00-0000000000c2";
+
+  // Tiga wilayah, supaya jenjangnya terlihat: dua Kejati dan satu satker di luar Kejati mana pun.
+  const satkerContoh = [
+    { kode: "10.07", nama: "KEJARI KOTA TASIKMALAYA", wilayah: ["10", "KEJATI JAWA BARAT"] },
+    { kode: "10.10", nama: "KEJARI KAB TASIKMALAYA", wilayah: ["10", "KEJATI JAWA BARAT"] },
+    { kode: "11.01", nama: "KEJARI SEMARANG", wilayah: ["11", "KEJATI JAWA TENGAH"] },
+    { kode: "00.01", nama: "KEJAKSAAN AGUNG", wilayah: null },
+  ];
+
+  async function simulasikanDaftarSatker(page: Page) {
+    await page.route(new RegExp(`/pakaian-dinas/pengajuan/${KAMPANYE_LAPORAN}/satker(\\?.*)?$`), (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          message: "ok",
+          total: satkerContoh.length,
+          page: 1,
+          per_page: 1000,
+          total_pages: 1,
+          data: satkerContoh.map((s, i) => ({
+            id: `x-${i}`,
+            pengajuan_id: KAMPANYE_LAPORAN,
+            satker_id: s.kode,
+            aktivitas_id: 1008,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+            satker_nama: s.nama,
+            satker_kode: s.kode,
+            wilayah_code: s.wilayah ? s.wilayah[0] : null,
+            wilayah_nama: s.wilayah ? s.wilayah[1] : null,
+          })),
+        }),
+      }),
+    );
+  }
+
+  const teksPilihan = (page: Page, testid: string) =>
+    page.getByTestId(testid).locator("option").allTextContents();
+
+  test("Wilayah narrows the Satker choices, picking a Wilayah clears a picked Satker, and every choice reaches the request", async ({
+    page,
+  }) => {
+    const rekap: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/laporan/rekap-ukuran")) rekap.push(r.url());
+    });
+    await simulasikanDaftarSatker(page);
+    await reachable(page, LAPORAN);
+
+    // Sebelum periode dipilih keduanya mati dan berkata kenapa.
+    await expect(page.getByTestId("laporan-wilayah")).toBeDisabled();
+    await expect(page.getByTestId("laporan-satker")).toBeDisabled();
+
+    await page.getByTestId("laporan-pengajuan").selectOption(KAMPANYE_LAPORAN);
+    await expect(page.getByTestId("laporan-wilayah")).toBeEnabled();
+    await expect.poll(() => teksPilihan(page, "laporan-wilayah")).toEqual([
+      "Semua Wilayah",
+      "KEJATI JAWA BARAT",
+      "KEJATI JAWA TENGAH",
+      "Di luar Kejati (pusat)",
+    ]);
+    // Tanpa wilayah terpilih: semua satker.
+    expect(await teksPilihan(page, "laporan-satker")).toEqual([
+      "Semua Satker",
+      "KEJARI KOTA TASIKMALAYA",
+      "KEJARI KAB TASIKMALAYA",
+      "KEJARI SEMARANG",
+      "KEJAKSAAN AGUNG",
+    ]);
+
+    // Pilih wilayah: satker menyempit ke wilayah itu.
+    await page.getByTestId("laporan-wilayah").selectOption("10");
+    await expect.poll(() => teksPilihan(page, "laporan-satker")).toEqual([
+      "Semua Satker",
+      "KEJARI KOTA TASIKMALAYA",
+      "KEJARI KAB TASIKMALAYA",
+    ]);
+    await expect.poll(() => rekap.at(-1) ?? "").toContain("wilayah=10");
+    expect(rekap.at(-1)).not.toContain("satker_id=");
+
+    // Pilih satker di dalamnya: kedua pilihan dikirim.
+    await page.getByTestId("laporan-satker").selectOption("10.07");
+    await expect.poll(() => rekap.at(-1) ?? "").toContain("satker_id=10.07");
+    expect(rekap.at(-1)).toContain("wilayah=10");
+
+    // Ganti wilayah: satker terpilih TIDAK terbawa (satker Jabar tak ada di wilayah Jateng), dan tampilannya
+    // kembali "Semua Satker", bukan hanya sinyalnya.
+    await page.getByTestId("laporan-wilayah").selectOption("11");
+    await expect.poll(() => rekap.at(-1) ?? "").toContain("wilayah=11");
+    expect(rekap.at(-1), "a satker of another wilayah must not stay selected").not.toContain("satker_id=");
+    await expect(page.getByTestId("laporan-satker")).toHaveValue("");
+    expect(await teksPilihan(page, "laporan-satker")).toEqual(["Semua Satker", "KEJARI SEMARANG"]);
+
+    // Satker di luar semua Kejati.
+    await page.getByTestId("laporan-wilayah").selectOption("pusat");
+    await expect.poll(() => rekap.at(-1) ?? "").toContain("wilayah=pusat");
+    expect(await teksPilihan(page, "laporan-satker")).toEqual(["Semua Satker", "KEJAKSAAN AGUNG"]);
+
+    // Kembali ke "Semua Wilayah": semua satker tersedia lagi dan filter wilayah hilang dari permintaan.
+    // (Permintaan tanpa filter sudah pernah dibuat, jadi cache menjawabnya; filter lain memaksa satu
+    // permintaan baru yang kuncinya memuat semua sinyal.)
+    await page.getByTestId("laporan-wilayah").selectOption("");
+    await expect(page.getByTestId("laporan-satker")).toHaveValue("");
+    expect(await teksPilihan(page, "laporan-satker")).toHaveLength(satkerContoh.length + 1);
+    const sebelum = rekap.length;
+    await page.getByTestId("laporan-eselon").selectOption({ label: "Eselon III" });
+    await expect.poll(() => rekap.length).toBeGreaterThan(sebelum);
+    expect(rekap.at(-1)).toContain("eselon=III");
+    expect(rekap.at(-1), "no wilayah left once Semua Wilayah is picked").not.toContain("wilayah=");
+  });
+
+  test("changing the period clears a picked Wilayah and Satker, so a leftover cannot narrow the next report to nothing", async ({
+    page,
+  }) => {
+    const rekap: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/laporan/rekap-ukuran")) rekap.push(r.url());
+    });
+    await simulasikanDaftarSatker(page);
+    await reachable(page, LAPORAN);
+    await page.getByTestId("laporan-pengajuan").selectOption(KAMPANYE_LAPORAN);
+    await page.getByTestId("laporan-wilayah").selectOption("10");
+    await page.getByTestId("laporan-satker").selectOption("10.07");
+    await expect.poll(() => rekap.at(-1) ?? "").toContain("satker_id=10.07");
+
+    await page.getByTestId("laporan-pengajuan").selectOption("");
+    await page.getByTestId("laporan-pengajuan").selectOption(KAMPANYE_LAPORAN);
+    // Tampilannya kembali ke "Semua", bukan hanya sinyalnya.
+    await expect(page.getByTestId("laporan-wilayah")).toHaveValue("");
+    await expect(page.getByTestId("laporan-satker")).toHaveValue("");
+    // Permintaan tanpa filter itu sudah pernah dibuat, jadi cache menjawabnya tanpa permintaan baru; filter
+    // lain memaksa satu permintaan yang kuncinya memuat SEMUA sinyal, dan di situ tak boleh ada sisa.
+    const sebelum = rekap.length;
+    await page.getByTestId("laporan-eselon").selectOption({ label: "Eselon IV" });
+    await expect.poll(() => rekap.length).toBeGreaterThan(sebelum);
+    expect(rekap.at(-1)).toContain("eselon=IV");
+    expect(rekap.at(-1), "no satker left over from the previous period").not.toContain("satker_id=");
+    expect(rekap.at(-1), "no wilayah left over from the previous period").not.toContain("wilayah=");
+  });
+
+  test("Eselon offers the levels I to V and Non Eselon, and each choice is sent as the server expects it", async ({
+    page,
+  }) => {
+    const rekap: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/laporan/rekap-ukuran")) rekap.push(r.url());
+    });
+    await simulasikanDaftarSatker(page);
+    await reachable(page, LAPORAN);
+    await page.getByTestId("laporan-pengajuan").selectOption(KAMPANYE_LAPORAN);
+
+    expect(await teksPilihan(page, "laporan-eselon")).toEqual([
+      "Semua Eselon",
+      "Eselon I",
+      "Eselon II",
+      "Eselon III",
+      "Eselon IV",
+      "Eselon V",
+      "Non Eselon",
+    ]);
+
+    await page.getByTestId("laporan-eselon").selectOption({ label: "Non Eselon" });
+    await expect.poll(() => rekap.at(-1) ?? "").toContain("eselon=non_eselon");
+    await page.getByTestId("laporan-eselon").selectOption({ label: "Eselon IV" });
+    await expect.poll(() => rekap.at(-1) ?? "").toContain("eselon=IV");
+  });
+
+  // Server sungguhan (seed 6b): SQL-nya sendiri, tak ada yang disimulasikan. Dua satker (0200010, 0200020) di
+  // bawah Kejati 0200000, satu pegawai eselon "IV" di masing-masing. Hanya benar pada server yang memuat
+  // perubahan ini.
+  test("the server filters by eselon level, by Non Eselon and by Wilayah, and the satker list carries each satker's wilayah", async ({
+    request,
+  }) => {
+    const auth = { Authorization: `Bearer ${await tokenFor(request, "admin")}` };
+    const jumlah = async (filter: string) => {
+      const r = await request.get(
+        `${PD_API}/laporan/daftar-pegawai?pengajuan_id=${KAMPANYE_LAPORAN}&page=1&per_page=100${filter}`,
+        { headers: auth },
+      );
+      expect(r.status(), `${filter}: ${await r.text()}`).toBe(200);
+      return ((await r.json()) as { total: number }).total;
+    };
+
+    expect(await jumlah(""), "the seed has one employee in each of the two satker").toBe(2);
+    expect(await jumlah("&eselon=IV"), "level IV").toBe(2);
+    expect(await jumlah("&eselon=iv"), "the level is not case sensitive").toBe(2);
+    expect(await jumlah("&eselon=III"), "another level").toBe(0);
+    expect(await jumlah("&eselon=non_eselon"), "both have an eselon, so none is Non Eselon").toBe(0);
+
+    expect(await jumlah("&wilayah=0200000"), "both satker are under Kejati 0200000").toBe(2);
+    expect(await jumlah("&wilayah=0200000&satker_id=0200010"), "wilayah and satker narrow together").toBe(1);
+    expect(await jumlah("&wilayah=9999999"), "another wilayah").toBe(0);
+    expect(await jumlah("&wilayah=pusat"), "pusat means under no Kejati").toBe(0);
+    expect(await jumlah("&wilayah=0200000&eselon=IV&jenis_kelamin=P"), "three filters, three placeholders").toBe(1);
+
+    const daftar = await request.get(`${PD_API}/pengajuan/${KAMPANYE_LAPORAN}/satker?page=1&per_page=100`, {
+      headers: auth,
+    });
+    expect(daftar.status()).toBe(200);
+    const baris = ((await daftar.json()) as { data: Array<{ satker_id: string; wilayah_code?: string | null }> }).data;
+    const jakpus = baris.find((s) => s.satker_id === "0200010");
+    expect(jakpus?.wilayah_code, "the satker list names the wilayah of each satker").toBe("0200000");
+  });
+});

@@ -10,6 +10,18 @@ use deadpool_postgres::{Config, ManagerConfig, Pool, RecyclingMethod, Runtime};
 use tokio_postgres::{NoTls, Row};
 use tracing::{debug, info};
 
+/// `Display` for `tokio_postgres::Error` is only "db error"; include the
+/// server's message so callers can recognize typed rejections such as a
+/// trigger raising `permanent_admin_required`.
+fn pg_error(context: &str, e: &tokio_postgres::Error) -> AuthencError {
+    match e.as_db_error() {
+        Some(db) => {
+            AuthencError::database(format!("{context}: {}: {}", db.code().code(), db.message()))
+        }
+        None => AuthencError::database(format!("{context}: {e}")),
+    }
+}
+
 /// Database connection pool
 #[derive(Clone)]
 pub struct Database {
@@ -88,9 +100,10 @@ impl Database {
         })?;
 
         debug!("Testing database connection...");
-        client.query_one("SELECT 1", &[]).await.map_err(|e| {
-            AuthencError::database(format!("Database connection test failed: {}", e))
-        })?;
+        client
+            .query_one("SELECT 1", &[])
+            .await
+            .map_err(|e| pg_error("Database connection test failed", &e))?;
 
         info!("Database connection pool initialized successfully");
 
@@ -135,12 +148,12 @@ impl Database {
         let stmt = client
             .prepare_cached(query)
             .await
-            .map_err(|e| AuthencError::database(format!("Failed to prepare statement: {}", e)))?;
+            .map_err(|e| pg_error("Failed to prepare statement", &e))?;
 
         client
             .execute(&stmt, params)
             .await
-            .map_err(|e| AuthencError::database(format!("Query execution failed: {}", e)))
+            .map_err(|e| pg_error("Query execution failed", &e))
     }
 
     /// Execute a query that returns exactly one row
@@ -165,12 +178,12 @@ impl Database {
         let stmt = client
             .prepare_cached(query)
             .await
-            .map_err(|e| AuthencError::database(format!("Failed to prepare statement: {}", e)))?;
+            .map_err(|e| pg_error("Failed to prepare statement", &e))?;
 
         client
             .query_one(&stmt, params)
             .await
-            .map_err(|e| AuthencError::database(format!("Query failed: {}", e)))
+            .map_err(|e| pg_error("Query failed", &e))
     }
 
     /// Execute a query that returns zero or one row
@@ -195,12 +208,12 @@ impl Database {
         let stmt = client
             .prepare_cached(query)
             .await
-            .map_err(|e| AuthencError::database(format!("Failed to prepare statement: {}", e)))?;
+            .map_err(|e| pg_error("Failed to prepare statement", &e))?;
 
         client
             .query_opt(&stmt, params)
             .await
-            .map_err(|e| AuthencError::database(format!("Query failed: {}", e)))
+            .map_err(|e| pg_error("Query failed", &e))
     }
 
     /// Execute a query that returns multiple rows
@@ -225,12 +238,12 @@ impl Database {
         let stmt = client
             .prepare_cached(query)
             .await
-            .map_err(|e| AuthencError::database(format!("Failed to prepare statement: {}", e)))?;
+            .map_err(|e| pg_error("Failed to prepare statement", &e))?;
 
         client
             .query(&stmt, params)
             .await
-            .map_err(|e| AuthencError::database(format!("Query failed: {}", e)))
+            .map_err(|e| pg_error("Query failed", &e))
     }
 
     /// Begin a database transaction
@@ -256,7 +269,7 @@ impl Database {
         let tx = client
             .transaction()
             .await
-            .map_err(|e| AuthencError::database(format!("Failed to begin transaction: {}", e)))?;
+            .map_err(|e| pg_error("Failed to begin transaction", &e))?;
 
         let db_tx = DatabaseTransaction { tx };
 
@@ -292,14 +305,16 @@ impl<'a> DatabaseTransaction<'a> {
         query: &str,
         params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
     ) -> Result<u64> {
-        let stmt = self.tx.prepare_cached(query).await.map_err(|e| {
-            AuthencError::database(format!("Failed to prepare statement in transaction: {}", e))
-        })?;
+        let stmt = self
+            .tx
+            .prepare_cached(query)
+            .await
+            .map_err(|e| pg_error("Failed to prepare statement in transaction", &e))?;
 
         self.tx
             .execute(&stmt, params)
             .await
-            .map_err(|e| AuthencError::database(format!("Transaction query failed: {}", e)))
+            .map_err(|e| pg_error("Transaction query failed", &e))
     }
 
     /// Query one row within the transaction
@@ -308,14 +323,16 @@ impl<'a> DatabaseTransaction<'a> {
         query: &str,
         params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
     ) -> Result<Row> {
-        let stmt = self.tx.prepare_cached(query).await.map_err(|e| {
-            AuthencError::database(format!("Failed to prepare statement in transaction: {}", e))
-        })?;
+        let stmt = self
+            .tx
+            .prepare_cached(query)
+            .await
+            .map_err(|e| pg_error("Failed to prepare statement in transaction", &e))?;
 
         self.tx
             .query_one(&stmt, params)
             .await
-            .map_err(|e| AuthencError::database(format!("Transaction query failed: {}", e)))
+            .map_err(|e| pg_error("Transaction query failed", &e))
     }
 
     /// Query optional row within the transaction
@@ -324,14 +341,16 @@ impl<'a> DatabaseTransaction<'a> {
         query: &str,
         params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
     ) -> Result<Option<Row>> {
-        let stmt = self.tx.prepare_cached(query).await.map_err(|e| {
-            AuthencError::database(format!("Failed to prepare statement in transaction: {}", e))
-        })?;
+        let stmt = self
+            .tx
+            .prepare_cached(query)
+            .await
+            .map_err(|e| pg_error("Failed to prepare statement in transaction", &e))?;
 
         self.tx
             .query_opt(&stmt, params)
             .await
-            .map_err(|e| AuthencError::database(format!("Transaction query failed: {}", e)))
+            .map_err(|e| pg_error("Transaction query failed", &e))
     }
 
     /// Query multiple rows within the transaction
@@ -340,14 +359,16 @@ impl<'a> DatabaseTransaction<'a> {
         query: &str,
         params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
     ) -> Result<Vec<Row>> {
-        let stmt = self.tx.prepare_cached(query).await.map_err(|e| {
-            AuthencError::database(format!("Failed to prepare statement in transaction: {}", e))
-        })?;
+        let stmt = self
+            .tx
+            .prepare_cached(query)
+            .await
+            .map_err(|e| pg_error("Failed to prepare statement in transaction", &e))?;
 
         self.tx
             .query(&stmt, params)
             .await
-            .map_err(|e| AuthencError::database(format!("Transaction query failed: {}", e)))
+            .map_err(|e| pg_error("Transaction query failed", &e))
     }
 
     /// Commit the transaction
@@ -355,7 +376,7 @@ impl<'a> DatabaseTransaction<'a> {
         self.tx
             .commit()
             .await
-            .map_err(|e| AuthencError::database(format!("Transaction commit failed: {}", e)))
+            .map_err(|e| pg_error("Transaction commit failed", &e))
     }
 
     /// Rollback the transaction
@@ -363,7 +384,7 @@ impl<'a> DatabaseTransaction<'a> {
         self.tx
             .rollback()
             .await
-            .map_err(|e| AuthencError::database(format!("Transaction rollback failed: {}", e)))
+            .map_err(|e| pg_error("Transaction rollback failed", &e))
     }
 }
 

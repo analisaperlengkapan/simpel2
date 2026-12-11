@@ -39,6 +39,16 @@ ignore = [
   "RUSTSEC-2026-0162", # pqcrypto-traits (unmaintained)
   "RUSTSEC-2026-0163", # pqcrypto-internals (unmaintained)
   "RUSTSEC-2026-0165", # pqcrypto-falcon (unmaintained)
+  # pqcrypto-falcon RUSTSEC-2026-0651 (OOB read pada verifikasi Falcon): tak ada rilis yang
+  # ditambal dan repositori hulu diarsipkan. Cacatnya HANYA terjangkau lewat deserialisasi serde
+  # `DetachedSignature([u8; N], usize)`, yang ada di balik fitur `serialization` pqcrypto-falcon.
+  # Fitur itu tidak menyala di graf build mana pun (`cargo tree --workspace --all-features
+  # --target all -e features -i pqcrypto-falcon`: 0 aktivasi), dan kode kita membangun tanda
+  # tangan lewat `DetachedSignature::from_bytes`, yang memeriksa panjang dan tidak terdampak
+  # (secreton menambah batas atas sendiri). Syarat pencabutan: Falcon pindah dari pqcrypto atau
+  # dibuang. Dijaga mekanis oleh langkah "Assert pqcrypto-falcon serialization stays off" di
+  # .github/workflows/security.yml: begitu fiturnya menyala, CI merah dan ignore ini WAJIB dicabut.
+  "RUSTSEC-2026-0651", # pqcrypto-falcon OOB read (serde `serialization` tak menyala)
   # unsafe-libyaml (unmaintained, no vulnerability). Reached only through
   # serde_yaml 0.9 (itself deprecated) in kube-client 3.1 and the secreton
   # agent / cli / k8s-operator crates — none of which is built into any shipped

@@ -15,6 +15,16 @@ use crate::middleware::admin_auth::{AdminUser, ClientAddr};
 use crate::{error::ApiResult, state::IamApiState};
 use authenc_types::{AuthencError, RealmId, UserId};
 
+/// The 008 deferred trigger rejects a commit that would leave no permanent
+/// admin; surface that as a 409 instead of a 500.
+fn map_admin_invariant(e: AuthencError) -> AuthencError {
+    if e.to_string().contains("permanent_admin_required") {
+        AuthencError::conflict("Setidaknya satu administrator permanen harus tetap ada.")
+    } else {
+        e
+    }
+}
+
 /// Master realm UUID constant (from migration 001)
 const MASTER_REALM_ID: Uuid = Uuid::from_bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
@@ -430,11 +440,51 @@ pub async fn update_user(
         attributes: None,
     };
 
+    // Disabling an admin removes them from the roster. The deferred database
+    // invariant (migration 008) is the race guard; this check gives the caller
+    // a clear 409 in the common case.
+    if req.enabled == Some(false) {
+        let target = state
+            .database
+            .query(
+                r#"SELECT 1 FROM user_roles ur
+                   JOIN users u ON u.id = ur.user_id AND u.enabled AND u.deleted_at IS NULL
+                   WHERE ur.user_id = $1
+                     AND ur.role_id = (SELECT id FROM roles WHERE name = 'admin' AND deleted_at IS NULL)
+                     AND ur.valid_until IS NULL
+                     AND authenc.role_grant_active(ur.valid_from, ur.valid_until)"#,
+                &[&id],
+            )
+            .await
+            .map_err(crate::error::ApiError)?;
+        if !target.is_empty() {
+            let row = state
+                .database
+                .query_one(
+                    r#"SELECT COUNT(*) AS n FROM user_roles ur
+                       JOIN users u ON u.id = ur.user_id AND u.enabled AND u.deleted_at IS NULL
+                       WHERE ur.role_id = (SELECT id FROM roles WHERE name = 'admin' AND deleted_at IS NULL)
+                         AND ur.user_id <> $1
+                         AND ur.valid_until IS NULL
+                         AND authenc.role_grant_active(ur.valid_from, ur.valid_until)"#,
+                    &[&id],
+                )
+                .await
+                .map_err(crate::error::ApiError)?;
+            let remaining: i64 = row.get("n");
+            if remaining == 0 {
+                return Err(crate::error::ApiError(AuthencError::conflict(
+                    "Tidak dapat menonaktifkan administrator permanen terakhir.",
+                )));
+            }
+        }
+    }
+
     let user = state
         .user_service
         .update_user(UserId::from_uuid(id), update_req)
         .await
-        .map_err(crate::error::ApiError)?;
+        .map_err(|e| crate::error::ApiError(map_admin_invariant(e)))?;
 
     // Disabling an account must cut its live sessions, not wait for expiry.
     if audit_enabled == Some(false) {
@@ -481,11 +531,48 @@ pub async fn delete_user(
         )));
     }
 
+    // Deleting an admin removes them from the roster. The deferred database
+    // invariant (migration 008) is the race guard; this check gives a clear 409.
+    let target = state
+        .database
+        .query(
+            r#"SELECT 1 FROM user_roles ur
+               JOIN users u ON u.id = ur.user_id AND u.enabled AND u.deleted_at IS NULL
+               WHERE ur.user_id = $1
+                 AND ur.role_id = (SELECT id FROM roles WHERE name = 'admin' AND deleted_at IS NULL)
+                 AND ur.valid_until IS NULL
+                 AND authenc.role_grant_active(ur.valid_from, ur.valid_until)"#,
+            &[&id],
+        )
+        .await
+        .map_err(crate::error::ApiError)?;
+    if !target.is_empty() {
+        let row = state
+            .database
+            .query_one(
+                r#"SELECT COUNT(*) AS n FROM user_roles ur
+                   JOIN users u ON u.id = ur.user_id AND u.enabled AND u.deleted_at IS NULL
+                   WHERE ur.role_id = (SELECT id FROM roles WHERE name = 'admin' AND deleted_at IS NULL)
+                     AND ur.user_id <> $1
+                     AND ur.valid_until IS NULL
+                     AND authenc.role_grant_active(ur.valid_from, ur.valid_until)"#,
+                &[&id],
+            )
+            .await
+            .map_err(crate::error::ApiError)?;
+        let remaining: i64 = row.get("n");
+        if remaining == 0 {
+            return Err(crate::error::ApiError(AuthencError::conflict(
+                "Tidak dapat menghapus administrator permanen terakhir.",
+            )));
+        }
+    }
+
     state
         .user_service
         .delete_user(UserId::from_uuid(id))
         .await
-        .map_err(crate::error::ApiError)?;
+        .map_err(|e| crate::error::ApiError(map_admin_invariant(e)))?;
 
     state.revoke_user_sessions(id, "user deleted").await;
 
@@ -644,5 +731,25 @@ mod tests {
         // The request did not carry a satker, so nothing was read beforehand.
         assert!(!satker_moved(None, "006019999010001KD"));
         assert!(!satker_moved(None, ""));
+    }
+}
+
+#[cfg(test)]
+mod admin_invariant_tests {
+    use super::map_admin_invariant;
+    use authenc_types::AuthencError;
+
+    #[test]
+    fn trigger_rejection_maps_to_conflict() {
+        let mapped = map_admin_invariant(AuthencError::database(
+            "Query execution failed: P0001: permanent_admin_required",
+        ));
+        assert!(matches!(mapped, AuthencError::Conflict(_)));
+    }
+
+    #[test]
+    fn other_database_errors_stay_database_errors() {
+        let mapped = map_admin_invariant(AuthencError::database("connection reset"));
+        assert!(matches!(mapped, AuthencError::DatabaseError(_)));
     }
 }

@@ -200,9 +200,21 @@ pub struct LaporanFilter {
     /// (Jaksa / Tata Usaha) stored on `..._satker_pegawai.jenis`.
     pub jenis_pakaian_id: Option<Uuid>,
     pub jenis_kelamin: Option<String>,
+    /// Tingkat eselon: `I`, `II`, `III`, `IV`, `V` (cocok dengan "IV/a", "III/b", dan seterusnya), atau
+    /// [`ESELON_NON`] untuk yang tak punya eselon (kosong atau NULL di MySIMKARI).
     pub eselon: Option<String>,
     pub jenis: Option<String>,
+    /// Kejaksaan Tinggi penaung: `integrasi.v_satker_wilayah.wilayah_code`, atau [`WILAYAH_PUSAT`] untuk
+    /// satker yang tak berada di bawah Kejati mana pun. Mempersempit (bersama `satker_id`), tak pernah
+    /// memperluas lingkup pemanggil.
+    pub wilayah: Option<String>,
 }
+
+/// Nilai `LaporanFilter::eselon` untuk pegawai tanpa eselon (kosong atau NULL).
+pub const ESELON_NON: &str = "non_eselon";
+
+/// Nilai `LaporanFilter::wilayah` untuk satker di luar semua Kejaksaan Tinggi (Kejagung dan unit pusat).
+pub const WILAYAH_PUSAT: &str = "pusat";
 // ============ Utility Functions ============
 
 fn default_true() -> bool {

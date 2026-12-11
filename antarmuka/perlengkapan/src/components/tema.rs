@@ -2,24 +2,24 @@
 //!
 //! Tema dipilih lewat atribut `data-theme` dan kelas `dark`/`light` pada `<html>`; token warnanya
 //! ada di `styles/tailwind.css`. Skrip kecil di `index.html` memasang tema tersimpan SEBELUM cat
-//! pertama (tanpa itu layar gelap berkedip terang saat memuat), dan komponen ini yang mengubahnya
-//! sesudahnya. Keadaan awal gelap: aplikasi ini lahir gelap, dan pengguna yang belum memilih apa
-//! pun tidak boleh mendadak melihat tampilan lain karena sistem operasinya terang.
+//! pertama (tanpa itu layar terang berkedip gelap saat memuat), dan komponen ini yang mengubahnya
+//! sesudahnya. Keadaan awal terang: pengguna yang belum memilih apa pun tidak boleh mendadak
+//! melihat tampilan gelap karena sistem operasinya gelap.
 
 use leptos::prelude::*;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::core::theme::{ThemeMode, set_theme, stored_theme};
 use phosphor_leptos::{MOON, SUN};
 
-/// Tema yang berlaku saat aplikasi dibuka: yang disimpan pengguna, atau gelap.
+/// Tema yang berlaku saat aplikasi dibuka: yang disimpan pengguna, atau terang.
 pub fn tema_awal() -> ThemeMode {
     tema_dari(stored_theme())
 }
 
 fn tema_dari(tersimpan: Option<ThemeMode>) -> ThemeMode {
     match tersimpan {
-        Some(ThemeMode::Light) => ThemeMode::Light,
-        _ => ThemeMode::Dark,
+        Some(ThemeMode::Dark) => ThemeMode::Dark,
+        _ => ThemeMode::Light,
     }
 }
 
@@ -65,18 +65,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nothing_stored_means_dark_not_the_operating_system() {
-        assert_eq!(tema_dari(None), ThemeMode::Dark);
+    fn nothing_stored_means_light_not_the_operating_system() {
+        assert_eq!(tema_dari(None), ThemeMode::Light);
     }
 
     #[test]
-    fn only_an_explicit_light_choice_gives_light() {
+    fn only_an_explicit_dark_choice_gives_dark() {
         assert_eq!(tema_dari(Some(ThemeMode::Light)), ThemeMode::Light);
         assert_eq!(tema_dari(Some(ThemeMode::Dark)), ThemeMode::Dark);
     }
 
     #[test]
-    fn a_stored_system_value_is_still_dark() {
-        assert_eq!(tema_dari(Some(ThemeMode::System)), ThemeMode::Dark);
+    fn a_stored_system_value_is_still_light() {
+        assert_eq!(tema_dari(Some(ThemeMode::System)), ThemeMode::Light);
     }
 }

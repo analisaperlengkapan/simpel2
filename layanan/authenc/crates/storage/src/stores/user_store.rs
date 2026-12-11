@@ -115,6 +115,9 @@ fn search_conditions(query_str: &str, first_param: usize) -> (String, Vec<String
 }
 
 /// Load roles for a single user from the user_roles + roles tables.
+///
+/// Only grants that are in force *now* are returned: a temporary grant whose
+/// `valid_until` has passed must not be baked into a fresh token.
 async fn load_user_roles(
     db: &Database,
     user_id: &uuid::Uuid,
@@ -125,6 +128,7 @@ async fn load_user_roles(
         JOIN roles r ON r.id = ur.role_id
         WHERE ur.user_id = $1
           AND r.deleted_at IS NULL
+          AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
         ORDER BY r.name
     "#;
     match db.query(roles_query, &[user_id]).await {
@@ -156,6 +160,7 @@ async fn load_users_roles_batch(
         JOIN roles r ON r.id = ur.role_id
         WHERE ur.user_id IN ({})
           AND r.deleted_at IS NULL
+          AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
         ORDER BY r.name
         "#,
         placeholders.join(", ")

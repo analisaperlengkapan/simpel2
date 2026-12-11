@@ -126,15 +126,17 @@ pub async fn list_roles_by_realm(db: &Database, realm_id: &Uuid) -> Result<Vec<R
 
 pub async fn assign_role_to_user(db: &Database, user_id: &Uuid, role_id: &Uuid) -> Result<()> {
     let client = db.get_connection().await?;
-    let now = Utc::now();
 
+    // Permanent grant: this entry point has no window, so it clears one that
+    // may already be present rather than leaving an expired row in place.
     let query = r#"
-        INSERT INTO user_roles (user_id, role_id, assigned_at)
-        VALUES ($1, $2, $3)
-        ON CONFLICT (user_id, role_id) DO NOTHING
+        INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
+        VALUES ($1, $2, NULL, NULL)
+        ON CONFLICT (user_id, role_id)
+        DO UPDATE SET valid_from = NULL, valid_until = NULL
     "#;
 
-    client.execute(query, &[&user_id, &role_id, &now]).await?;
+    client.execute(query, &[&user_id, &role_id]).await?;
     Ok(())
 }
 
@@ -157,6 +159,7 @@ pub async fn get_user_roles(db: &Database, user_id: &Uuid) -> Result<Vec<Role>> 
         FROM roles r
         JOIN user_roles ur ON r.id = ur.role_id
         WHERE ur.user_id = $1 AND r.deleted_at IS NULL
+          AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
     "#;
 
     let rows = client.query(query, &[&user_id]).await?;
@@ -195,6 +198,7 @@ pub async fn user_has_permission(db: &Database, user_id: &Uuid, permission: &str
         JOIN role_permissions rp ON ur.role_id = rp.role_id
         JOIN permissions p ON rp.permission_id = p.id
         WHERE ur.user_id = $1 AND p.name = $2 AND p.deleted_at IS NULL
+          AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
     "#;
 
     let row = db.query_one(query, &[&user_id, &permission]).await?;
@@ -210,6 +214,7 @@ pub async fn get_user_permissions(db: &Database, user_id: &Uuid) -> Result<Vec<S
         JOIN role_permissions rp ON ur.role_id = rp.role_id
         JOIN permissions p ON rp.permission_id = p.id
         WHERE ur.user_id = $1 AND p.deleted_at IS NULL
+          AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
         ORDER BY p.name
     "#;
 
