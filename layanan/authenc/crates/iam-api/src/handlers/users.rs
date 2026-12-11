@@ -10,6 +10,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::audit_trail::{AdminAction, changed_fields, record_admin_action};
+use crate::handlers::pegawai::pegawai_aktif;
 use crate::middleware::admin_auth::{AdminUser, ClientAddr};
 use crate::{error::ApiResult, state::IamApiState};
 use authenc_types::{AuthencError, RealmId, UserId};
@@ -214,20 +215,81 @@ pub async fn create_user(
     Extension(addr): Extension<ClientAddr>,
     Json(req): Json<CreateUserRequest>,
 ) -> ApiResult<(StatusCode, Json<UserResponse>)> {
+    // Normalize the employee number once: validation, persistence, and later
+    // exact lookups must all use the same value.
+    let nip = req
+        .nip
+        .as_deref()
+        .map(authenc_types::normalize_nip)
+        .filter(|n| !n.is_empty());
+    let mut satker_code = req
+        .satker_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    // A known roster employee must pass the same eligibility checks as the
+    // lookup, even when the admin cleared the preview and typed the NIP by
+    // hand. Otherwise a rejected preview can be bypassed with a different
+    // username and email, creating an enabled account for an inactive
+    // employee or a second account for the same NIP.
+    if let Some(nip_str) = nip.as_deref() {
+        let realm_id = RealmId::from_uuid(req.realm_id.unwrap_or(MASTER_REALM_ID));
+        // A NIP is an employee identity, not a login name: a second account
+        // with the same stored NIP is a duplicate even when the NIP is not in
+        // the current roster.
+        let existing = state
+            .user_service
+            .get_users_by_nip(nip_str, realm_id)
+            .await
+            .map_err(crate::error::ApiError)?;
+        if !existing.is_empty() {
+            return Err(crate::error::ApiError(AuthencError::conflict(
+                "NIP ini sudah memiliki akun. Buka detail pengguna yang ada.",
+            )));
+        }
+        if let Some(client) = state.integrasi_client.as_ref()
+            && let Some(p) = client
+                .get_pegawai_by_nip(nip_str)
+                .await
+                .map_err(crate::error::ApiError)?
+        {
+            if !pegawai_aktif(&p) {
+                return Err(crate::error::ApiError(AuthencError::validation(
+                    "Pegawai ini berstatus tidak aktif di MySIMKARI; akun tidak dibuat.",
+                )));
+            }
+            // The roster is authoritative for a known employee: a satker
+            // captured before a transfer must not survive into the account.
+            // Only an unmapped roster row needs (and accepts) the admin's
+            // manual code.
+            let roster_satker = p.kode_satker.trim();
+            if !roster_satker.is_empty() {
+                satker_code = Some(roster_satker.to_string());
+            }
+            if satker_code.is_none() {
+                return Err(crate::error::ApiError(AuthencError::validation(
+                    "Satker pegawai belum terpetakan di MySIMKARI; isi kode satker atau perbaiki data roster.",
+                )));
+            }
+        }
+    }
+
     // Captured before `req` is moved into the domain request. Names and codes
     // only — never the password.
     let audit_username = req.username.clone();
-    let audit_satker = req.satker_code.clone();
+    let audit_satker = satker_code.clone();
     let audit_enabled = req.enabled;
     let create_req = authenc_types::domain::CreateUserRequest {
         username: req.username,
         email: req.email,
         password: req.password,
         realm_id: Some(req.realm_id.unwrap_or(MASTER_REALM_ID)),
-        satker_code: req.satker_code.unwrap_or_default(),
+        satker_code: satker_code.unwrap_or_default(),
         first_name: req.first_name,
         last_name: req.last_name,
-        nip: req.nip,
+        nip,
         nama: req.nama,
         jabatan: req.jabatan,
         phone_number: None,
@@ -289,7 +351,7 @@ pub async fn update_user(
     Extension(admin): Extension<AdminUser>,
     Extension(addr): Extension<ClientAddr>,
     Path(id): Path<Uuid>,
-    Json(req): Json<UpdateUserRequest>,
+    Json(mut req): Json<UpdateUserRequest>,
 ) -> ApiResult<Json<UserResponse>> {
     // An administrator must not be able to lock themselves out of the console —
     // and thereby, if they are the last one, everybody: disabling one's own
@@ -298,6 +360,12 @@ pub async fn update_user(
         return Err(crate::error::ApiError(AuthencError::validation(
             "Anda tidak dapat menonaktifkan akun Anda sendiri.",
         )));
+    }
+    // Normalize a NIP update the same way as create; a padded value must not
+    // become a second exact-lookup miss.
+    if let Some(nip) = req.nip.as_deref() {
+        let normalized = authenc_types::normalize_nip(nip);
+        req.nip = (!normalized.is_empty()).then_some(normalized);
     }
     // Names of the fields this request carries, for the audit row (no values).
     let audit_fields = changed_fields(&[

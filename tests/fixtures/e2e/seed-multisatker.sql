@@ -130,7 +130,8 @@ SELECT v.nip, v.nama, s.api_id, s.nama_satker,
   FROM (VALUES
     ('200000000000000001', 'E2E Operator Jakpus', '0200010', 'Operator Satker', 'Penata Muda', 'III/a', 'L', '200000000000000001@kejaksaan.go.id', '081200000001', 'E2E Operator Jakpus (1).jpg'),
     ('200000000000000002', 'E2E Operator Jaksel', '0200020', 'Operator Satker', 'Penata Muda', 'III/a', 'P', '200000000000000002@kejaksaan.go.id', '081200000002', NULL),
-    ('200000000000000009', 'E2E Pegawai Bandung', '0300010', 'Operator Satker', 'Penata',      'III/c', 'L', '200000000000000009@kejaksaan.go.id', '081200000009', NULL)
+    ('200000000000000009', 'E2E Pegawai Bandung', '0300010', 'Operator Satker', 'Penata',      'III/c', 'L', '200000000000000009@kejaksaan.go.id', '081200000009', NULL),
+    ('200000000000000010', 'E2E Pegawai Akun Lama', '0300010', 'Arsiparis', 'Penata', 'III/c', 'L', '200000000000000010@kejaksaan.go.id', '081200000010', NULL)
   ) AS v(nip, nama, kode_satker, jabatan, golpang, gol_kd, jk, email, no_hp, foto)
   JOIN integrasi.mysimkari_satker s ON s.kode_satker = v.kode_satker
 -- DO UPDATE, not DO NOTHING: an environment seeded before this fix already
@@ -143,6 +144,26 @@ ON CONFLICT (nip) DO UPDATE SET
   -- database seeded before the column was populated already holds these NIPs,
   -- and leaving it out means the photo never arrives there.
   foto        = EXCLUDED.foto;
+
+-- An active employee whose satker_id has no `mysimkari_satker` row. The gRPC
+-- roster query uses a LEFT JOIN, so this row arrives with an empty
+-- `kode_satker`; the portal must not turn it into an account without a work
+-- unit.
+INSERT INTO integrasi.mysimkari_pegawai
+  (nip, nama, satker_id, nama_satker, jabatan, golpang, gol_kd, jk, email, no_hp, status_pegawai, foto)
+VALUES
+  ('200000000000000011', 'E2E Pegawai Tanpa Satker',
+   '00000000-0000-0000-0000-0000000000ff', 'KEJAKSAAN TANPA PETA',
+   'Analis', 'Penata', 'III/c', 'L', '200000000000000011@kejaksaan.go.id', '081200000011', 'aktif', NULL)
+ON CONFLICT (nip) DO UPDATE SET
+  nama           = EXCLUDED.nama,
+  satker_id      = EXCLUDED.satker_id,
+  nama_satker    = EXCLUDED.nama_satker,
+  jabatan        = EXCLUDED.jabatan,
+  status_pegawai = EXCLUDED.status_pegawai,
+  email          = EXCLUDED.email,
+  no_hp          = EXCLUDED.no_hp,
+  foto           = EXCLUDED.foto;
 
 -- ----------------------------------------------------------------------------
 -- 3. integrasi: SIMAN assets — 2 for satker A, 2 for B (both DKI), 1 for C

@@ -169,7 +169,10 @@ impl IntegrasiGrpcClient {
 
     /// Get a single pegawai by NIP
     pub async fn get_pegawai_by_nip(&self, nip: &str) -> Result<Option<MysimkariPegawai>> {
-        debug!(nip = %nip, "Fetching pegawai by NIP from integrasi");
+        debug!(
+            nip = %authenc_types::mask_nip(nip),
+            "Fetching pegawai by NIP from integrasi"
+        );
 
         let mut client = self.client.clone();
         let request = GetMysimkariPegawaiRequest {

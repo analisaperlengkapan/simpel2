@@ -319,6 +319,19 @@ impl UserManagementServiceImpl {
         self.user_store.get_user_by_email(email, realm_id).await
     }
 
+    /// Get every non-deleted user whose stored NIP matches.
+    ///
+    /// A NIP can belong to an account with a custom username, so this is the
+    /// duplicate check for provisioning, separate from the username check.
+    pub async fn get_users_by_nip(&self, nip: &str, realm_id: RealmId) -> Result<Vec<User>> {
+        debug!(
+            nip = %authenc_types::mask_nip(nip),
+            realm_id = %realm_id,
+            "Getting users by NIP"
+        );
+        self.user_store.get_users_by_nip(nip, realm_id).await
+    }
+
     /// Update a user
     ///
     /// This method:
@@ -672,6 +685,51 @@ mod tests {
         }
     }
 
+    /// Mirror the storage matcher: a digits-and-whitespace query is a NIP with
+    /// grouping removed; otherwise every word must match some field.
+    fn user_matches(u: &User, query: &str) -> bool {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        if trimmed
+            .chars()
+            .all(|c| c.is_ascii_digit() || c.is_whitespace())
+        {
+            let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() {
+                let stored: String = u
+                    .nip
+                    .as_deref()
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                if stored.contains(&digits) {
+                    return true;
+                }
+            }
+        }
+        let fields = [
+            u.username.to_lowercase(),
+            u.email.to_lowercase(),
+            u.nip.as_deref().unwrap_or_default().to_lowercase(),
+            u.nama.as_deref().unwrap_or_default().to_lowercase(),
+            u.first_name.as_deref().unwrap_or_default().to_lowercase(),
+            u.last_name.as_deref().unwrap_or_default().to_lowercase(),
+            format!(
+                "{} {}",
+                u.first_name.as_deref().unwrap_or_default(),
+                u.last_name.as_deref().unwrap_or_default()
+            )
+            .to_lowercase(),
+        ];
+        trimmed.split_whitespace().all(|token| {
+            let token = token.to_lowercase();
+            fields.iter().any(|field| field.contains(&token))
+        })
+    }
+
     #[async_trait]
     impl UserStore for MockUserStore {
         async fn get_user(&self, id: UserId) -> Result<User> {
@@ -907,25 +965,13 @@ mod tests {
             limit: usize,
         ) -> Result<Vec<User>> {
             let users = self.users.lock().await;
-            let query_lower = query.to_lowercase();
             let mut matched_users: Vec<User> = users
                 .values()
                 .filter(|u| {
                     u.realm_id == Some(*realm_id.as_uuid())
                         && enabled.is_none_or(|e| u.enabled == e)
                 })
-                .filter(|u| {
-                    u.username.to_lowercase().contains(&query_lower)
-                        || u.email.to_lowercase().contains(&query_lower)
-                        || u.nip
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || u.nama
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                })
+                .filter(|u| user_matches(u, query))
                 .cloned()
                 .collect();
 
@@ -940,25 +986,13 @@ mod tests {
             enabled: Option<bool>,
         ) -> Result<i64> {
             let users = self.users.lock().await;
-            let query_lower = query.to_lowercase();
             Ok(users
                 .values()
                 .filter(|u| {
                     u.realm_id == Some(*realm_id.as_uuid())
                         && enabled.is_none_or(|e| u.enabled == e)
                 })
-                .filter(|u| {
-                    u.username.to_lowercase().contains(&query_lower)
-                        || u.email.to_lowercase().contains(&query_lower)
-                        || u.nip
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                        || u.nama
-                            .as_ref()
-                            .map(|n| n.to_lowercase().contains(&query_lower))
-                            .unwrap_or(false)
-                })
+                .filter(|u| user_matches(u, query))
                 .count() as i64)
         }
     }
@@ -1237,6 +1271,161 @@ mod tests {
             updated_user.password_hash,
             Some("hashed_NewPassword456".to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn renaming_a_roster_account_keeps_the_provisioned_nama() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let mut user = User::new(
+            "budi123".to_string(),
+            "budi123@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        // The exact values roster provisioning writes: the MySIMKARI name and
+        // its split display parts are equal.
+        user.first_name = Some("Budi".to_string());
+        user.last_name = Some("Santoso".to_string());
+        user.nama = Some("Budi Santoso".to_string());
+        let user_id = user.id;
+        user_store.users.lock().await.insert(user_id, user);
+
+        let mut request = make_update_request_email("budi123@example.com");
+        request.first_name = Some("Budi".to_string());
+        request.last_name = Some("Pratama".to_string());
+        let updated = service
+            .update_user(UserId::from_uuid(user_id), request)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.first_name.as_deref(), Some("Budi"));
+        assert_eq!(updated.last_name.as_deref(), Some("Pratama"));
+        assert_eq!(updated.nama.as_deref(), Some("Budi Santoso"));
+    }
+
+    #[tokio::test]
+    async fn renaming_a_manual_account_without_nama_keeps_it_empty() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let mut user = User::new(
+            "budi123".to_string(),
+            "budi123@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user.first_name = Some("Budi".to_string());
+        user.last_name = Some("Santoso".to_string());
+        // A manual account keeps first/last as the only name copy.
+        user.nama = None;
+        let user_id = user.id;
+        user_store.users.lock().await.insert(user_id, user);
+
+        let mut request = make_update_request_email("budi123@example.com");
+        request.first_name = Some("Budi".to_string());
+        request.last_name = Some("Pratama".to_string());
+        let updated = service
+            .update_user(UserId::from_uuid(user_id), request)
+            .await
+            .unwrap();
+
+        assert_eq!(updated.first_name.as_deref(), Some("Budi"));
+        assert_eq!(updated.last_name.as_deref(), Some("Pratama"));
+        assert_eq!(updated.nama, None);
+    }
+
+    #[tokio::test]
+    async fn search_matches_a_full_name_split_across_the_display_parts() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let mut user = User::new(
+            "budi23".to_string(),
+            "budi23@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user.first_name = Some("Budi".to_string());
+        user.last_name = Some("Pratama".to_string());
+        // Manual accounts leave `nama` empty; the full name lives only in the
+        // display parts, so the search must combine them.
+        user.nama = None;
+        user_store.users.lock().await.insert(user.id, user);
+
+        let (users, total) = service
+            .search_users_paginated(RealmId::from_uuid(realm_uuid), "Budi Pratama", None, 0, 20)
+            .await
+            .unwrap();
+
+        assert_eq!(total, 1);
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].username, "budi23");
+    }
+
+    #[tokio::test]
+    async fn search_ignores_word_order_and_nip_grouping() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let mut user = User::new(
+            "budi24".to_string(),
+            "budi24@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user.first_name = Some("Budi".to_string());
+        user.last_name = Some("Santoso".to_string());
+        user.nip = Some("200000000000000009".to_string());
+        user_store.users.lock().await.insert(user.id, user);
+
+        for query in ["Santoso Budi", "20000000 000000 0009"] {
+            let (users, total) = service
+                .search_users_paginated(RealmId::from_uuid(realm_uuid), query, None, 0, 20)
+                .await
+                .unwrap();
+            assert_eq!(total, 1, "query {query}");
+            assert_eq!(users.len(), 1, "query {query}");
+            assert_eq!(users[0].username, "budi24");
+        }
+    }
+
+    #[tokio::test]
+    async fn search_matches_a_numeric_username_without_a_nip() {
+        let user_store = Arc::new(MockUserStore::new());
+        let password_hasher = Arc::new(MockPasswordHasher);
+        let service = UserManagementServiceImpl::new(user_store.clone(), password_hasher);
+
+        let realm_uuid = *RealmId::new().as_uuid();
+        let user = User::new(
+            "123456".to_string(),
+            "numeric@example.com".to_string(),
+            String::new(),
+            None,
+            Some(realm_uuid),
+        );
+        user_store.users.lock().await.insert(user.id, user);
+
+        let (users, total) = service
+            .search_users_paginated(RealmId::from_uuid(realm_uuid), "123456", None, 0, 20)
+            .await
+            .unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].username, "123456");
     }
 
     #[tokio::test]

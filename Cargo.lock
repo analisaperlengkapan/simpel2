@@ -697,6 +697,7 @@ dependencies = [
  "async-trait",
  "authenc-core",
  "authenc-crypto",
+ "authenc-federation",
  "authenc-storage",
  "authenc-types",
  "axum",

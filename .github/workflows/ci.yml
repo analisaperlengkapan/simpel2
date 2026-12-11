@@ -1692,7 +1692,7 @@ jobs:
           # used to rebuild them itself, which is why one PR issued up to six
           # identical multi-stage builds.
           set -euo pipefail
-          for img in simpel2-authenc simpel2-portal simpel2-integrasi; do
+          for img in simpel2-authenc simpel2-portal simpel2-integrasi simpel2-secreton; do
             docker pull "${E2E_REGISTRY}/e2e/${img}:${GITHUB_SHA}"
             docker tag "${E2E_REGISTRY}/e2e/${img}:${GITHUB_SHA}" "${img}:local"
           done
@@ -1700,14 +1700,17 @@ jobs:
         env:
           POSTGRES_PASSWORD: e2e_test_pw
         run: |
+          # layanan-integrasi is required by the MySIMKARI lookup specs: authenc
+          # calls it over gRPC. It depends on secreton, so that image must be
+          # pulled too.
           if ! timeout 600 docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d \
-              postgres redis integrasi-migrate authenc-migrate authenc portal; then
+              postgres redis secreton integrasi-migrate authenc-migrate authenc layanan-integrasi portal; then
             echo "::error::portal e2e stack bring-up failed or timed out after 600s (a migrate container likely never reached 'completed' — see ps/logs below)"
             docker compose -f docker-compose.yml -f docker-compose.e2e.yml ps -a || true
             docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color --tail=300 || true
             exit 1
           fi
-      - name: Wait for stack (authenc + portal FE, on compose network)
+      - name: Wait for stack (authenc + portal FE + integrasi gRPC, on compose network)
         run: |
           NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
           echo "stack network: ${NET:?simpel-network not found}"
@@ -1715,10 +1718,17 @@ jobs:
             for i in $(seq 1 60); do
               if curl -sf http://authenc:8088/health >/dev/null \
                  && curl -sf http://portal:8080/health >/dev/null; then
-                echo "stack ready after $i tries"; exit 0; fi
+                echo "authenc + portal ready after $i tries"; exit 0; fi
               sleep 5
             done
-            echo "stack did not become ready"; exit 1'
+            echo "authenc or portal did not become ready"; exit 1'
+          docker run --rm --network "$NET" busybox:1.36 sh -c '
+            for i in $(seq 1 60); do
+              if nc -z layanan-integrasi 50052; then
+                echo "integrasi gRPC ready after $i tries"; exit 0; fi
+              sleep 5
+            done
+            echo "integrasi gRPC did not become ready"; exit 1'
       # The full-login-flow specs need a dashboard-capable user: the baseline
       # NIP seed user is require_password_change=true BY DESIGN (portal guard
       # suite → lands on /portal/password, never /dashboard) and the baseline

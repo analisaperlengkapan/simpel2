@@ -16,6 +16,104 @@ use tracing::{debug, info, warn};
 
 use crate::Database;
 
+/// A concurrent create that loses the NIP race hits the unique index; turn it
+/// into the same conflict the pre-check returns instead of a 500.
+fn map_write_error(err: tokio_postgres::Error) -> AuthencError {
+    if let Some(db_err) = err.as_db_error()
+        && db_err.code() == &tokio_postgres::error::SqlState::UNIQUE_VIOLATION
+    {
+        return if db_err.constraint() == Some("idx_users_realm_nip_unique") {
+            AuthencError::conflict("NIP ini sudah memiliki akun. Buka detail pengguna yang ada.")
+        } else {
+            AuthencError::conflict("Username atau email sudah dipakai.")
+        };
+    }
+    AuthencError::from(err)
+}
+
+/// A query of only digits and whitespace is a NIP; grouping spaces must not
+/// hide it. Otherwise every word must match some identifying field, in any
+/// order.
+enum SearchKind {
+    All,
+    Nip { original: String, digits: String },
+    Tokens(Vec<String>),
+}
+
+fn search_kind(query_str: &str) -> SearchKind {
+    let trimmed = query_str.trim();
+    if trimmed.is_empty() {
+        return SearchKind::All;
+    }
+    if trimmed
+        .chars()
+        .all(|c| c.is_ascii_digit() || c.is_whitespace())
+    {
+        let digits: String = trimmed.chars().filter(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            return SearchKind::Nip {
+                original: trimmed.to_string(),
+                digits,
+            };
+        }
+    }
+    SearchKind::Tokens(trimmed.split_whitespace().map(escape_like).collect())
+}
+
+fn escape_like(value: &str) -> String {
+    value
+        .to_lowercase()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+/// Build the search predicate and its bound patterns. `first_param` is the
+/// placeholder number of the first pattern.
+fn search_conditions(query_str: &str, first_param: usize) -> (String, Vec<String>) {
+    match search_kind(query_str) {
+        SearchKind::All => ("TRUE".to_string(), Vec::new()),
+        SearchKind::Nip { original, digits } => {
+            let p = first_param;
+            let q = first_param + 1;
+            (
+                format!(
+                    "(LOWER(username) LIKE ${p}
+                      OR LOWER(email) LIKE ${p}
+                      OR LOWER(COALESCE(nip, '')) LIKE ${p}
+                      OR LOWER(COALESCE(nama, '')) LIKE ${p}
+                      OR LOWER(COALESCE(first_name, '')) LIKE ${p}
+                      OR LOWER(COALESCE(last_name, '')) LIKE ${p}
+                      OR LOWER(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')) LIKE ${p}
+                      OR regexp_replace(COALESCE(nip, ''), '\\s', '', 'g') LIKE ${q})"
+                ),
+                vec![
+                    format!("%{}%", escape_like(&original)),
+                    format!("%{digits}%"),
+                ],
+            )
+        }
+        SearchKind::Tokens(tokens) => {
+            let mut conditions = Vec::with_capacity(tokens.len());
+            let mut patterns = Vec::with_capacity(tokens.len());
+            for (i, token) in tokens.iter().enumerate() {
+                let p = first_param + i;
+                conditions.push(format!(
+                    "(LOWER(username) LIKE ${p}
+                      OR LOWER(email) LIKE ${p}
+                      OR LOWER(COALESCE(nip, '')) LIKE ${p}
+                      OR LOWER(COALESCE(nama, '')) LIKE ${p}
+                      OR LOWER(COALESCE(first_name, '')) LIKE ${p}
+                      OR LOWER(COALESCE(last_name, '')) LIKE ${p}
+                      OR LOWER(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')) LIKE ${p})"
+                ));
+                patterns.push(format!("%{token}%"));
+            }
+            (conditions.join(" AND "), patterns)
+        }
+    }
+}
+
 /// Load roles for a single user from the user_roles + roles tables.
 ///
 /// Only grants that are in force *now* are returned: a temporary grant whose
@@ -205,6 +303,32 @@ impl UserStore for PostgresUserStore {
         }
     }
 
+    async fn get_users_by_nip(&self, nip: &str, realm_id: RealmId) -> Result<Vec<User>> {
+        let nip = authenc_types::normalize_nip(nip);
+        debug!(
+            "Getting users by NIP: {} in realm: {}",
+            authenc_types::mask_nip(&nip),
+            realm_id
+        );
+
+        // `idx_users_nip` is partial on `nip IS NOT NULL AND deleted_at IS NULL`.
+        let query = r#"
+            SELECT *
+            FROM users
+            WHERE nip = $1 AND realm_id = $2 AND deleted_at IS NULL
+            ORDER BY created_at
+        "#;
+
+        let rows = self.db.query(query, &[&nip, &realm_id.0]).await?;
+        let mut users = Vec::with_capacity(rows.len());
+        for row in rows {
+            let mut user = row_to_user(row)?;
+            user.roles = load_user_roles(&self.db, &user.id).await;
+            users.push(user);
+        }
+        Ok(users)
+    }
+
     async fn create_user(&self, req: CreateUserRequest) -> Result<User> {
         let realm_id = req.realm_id.map(RealmId);
         info!("Creating user: {} in realm: {:?}", req.username, realm_id);
@@ -241,10 +365,22 @@ impl UserStore for PostgresUserStore {
         "#;
 
         let enabled = req.enabled.unwrap_or(true);
-        let row = self
-            .db
+        let normalized_nip = req
+            .nip
+            .as_deref()
+            .map(authenc_types::normalize_nip)
+            .filter(|nip| !nip.is_empty());
+        // Use the raw client so a unique-index race can be told apart from
+        // other database errors; the `Database::query_one` wrapper stringifies
+        // the error and loses the constraint name.
+        let client = self.db.get_connection().await?;
+        let stmt = client
+            .prepare_cached(query)
+            .await
+            .map_err(|e| AuthencError::database(format!("Failed to prepare statement: {}", e)))?;
+        let row = client
             .query_one(
-                query,
+                &stmt,
                 &[
                     &user_id.0,
                     &req.username,
@@ -257,7 +393,7 @@ impl UserStore for PostgresUserStore {
                     &req.satker_code,
                     &req.first_name,
                     &req.last_name,
-                    &req.nip,
+                    &normalized_nip,
                     &req.nama,
                     &req.jabatan,
                     &req.phone_number,
@@ -265,7 +401,9 @@ impl UserStore for PostgresUserStore {
                     &now,
                 ],
             )
-            .await?;
+            .await
+            .map_err(map_write_error)?;
+        drop(client);
 
         let user = row_to_user(row)?;
         info!("User created successfully: {}", user.id);
@@ -275,6 +413,11 @@ impl UserStore for PostgresUserStore {
     async fn update_user(&self, id: UserId, req: UpdateUserRequest) -> Result<User> {
         info!("Updating user: {}", id);
 
+        let normalized_nip = req
+            .nip
+            .as_deref()
+            .map(authenc_types::normalize_nip)
+            .filter(|nip| !nip.is_empty());
         // Build dynamic UPDATE query based on provided fields
         let mut updates = Vec::new();
         let mut param_index = 2; // $1 is reserved for user ID
@@ -311,7 +454,7 @@ impl UserStore for PostgresUserStore {
             updates.push(format!("satker_code = ${}", param_index));
             param_index += 1;
         }
-        if req.nip.is_some() {
+        if normalized_nip.is_some() {
             updates.push(format!("nip = ${}", param_index));
             param_index += 1;
         }
@@ -385,7 +528,7 @@ impl UserStore for PostgresUserStore {
         if let Some(ref satker_code) = req.satker_code {
             params.push(satker_code);
         }
-        if let Some(ref nip) = req.nip {
+        if let Some(ref nip) = normalized_nip {
             params.push(nip);
         }
         if let Some(ref nama) = req.nama {
@@ -410,7 +553,20 @@ impl UserStore for PostgresUserStore {
         let now = Utc::now();
         params.push(&now);
 
-        let row = self.db.query_one(&query, &params).await?;
+        // The update can collide on the unique NIP index too; use the raw
+        // client so the constraint name survives for the 409 mapping.
+        let client = self.db.get_connection().await?;
+        let stmt = client
+            .prepare_cached(&query)
+            .await
+            .map_err(|e| AuthencError::database(format!("Failed to prepare statement: {}", e)))?;
+        let row = client
+            .query_one(&stmt, &params)
+            .await
+            .map_err(map_write_error)?;
+        // Release the checkout before `load_user_roles` asks for another one;
+        // a pool full of updates must not deadlock on its own role queries.
+        drop(client);
 
         let mut user = row_to_user(row)?;
         user.roles = load_user_roles(&self.db, &user.id).await;
@@ -543,41 +699,33 @@ impl UserStore for PostgresUserStore {
             realm_id, query_str, enabled, offset, limit
         );
 
-        let escaped = query_str
-            .to_lowercase()
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        let pattern = format!("%{}%", escaped);
-        let query = r#"
+        let (conditions, patterns) = search_conditions(query_str, 3);
+        let limit_param = 3 + patterns.len();
+        let offset_param = limit_param + 1;
+        let query = format!(
+            r#"
             SELECT *
             FROM users
             WHERE realm_id = $1
               AND deleted_at IS NULL
-              AND ($5::boolean IS NULL OR enabled = $5)
-              AND (
-                  LOWER(username) LIKE $2
-                  OR LOWER(email) LIKE $2
-                  OR LOWER(COALESCE(nip, '')) LIKE $2
-                  OR LOWER(COALESCE(nama, '')) LIKE $2
-              )
+              AND ($2::boolean IS NULL OR enabled = $2)
+              AND ({conditions})
             ORDER BY created_at DESC
-            LIMIT $3 OFFSET $4
-        "#;
+            LIMIT ${limit_param} OFFSET ${offset_param}
+        "#
+        );
 
-        let rows = self
-            .db
-            .query(
-                query,
-                &[
-                    &realm_id.0,
-                    &pattern,
-                    &(limit as i64),
-                    &(offset as i64),
-                    &enabled,
-                ],
-            )
-            .await?;
+        let mut params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            vec![&realm_id.0, &enabled];
+        for pattern in &patterns {
+            params.push(pattern);
+        }
+        let limit = limit as i64;
+        let offset = offset as i64;
+        params.push(&limit);
+        params.push(&offset);
+
+        let rows = self.db.query(&query, &params).await?;
 
         let mut users: Vec<User> = rows
             .into_iter()
@@ -606,30 +754,24 @@ impl UserStore for PostgresUserStore {
             realm_id, query_str, enabled
         );
 
-        let escaped = query_str
-            .to_lowercase()
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        let pattern = format!("%{}%", escaped);
-        let query = r#"
+        let (conditions, patterns) = search_conditions(query_str, 3);
+        let query = format!(
+            r#"
             SELECT COUNT(*)
             FROM users
             WHERE realm_id = $1
               AND deleted_at IS NULL
-              AND ($3::boolean IS NULL OR enabled = $3)
-              AND (
-                  LOWER(username) LIKE $2
-                  OR LOWER(email) LIKE $2
-                  OR LOWER(COALESCE(nip, '')) LIKE $2
-                  OR LOWER(COALESCE(nama, '')) LIKE $2
-              )
-        "#;
+              AND ($2::boolean IS NULL OR enabled = $2)
+              AND ({conditions})
+        "#
+        );
 
-        let row = self
-            .db
-            .query_one(query, &[&realm_id.0, &pattern, &enabled])
-            .await?;
+        let mut params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> =
+            vec![&realm_id.0, &enabled];
+        for pattern in &patterns {
+            params.push(pattern);
+        }
+        let row = self.db.query_one(&query, &params).await?;
         Ok(row.get(0))
     }
 
