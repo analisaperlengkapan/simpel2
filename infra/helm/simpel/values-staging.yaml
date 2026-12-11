@@ -654,7 +654,33 @@ global:
   # Yang perlu dilihat di staging: tombol tema (terang, gelap) di kepala halaman Perlengkapan; jenis
   # pakaian dengan dan tanpa pilihan hijab (kolom Berhijab muncul atau tidak); kotak cari dan tombol Excel,
   # CSV, PDF di atas tabel Progres per wilayah, Spesifikasi, dan ketiga tabel Kebutuhan BMN; menu kiri.
-  imageTag: v0.1.2-rc1
+  #
+  # v0.1.2-rc1 menetap di staging dan dipromosikan menjadi produksi `v0.1.2`.
+  #
+  # v0.1.3-rc1 = v0.1.2 + semua yang masuk sejak itu (#1202-#1218), dan calon rilis yang diteruskan ke
+  # PRODUKSI sebagai `v0.1.3`. Isi: #1209 peran sementara (`valid_from`/`valid_until`, pemberian massal)
+  # dan penjaga admin permanen; #1210 matriks fitur per peran yang dapat diatur admin (Perlengkapan) beserta
+  # tautan notifikasi yang mengikutinya; #1211 buat pengguna dari MySIMKARI lewat NIP; #1212 jejak audit
+  # mencatat aktivitas Pakaian Dinas dan peran pelaku; #1205 filter laporan (non eselon, eselon per tingkat,
+  # wilayah lalu satker); #1216 peran `pusat` dan `analis_pusat` dihapus; #1217 halaman masuk Perlengkapan
+  # seragam dengan Portal dan terkunci terang di kedua tema; #1204 kepala Portal rapi dari 1024 px dan logo
+  # SIMPEL v2 untuk semua; #1206-#1208 tema bawaan terang, nama aplikasi, dan akar situs ke halaman masuk
+  # Perlengkapan; #1203 pemindaian log deploy produksi; #1202, #1213, #1215, #1218 uji, dependensi (advisori
+  # `lettre` dan `serde_json`), dan dokumen MySIMKARI (jalur `anbut-v2`, satu token).
+  #
+  # MIGRASI, semuanya ADITIF: authenc 007 (jendela berlaku peran), 008 (invarian admin permanen, pemicu
+  # tertunda), 009 (NIP unik per realm: GAGAL dan menggugurkan upgrade bila ada NIP ganda aktif, tanpa
+  # rollout); perlengkapan V024-V029 (matriks fitur dan seed, kolom peran pelaku audit dan isi ulangnya).
+  # CHART berubah: pemeriksaan kesiapan `pg_isready -d postgres` pada empat Job (#1203), rute Istio akar `/`
+  # menuju halaman masuk Perlengkapan dan `/perlengkapan` tanpa penulisan ulang (#1207), serta penanda pod
+  # `simpel.kejaksaan.go.id/role-windows` pada authenc (#1209) yang dibaca `deploy.sh` agar rollback ke
+  # revisi tanpa kolom jendela mencabut pemberian bertenggat lebih dulu.
+  #
+  # Yang perlu dilihat di staging: peran sementara (pemberian bertenggat, massal); halaman admin matriks fitur
+  # dan menu yang menyesuaikan peran; buat pengguna dari NIP; jejak audit memuat peran dan aktivitas; filter
+  # laporan; halaman masuk di tema terang dan gelap; `/` berpindah ke halaman masuk Perlengkapan; data
+  # MySIMKARI dan pemetaan satker SIMAN (view dan matview) setelah deploy.
+  imageTag: v0.1.3-rc1
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
