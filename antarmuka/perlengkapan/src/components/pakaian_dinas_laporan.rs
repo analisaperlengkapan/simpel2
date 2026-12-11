@@ -12,6 +12,9 @@ use crate::api::{
 use crate::components::layout::{
     ActionError, EmptyState, ErrorState, LoadingState, PageLayout, SectionCard,
 };
+use crate::components::pakaian_dinas_laporan_filter::{
+    OPSI_ESELON, nama_satker, opsi_wilayah, satker_di_wilayah,
+};
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
@@ -217,16 +220,47 @@ fn download_export(
 ) {
 }
 
+/// Semua pilihan filter laporan, sebagai satu nilai yang disalin (sinyal baca-saja itu `Copy`). SATU
+/// tempat merakit `LaporanQuery` untuk kedua tab dan kedua tombol cetak: tiap tempat dulu menyalin daftar
+/// bidangnya sendiri, dan menambah satu filter berarti mengingat empat tempat.
+#[derive(Clone, Copy)]
+struct SaringanLaporan {
+    pengajuan: ReadSignal<Option<String>>,
+    satker: ReadSignal<Option<String>>,
+    wilayah: ReadSignal<Option<String>>,
+    jenis_pakaian: ReadSignal<Option<String>>,
+    jenis_kelamin: ReadSignal<Option<String>>,
+    jenis_pegawai: ReadSignal<Option<String>>,
+    eselon: ReadSignal<Option<String>>,
+}
+
+impl SaringanLaporan {
+    /// Dibaca di dalam penutup reaktif atau penangan klik; membaca sinyal berarti ikut melacaknya.
+    fn query(&self) -> LaporanQuery {
+        LaporanQuery {
+            pengajuan_id: self.pengajuan.get(),
+            satker_id: self.satker.get(),
+            wilayah: self.wilayah.get(),
+            jenis_pakaian_id: self.jenis_pakaian.get(),
+            jenis_kelamin: self.jenis_kelamin.get(),
+            eselon: self.eselon.get(),
+            jenis: self.jenis_pegawai.get(),
+        }
+    }
+}
+
 /// Helper to render a filter select with dark-theme styling.
 fn filter_select(
     label: &'static str,
+    testid: &'static str,
     on_change: impl Fn(Option<String>) + 'static,
     children: impl IntoView,
 ) -> impl IntoView {
     view! {
-        <div>
+        <div class="lg:col-span-2">
             <label class="mb-1.5 block text-xs font-medium text-slate-400">{label}</label>
             <select
+                data-testid=testid
                 class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200"
                 on:change=move |ev| {
                     let val = event_target_value(&ev);
@@ -259,10 +293,20 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
     let (active_tab, set_active_tab) = signal("rekap");
     let (selected_pengajuan, set_selected_pengajuan) = signal(Option::<String>::None);
     let (selected_satker, set_selected_satker) = signal(Option::<String>::None);
+    let (selected_wilayah, set_selected_wilayah) = signal(Option::<String>::None);
     let (selected_jenis, set_selected_jenis) = signal(Option::<String>::None);
     let (selected_jenis_kelamin, set_selected_jenis_kelamin) = signal(Option::<String>::None);
     let (selected_jenis_pegawai, set_selected_jenis_pegawai) = signal(Option::<String>::None);
     let (selected_eselon, set_selected_eselon) = signal(Option::<String>::None);
+    let saringan = SaringanLaporan {
+        pengajuan: selected_pengajuan,
+        satker: selected_satker,
+        wilayah: selected_wilayah,
+        jenis_pakaian: selected_jenis,
+        jenis_kelamin: selected_jenis_kelamin,
+        jenis_pegawai: selected_jenis_pegawai,
+        eselon: selected_eselon,
+    };
     // Why the last export failed, shown under the buttons (see `ActionError`).
     let export_error = RwSignal::new(Option::<String>::None);
 
@@ -329,9 +373,9 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
 
             // Filters
             <SectionCard title="Filter Laporan" dense=true>
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
                     // Pengajuan filter
-                    <div>
+                    <div class="lg:col-span-3">
                         <label class="mb-1.5 block text-xs font-medium text-slate-400">
                             "Periode Pengajuan"
                         </label>
@@ -352,6 +396,8 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                                 let val = event_target_value(&ev);
                                                 set_selected_pengajuan
                                                     .set(if val.is_empty() { None } else { Some(val) });
+                                                set_selected_wilayah.set(None);
+                                                set_selected_satker.set(None);
                                                 set_daftar_page.set(1);
                                             }
                                         >
@@ -392,7 +438,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                     </div>
 
                     // Jenis Pakaian filter
-                    <div>
+                    <div class="lg:col-span-3">
                         <label class="mb-1.5 block text-xs font-medium text-slate-400">
                             "Jenis Pakaian"
                         </label>
@@ -439,16 +485,10 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         </Suspense>
                     </div>
 
-                    // Satker filter
-                    <div>
+                    <div class="lg:col-span-3">
                         <label class="mb-1.5 block text-xs font-medium text-slate-400">
-                            "Satker"
+                            "Wilayah"
                         </label>
-                        // Picked from the campaign's own satker list, not typed.
-                        // It used to be a free-text box asking for a `kode_satker`
-                        // — a code nobody carries in their head, where one wrong
-                        // digit returns an empty report that looks exactly like a
-                        // satker with nothing to report.
                         <Suspense fallback=move || {
                             view! {
                                 <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
@@ -457,11 +497,76 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                             }
                         }>
                             {move || {
-                                let opsi = match satker_options.get() {
-                                    Some(Ok(v)) => v,
+                                let wilayah = match satker_options.get() {
+                                    Some(Ok(v)) => opsi_wilayah(&v),
                                     _ => Vec::new(),
                                 };
                                 let belum_pilih_periode = selected_pengajuan.get().is_none();
+                                view! {
+                                    <select
+                                        data-testid="laporan-wilayah"
+                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 disabled:text-slate-500"
+                                        prop:disabled=belum_pilih_periode
+                                        on:change=move |ev| {
+                                            let val = event_target_value(&ev);
+                                            set_selected_wilayah
+                                                .set(if val.is_empty() { None } else { Some(val) });
+                                            set_selected_satker.set(None);
+                                            set_daftar_page.set(1);
+                                        }
+                                    >
+                                        <option value="" prop:selected=move || selected_wilayah.get().is_none()>
+                                            {if belum_pilih_periode {
+                                                "Pilih periode dulu"
+                                            } else {
+                                                "Semua Wilayah"
+                                            }}
+                                        </option>
+                                        {wilayah
+                                            .into_iter()
+                                            .map(|w| {
+                                                let kode = w.kode.clone();
+                                                view! {
+                                                    <option
+                                                        value=w.kode
+                                                        prop:selected=move || {
+                                                            selected_wilayah.get().as_deref() == Some(kode.as_str())
+                                                        }
+                                                    >
+                                                        {w.nama}
+                                                    </option>
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </select>
+                                }
+                            }}
+                        </Suspense>
+                    </div>
+
+                    // Satker filter
+                    <div class="lg:col-span-3">
+                        <label class="mb-1.5 block text-xs font-medium text-slate-400">
+                            "Satker"
+                        </label>
+                        <Suspense fallback=move || {
+                            view! {
+                                <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
+                                    <option>"Memuat..."</option>
+                                </select>
+                            }
+                        }>
+                            {move || {
+                                let semua = match satker_options.get() {
+                                    Some(Ok(v)) => v,
+                                    _ => Vec::new(),
+                                };
+                                let wilayah = selected_wilayah.get();
+                                let belum_pilih_periode = selected_pengajuan.get().is_none();
+                                let opsi = satker_di_wilayah(&semua, wilayah.as_deref())
+                                    .into_iter()
+                                    .map(|s| (s.satker_id.clone(), nama_satker(s)))
+                                    .collect::<Vec<_>>();
                                 view! {
                                     <select
                                         data-testid="laporan-satker"
@@ -474,7 +579,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                             set_daftar_page.set(1);
                                         }
                                     >
-                                        <option value="">
+                                        <option value="" prop:selected=move || selected_satker.get().is_none()>
                                             {if belum_pilih_periode {
                                                 "Pilih periode dulu"
                                             } else {
@@ -483,17 +588,18 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                         </option>
                                         {opsi
                                             .into_iter()
-                                            .map(|s| {
-                                                // `satker_id` IS the MySIMKARI `kode_satker`
-                                                // the filter expects; `satker_kode` is the
-                                                // same value joined back for display, and is
-                                                // not always present.
-                                                let nilai = s.satker_id.clone();
-                                                let label = s
-                                                    .satker_nama
-                                                    .clone()
-                                                    .unwrap_or_else(|| nilai.clone());
-                                                view! { <option value=nilai>{label}</option> }
+                                            .map(|(nilai, label)| {
+                                                let kode = nilai.clone();
+                                                view! {
+                                                    <option
+                                                        value=nilai
+                                                        prop:selected=move || {
+                                                            selected_satker.get().as_deref() == Some(kode.as_str())
+                                                        }
+                                                    >
+                                                        {label}
+                                                    </option>
+                                                }
                                             })
                                             .collect_view()}
                                     </select>
@@ -505,6 +611,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                     // Jenis Kelamin
                     {filter_select(
                         "Jenis Kelamin",
+                        "laporan-jenis-kelamin",
                         move |v| {
                             set_selected_jenis_kelamin.set(v);
                             set_daftar_page.set(1);
@@ -519,6 +626,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                     // Jenis Pegawai
                     {filter_select(
                         "Jenis Pegawai",
+                        "laporan-jenis-pegawai",
                         move |v| {
                             set_selected_jenis_pegawai.set(v);
                             set_daftar_page.set(1);
@@ -533,16 +641,19 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                     // Eselon
                     {filter_select(
                         "Eselon",
+                        "laporan-eselon",
                         move |v| {
                             set_selected_eselon.set(v);
                             set_daftar_page.set(1);
                         },
                         view! {
                             <option value="">"Semua Eselon"</option>
-                            <option value="I">"Eselon I"</option>
-                            <option value="II">"Eselon II"</option>
-                            <option value="III">"Eselon III"</option>
-                            <option value="IV">"Eselon IV"</option>
+                            {OPSI_ESELON
+                                .iter()
+                                .map(|(nilai, label)| {
+                                    view! { <option value=*nilai>{*label}</option> }
+                                })
+                                .collect_view()}
                         },
                     )}
                 </div>
@@ -601,14 +712,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         download_export(
                             jenis_laporan_for_tab(active_tab.get()),
                             "excel",
-                            LaporanQuery {
-                                pengajuan_id: selected_pengajuan.get(),
-                                satker_id: selected_satker.get(),
-                                jenis_pakaian_id: selected_jenis.get(),
-                                jenis_kelamin: selected_jenis_kelamin.get(),
-                                eselon: selected_eselon.get(),
-                                jenis: selected_jenis_pegawai.get(),
-                            },
+                            saringan.query(),
                             export_error,
                         );
                     }
@@ -626,14 +730,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         download_export(
                             jenis_laporan_for_tab(active_tab.get()),
                             "pdf",
-                            LaporanQuery {
-                                pengajuan_id: selected_pengajuan.get(),
-                                satker_id: selected_satker.get(),
-                                jenis_pakaian_id: selected_jenis.get(),
-                                jenis_kelamin: selected_jenis_kelamin.get(),
-                                eselon: selected_eselon.get(),
-                                jenis: selected_jenis_pegawai.get(),
-                            },
+                            saringan.query(),
                             export_error,
                         );
                     }
@@ -738,23 +835,11 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         )
                     }}
                     <Show when=move || active_tab.get() == "rekap">
-                        <RekapUkuranTab
-                            pengajuan_id=selected_pengajuan
-                            satker_id=selected_satker
-                            jenis_pakaian_id=selected_jenis
-                            jenis_kelamin=selected_jenis_kelamin
-                            jenis=selected_jenis_pegawai
-                            eselon=selected_eselon
-                        />
+                        <RekapUkuranTab saringan=saringan />
                     </Show>
                     <Show when=move || active_tab.get() == "pegawai">
                         <DaftarPegawaiTab
-                            pengajuan_id=selected_pengajuan
-                            satker_id=selected_satker
-                            jenis_pakaian_id=selected_jenis
-                            jenis_kelamin=selected_jenis_kelamin
-                            jenis=selected_jenis_pegawai
-                            eselon=selected_eselon
+                            saringan=saringan
                             page=daftar_page
                             set_page=set_daftar_page
                         />
@@ -780,27 +865,13 @@ fn group_accent(ukuran_group: &str) -> (&'static str, &'static str) {
 }
 
 #[component]
-fn RekapUkuranTab(
-    pengajuan_id: ReadSignal<Option<String>>,
-    satker_id: ReadSignal<Option<String>>,
-    jenis_pakaian_id: ReadSignal<Option<String>>,
-    jenis_kelamin: ReadSignal<Option<String>>,
-    jenis: ReadSignal<Option<String>>,
-    eselon: ReadSignal<Option<String>>,
-) -> impl IntoView {
+fn RekapUkuranTab(saringan: SaringanLaporan) -> impl IntoView {
     let client: QueryClient = expect_context();
     // Read filter signals reactively inside the keyer — `<Show>` keeps this
     // component mounted across filter dropdown changes, so a one-shot
     // `.get().clone()` capture would freeze the cache key at the value the
     // filters held when the tab was first activated.
-    let data = client.local_resource(query_laporan_rekap, move || LaporanQuery {
-        pengajuan_id: pengajuan_id.get(),
-        satker_id: satker_id.get(),
-        jenis_pakaian_id: jenis_pakaian_id.get(),
-        jenis_kelamin: jenis_kelamin.get(),
-        eselon: eselon.get(),
-        jenis: jenis.get(),
-    });
+    let data = client.local_resource(query_laporan_rekap, move || saringan.query());
 
     view! {
         <Suspense fallback=move || {
@@ -814,7 +885,7 @@ fn RekapUkuranTab(
                         // An empty result and an unselected pengajuan look
                         // identical here, but they are not the same thing:
                         // without a pengajuan nothing was ever asked for.
-                        let unselected = pengajuan_id.get().is_none();
+                        let unselected = saringan.pengajuan.get().is_none();
                         view! {
                             <EmptyState
                                 icon="fas fa-chart-bar"
@@ -986,12 +1057,7 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
 
 #[component]
 fn DaftarPegawaiTab(
-    pengajuan_id: ReadSignal<Option<String>>,
-    satker_id: ReadSignal<Option<String>>,
-    jenis_pakaian_id: ReadSignal<Option<String>>,
-    jenis_kelamin: ReadSignal<Option<String>>,
-    jenis: ReadSignal<Option<String>>,
-    eselon: ReadSignal<Option<String>>,
+    saringan: SaringanLaporan,
     /// Pagination state lifted into the parent so each filter's
     /// `on:change` handler can reset page to 1 atomically with the
     /// filter change. Doing the reset in a local `Effect` here would
@@ -1006,20 +1072,10 @@ fn DaftarPegawaiTab(
     // Filter signals are read reactively inside the keyer so dropdown
     // changes while the tab is mounted re-key the leptos-fetch resource.
     // See the matching comment in `RekapUkuranTab` for the rationale.
-    let data = client.local_resource(query_laporan_daftar, move || {
-        let query = LaporanQuery {
-            pengajuan_id: pengajuan_id.get(),
-            satker_id: satker_id.get(),
-            jenis_pakaian_id: jenis_pakaian_id.get(),
-            jenis_kelamin: jenis_kelamin.get(),
-            eselon: eselon.get(),
-            jenis: jenis.get(),
-        };
-        (query, page.get())
-    });
+    let data = client.local_resource(query_laporan_daftar, move || (saringan.query(), page.get()));
     // Kolomnya sama di setiap halaman: dari pengajuan, bukan dari yang kebetulan terisi di halaman ini.
     let kolom = client.local_resource(query_laporan_kolom, move || {
-        (pengajuan_id.get(), jenis_pakaian_id.get())
+        (saringan.pengajuan.get(), saringan.jenis_pakaian.get())
     });
 
     view! {
@@ -1034,7 +1090,7 @@ fn DaftarPegawaiTab(
                         // An empty result and an unselected pengajuan look
                         // identical here, but they are not the same thing:
                         // without a pengajuan nothing was ever asked for.
-                        let unselected = pengajuan_id.get().is_none();
+                        let unselected = saringan.pengajuan.get().is_none();
                         view! {
                             <EmptyState
                                 icon="fas fa-users"
