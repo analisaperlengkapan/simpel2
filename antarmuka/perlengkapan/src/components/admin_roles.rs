@@ -2,7 +2,7 @@
 //!
 //! An administrator picks a role and checks the surfaces it may see. The
 //! server stores the grants per role (V024; V027 seeds Pakaian Dinas for the
-//! five roles that use it); a role with no row falls back to the code default
+//! operational roles and every business screen for `validator_pusat`); a role with no row falls back to the code default
 //! (administrators see everything, everyone else nothing). The sidebar and the
 //! route guard read the same answer through `GET /authz/features`.
 //!

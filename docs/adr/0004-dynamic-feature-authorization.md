@@ -29,12 +29,14 @@ database), bukan konstanta di kode.
    tidak ada di katalog, tidak melihat apa pun sampai diberi.
 3. Isi per role disimpan di `perlengkapan.rbac_role_features` (V024). Migrasi
    seed V027 memberi empat fitur Pakaian Dinas (`PAKAIAN_DINAS_FEATURES`) ke
-   `operator_satker`, `validator_satker`, `approver_satker`, `validator_wilayah`
-   dan `validator_pusat` (`ON CONFLICT DO NOTHING`, tidak menimpa simpanan
+   `operator_satker`, `validator_satker`, `approver_satker` dan
+   `validator_wilayah`, dan **semua fitur bisnis** (tanpa halaman admin) ke
+   `validator_pusat` agar validator pusat dapat menguji seluruh aplikasi
+   selama modul lain diuji (`ON CONFLICT DO NOTHING`, tidak menimpa simpanan
    administrator). Administrator memperluas atau mempersempitnya per role dari
    matriks. Tanpa baris = bawaan kode (nol untuk non-admin); array kosong =
-   sengaja tanpa fitur. Tes menjaga seed SQL tetap sama dengan
-   `PAKAIAN_DINAS_FEATURES`.
+   sengaja tanpa fitur. Tes menjaga kedua daftar seed SQL tetap sama dengan
+   `PAKAIAN_DINAS_FEATURES` dan dengan "semua fitur non-admin".
 4. Administrator mengeditnya di `/admin/roles` (`GET/PUT/DELETE
    /admin/rbac[/{role}]`). `GET /authz/features` mengembalikan fitur efektif
    pemanggil (gabungan semua role-nya). Setiap role membawa `revision`; simpan
@@ -63,9 +65,8 @@ database), bukan konstanta di kode.
 
 - Modul baru bisa disembunyikan/dibuka tanpa deploy; role baru otomatis
   aman (tidak melihat apa pun sampai diberi).
-- Role di luar lima yang di-seed (mis. `pusat`, `analis_pusat`) tidak lagi
-  mendapat Pakaian Dinas secara otomatis; administrator memberinya dari
-  matriks bila perlu.
+- Role di luar lima yang di-seed tidak lagi mendapat Pakaian Dinas secara
+  otomatis; administrator memberinya dari matriks bila perlu.
 - Reset sebuah role membuatnya tanpa menu, bukan kembali ke seed.
 - `Feature` **bukan** pengganti otorisasi data. Endpoint tetap memakai
   `Capability` dan scoping satker; matriks ini mengatur layar yang dibuka,

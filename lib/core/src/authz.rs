@@ -628,7 +628,7 @@ impl FeatureGroup {
 /// Features that belong to the Pakaian Dinas module.
 ///
 /// This is the surface the first-release seed (migration V027) grants to the
-/// roles that work with Pakaian Dinas. It is a named list so a test can hold
+/// operational roles that work with Pakaian Dinas. It is a named list so a test can hold
 /// the SQL seed and the code to the same four features; it is **not** a code
 /// default (see [`FeatureSet::default_for_role`]).
 pub const PAKAIAN_DINAS_FEATURES: &[Feature] = &[
@@ -811,7 +811,8 @@ impl FeatureSet {
     ///   to reach the matrix that grants everyone else their menus);
     /// - every other role sees **nothing**. What each role sees is data, not
     ///   code: the first-release migration (V027) seeds the Pakaian Dinas
-    ///   surface for the roles that use it, and an administrator widens or
+    ///   surface for the operational roles (every business surface for
+    ///   `validator_pusat`, for testing), and an administrator widens or
     ///   narrows it from the matrix. A role the seed does not name, or one
     ///   that is reset, sees no menu until someone grants one.
     pub fn default_for_role(role: &str) -> Self {

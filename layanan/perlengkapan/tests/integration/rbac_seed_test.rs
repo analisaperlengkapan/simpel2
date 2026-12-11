@@ -1,11 +1,12 @@
 //! The first-release menu seed (migration V027) is what non-administrator roles
 //! see, so it is held to the code from both ends.
 //!
-//! * the SQL list is exactly `PAKAIAN_DINAS_FEATURES`, so adding or removing a
-//!   Pakaian Dinas screen in code cannot silently leave the seed behind;
-//! * on a freshly migrated database `GET /authz/features` returns those four
-//!   screens for each seeded role, nothing for a role the seed does not name,
-//!   and everything for an administrator.
+//! * the SQL lists are exactly `PAKAIAN_DINAS_FEATURES` (four roles) and every
+//!   non-administration feature (`validator_pusat`), so adding or removing a
+//!   screen in code cannot silently leave the seed behind;
+//! * on a freshly migrated database `GET /authz/features` returns those lists
+//!   for each seeded role, nothing for a role the seed does not name, and
+//!   everything for an administrator.
 
 use crate::common::{setup_test_app, teardown_test_db};
 use axum_test::TestServer;
@@ -17,38 +18,45 @@ const SEED_SQL: &str = include_str!("../../migrations/V027__rbac_seed_pakaian_di
 const USER: &str = "00000000-0000-0000-0000-000000000009";
 const SATKER: &str = "SKR001";
 
-const SEEDED_ROLES: [&str; 5] = [
+/// The roles that get the Pakaian Dinas screens only.
+const PAKAIAN_ROLES: [&str; 4] = [
     "operator_satker",
     "validator_satker",
     "approver_satker",
     "validator_wilayah",
-    "validator_pusat",
 ];
+/// The role that gets every business screen, for trying the whole application.
+const PUSAT_ROLE: &str = "validator_pusat";
 
-/// The quoted words of the first `ARRAY[ ... ]` in the seed.
-fn seeded_feature_keys() -> BTreeSet<String> {
-    let start = SEED_SQL
+/// The two `INSERT` statements of the seed, in order.
+fn inserts() -> Vec<&'static str> {
+    SEED_SQL.split("INSERT INTO ").skip(1).collect()
+}
+
+/// The quoted words of the `ARRAY[ ... ]` of one statement.
+fn array_keys(statement: &str) -> BTreeSet<String> {
+    let start = statement
         .find("ARRAY[")
-        .expect("the seed lists its features")
+        .expect("the statement lists its features")
         + "ARRAY[".len();
-    let end = start + SEED_SQL[start..].find(']').expect("the array closes");
-    SEED_SQL[start..end]
+    let end = start + statement[start..].find(']').expect("the array closes");
+    statement[start..end]
         .split(',')
         .map(|word| word.trim().trim_matches('\'').to_string())
         .filter(|word| !word.is_empty())
         .collect()
 }
 
-/// The role keys of the seed's `VALUES (...)` list.
-fn seeded_role_keys() -> BTreeSet<String> {
-    let start = SEED_SQL
+/// The role keys of the `VALUES (...)` list of the first statement.
+fn pakaian_role_keys(statement: &str) -> BTreeSet<String> {
+    let start = statement
         .find("FROM (VALUES")
         .expect("the seed lists its roles");
     let end = start
-        + SEED_SQL[start..]
+        + statement[start..]
             .find(") AS r(role_key)")
             .expect("the list closes");
-    SEED_SQL[start..end]
+    statement[start..end]
         .split('\'')
         .skip(1)
         .step_by(2)
@@ -56,26 +64,44 @@ fn seeded_role_keys() -> BTreeSet<String> {
         .collect()
 }
 
+fn keys_of(features: impl Iterator<Item = Feature>) -> BTreeSet<String> {
+    features.map(|feature| feature.key().to_string()).collect()
+}
+
 #[test]
-fn the_sql_seed_is_exactly_the_pakaian_dinas_features_and_the_five_roles() {
-    let in_code: BTreeSet<String> = PAKAIAN_DINAS_FEATURES
-        .iter()
-        .map(|feature| feature.key().to_string())
-        .collect();
-    assert_eq!(seeded_feature_keys(), in_code);
-    for key in seeded_feature_keys() {
-        assert!(
-            Feature::parse(&key).is_some(),
-            "'{key}' is not a feature key"
-        );
-    }
+fn the_sql_seed_is_exactly_the_pakaian_dinas_features_and_every_business_feature_for_pusat() {
+    let statements = inserts();
+    assert_eq!(statements.len(), 2, "one statement per feature list");
+
+    // Statement 1: Pakaian Dinas for four roles.
     assert_eq!(
-        seeded_role_keys(),
-        SEEDED_ROLES
+        array_keys(statements[0]),
+        keys_of(PAKAIAN_DINAS_FEATURES.iter().copied())
+    );
+    assert_eq!(
+        pakaian_role_keys(statements[0]),
+        PAKAIAN_ROLES
             .iter()
             .map(|r| r.to_string())
             .collect::<BTreeSet<_>>()
     );
+
+    // Statement 2: every feature that is not an administration page, for validator_pusat.
+    assert!(statements[1].contains(&format!("'{PUSAT_ROLE}'")));
+    let business = keys_of(
+        Feature::ALL
+            .iter()
+            .copied()
+            .filter(|f| !f.is_admin_surface()),
+    );
+    assert_eq!(array_keys(statements[1]), business);
+
+    for key in array_keys(statements[0]).union(&array_keys(statements[1])) {
+        assert!(
+            Feature::parse(key).is_some(),
+            "'{key}' is not a feature key"
+        );
+    }
 }
 
 async fn features_of(server: &TestServer, role: &str) -> BTreeSet<String> {
@@ -99,17 +125,27 @@ async fn features_of(server: &TestServer, role: &str) -> BTreeSet<String> {
 }
 
 #[tokio::test]
-async fn a_fresh_database_serves_pakaian_dinas_to_the_seeded_roles_and_nothing_else() {
+async fn a_fresh_database_serves_each_seeded_role_its_list_and_nothing_else() {
     let (app, _db, db_name) = setup_test_app().await;
     let server = TestServer::new(app);
 
-    let pakaian = seeded_feature_keys();
-    for role in SEEDED_ROLES {
+    let statements = inserts();
+    let pakaian = array_keys(statements[0]);
+    for role in PAKAIAN_ROLES {
         assert_eq!(features_of(&server, role).await, pakaian, "{role}");
     }
 
+    // The central validator sees every business screen and no administration page.
+    let business = keys_of(
+        Feature::ALL
+            .iter()
+            .copied()
+            .filter(|f| !f.is_admin_surface()),
+    );
+    assert_eq!(features_of(&server, PUSAT_ROLE).await, business);
+
     // A role the seed does not name has no row and no code default: no menu.
-    for role in ["pusat", "analis_pusat"] {
+    for role in ["operator_lain", "role_yang_belum_dikenal"] {
         assert!(features_of(&server, role).await.is_empty(), "{role}");
     }
 
