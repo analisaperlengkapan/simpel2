@@ -152,7 +152,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
   }
 });
 
-test.describe('Perlengkapan — halaman masuk mengikuti tema', () => {
+test.describe('Perlengkapan — halaman masuk: latar navy tetap, kartu mengikuti tema', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
   for (const mode of ['light', 'dark'] as const) {
     test(`halaman masuk (tema ${mode})`, async ({ page }) => {
@@ -161,13 +161,22 @@ test.describe('Perlengkapan — halaman masuk mengikuti tema', () => {
       await expect(page.locator('html')).toHaveAttribute('data-theme', mode);
       const judul = page.locator('h1').first();
       await expect(judul).toBeVisible({ timeout: 30_000 });
-      const terang = kecerahan(await judul.evaluate((e) => getComputedStyle(e).color));
-      // Judul gelap di atas kartu putih (tema terang), terang di atas kartu navy (tema gelap).
-      if (mode === 'light') expect(terang).toBeLessThan(100);
-      else expect(terang).toBeGreaterThan(150);
-      expect(await logoTerlihat(page, 'logo-login')).toMatch(mode === 'light' ? /simpel-logo-terang\.png$/ : /simpel-logo\.png$/);
-      // Gaya inline `display: block` pernah mengalahkan `dark:hidden`: dua logo tampil (dan terbaca dua kali).
+      // Seperti halaman masuk Portal: judul berada di atas latar navy, jadi terang di KEDUA tema.
+      expect(kecerahan(await judul.evaluate((e) => getComputedStyle(e).color)), 'judul terang di atas navy').toBeGreaterThan(200);
+      // Hanya kartu yang mengikuti tema: judul kartu gelap di atas kartu putih (terang), terang di atas kartu gelap.
+      const judulKartu = page.locator('h2').first();
+      const warnaKartu = kecerahan(await judulKartu.evaluate((e) => getComputedStyle(e).color));
+      if (mode === 'light') expect(warnaKartu).toBeLessThan(100);
+      else expect(warnaKartu).toBeGreaterThan(150);
+      // Logo versi permukaan gelap di kedua tema (latarnya navy), tepat satu.
+      expect(await logoTerlihat(page, 'logo-login')).toMatch(/simpel-logo\.png$/);
       expect(await jumlahLogoTerlihat(page, 'logo-login'), 'satu logo terlihat, bukan dua').toBe(1);
+      // Tautan masuk tetap ada dan menuju Portal dengan tujuan kembali ke Perlengkapan.
+      const masuk = page.getByRole('link', { name: /Masuk via Portal/i });
+      await expect(masuk).toBeVisible();
+      expect(decodeURIComponent((await masuk.getAttribute('href')) ?? '')).toMatch(/\/portal\/login\?redirect_uri=\/perlengkapan/);
+      // Teks kartu terbaca di atas permukaannya.
+      expect(await teksTakTerbaca(page, 3), `teks dengan kontras < 3:1 di tema ${mode}`).toEqual([]);
     });
   }
 });
