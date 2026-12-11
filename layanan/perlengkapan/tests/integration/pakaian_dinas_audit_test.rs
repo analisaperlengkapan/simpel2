@@ -523,7 +523,7 @@ async fn the_submit_backfill_migration_rewrites_only_submit_rows() {
 
     client
         .batch_execute(include_str!(
-            "../../migrations/V025__audit_submit_backfill.sql"
+            "../../migrations/V029__audit_submit_backfill.sql"
         ))
         .await
         .unwrap();
