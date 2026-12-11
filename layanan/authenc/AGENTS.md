@@ -114,6 +114,24 @@ flowchart TD
 
 ---
 
+## 🔐 Pengecualian: IAM admin console
+
+Portal admin boleh memanggil langsung endpoint IAM lewat proxy `/api/v1/iam/` untuk dua operasi provisioning:
+
+- `iam_create_user` — `POST /api/v1/iam/users`
+- `iam_lookup_pegawai` — `POST /api/v1/iam/pegawai/lookup` (`antarmuka/portal/src/utils/authenc_api.rs`)
+
+Ini **pengecualian terbatas**, bukan pola umum untuk microfrontend. Syaratnya:
+
+1. Endpoint dijaga `AdminUser` (role admin), bukan token pengguna biasa.
+2. Lookup hanya **exact-NIP**; tidak ada pencarian nama/free-text yang bisa menjelajahi roster nasional.
+3. Setiap lookup diaudit sebagai `USER_LOOKUP` (NIP, nama, jabatan, dan foto adalah data pribadi).
+4. Portal **tidak pernah** memanggil integrasi langsung; data pegawai tetap diambil service Authenc lewat gRPC.
+
+> **TODO(#1214)**: pindahkan provisioning ini ke backend domain (REST masuk ke backend domain, lalu gRPC ke Authenc) agar portal tidak memegang akses langsung ke IAM. Lihat issue #1214.
+
+---
+
 ## 📏 Critical Conventions
 
 ### 1. Configuration
@@ -134,6 +152,11 @@ flowchart TD
   (`crates/api/src/bin/migrate.rs`) — `CREATE SCHEMA authenc` + `run_migrations`; app
   **tidak** self-migrate (replika tak balapan). File: `001_baseline.sql` (schema) +
   `002_seed.sql` (realm/roles/oauth2_clients + seed user). Pra-prod boleh squash.
+- **Rollback jendela peran**: binary pra-007 tidak memfilter `valid_from`/
+  `valid_until` dan akan memperlakukan grant sementara sebagai permanen. Sebelum
+  rollback ke image pra-007, jalankan
+  `migrations/007_role_validity_window_rollback.sql` (mencabut semua grant
+  berjendela; grant permanen tetap).
 - **Operations**: Prepared statements wajib, transaction handling untuk multi-step ops.
 - **Peran: IAM MURNI** — identitas satker SoT = MySIMKARI via integrasi (read-model),
   RBAC authenc ber-FK `satker_code` (lihat #42 SSoT). BUKAN master data referensi.

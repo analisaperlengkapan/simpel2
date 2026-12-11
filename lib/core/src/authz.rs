@@ -31,6 +31,7 @@
 //! from role to privilege lives in exactly one place.
 
 use crate::jwt_claims::Claims;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -898,6 +899,79 @@ impl FeatureSet {
     }
 }
 
+/// Optional validity window for a role grant (`user_roles.valid_from` /
+/// `user_roles.valid_until`).
+///
+/// `None` on either side means unbounded on that side, so the default (both
+/// `None`) is a permanent grant — the meaning every pre-existing row keeps.
+/// A grant is in force only while both bounds admit the instant, which is the
+/// same predicate as `authenc.role_grant_active` and the SQL filter in the
+/// role loaders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RoleWindow {
+    #[serde(default)]
+    pub valid_from: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub valid_until: Option<DateTime<Utc>>,
+}
+
+impl RoleWindow {
+    /// A grant with no bounds: held until explicitly revoked.
+    pub const fn permanent() -> Self {
+        Self {
+            valid_from: None,
+            valid_until: None,
+        }
+    }
+
+    /// Whether a grant with this window is in force at `at`.
+    ///
+    /// Must stay in step with the SQL predicate (`valid_from <= now` and
+    /// `valid_until > now`); both treat an absent bound as open-ended.
+    pub fn is_active_at(&self, at: DateTime<Utc>) -> bool {
+        self.valid_from.is_none_or(|from| from <= at)
+            && self.valid_until.is_none_or(|until| until > at)
+    }
+
+    /// Validate a requested window against `now`.
+    ///
+    /// Rejects a window that ends before it starts, and one that has already
+    /// closed: a grant that is dead on arrival is almost always a typo, and
+    /// silently storing it would look like a successful assignment.
+    pub fn validate(&self, now: DateTime<Utc>) -> Result<(), RoleWindowError> {
+        if let (Some(from), Some(until)) = (self.valid_from, self.valid_until)
+            && until <= from
+        {
+            return Err(RoleWindowError::EndsBeforeItStarts);
+        }
+        if self.valid_until.is_some_and(|until| until <= now) {
+            return Err(RoleWindowError::AlreadyEnded);
+        }
+        Ok(())
+    }
+}
+
+/// Why a [`RoleWindow`] was refused. Messages are user-facing (the IAM API
+/// returns them verbatim).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoleWindowError {
+    EndsBeforeItStarts,
+    AlreadyEnded,
+}
+
+impl std::fmt::Display for RoleWindowError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EndsBeforeItStarts => f.write_str("valid_until harus setelah valid_from"),
+            Self::AlreadyEnded => f.write_str(
+                "valid_until sudah lewat; pilih waktu di masa depan atau kosongkan untuk permanen",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for RoleWindowError {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1344,6 +1418,58 @@ mod tests {
         let operator = Authorization::from_csv("operator_satker");
         assert!(!operator.can(audit));
         assert!(!operator.can(administer));
+    }
+
+    fn at(ts: &str) -> DateTime<Utc> {
+        ts.parse().unwrap()
+    }
+
+    #[test]
+    fn role_window_default_is_permanent_and_always_active() {
+        let w = RoleWindow::permanent();
+        assert!(w.is_active_at(at("2020-01-01T00:00:00Z")));
+        assert!(w.is_active_at(at("2099-12-31T23:59:59Z")));
+        assert_eq!(w.validate(at("2026-12-10T00:00:00Z")), Ok(()));
+    }
+
+    /// Half-open `[valid_from, valid_until)`: the start instant is inside, the
+    /// end instant is not. This is what the SQL predicate implements.
+    #[test]
+    fn role_window_bounds_are_half_open() {
+        let w = RoleWindow {
+            valid_from: Some(at("2026-12-11T00:00:00Z")),
+            valid_until: Some(at("2027-01-01T00:00:00Z")),
+        };
+        assert!(!w.is_active_at(at("2026-12-10T23:59:59Z")));
+        assert!(w.is_active_at(at("2026-12-11T00:00:00Z")));
+        assert!(w.is_active_at(at("2026-12-31T23:59:59Z")));
+        assert!(!w.is_active_at(at("2027-01-01T00:00:00Z")));
+    }
+
+    #[test]
+    fn role_window_rejects_inverted_or_already_closed_windows() {
+        let now = at("2026-12-10T00:00:00Z");
+
+        let inverted = RoleWindow {
+            valid_from: Some(at("2026-12-20T00:00:00Z")),
+            valid_until: Some(at("2026-12-11T00:00:00Z")),
+        };
+        assert_eq!(
+            inverted.validate(now),
+            Err(RoleWindowError::EndsBeforeItStarts)
+        );
+
+        let closed = RoleWindow {
+            valid_from: None,
+            valid_until: Some(now),
+        };
+        assert_eq!(closed.validate(now), Err(RoleWindowError::AlreadyEnded));
+
+        let ok = RoleWindow {
+            valid_from: Some(now),
+            valid_until: Some(at("2026-12-31T00:00:00Z")),
+        };
+        assert_eq!(ok.validate(now), Ok(()));
     }
 }
 

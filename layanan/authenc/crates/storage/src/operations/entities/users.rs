@@ -665,9 +665,10 @@ pub async fn bulk_assign_roles(
     let transaction = client.transaction().await?;
 
     let query = r#"
-        INSERT INTO user_roles (user_id, role_id)
-        VALUES ($1, $2)
-        ON CONFLICT (user_id, role_id) DO NOTHING
+        INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
+        VALUES ($1, $2, NULL, NULL)
+        ON CONFLICT (user_id, role_id)
+        DO UPDATE SET valid_from = NULL, valid_until = NULL
     "#;
 
     let mut assigned_count = 0;

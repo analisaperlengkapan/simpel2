@@ -43,7 +43,9 @@ verify either (a person is needed; the dump path is printed).
 
 Rollback is `helm rollback`, which is only safe because migrations here are additive
 (expand/contract). A release that ships a destructive migration needs the dump restored by
-hand; this script prints the dump name for that and does not pretend otherwise.
+hand; this script prints the dump name for that and does not pretend otherwise. Before
+every rollback it also revokes windowed role grants: a pre-007 authenc image does not
+filter `valid_from`/`valid_until` and would treat a temporary grant as permanent.
 
 Standard library only (the CI runner image has no PyYAML), and secret values are never
 printed: `helm get values` output is parsed in memory and only the `secrets` object is
@@ -55,6 +57,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -141,6 +144,11 @@ def sh(cmd: list[str], *, check: bool = True, input_text: str | None = None, tim
     try:
         proc = subprocess.run(cmd, input=input_text, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
+        if not check:
+            # A best-effort caller (the rollback's emergency stop) must not be
+            # turned into an exception by a slow API server: the rollback error
+            # path has to keep returning False so cmd_run reaches exit 3.
+            return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout}s")
         # A timeout is a failure of the step like any other: raised as the bare exception it would skip the
         # rollback below, and the cluster would be left as the half-finished upgrade made it.
         raise Failed(f"`{cmd[0]} {cmd[1] if len(cmd) > 1 else ''}` did not finish within {timeout}s") from e
@@ -360,6 +368,48 @@ def wait_rollouts(ns: str, timeout_s: int) -> list[str]:
         if not bad or time.monotonic() >= deadline:
             return bad
         time.sleep(min(10, max(1, deadline - time.monotonic())))
+
+
+def wait_authenc_stopped(ns: str, timeout_s: int = 300) -> None:
+    """Wait until the authenc Deployment has zero replicas and no ready pods.
+
+    Do not use `kubectl rollout status` here: a failed rollout keeps the
+    `ProgressDeadlineExceeded` condition even after scale-down, so it would
+    report failure and abort the Helm restore. Read the replica counts instead.
+    """
+    deadline = time.monotonic() + timeout_s
+    while True:
+        proc = sh(
+            [
+                "kubectl", "-n", ns, "get", "deployment", "authenc",
+                "-o", "jsonpath={.spec.replicas} {.status.replicas} {.status.readyReplicas}",
+            ],
+            check=False,
+            timeout=60,
+        )
+        if proc.returncode != 0:
+            raise Failed(f"cannot read the authenc deployment: {(proc.stderr or '').strip()}")
+        parts = (proc.stdout or "").split()
+        spec = parts[0] if len(parts) > 0 and parts[0] else "0"
+        status = parts[1] if len(parts) > 1 and parts[1] else "0"
+        ready = parts[2] if len(parts) > 2 and parts[2] else "0"
+        # A terminating pod can still finish an in-flight request after the
+        # Deployment reports zero replicas; wait until the pods are gone too.
+        pods = kubectl_json(
+            ns,
+            "get",
+            "pods",
+            "-l",
+            f"app.kubernetes.io/name=authenc,app.kubernetes.io/instance={RELEASE}",
+        ).get("items", [])
+        if not pods and spec == "0" and status == "0" and ready == "0":
+            return
+        if time.monotonic() >= deadline:
+            raise Failed(
+                "authenc did not stop before the timeout "
+                f"(spec={spec}, status={status}, ready={ready}, pods={len(pods)})"
+            )
+        time.sleep(min(5, max(1, deadline - time.monotonic())))
 
 
 def long_running_pods(ns: str) -> list[dict]:
@@ -590,6 +640,179 @@ def reseed(env: str, fixtures: Path) -> None:
     log(f"reseed ok: {len(seeds)} fixture file(s)")
 
 
+ROLLBACK_GUARD = Path(__file__).resolve().parents[3] / "layanan/authenc/migrations/007_role_validity_window_rollback.sql"
+ROLE_WINDOWS_MARKER = "simpel.kejaksaan.go.id/role-windows"
+
+
+def target_supports_role_windows(ns: str, rev: str) -> bool:
+    """Does the revision being restored understand valid_from/valid_until?
+
+    Read the marker from the target revision's rendered manifest. Any failure
+    (missing revision, helm error) is treated as incompatible, so the cleanup
+    still runs: security wins over convenience when detection is uncertain.
+    """
+    try:
+        proc = sh(
+            ["helm", "get", "manifest", RELEASE, "-n", ns, "--revision", str(rev)],
+            check=False,
+            timeout=300,
+        )
+    except Failed:
+        return False
+    return proc.returncode == 0 and ROLE_WINDOWS_MARKER in (proc.stdout or "")
+
+
+def revoke_temporary_grants(ns: str) -> None:
+    """Revoke windowed role grants before restoring a previous image.
+
+    A pre-007 authenc binary does not filter `valid_from`/`valid_until` and would
+    treat a temporary grant as permanent. The guard deletes grants with an expiry
+    or a start still in the future (permanent grants stay, including an
+    already-active start-only grant) and is a no-op when the columns do not
+    exist, so it is safe whether the target image is pre- or post-007.
+    """
+    if not ROLLBACK_GUARD.exists():
+        raise Failed(f"rollback guard not found: {ROLLBACK_GUARD}")
+    sh(
+        ["kubectl", "-n", ns, "exec", "-i", POSTGRES_POD, "-c", POSTGRES_CONTAINER, "--", "sh", "-c",
+         f'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d {DATABASE} -v ON_ERROR_STOP=1'],
+        input_text=ROLLBACK_GUARD.read_text(encoding="utf-8"),
+        timeout=600,
+    )
+
+
+def authenc_before(ns: str) -> dict:
+    """The live authenc replicas, image and HPA manifest, for a safe restore."""
+    proc = sh(["kubectl", "-n", ns, "get", "deployment", "authenc", "-o", "json"], check=False)
+    dep: dict = {}
+    if proc.returncode == 0:
+        try:
+            dep = json.loads(proc.stdout or "{}")
+        except json.JSONDecodeError:
+            dep = {}
+    spec = dep.get("spec") or {}
+    containers = (((spec.get("template") or {}).get("spec") or {}).get("containers") or [{}])
+    hpa = sh(["kubectl", "-n", ns, "get", "hpa", "authenc-hpa", "-o", "yaml"], check=False)
+    return {
+        "replicas": int(spec.get("replicas") or 0),
+        "image": (containers[0] or {}).get("image", ""),
+        "hpa": hpa.stdout if hpa.returncode == 0 else None,
+    }
+
+
+def current_authenc_image(ns: str) -> str:
+    proc = sh(
+        ["kubectl", "-n", ns, "get", "deployment", "authenc",
+         "-o", "jsonpath={.spec.template.spec.containers[0].image}"],
+        check=False,
+    )
+    return (proc.stdout or "").strip() if proc.returncode == 0 else ""
+
+
+def emergency_stop_authenc(ns: str) -> None:
+    """Best-effort stop; never raises out of the rollback error path."""
+    try:
+        sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], check=False, timeout=300)
+    except (Failed, OSError) as e:
+        log(f"ROLLBACK: could not stop authenc: {e}")
+
+
+def restore_authenc(ns: str, before: dict, *, safe: bool) -> None:
+    """Resume authenc after a pre-Helm abort (or a safe Helm failure).
+
+    A pre-Helm abort leaves the window-aware image running, so restoring its
+    replicas cannot expose a temporary grant. After a Helm failure the restored
+    image may be a pre-007 one; `safe` is false then and authenc stays down for
+    a person, rather than serving temporary grants through the old guard.
+    """
+    if not safe:
+        log("ROLLBACK: stopping authenc; the restored image cannot be verified as window-aware")
+        emergency_stop_authenc(ns)
+        return
+    replicas = int(before.get("replicas") or 0) or 1
+    try:
+        sh(["kubectl", "-n", ns, "scale", "deployment/authenc", f"--replicas={replicas}"], check=False, timeout=300)
+        hpa = before.get("hpa")
+        if hpa:
+            sh(["kubectl", "apply", "-f", "-"], input_text=hpa, check=False)
+        log(f"ROLLBACK: restored authenc to {replicas} replica(s)")
+    except (Failed, OSError) as e:
+        log(f"ROLLBACK: could not restore authenc: {e}")
+
+
+def jwt_key_pinned(ns: str) -> bool:
+    """Whether the release pins `secrets.authencJwtSecret` in its values."""
+    try:
+        values = helm_values(ns, all_values=True)
+    except Failed:
+        return False
+    return bool(((values.get("secrets") or {}).get("authencJwtSecret") or "").strip())
+
+
+def rotate_jwt_key(ns: str) -> None:
+    """Replace the JWT key after the rollback restored the old Secret.
+
+    `helm rollback` re-applies the stored manifest, including the old
+    `authenc-jwt` Secret, so deleting it before the rollback is undone. Patch it
+    afterwards and restart authenc; pinned keys are refused before the rollback.
+    """
+    new_key = secrets.token_hex(32)
+    manifest = sh(
+        ["kubectl", "-n", ns, "create", "secret", "generic", "authenc-jwt",
+         f"--from-literal=JWT_SECRET={new_key}", "--dry-run=client", "-o", "yaml"],
+        check=False,
+    )
+    if manifest.returncode != 0:
+        raise Failed(f"cannot render the rotated JWT secret: {(manifest.stderr or '').strip()}")
+    applied = sh(["kubectl", "apply", "-f", "-"], input_text=manifest.stdout, check=False)
+    if applied.returncode != 0:
+        raise Failed(f"cannot apply the rotated JWT secret: {(applied.stderr or '').strip()}")
+    restarted = sh(["kubectl", "-n", ns, "rollout", "restart", "deployment/authenc"], check=False)
+    if restarted.returncode != 0:
+        raise Failed(f"cannot restart authenc after the key rotation: {(restarted.stderr or '').strip()}")
+    sh(["kubectl", "-n", ns, "rollout", "status", "deployment/authenc", "--timeout=300s"], timeout=360)
+
+
+def count_windowed_grants(ns: str) -> int:
+    """Number of grants a pre-007 image would treat as permanent.
+
+    Check the columns in a separate statement first. A static CASE still gets
+    analyzed by PostgreSQL, so a pre-007 schema (no valid_from/valid_until)
+    would fail before the CASE can return zero.
+    """
+    def run(sql: str) -> subprocess.CompletedProcess[str]:
+        return sh(
+            ["kubectl", "-n", ns, "exec", POSTGRES_POD, "-c", POSTGRES_CONTAINER, "--", "sh", "-c",
+             f'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d {DATABASE} -tA -c "{sql}"'],
+            check=False,
+            timeout=120,
+        )
+
+    cols = run(
+        "SELECT CASE WHEN count(*) = 2 THEN 1 ELSE 0 END FROM information_schema.columns "
+        "WHERE table_schema='authenc' AND table_name='user_roles' "
+        "AND column_name IN ('valid_from','valid_until')"
+    )
+    if cols.returncode != 0:
+        raise Failed(f"cannot inspect the role-window columns: {(cols.stderr or '').strip()}")
+    present = (cols.stdout or "").strip()
+    if present == "0":
+        return 0
+    if present != "1":
+        raise Failed(f"unexpected role-window column check: {present!r}")
+
+    proc = run(
+        "SELECT count(*) FROM authenc.user_roles "
+        "WHERE valid_until IS NOT NULL OR (valid_from IS NOT NULL AND valid_from > now())"
+    )
+    if proc.returncode != 0:
+        raise Failed(f"cannot count windowed grants: {(proc.stderr or '').strip()}")
+    try:
+        return int((proc.stdout or "0").strip() or "0")
+    except ValueError:
+        raise Failed(f"unexpected windowed-grant count: {(proc.stdout or '').strip()!r}")
+
+
 def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: int, pause: float, host_header: str | None = None) -> bool:
     ns = ENVS[env]["namespace"]
     rev = state.get("previous_revision")
@@ -597,15 +820,59 @@ def rollback(env: str, state: dict, base_url: str, *, wait: int, max_restarts: i
         log("rollback impossible: no previous revision was recorded")
         return False
     log(f"ROLLBACK: helm rollback {RELEASE} to revision {rev}")
+    compatible = target_supports_role_windows(ns, rev)
+    if not compatible and jwt_key_pinned(ns):
+        # Refuse before deleting the HPA / scaling authenc to zero: a refusal
+        # after the shutdown would leave sign-in offline until a person acts.
+        log("ROLLBACK REFUSED: target predates role windows and secrets.authencJwtSecret is pinned; rotate it first")
+        return False
+    before = authenc_before(ns) if not compatible else None
+    if compatible:
+        log("ROLLBACK: target understands role windows; keeping scheduled grants")
+    else:
+        # A pre-007 image ignores the bounds, so stop the window-aware API first
+        # (and the HPA that would scale it back) before deleting them. Otherwise
+        # a grant created in the gap would become permanent under the old image.
+        log("ROLLBACK: target predates role windows; stopping authenc and revoking windowed grants")
+        try:
+            sh(["kubectl", "-n", ns, "delete", "hpa", "authenc-hpa", "--ignore-not-found"], timeout=120)
+            sh(["kubectl", "-n", ns, "scale", "deployment/authenc", "--replicas=0"], timeout=300)
+            wait_authenc_stopped(ns)
+            revoke_temporary_grants(ns)
+        except (Failed, OSError) as e:
+            log(f"ROLLBACK ABORTED: could not freeze authenc / revoke temporary grants: {e}")
+            if before is not None:
+                restore_authenc(ns, before, safe=True)
+            return False
+    rotated = False
     try:
         if sh(["helm", "rollback", RELEASE, str(rev), "-n", ns, "--timeout", "20m"], check=False, timeout=1800).returncode != 0:
+            if before is not None:
+                image = current_authenc_image(ns)
+                failed_tag = str(state.get("failed_tag") or "")
+                safe = compatible or (bool(failed_tag) and image.endswith(f":{failed_tag}"))
+                restore_authenc(ns, before, safe=safe)
             return False
+        if not compatible:
+            # The old image is up. Delete anything that slipped in during the
+            # restore and prove none remains before verifying it.
+            revoke_temporary_grants(ns)
+            remaining = count_windowed_grants(ns)
+            if remaining:
+                raise Failed(f"{remaining} windowed grant(s) survived the rollback")
+            rotate_jwt_key(ns)
+            rotated = True
         prev = state.get("previous_tag") or ""
         problems = verify(env, prev, base_url, wait=wait, max_restarts=max_restarts, pause=pause, state=state, host_header=host_header) if prev else wait_rollouts(ns, wait)
     except Failed as e:
         # Reading the cluster failed while checking the restored release: that is NOT a verified recovery,
         # and the caller must reach the exit-3 branch that names the dump, not die with a traceback.
         log(f"  the rollback could not be verified: {e}")
+        if not compatible and not rotated:
+            # The legacy image may be running with the old key; stop it so the
+            # revoked temporary-admin token cannot be used.
+            emergency_stop_authenc(ns)
+            log("ROLLBACK: authenc stopped; the key rotation did not complete")
         return False
     for p in problems:
         log(f"  after rollback: {p}")
@@ -704,6 +971,7 @@ def cmd_run(a) -> int:
 
     if a.no_rollback:
         return finish(EXIT_MANUAL, f"{env} {tag}: failed, rollback disabled by --no-rollback")
+    state["failed_tag"] = tag
     if rollback(env, state, a.base_url, wait=a.wait, max_restarts=a.max_restarts, pause=a.smoke_pause, host_header=a.host_header):
         done("rollback", f"restored {state.get('previous_tag')} (revision {state['previous_revision']}) and verified")
         return finish(EXIT_ROLLED_BACK, f"{env} {tag}: FAILED and rolled back to {state.get('previous_tag')}")

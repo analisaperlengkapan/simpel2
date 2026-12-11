@@ -2,6 +2,7 @@
 
 use authenc_core::services::UserManagementServiceImpl;
 use authenc_crypto::jwt::JwtService;
+use authenc_federation::IntegrasiGrpcClient;
 use authenc_storage::{Database, PostgresRevocationStore};
 use std::sync::Arc;
 
@@ -28,6 +29,11 @@ pub struct IamApiState {
     /// `database` in [`IamApiState::new`], so the constructor signature is
     /// unchanged.
     pub revocation_store: Arc<PostgresRevocationStore>,
+
+    /// MySIMKARI read-model client. `None` when `INTEGRASI_GRPC_URL` is unset
+    /// (local dev without the integrasi service); the pegawai lookup then
+    /// answers 500 with a clear message instead of pretending nobody exists.
+    pub integrasi_client: Option<Arc<IntegrasiGrpcClient>>,
 }
 
 impl IamApiState {
@@ -43,7 +49,14 @@ impl IamApiState {
             jwt_service,
             database,
             revocation_store,
+            integrasi_client: None,
         }
+    }
+
+    /// Attach the MySIMKARI gRPC client used by the admin pegawai lookup.
+    pub fn with_integrasi_client(mut self, client: Arc<IntegrasiGrpcClient>) -> Self {
+        self.integrasi_client = Some(client);
+        self
     }
 
     /// Invalidate every token the user was issued before now.

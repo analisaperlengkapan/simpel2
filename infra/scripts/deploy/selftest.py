@@ -102,6 +102,7 @@ def base_scenario(**over):
         "helm": [
             {"match": ["lint"], "rc": 0},
             {"match": ["history"], "out": json.dumps(DEPLOYED)},
+            {"match": ["get", "manifest"], "out": "kind: Deployment\nmetadata:\n  annotations:\n    simpel.kejaksaan.go.id/role-windows: \"true\"\n"},
             {"match": ["get", "values", "--all"], "out": json.dumps({"secretonAuth": {"enabled": False}})},
             {"match": ["get", "values"], "out": json.dumps({"global": {"imageTag": "v0.1.0-rc51"}, "secrets": {"jwt": CANARY}})},
             {"match": ["upgrade"], "effects": ["check-overlay"]},
@@ -230,6 +231,9 @@ def run(script: Path) -> int:
     spec.loader.exec_module(pl)
     e = Env(script)
 
+    proc = pl.sh(["sleep", "1"], check=False, timeout=0.05)
+    check(proc.returncode == 124, "a check=False timeout returns a failed proc, not a raise", proc.stderr)
+
     print("values file parser")
     t = e.tmp / "v.yaml"
     t.write_text("x:\n  imageTag: wrong\nglobal:\n  # imageTag: commented\n  imageTag: v1.2.3-rc4  # trailing\n  y: 1\n")
@@ -264,7 +268,141 @@ def run(script: Path) -> int:
     p, calls = e.run_env("staging", "v0.1.0-rc52", base_scenario(), broken=True)
     check(p.returncode == 1, "exit 1 (failed, rolled back)", p.stdout[-500:])
     check("helm rollback simpel 7" in calls, "rolls back to the revision preflight recorded (7)")
+    check("scale deployment/authenc" not in calls, "a window-aware target keeps scheduled grants and stays up")
     check("rolled back to v0.1.0-rc51" in p.stdout, "says what it restored")
+
+    print("S2b rollback to a pre-window image stops authenc first")
+    incompatible = base_scenario(
+        helm=[{"match": ["get", "manifest"], "out": "kind: Deployment\n"}],
+        kubectl=[
+            {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
+            {"match": ["scale", "deployment/authenc"], "out": ""},
+            {"match": ["get", "deployment", "authenc", "jsonpath"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc"], "out": json.dumps(deploy("authenc", 2, 2))},
+            {"match": ["get", "hpa", "authenc-hpa"], "out": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: authenc-hpa\n"},
+            {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
+            {"match": ["create", "secret", "authenc-jwt"], "out": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: authenc-jwt\nstringData:\n  JWT_SECRET: x\n"},
+            {"match": ["apply", "-f", "-"], "out": "secret/authenc-jwt configured\n"},
+            {"match": ["rollout", "restart", "deployment/authenc"], "out": "deployment.apps/authenc restarted\n"},
+            {"match": ["rollout", "status", "deployment/authenc"], "out": "deployment \"authenc\" successfully rolled out\n"},
+            {"match": ["information_schema.columns", "column_name IN"], "out": "1\n"},
+            {"match": ["count(*)", "user_roles"], "out": "0\n"},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", incompatible, broken=True)
+    check(p.returncode == 1, "incompatible target still rolls back", p.stdout[-400:])
+    order = [
+        calls.index("delete hpa authenc-hpa"),
+        calls.index("scale deployment/authenc --replicas=0"),
+        calls.index("jsonpath"),
+        calls.index("psql"),
+        calls.index("helm rollback"),
+        calls.index("create secret generic authenc-jwt"),
+    ]
+    check(order == sorted(order), "stops authenc, waits for zero replicas, and revokes grants BEFORE helm rollback", calls)
+    check("rollout status deployment/authenc" not in calls.split("helm rollback")[0], "the pre-rollback wait does not depend on a failed rollout status")
+    check("app.kubernetes.io/name=authenc" in calls, "waits for the authenc pods to disappear", calls)
+    check("create secret generic authenc-jwt" in calls, "rotates the key after the rollback restored the old Secret", calls)
+    check("rollout restart deployment/authenc" in calls, "restarts authenc with the new key", calls)
+    check(calls.count("psql") >= 4, "re-checks windowed grants after the rollback", calls)
+    check("information_schema.columns" in calls, "checks the columns before counting", calls)
+    check("count(*) FROM authenc.user_roles" in calls, "verifies no windowed grants remain after the rollback", calls)
+
+    print("S2c pre-007 schema skips the count")
+    pre007 = base_scenario(
+        helm=[{"match": ["get", "manifest"], "out": "kind: Deployment\n"}],
+        kubectl=[
+            {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
+            {"match": ["scale", "deployment/authenc"], "out": ""},
+            {"match": ["get", "deployment", "authenc", "jsonpath"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc"], "out": json.dumps(deploy("authenc", 2, 2))},
+            {"match": ["get", "hpa", "authenc-hpa"], "out": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: authenc-hpa\n"},
+            {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
+            {"match": ["create", "secret", "authenc-jwt"], "out": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: authenc-jwt\nstringData:\n  JWT_SECRET: x\n"},
+            {"match": ["apply", "-f", "-"], "out": "secret/authenc-jwt configured\n"},
+            {"match": ["rollout", "restart", "deployment/authenc"], "out": "deployment.apps/authenc restarted\n"},
+            {"match": ["rollout", "status", "deployment/authenc"], "out": "deployment \"authenc\" successfully rolled out\n"},
+            {"match": ["information_schema.columns", "column_name IN"], "out": "0\n"},
+            {"match": ["count(*)", "user_roles"], "out": "2549\n"},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", pre007, broken=True)
+    check(p.returncode == 1, "pre-007 schema does not block rollback verification", p.stdout[-400:])
+    check("count(*) FROM authenc.user_roles" not in calls, "skips the count when the columns are absent", calls)
+
+    print("S2d a pinned JWT key refuses before stopping authenc")
+    pinned = base_scenario(
+        helm=[
+            {"match": ["get", "manifest"], "out": "kind: Deployment\n"},
+            {"match": ["get", "values", "--all"], "out": json.dumps({"secretonAuth": {"enabled": False}, "secrets": {"authencJwtSecret": "a" * 64}})},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", pinned, broken=True)
+    check(p.returncode == 3, "pinned key refuses the rollback", p.stdout[-400:])
+    check("delete hpa authenc-hpa" not in calls and "scale deployment/authenc" not in calls, "refuses before stopping authenc", calls)
+    check("helm rollback" not in calls, "does not roll back with a pinned key", calls)
+
+    print("S2e a failed guard restores authenc")
+    guard_fail = base_scenario(
+        helm=[{"match": ["get", "manifest"], "out": "kind: Deployment\n"}],
+        kubectl=[
+            {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
+            {"match": ["scale", "deployment/authenc"], "out": ""},
+            {"match": ["get", "deployment", "authenc", "jsonpath"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc"], "out": json.dumps(deploy("authenc", 2, 2))},
+            {"match": ["get", "hpa", "authenc-hpa"], "out": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: authenc-hpa\n"},
+            {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
+            {"match": ["apply", "-f", "-"], "out": "horizontalpodautoscaler.autoscaling/authenc-hpa configured\n"},
+            {"match": ["psql", "ON_ERROR_STOP"], "rc": 1, "err": "timeout"},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", guard_fail, broken=True)
+    check(p.returncode == 3, "failed guard needs a person", p.stdout[-400:])
+    check("scale deployment/authenc --replicas=2" in calls, "restores the recorded replicas on a pre-Helm abort", calls)
+    check("apply -f -" in calls, "restores the autoscaler on a pre-Helm abort", calls)
+    check("helm rollback" not in calls, "does not roll back after a failed guard", calls)
+
+    print("S2f a failed key rotation stops the legacy image")
+    rotate_fail = base_scenario(
+        helm=[{"match": ["get", "manifest"], "out": "kind: Deployment\n"}],
+        kubectl=[
+            {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
+            {"match": ["scale", "deployment/authenc"], "out": ""},
+            {"match": ["get", "deployment", "authenc", "jsonpath"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc"], "out": json.dumps(deploy("authenc", 2, 2))},
+            {"match": ["get", "hpa", "authenc-hpa"], "out": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: authenc-hpa\n"},
+            {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
+            {"match": ["information_schema.columns", "column_name IN"], "out": "1\n"},
+            {"match": ["count(*)", "user_roles"], "out": "0\n"},
+            {"match": ["create", "secret", "authenc-jwt"], "rc": 1, "err": "denied"},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", rotate_fail, broken=True)
+    check(p.returncode == 3, "failed key rotation needs a person", p.stdout[-400:])
+    check(calls.count("scale deployment/authenc --replicas=0") >= 2, "stops the legacy image after a failed rotation", calls)
+    check("MANUAL INTERVENTION" in p.stdout and "Dump:" in p.stdout, "names the backup location when a person is needed", p.stdout[-400:])
+
+    print("S2g a failed Helm rollback with a legacy image keeps authenc down")
+    helm_fail = base_scenario(
+        helm=[
+            {"match": ["get", "manifest"], "out": "kind: Deployment\n"},
+            {"match": ["rollback"], "rc": 1, "err": "timeout"},
+        ],
+        kubectl=[
+            {"match": ["delete", "hpa", "authenc-hpa"], "out": ""},
+            {"match": ["scale", "deployment/authenc"], "out": ""},
+            {"match": ["jsonpath", "image"], "out": "ghcr.io/o/simpelv2-x:v0.0.9"},
+            {"match": ["get", "deployment", "authenc", "jsonpath"], "out": "0 0 0"},
+            {"match": ["get", "deployment", "authenc"], "out": json.dumps(deploy("authenc", 2, 2, image="ghcr.io/o/simpelv2-x:v0.0.9"))},
+            {"match": ["get", "hpa", "authenc-hpa"], "out": "apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: authenc-hpa\n"},
+            {"match": ["get", "pods", "app.kubernetes.io/name=authenc"], "out": items()},
+            {"match": ["psql", "ON_ERROR_STOP"], "out": ""},
+        ],
+    )
+    p, calls = e.run_env("staging", "v0.1.0-rc52", helm_fail, broken=True)
+    check(p.returncode == 3, "failed Helm rollback needs a person", p.stdout[-400:])
+    check("scale deployment/authenc --replicas=0" in calls, "keeps a legacy image down after a failed Helm rollback", calls)
+    check("scale deployment/authenc --replicas=2" not in calls, "does not resume a legacy image after a failed Helm rollback", calls)
 
     print("S3 the rollback does not verify either")
     sc = base_scenario(helm=[{"match": ["rollback"], "effects": ["mark-rolled"]}])

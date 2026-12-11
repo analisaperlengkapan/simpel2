@@ -256,8 +256,11 @@ istio:
     hosts: ["simpel.kejaksaan.go.id"]
     defaultRedirect: ""
     routes:
+      # Root "/" single-origin → halaman masuk Perlengkapan. Portal sendiri
+      # dilayani di /portal/; origin terpisah (compose/trunk serve) memakai
+      # redirect "/" → "/portal" di inline script portal index.html.
       - match: { exact: / }
-        destination: { host: portal, port: 8080 }
+        redirect: { uri: /perlengkapan/simpel/login, code: 302 }
       - match: { prefix: /api/captcha/ }
         destination: { host: authenc, port: 8088 }
         timeout: 30s

@@ -12,5 +12,6 @@
 pub mod admin;
 pub mod audit;
 pub mod clients;
+pub mod pegawai;
 pub mod roles;
 pub mod users;

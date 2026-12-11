@@ -28,6 +28,21 @@ use crate::grpc::proto::{
     TriggerSyncRequest, TriggerSyncResponse, integrasi_service_server::IntegrasiService,
 };
 
+/// Keep only the last four digits of an employee number in service logs; the
+/// authorized audit trail lives in IAM, not here.
+fn mask_nip(nip: &str) -> String {
+    let digits: String = nip.chars().filter(|c| c.is_ascii_digit()).collect();
+    let start = digits.len().saturating_sub(4);
+    format!("****{}", &digits[start..])
+}
+
+/// A failed employee read must be an error, not an empty roster: authenc treats
+/// `Ok(None)` as "no such employee" and would otherwise keep a stale satker.
+fn pegawai_query_status(err: &tokio_postgres::Error) -> Status {
+    error!("Failed to query mysimkari_pegawai: {}", err);
+    Status::internal("Gagal membaca data pegawai dari basis data integrasi.")
+}
+
 /// How long `GetPegawaiFoto` will wait on the MySIMKARI media host.
 ///
 /// The caller is rendering a PDF for someone who is waiting, and the gateway
@@ -680,7 +695,9 @@ impl IntegrasiService for IntegrasiServiceImpl {
 
         info!(
             "GetMysimkariPegawai satker: {}, nip: {}, page: {}",
-            req.kode_satker, req.nip_filter, page
+            req.kode_satker,
+            mask_nip(&req.nip_filter),
+            page
         );
 
         // `satker_id` holds the satker's `api_id`, NOT its `kode_satker` — the
@@ -735,7 +752,9 @@ impl IntegrasiService for IntegrasiServiceImpl {
             Ok(row) => row.try_get(0).unwrap_or(0),
             Err(e) => {
                 error!("Failed to count mysimkari_pegawai: {}", e);
-                0
+                return Err(Status::internal(
+                    "Gagal membaca jumlah pegawai dari basis data integrasi.",
+                ));
             }
         };
 
@@ -786,10 +805,7 @@ impl IntegrasiService for IntegrasiServiceImpl {
                     extra_fields: HashMap::new(),
                 })
                 .collect(),
-            Err(e) => {
-                error!("Failed to query mysimkari_pegawai: {}", e);
-                Vec::new()
-            }
+            Err(e) => return Err(pegawai_query_status(&e)),
         };
 
         Ok(Response::new(GetMysimkariPegawaiResponse {
@@ -1184,5 +1200,27 @@ impl IntegrasiServiceImpl {
             items,
             pagination: Some(Self::create_pagination_info(page, per_page, total_items)),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pegawai_query_status;
+    use crate::db_handle::DbHandle;
+
+    #[tokio::test]
+    async fn a_failed_pegawai_query_becomes_an_internal_status() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            eprintln!("skipping: DATABASE_URL is not set");
+            return;
+        };
+        let db = DbHandle::connect(&url).await.expect("connect");
+        let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = &[];
+        let err = db
+            .query("SELECT * FROM no_such_table_for_pegawai_test", params)
+            .await
+            .expect_err("query must fail");
+        let status = pegawai_query_status(&err);
+        assert_eq!(status.code(), tonic::Code::Internal);
     }
 }

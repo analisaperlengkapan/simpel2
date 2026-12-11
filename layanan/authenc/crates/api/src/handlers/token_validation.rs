@@ -335,7 +335,7 @@ pub async fn revoke_handler(
 
     // Admin-scoped revocations require an admin bearer token.
     if request.session_id.is_some() || request.user_id.is_some() {
-        require_admin(&state, &headers)?;
+        require_admin(&state, &headers).await?;
 
         let expires_at = chrono::Utc::now() + state.jwt_service.refresh_token_ttl();
         if let Some(sid) = &request.session_id {
@@ -365,7 +365,7 @@ pub async fn revoke_handler(
 
 /// Require that the Authorization bearer is a valid token carrying an
 /// administrative realm role. Returns 401 if missing/invalid, 403 if not an admin.
-fn require_admin(
+async fn require_admin(
     state: &Arc<ApiState>,
     headers: &axum::http::HeaderMap,
 ) -> Result<(), ErrorResponse> {
@@ -412,13 +412,60 @@ fn require_admin(
                 .any(lib_core::authz::is_iam_admin_role)
         });
 
-    if is_admin {
+    if !is_admin {
+        return Err(ErrorResponse {
+            status_code: axum::http::StatusCode::FORBIDDEN,
+            error: "forbidden".to_string(),
+            message: "Admin role required".to_string(),
+        });
+    }
+
+    // The token proves the role was active when issued. Revoking other users'
+    // sessions is an IdP administration act, so require an active permanent
+    // grant — otherwise a temporary admin could outlive its own window.
+    let user_id = claims
+        .sub
+        .parse::<uuid::Uuid>()
+        .map_err(|_| ErrorResponse {
+            status_code: axum::http::StatusCode::UNAUTHORIZED,
+            error: "unauthorized".to_string(),
+            message: "Token subject is not a user id".to_string(),
+        })?;
+
+    let rows = state
+        .database
+        .query(
+            r#"
+            SELECT r.name
+            FROM user_roles ur
+            JOIN roles r ON r.id = ur.role_id
+            WHERE ur.user_id = $1
+              AND r.deleted_at IS NULL
+              AND ur.valid_until IS NULL
+              AND authenc.role_grant_active(ur.valid_from, ur.valid_until)
+            "#,
+            &[&user_id],
+        )
+        .await
+        .map_err(|e| {
+            tracing::error!("Admin revocation authorization query failed: {e}");
+            ErrorResponse {
+                status_code: axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                error: "temporarily_unavailable".to_string(),
+                message: "Admin authorization check failed".to_string(),
+            }
+        })?;
+
+    if rows.iter().any(|row| {
+        let name: String = row.get("name");
+        lib_core::authz::is_iam_admin_role(&name)
+    }) {
         Ok(())
     } else {
         Err(ErrorResponse {
             status_code: axum::http::StatusCode::FORBIDDEN,
             error: "forbidden".to_string(),
-            message: "Admin role required".to_string(),
+            message: "Permanent admin role required".to_string(),
         })
     }
 }

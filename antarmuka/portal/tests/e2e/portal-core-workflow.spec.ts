@@ -335,8 +335,8 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
     await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
     const modal = page.locator('form', { has: page.getByText('Username *') });
-    await modal.locator('input').nth(0).fill(username);
-    await modal.locator('input').nth(1).fill(email);
+    await modal.getByTestId('new-user-username').fill(username);
+    await modal.getByTestId('new-user-email').fill(email);
     // Who the account belongs to, and which satker it is scoped to.
     await modal.getByTestId('new-user-nip').fill('199001012015011001');
     await modal.getByTestId('new-user-jabatan').fill('Analis Perlengkapan');
@@ -457,6 +457,562 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await expect(row).toBeVisible({ timeout: 15000 });
     await row.getByRole('button', { name: 'Nonaktifkan' }).click();
     await expect(page.getByText('Pengguna dinonaktifkan')).toBeVisible({ timeout: 15000 });
+  });
+
+  test('admin provisions a user from MySIMKARI by NIP', async ({ page }) => {
+    const nip = '200000000000000009';
+    const token = await pageToken(page);
+
+    // The fixture NIP has an employee row but no seeded account. A previous run
+    // may have created one; soft-delete it so this test stays repeatable.
+    const existing = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=10`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    for (const user of ((await existing.json()).data ?? []) as Array<{
+      id: string;
+      username: string;
+    }>) {
+      if (user.username === nip) {
+        await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    }
+
+    await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
+    await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
+
+    const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
+    await modal.getByTestId('new-user-nip').fill(nip);
+    await modal.getByTestId('lookup-pegawai').click();
+
+    const preview = page.getByTestId('pegawai-preview');
+    await expect(preview).toBeVisible({ timeout: 15000 });
+    await expect(preview.getByText('E2E Pegawai Bandung')).toBeVisible();
+    await expect(preview.getByText(/KEJAKSAAN NEGERI BANDUNG/)).toBeVisible();
+
+    // Identity comes from MySIMKARI and is locked; the username is the NIP.
+    await expect(modal.getByTestId('new-user-username')).toHaveValue(nip);
+    await expect(modal.getByTestId('new-user-username')).toHaveAttribute('readonly', /.*/);
+    await expect(modal.getByTestId('new-user-jabatan')).toHaveValue('Operator Satker');
+    await expect(modal.getByTestId('new-user-satker')).toHaveValue('0300010');
+
+    await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+    await expect(page.getByText('Pengguna berhasil dibuat')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('temp-password')).toBeVisible();
+
+    // Backend truth: the account is keyed by NIP and carries the roster's
+    // identity, not a retyped copy.
+    const found = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=10`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    expect(found.status()).toBe(200);
+    const created = ((await found.json()).data as Array<Record<string, unknown>>).find(
+      (u) => u.username === nip,
+    );
+    expect(created?.nip).toBe(nip);
+    expect(created?.nama).toBe('E2E Pegawai Bandung');
+    expect(created?.jabatan).toBe('Operator Satker');
+    expect(created?.satker_code).toBe('0300010');
+  });
+
+  test('lookup finds an existing account under a custom username by its NIP', async ({ page }) => {
+    // A second roster row, so this test never touches the NIP the provisioning
+    // test creates and deletes.
+    const nip = '200000000000000010';
+    const token = await pageToken(page);
+
+    // Remove any account that already carries the fixture NIP, whatever its
+    // username, so the test can create its own duplicate scenario.
+    const existing = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    for (const user of ((await existing.json()).data ?? []) as Array<{
+      id: string;
+      username: string;
+      nip?: string | null;
+    }>) {
+      if (user.username === nip || user.nip === nip) {
+        await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    }
+
+    // A prior admin used a custom username and a different email. The stored
+    // NIP is the only link to the employee, so the lookup must find it.
+    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        username: 'budi_s',
+        email: 'budi_s@kejaksaan.go.id',
+        password: 'RahasiaKuat2026',
+        first_name: 'Budi',
+        last_name: 'Santoso',
+        enabled: true,
+        nama: 'Budi Santoso',
+        nip,
+        jabatan: 'Arsiparis',
+        satker_code: '0300010',
+      },
+    });
+    expect(created.status()).toBe(201);
+    const createdId = ((await created.json()) as { id: string }).id;
+
+    try {
+      await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
+      await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
+
+      const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
+      await modal.getByTestId('new-user-nip').fill(nip);
+      await modal.getByTestId('lookup-pegawai').click();
+
+      const preview = page.getByTestId('pegawai-preview');
+      await expect(preview).toBeVisible({ timeout: 15000 });
+      await expect(preview.getByText('NIP ini sudah memiliki akun')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Buat Pengguna' })).toBeDisabled();
+
+      // Clearing the preview must not turn the same NIP into a manual bypass.
+      // The backend re-checks a known roster NIP on create, so a fresh
+      // username and email cannot add a second account for the employee.
+      await modal.getByRole('button', { name: 'Kosongkan dan isi manual' }).click();
+      await expect(modal.getByTestId('new-user-nip')).toHaveValue(nip);
+      await modal.getByTestId('new-user-username').fill('budi_manual');
+      await modal.getByTestId('new-user-email').fill('budi_manual@kejaksaan.go.id');
+      await modal.getByTestId('new-user-first-name').fill('Budi');
+      await modal.getByTestId('new-user-last-name').fill('Manual');
+      await modal.getByTestId('new-user-jabatan').fill('Arsiparis');
+      await modal.getByTestId('new-user-satker').fill('0300010');
+      await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+      await expect(page.getByText('NIP ini sudah memiliki akun')).toBeVisible({
+        timeout: 15000,
+      });
+
+      const afterBypass = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=budi_manual&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const manualRows = ((await afterBypass.json()).data ?? []) as Array<{
+        username: string;
+      }>;
+      expect(manualRows.some((user) => user.username === 'budi_manual')).toBe(false);
+    } finally {
+      const leftover = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=budi_manual&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await leftover.json()).data ?? []) as Array<{
+        id: string;
+        username: string;
+      }>) {
+        if (user.username === 'budi_manual') {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+      await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${createdId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
+  });
+
+  test('search follows a renamed manual account', async ({ page }) => {
+    const token = await pageToken(page);
+    const username = `manual${Date.now()}`;
+    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        username,
+        email: `${username}@kejaksaan.go.id`,
+        password: 'RahasiaKuat2026',
+        first_name: 'Budi',
+        last_name: 'Santoso',
+        enabled: true,
+        satker_code: '0100000',
+      },
+    });
+    expect(created.status()).toBe(201);
+    const createdId = ((await created.json()) as { id: string }).id;
+
+    try {
+      // A manual account keeps first/last only; the rename must move the
+      // searchable name with it instead of leaving the old `nama` behind.
+      const updated = await page.request.put(`${AUTHENC_URL}/api/v1/iam/users/${createdId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: { first_name: 'Budi', last_name: 'Pratama' },
+      });
+      expect(updated.status()).toBe(200);
+
+      await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
+      const search = page.getByPlaceholder('Cari pengguna...');
+      await search.fill('Pratama');
+      await page.getByRole('button', { name: /Cari/ }).click();
+      await expect(page.locator('tr', { hasText: username })).toBeVisible({ timeout: 15000 });
+
+      // The table shows first + last together, so the full name must match
+      // even though `nama` is empty for a manual account.
+      await search.fill('Budi Pratama');
+      await page.getByRole('button', { name: /Cari/ }).click();
+      await expect(page.locator('tr', { hasText: username })).toBeVisible({ timeout: 15000 });
+
+      await search.fill('Santoso');
+      await page.getByRole('button', { name: /Cari/ }).click();
+      await expect(page.locator('tr', { hasText: username })).toHaveCount(0, {
+        timeout: 15000,
+      });
+    } finally {
+      await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${createdId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
+  });
+
+  test('manual entry for an employee without a satker is refused', async ({ page }) => {
+    const nip = '200000000000000011';
+    const token = await pageToken(page);
+    const cleanup = async () => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanup();
+
+    try {
+      await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
+      const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
+      await modal.getByTestId('new-user-nip').fill(nip);
+      await modal.getByTestId('lookup-pegawai').click();
+      await expect(page.getByText('E2E Pegawai Tanpa Satker')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('button', { name: 'Buat Pengguna' })).toBeDisabled();
+
+      // Clearing the preview must not let the same known employee through with
+      // a blank work unit.
+      await modal.getByRole('button', { name: 'Kosongkan dan isi manual' }).click();
+      const username = `manualnosatker${Date.now()}`;
+      await modal.getByTestId('new-user-username').fill(username);
+      await modal.getByTestId('new-user-email').fill(`${username}@kejaksaan.go.id`);
+      await modal.getByTestId('new-user-first-name').fill('Tanpa');
+      await modal.getByTestId('new-user-last-name').fill('Satker');
+      await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+      await expect(modal.getByText('Satker pegawai belum terpetakan')).toBeVisible({
+        timeout: 15000,
+      });
+
+      const after = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${username}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const rows = ((await after.json()).data ?? []) as Array<{ username: string }>;
+      expect(rows.some((user) => user.username === username)).toBe(false);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test('two concurrent creates for the same NIP leave one account', async ({ page }) => {
+    const token = await pageToken(page);
+    const nip = '299999999999999999';
+    const stamp = Date.now();
+    const cleanup = async () => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanup();
+
+    try {
+      const create = (username: string) =>
+        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: {
+            username,
+            email: `${username}@kejaksaan.go.id`,
+            password: 'RahasiaKuat2026',
+            first_name: 'Race',
+            last_name: 'Employee',
+            enabled: true,
+            satker_code: '0100000',
+            nip,
+          },
+        });
+      const responses = await Promise.all([
+        create(`racea${stamp}`),
+        create(`raceb${stamp}`),
+      ]);
+      const statuses = responses.map((response) => response.status()).sort();
+      expect(statuses).toEqual([201, 409]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test('creating a roster employee uses the current roster satker', async ({ page }) => {
+    const token = await pageToken(page);
+    const nip = '200000000000000009';
+    const username = `stalesatker${Date.now()}`;
+    const cleanup = async () => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanup();
+
+    try {
+      const response = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+        headers: { Authorization: `Bearer ${token}` },
+        data: {
+          username,
+          email: `${username}@kejaksaan.go.id`,
+          password: 'RahasiaKuat2026',
+          first_name: 'Stale',
+          last_name: 'Satker',
+          enabled: true,
+          // The form captured this before the roster moved the employee.
+          satker_code: '9999999',
+          nip,
+        },
+      });
+      expect(response.status()).toBe(201);
+      const user = (await response.json()) as { satker_code?: string | null };
+      expect(user.satker_code).toBe('0300010');
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test('a grouped NIP resolves the roster and cannot create a duplicate', async ({
+    page,
+  }) => {
+    const token = await pageToken(page);
+    const nip = '200000000000000009';
+    const grouped = '20000000 000000 0009';
+    const username = `grouped${Date.now()}`;
+    const cleanup = async () => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanup();
+
+    try {
+      // The lookup normalizes the grouped spelling before the roster query.
+      const lookup = await page.request.post(
+        `${AUTHENC_URL}/api/v1/iam/pegawai/lookup`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          data: { nip: grouped },
+        },
+      );
+      expect(lookup.status()).toBe(200);
+      const pegawai = (await lookup.json()) as { nip: string; nama: string };
+      expect(pegawai.nip).toBe(nip);
+      expect(pegawai.nama).toContain('E2E Pegawai Bandung');
+
+      const create = (username: string) =>
+        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: {
+            username,
+            email: `${username}@kejaksaan.go.id`,
+            password: 'RahasiaKuat2026',
+            first_name: 'Grouped',
+            last_name: 'Nip',
+            enabled: true,
+            satker_code: '0300010',
+            nip: grouped,
+          },
+        });
+      const first = await create(username);
+      expect(first.status()).toBe(201);
+      const firstUser = (await first.json()) as { id: string; nip?: string | null };
+      expect(firstUser.nip).toBe(nip);
+
+      // The second create uses the same employee number, grouped differently.
+      const second = await create(`${username}b`);
+      expect(second.status()).toBe(409);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test('search accepts reordered names and grouped NIPs', async ({ page }) => {
+    const token = await pageToken(page);
+    const search = async (query: string) => {
+      const response = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${encodeURIComponent(query)}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      expect(response.status()).toBe(200);
+      return ((await response.json()).data ?? []) as Array<{ username: string }>;
+    };
+    expect(
+      (await search('Jakpus Operator')).some(
+        (user) => user.username === '200000000000000001',
+      ),
+    ).toBe(true);
+    expect(
+      (await search('20000000 000000 0001')).some(
+        (user) => user.username === '200000000000000001',
+      ),
+    ).toBe(true);
+
+    // A numeric username must still match even when the account has no NIP.
+    const numeric = String(Date.now()).slice(-8);
+    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        username: numeric,
+        email: `${numeric}@kejaksaan.go.id`,
+        password: 'RahasiaKuat2026',
+        first_name: 'Numeric',
+        last_name: 'User',
+        enabled: true,
+        satker_code: '0100000',
+      },
+    });
+    expect(created.status()).toBe(201);
+    const numericUser = (await created.json()) as { id: string };
+    try {
+      expect((await search(numeric)).some((user) => user.username === numeric)).toBe(
+        true,
+      );
+    } finally {
+      await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${numericUser.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
+  });
+
+  test('editing an account to a taken NIP returns 409 and keeps the original', async ({
+    page,
+  }) => {
+    const token = await pageToken(page);
+    const stamp = Date.now();
+    const nipA = '288888888888888801';
+    const nipB = '288888888888888802';
+    const usernameA = `nipeditA${stamp}`;
+    const usernameB = `nipeditB${stamp}`;
+    const cleanupNip = async (nip: string) => {
+      const found = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/users?search=${nip}&page=1&per_page=50`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      for (const user of ((await found.json()).data ?? []) as Array<{
+        id: string;
+        nip?: string | null;
+      }>) {
+        if (user.nip === nip) {
+          await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${user.id}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
+    };
+    await cleanupNip(nipA);
+    await cleanupNip(nipB);
+
+    const created: string[] = [];
+    try {
+      const create = (username: string, nip: string) =>
+        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: {
+            username,
+            email: `${username}@kejaksaan.go.id`,
+            password: 'RahasiaKuat2026',
+            first_name: 'Nip',
+            last_name: 'Edit',
+            enabled: true,
+            satker_code: '0100000',
+            nip,
+          },
+        });
+      const responseA = await create(usernameA, nipA);
+      const responseB = await create(usernameB, nipB);
+      expect(responseA.status()).toBe(201);
+      expect(responseB.status()).toBe(201);
+      const userA = (await responseA.json()) as { id: string };
+      const userB = (await responseB.json()) as { id: string; nip?: string | null };
+      created.push(userA.id, userB.id);
+
+      // The update trims the padded NIP, then the unique index rejects it.
+      const update = await page.request.put(
+        `${AUTHENC_URL}/api/v1/iam/users/${userB.id}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          data: { nip: `  ${nipA}  ` },
+        },
+      );
+      expect(update.status()).toBe(409);
+      const body = (await update.json()) as { message?: string };
+      expect(body.message ?? '').toContain('NIP ini sudah memiliki akun');
+
+      const after = await page.request.get(`${AUTHENC_URL}/api/v1/iam/users/${userB.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(after.status()).toBe(200);
+      const afterBody = (await after.json()) as { nip?: string | null };
+      expect(afterBody.nip).toBe(nipB);
+    } finally {
+      for (const id of created) {
+        await page.request.delete(`${AUTHENC_URL}/api/v1/iam/users/${id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+      await cleanupNip(nipA);
+      await cleanupNip(nipB);
+    }
   });
 
   test('roles page lists the real IAM roles', async ({ page }) => {

@@ -316,7 +316,7 @@ pub fn LoginPage(
                     <h1 class="text-2xl font-bold text-white">
                         "Masuk ke " <span class="text-gold-400">"SIMPEL"</span>
                     </h1>
-                    <p class="text-sm text-slate-400">"Kejaksaan Agung Republik Indonesia"</p>
+                    <p class="text-sm text-slate-400">"Kejaksaan Republik Indonesia"</p>
                 </div>
 
                 // Login Card
