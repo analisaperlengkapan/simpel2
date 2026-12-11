@@ -423,10 +423,12 @@ MONSAKTI_TOKEN_ADM=eyJ0eXAiOiJKV1QiLCJhbGci...
 MONSAKTI_TOKEN_ANG=eyJ0eXAiOiJKV1QiLCJhbGci...
 # ... (8 modules total)
 
-# MySIMKARI (token terpisah per kategori endpoint)
-MYSIMKARI_BASE_URL=https://mysimkari.kejaksaan.go.id/api/anbut
-MYSIMKARI_TOKEN=eyJhbGciOiJIUzI1NiJ9...          # Token untuk endpoint get-satker
-MYSIMKARI_TOKEN_PEGAWAI=eyJhbGciOiJIUzI1NiJ9...   # Token untuk endpoint pegawai-satker, pegawai/{nip}, pegawai-aktif, pegawai-mutasi
+# MySIMKARI. Versi API ada di alamat dasar (bukan di kode); sejak 2026-12-11 `/api/anbut-v2`.
+# Satu token berlaku untuk get-satker dan pegawai-satker; MYSIMKARI_TOKEN_PEGAWAI opsional
+# (kunci dihilangkan = klien memakai MYSIMKARI_TOKEN).
+MYSIMKARI_BASE_URL=https://mysimkari.kejaksaan.go.id/api/anbut-v2
+MYSIMKARI_TOKEN=<token>
+MYSIMKARI_TOKEN_PEGAWAI=<token, boleh sama dengan MYSIMKARI_TOKEN>
 
 # SIMAN OAuth2
 SIMAN_CLIENT_ID=CHANGEME
