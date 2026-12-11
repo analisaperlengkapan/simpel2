@@ -185,7 +185,7 @@ where
     }
 }
 
-/// Endpoint: <https://mysimkari.kejaksaan.go.id/api/anbut/get-satker>
+/// Endpoint: `{MYSIMKARI_BASE_URL}/get-satker` (produksi: `https://mysimkari.kejaksaan.go.id/api/anbut-v2/get-satker`)
 /// Mengambil data satker dari MySIMKARI dengan circuit breaker
 pub async fn get_satker(
     client: &mut MonsaktiClient,
@@ -217,7 +217,7 @@ pub async fn get_satker(
     result
 }
 
-/// Endpoint: <https://mysimkari.kejaksaan.go.id/api/anbut/pegawai-satker/{id}>
+/// Endpoint: `{MYSIMKARI_BASE_URL}/pegawai-satker/{id}` (produksi: `https://mysimkari.kejaksaan.go.id/api/anbut-v2/pegawai-satker/{id}`)
 /// Mengambil data pegawai untuk satker tertentu dengan retry dan circuit breaker
 pub async fn pegawai_satker(
     client: &mut MonsaktiClient,
