@@ -13,9 +13,11 @@ use leptos_router::components::A;
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::LIST;
 
+use super::akses::AksiBankAset;
 use super::dashboard_page::{format_rupiah, format_thousands};
 use crate::api::bank_aset::{self, BankAsetSebaran, SebaranSatker};
 use crate::api::error::AppError;
+use crate::components::feature_access::use_features;
 use crate::components::layout::{
     EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
@@ -24,6 +26,7 @@ use crate::components::peta_sebaran::{
     PetaSebaran, Tingkat, Wilayah, susun_wilayah, tautan_daftar, wilayah_terbuka,
 };
 use crate::routes::path;
+use lib_core::authz::Feature;
 
 const PER_HALAMAN: usize = 25;
 
@@ -33,6 +36,9 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
     let (loading, set_loading) = signal(true);
     let (error, set_error) = signal::<Option<AppError>>(None);
     let (reload_tick, set_reload_tick) = signal(0_u32);
+    let features = use_features();
+    let aksi = Signal::derive(move || AksiBankAset::dari(&features.get()));
+    let daftar_boleh = Signal::derive(move || aksi.get().daftar);
 
     Effect::new(move |_| {
         let _ = reload_tick.get();
@@ -49,7 +55,11 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
 
     let breadcrumbs = vec![
         PageBreadcrumb::new("Dashboard", path::DASHBOARD),
-        PageBreadcrumb::new("Bank Aset", path::BANK_ASET_DASHBOARD),
+        PageBreadcrumb::gated(
+            "Bank Aset",
+            path::BANK_ASET_DASHBOARD,
+            Feature::BankAsetDashboard,
+        ),
         PageBreadcrumb::leaf("Sebaran"),
     ];
 
@@ -61,15 +71,17 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
-                    <A
-                        href=path::BANK_ASET_DAFTAR
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
-                    >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=LIST />
-                        </span>
-                        "Daftar Aset"
-                    </A>
+                    <Show when=move || aksi.get().daftar>
+                        <A
+                            href=path::BANK_ASET_DAFTAR
+                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                        >
+                            <span class="text-[0.7rem]">
+                                <AppIcon icon=LIST />
+                            </span>
+                            "Daftar Aset"
+                        </A>
+                    </Show>
                 }
                     .into_any()
             })
@@ -98,7 +110,7 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
                         }
                             .into_any()
                     } else {
-                        isi_halaman(d.satker).into_any()
+                        isi_halaman(d.satker, daftar_boleh).into_any()
                     }
                 } else {
                     view! { <LoadingState message="Memuat data sebaran..." /> }.into_any()
@@ -108,7 +120,7 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
     }
 }
 
-fn isi_halaman(satker: Vec<SebaranSatker>) -> impl IntoView {
+fn isi_halaman(satker: Vec<SebaranSatker>, daftar_boleh: Signal<bool>) -> impl IntoView {
     let wilayah = Arc::new(susun_wilayah(&satker));
     let satker = Arc::new(satker);
     // The level the map is at; both tables follow it.
@@ -137,7 +149,12 @@ fn isi_halaman(satker: Vec<SebaranSatker>) -> impl IntoView {
                 description="Satker diurutkan dari jumlah aset terbanyak. Memilih wilayah di peta menyaring tabel ini."
                 icon="fas fa-building"
             >
-                <TabelSatker satker=satker wilayah=wilayah tingkat=tingkat />
+                <TabelSatker
+                    satker=satker
+                    wilayah=wilayah
+                    tingkat=tingkat
+                    daftar_boleh=daftar_boleh
+                />
             </SectionCard>
         </div>
     }
@@ -247,6 +264,7 @@ fn TabelSatker(
     satker: Arc<Vec<SebaranSatker>>,
     wilayah: Arc<Vec<Wilayah>>,
     tingkat: RwSignal<Tingkat>,
+    daftar_boleh: Signal<bool>,
 ) -> impl IntoView {
     let total_aset: i64 = satker.iter().map(|s| s.total_aset).sum();
     let kata = RwSignal::new(String::new());
@@ -311,7 +329,16 @@ fn TabelSatker(
                 .into_iter()
                 .skip(dari)
                 .take(PER_HALAMAN)
-                .map(|i| baris(i + 1, i, satker[i].clone(), total_aset, tingkat))
+                .map(|i| {
+                    baris(
+                        i + 1,
+                        i,
+                        satker[i].clone(),
+                        total_aset,
+                        tingkat,
+                        daftar_boleh,
+                    )
+                })
                 .collect_view()
         }
     };
@@ -375,6 +402,7 @@ fn baris(
     s: SebaranSatker,
     total_aset: i64,
     tingkat: RwSignal<Tingkat>,
+    daftar_boleh: Signal<bool>,
 ) -> impl IntoView {
     let kode = s.kode_satker.clone().unwrap_or_else(|| "-".to_string());
     let sub = match &s.provinsi {
@@ -388,13 +416,33 @@ fn baris(
         0.0
     };
     let href = tautan_daftar(&s.nama_satker, s.kode_satker.as_deref());
+    let nama_satker = s.nama_satker.clone();
+    let nama_satker_teks = nama_satker.clone();
     view! {
         <tr class="border-b border-tinta/[0.04] last:border-0">
             <td class="py-3 pr-3 text-xs font-semibold text-gold-300">{peringkat.to_string()}</td>
             <td class="py-3 pr-3">
-                <A href=href attr:class="text-sm font-semibold text-slate-100 hover:text-gold-300">
-                    {s.nama_satker.clone()}
-                </A>
+                {move || {
+                    if daftar_boleh.get() {
+                        let href = href.clone();
+                        let nama = nama_satker.clone();
+                        view! {
+                            <A
+                                href=href
+                                attr:class="text-sm font-semibold text-slate-100 hover:text-gold-300"
+                            >
+                                {nama}
+                            </A>
+                        }
+                            .into_any()
+                    } else {
+                        let nama = nama_satker_teks.clone();
+                        view! {
+                            <span class="text-sm font-semibold text-slate-100">{nama}</span>
+                        }
+                            .into_any()
+                    }
+                }}
                 <p class="mt-0.5 text-[0.7rem] text-slate-500">
                     {sub}
                     {if belum_di_peta {

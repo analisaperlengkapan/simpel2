@@ -23,7 +23,9 @@ use lib_ui::components::charts::format_rupiah_short;
 
 use super::peta_indonesia_data::{INDONESIA, LAT_MAKS, LEBAR, LON_MIN, SKALA, TETANGGA, TINGGI};
 use crate::api::bank_aset::{self, AsetFilterQuery, BankAsetDashboard, SebaranSatker};
+use crate::components::feature_access::use_features;
 use crate::routes::path;
+use lib_core::authz::Feature;
 
 /// `viewBox`: x, y, lebar, tinggi dalam satuan SVG.
 pub type Kotak = (f64, f64, f64, f64);
@@ -940,6 +942,7 @@ fn kartu_satker(
 ) -> impl IntoView + use<> {
     let kelas = kelas_kondisi(s.total_aset, s.aset_rusak);
     let href = tautan_daftar(&s.nama_satker, s.kode_satker.as_deref());
+    let features = use_features();
     let terpilih = tingkat.get_untracked() == Tingkat::Satker(indeks);
     let rincian = terpilih.then(|| {
         view! { <RincianSatker kode=s.kode_satker.clone() /> }
@@ -996,12 +999,19 @@ fn kartu_satker(
             <p data-testid="gps-satker" class="text-[0.7rem] text-slate-500">{gps}</p>
             {tanpa_tempat.map(|t| view! { <p class="text-[0.7rem] text-slate-500">{t}</p> })}
             // Only the opened satker carries a link: a hover preview vanishes with the pointer.
+            // The link is hidden too when the caller cannot open the list; the route guard
+            // would otherwise answer "Akses Ditolak" after the click.
             {terpilih
                 .then(|| {
                     view! {
-                        <A href=href attr:class=format!("{TOMBOL_AKSI} inline-flex items-center gap-2")>
-                            "Lihat aset satker ini"
-                        </A>
+                        <Show when=move || features.get().contains(Feature::BankAsetDaftar)>
+                            <A
+                                href=href.clone()
+                                attr:class=format!("{TOMBOL_AKSI} inline-flex items-center gap-2")
+                            >
+                                "Lihat aset satker ini"
+                            </A>
+                        </Show>
                     }
                 })}
         </div>

@@ -33,7 +33,7 @@
 use crate::jwt_claims::Claims;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Roles that grant administrative (cross-satker, system-wide) authority.
 ///
@@ -522,6 +522,363 @@ impl Authorization {
             .copied()
             .filter(|c| self.can(*c))
             .collect()
+    }
+}
+
+/// A user-facing application surface (a menu entry or page) that an
+/// administrator may grant to roles independently of [`Capability`].
+///
+/// Capabilities answer "may this role perform this kind of action"; features
+/// answer "which screens does this role see". Keeping the two separate lets an
+/// administrator hide a module that is still under construction without
+/// changing the backend's data-authorization rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Feature {
+    BankAsetDashboard,
+    BankAsetDaftar,
+    BankAsetSebaran,
+    BankAsetQrcode,
+    KebutuhanDaftar,
+    KebutuhanBuat,
+    KebutuhanLaporan,
+    PakaianJenis,
+    PakaianPengajuan,
+    PakaianReferensiUkuran,
+    PakaianLaporan,
+    PengelolaanPemakaian,
+    PengelolaanPenghapusan,
+    AnalitikRoadmap,
+    BantuanPanduan,
+    BantuanFaq,
+    BantuanHelpdesk,
+    AdminOtorisasi,
+    AdminAudit,
+    AdminMaster,
+    AdminTemplates,
+    AdminWorkflow,
+    AdminWorkflowMonitoring,
+    AdminSyncStatus,
+}
+
+/// The menu group a [`Feature`] belongs to, used to group the admin matrix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FeatureGroup {
+    BankAset,
+    KebutuhanBmn,
+    PakaianDinas,
+    PengelolaanBmn,
+    Analitik,
+    Bantuan,
+    Administrasi,
+}
+
+impl FeatureGroup {
+    pub const ALL: &'static [FeatureGroup] = &[
+        FeatureGroup::BankAset,
+        FeatureGroup::KebutuhanBmn,
+        FeatureGroup::PakaianDinas,
+        FeatureGroup::PengelolaanBmn,
+        FeatureGroup::Analitik,
+        FeatureGroup::Bantuan,
+        FeatureGroup::Administrasi,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            FeatureGroup::BankAset => "bank_aset",
+            FeatureGroup::KebutuhanBmn => "kebutuhan_bmn",
+            FeatureGroup::PakaianDinas => "pakaian_dinas",
+            FeatureGroup::PengelolaanBmn => "pengelolaan_bmn",
+            FeatureGroup::Analitik => "analitik",
+            FeatureGroup::Bantuan => "bantuan",
+            FeatureGroup::Administrasi => "administrasi",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FeatureGroup::BankAset => "Bank Aset",
+            FeatureGroup::KebutuhanBmn => "Kebutuhan BMN",
+            FeatureGroup::PakaianDinas => "Pakaian Dinas",
+            FeatureGroup::PengelolaanBmn => "Pengelolaan BMN",
+            FeatureGroup::Analitik => "Analitik",
+            FeatureGroup::Bantuan => "Bantuan",
+            FeatureGroup::Administrasi => "Administrasi",
+        }
+    }
+}
+
+/// Features that belong to the Pakaian Dinas module.
+///
+/// This is the surface the first-release seed (migration V027) grants to the
+/// operational roles that work with Pakaian Dinas. It is a named list so a test can hold
+/// the SQL seed and the code to the same four features; it is **not** a code
+/// default (see [`FeatureSet::default_for_role`]).
+pub const PAKAIAN_DINAS_FEATURES: &[Feature] = &[
+    Feature::PakaianJenis,
+    Feature::PakaianPengajuan,
+    Feature::PakaianReferensiUkuran,
+    Feature::PakaianLaporan,
+];
+
+impl Feature {
+    /// Every feature, in the order the admin matrix renders them.
+    pub const ALL: &'static [Feature] = &[
+        Feature::BankAsetDashboard,
+        Feature::BankAsetDaftar,
+        Feature::BankAsetSebaran,
+        Feature::BankAsetQrcode,
+        Feature::KebutuhanDaftar,
+        Feature::KebutuhanBuat,
+        Feature::KebutuhanLaporan,
+        Feature::PakaianJenis,
+        Feature::PakaianPengajuan,
+        Feature::PakaianReferensiUkuran,
+        Feature::PakaianLaporan,
+        Feature::PengelolaanPemakaian,
+        Feature::PengelolaanPenghapusan,
+        Feature::AnalitikRoadmap,
+        Feature::BantuanPanduan,
+        Feature::BantuanFaq,
+        Feature::BantuanHelpdesk,
+        Feature::AdminOtorisasi,
+        Feature::AdminAudit,
+        Feature::AdminMaster,
+        Feature::AdminTemplates,
+        Feature::AdminWorkflow,
+        Feature::AdminWorkflowMonitoring,
+        Feature::AdminSyncStatus,
+    ];
+
+    /// Stable wire key. Matches the serde representation.
+    pub fn key(self) -> &'static str {
+        match self {
+            Feature::BankAsetDashboard => "bank_aset_dashboard",
+            Feature::BankAsetDaftar => "bank_aset_daftar",
+            Feature::BankAsetSebaran => "bank_aset_sebaran",
+            Feature::BankAsetQrcode => "bank_aset_qrcode",
+            Feature::KebutuhanDaftar => "kebutuhan_daftar",
+            Feature::KebutuhanBuat => "kebutuhan_buat",
+            Feature::KebutuhanLaporan => "kebutuhan_laporan",
+            Feature::PakaianJenis => "pakaian_jenis",
+            Feature::PakaianPengajuan => "pakaian_pengajuan",
+            Feature::PakaianReferensiUkuran => "pakaian_referensi_ukuran",
+            Feature::PakaianLaporan => "pakaian_laporan",
+            Feature::PengelolaanPemakaian => "pengelolaan_pemakaian",
+            Feature::PengelolaanPenghapusan => "pengelolaan_penghapusan",
+            Feature::AnalitikRoadmap => "analitik_roadmap",
+            Feature::BantuanPanduan => "bantuan_panduan",
+            Feature::BantuanFaq => "bantuan_faq",
+            Feature::BantuanHelpdesk => "bantuan_helpdesk",
+            Feature::AdminOtorisasi => "admin_otorisasi",
+            Feature::AdminAudit => "admin_audit",
+            Feature::AdminMaster => "admin_master",
+            Feature::AdminTemplates => "admin_templates",
+            Feature::AdminWorkflow => "admin_workflow",
+            Feature::AdminWorkflowMonitoring => "admin_workflow_monitoring",
+            Feature::AdminSyncStatus => "admin_sync_status",
+        }
+    }
+
+    /// Indonesian label for the admin matrix and the sidebar.
+    pub fn label(self) -> &'static str {
+        match self {
+            Feature::BankAsetDashboard => "Dashboard Bank Aset",
+            Feature::BankAsetDaftar => "Daftar Aset",
+            Feature::BankAsetSebaran => "Sebaran Aset",
+            Feature::BankAsetQrcode => "Cetak QR Code",
+            Feature::KebutuhanDaftar => "Daftar Kebutuhan",
+            Feature::KebutuhanBuat => "Buat Kebutuhan",
+            Feature::KebutuhanLaporan => "Laporan Kebutuhan",
+            Feature::PakaianJenis => "Jenis Pakaian",
+            Feature::PakaianPengajuan => "Pengajuan Pakaian",
+            Feature::PakaianReferensiUkuran => "Referensi Ukuran",
+            Feature::PakaianLaporan => "Laporan Pakaian",
+            Feature::PengelolaanPemakaian => "Pemakaian BMN",
+            Feature::PengelolaanPenghapusan => "Penghapusan BMN",
+            Feature::AnalitikRoadmap => "Analisis Kebutuhan",
+            Feature::BantuanPanduan => "Panduan",
+            Feature::BantuanFaq => "FAQ",
+            Feature::BantuanHelpdesk => "Helpdesk",
+            Feature::AdminOtorisasi => "Otorisasi & Fitur",
+            Feature::AdminAudit => "Audit Log",
+            Feature::AdminMaster => "Master Data",
+            Feature::AdminTemplates => "Template Dokumen",
+            Feature::AdminWorkflow => "Konfigurasi Workflow",
+            Feature::AdminWorkflowMonitoring => "Monitoring Workflow",
+            Feature::AdminSyncStatus => "Status Sinkronisasi",
+        }
+    }
+
+    pub fn group(self) -> FeatureGroup {
+        match self {
+            Feature::BankAsetDashboard
+            | Feature::BankAsetDaftar
+            | Feature::BankAsetSebaran
+            | Feature::BankAsetQrcode => FeatureGroup::BankAset,
+            Feature::KebutuhanDaftar | Feature::KebutuhanBuat | Feature::KebutuhanLaporan => {
+                FeatureGroup::KebutuhanBmn
+            }
+            Feature::PakaianJenis
+            | Feature::PakaianPengajuan
+            | Feature::PakaianReferensiUkuran
+            | Feature::PakaianLaporan => FeatureGroup::PakaianDinas,
+            Feature::PengelolaanPemakaian | Feature::PengelolaanPenghapusan => {
+                FeatureGroup::PengelolaanBmn
+            }
+            Feature::AnalitikRoadmap => FeatureGroup::Analitik,
+            Feature::BantuanPanduan | Feature::BantuanFaq | Feature::BantuanHelpdesk => {
+                FeatureGroup::Bantuan
+            }
+            Feature::AdminOtorisasi
+            | Feature::AdminAudit
+            | Feature::AdminMaster
+            | Feature::AdminTemplates
+            | Feature::AdminWorkflow
+            | Feature::AdminWorkflowMonitoring
+            | Feature::AdminSyncStatus => FeatureGroup::Administrasi,
+        }
+    }
+
+    /// True for the administration surfaces, which are gated by
+    /// [`Capability::Administer`] as well as by this feature.
+    pub fn is_admin_surface(self) -> bool {
+        matches!(
+            self,
+            Feature::AdminOtorisasi
+                | Feature::AdminAudit
+                | Feature::AdminMaster
+                | Feature::AdminTemplates
+                | Feature::AdminWorkflow
+                | Feature::AdminWorkflowMonitoring
+                | Feature::AdminSyncStatus
+        )
+    }
+
+    /// Parse a feature from its [`key`](Self::key), case-insensitively.
+    /// `None` is a denial: callers must not default an unknown key to `true`.
+    pub fn parse(key: &str) -> Option<Feature> {
+        let needle = key.trim().to_ascii_lowercase();
+        Feature::ALL.iter().copied().find(|f| f.key() == needle)
+    }
+}
+
+/// A set of features granted to one caller (the union of their roles).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FeatureSet(BTreeSet<Feature>);
+
+impl FeatureSet {
+    pub fn new<I: IntoIterator<Item = Feature>>(features: I) -> Self {
+        Self(features.into_iter().collect())
+    }
+
+    /// Build from wire keys, ignoring keys the catalogue does not know.
+    ///
+    /// Ignoring is safe here: a key that no longer exists simply grants
+    /// nothing, and a typo cannot widen access. The admin write path is
+    /// stricter and rejects unknown keys.
+    pub fn from_keys<'a, I>(keys: I) -> Self
+    where
+        I: IntoIterator<Item = &'a str>,
+    {
+        Self(
+            keys.into_iter()
+                .filter_map(Feature::parse)
+                .collect::<BTreeSet<_>>(),
+        )
+    }
+
+    /// The code default for a role that has no row in `rbac_role_features`.
+    ///
+    /// - application administrators see everything (they must always be able
+    ///   to reach the matrix that grants everyone else their menus);
+    /// - every other role sees **nothing**. What each role sees is data, not
+    ///   code: the first-release migration (V027) seeds the Pakaian Dinas
+    ///   surface for the operational roles (every business surface for
+    ///   `validator_pusat`, for testing), and an administrator widens or
+    ///   narrows it from the matrix. A role the seed does not name, or one
+    ///   that is reset, sees no menu until someone grants one.
+    pub fn default_for_role(role: &str) -> Self {
+        let key = role.trim().to_ascii_lowercase();
+        if is_admin_role(&key) {
+            return Self::new(Feature::ALL.iter().copied());
+        }
+        Self::default()
+    }
+
+    /// Union of [`FeatureSet::default_for_role`] over every role held.
+    pub fn default_for_roles<'a, I>(roles: I) -> Self
+    where
+        I: IntoIterator<Item = &'a str>,
+    {
+        let mut set = Self::default();
+        for role in roles {
+            set.extend(Self::default_for_role(role).iter());
+        }
+        set
+    }
+
+    /// Resolve a caller's effective features from role defaults plus the
+    /// administrator's explicit per-role overrides.
+    ///
+    /// A role present in `overrides` uses exactly that list, even when the
+    /// list is empty (an explicit "no features"). A role absent from the map
+    /// falls back to its default.
+    pub fn resolve<'a, I>(roles: I, overrides: &BTreeMap<String, Vec<String>>) -> Self
+    where
+        I: IntoIterator<Item = &'a str>,
+    {
+        let mut set = Self::default();
+        for role in roles {
+            let key = role.trim().to_ascii_lowercase();
+            if let Some(features) = overrides.get(&key) {
+                set.extend(features.iter().filter_map(|f| Feature::parse(f)));
+            } else {
+                set.extend(Self::default_for_role(&key).iter());
+            }
+        }
+        set
+    }
+
+    pub fn insert(&mut self, feature: Feature) {
+        self.0.insert(feature);
+    }
+
+    pub fn extend<I: IntoIterator<Item = Feature>>(&mut self, features: I) {
+        self.0.extend(features);
+    }
+
+    pub fn contains(&self, feature: Feature) -> bool {
+        self.0.contains(&feature)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Feature> + '_ {
+        self.0.iter().copied()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The wire keys, in catalogue order, for a JSON response.
+    pub fn keys(&self) -> Vec<&'static str> {
+        self.0.iter().map(|f| f.key()).collect()
+    }
+
+    pub fn retain<F: FnMut(Feature) -> bool>(&mut self, mut keep: F) {
+        self.0.retain(|f| keep(*f));
+    }
+
+    /// Drop every administration surface. Used for a caller who does not hold
+    /// [`Capability::Administer`]: an administrator cannot make an admin page
+    /// reachable for a role the admin layout will refuse anyway.
+    pub fn remove_admin_surfaces(&mut self) {
+        self.retain(|f| !f.is_admin_surface());
     }
 }
 
@@ -1111,5 +1468,134 @@ mod tests {
             valid_until: Some(at("2026-12-31T00:00:00Z")),
         };
         assert_eq!(ok.validate(now), Ok(()));
+    }
+}
+
+#[cfg(test)]
+mod feature_tests {
+    use super::*;
+
+    #[test]
+    fn feature_keys_are_unique_and_match_serde() {
+        let mut keys: Vec<&str> = Feature::ALL.iter().map(|f| f.key()).collect();
+        keys.sort_unstable();
+        let before = keys.len();
+        keys.dedup();
+        assert_eq!(before, keys.len(), "two features share a wire key");
+
+        for feature in Feature::ALL {
+            let json = serde_json::to_string(feature).unwrap();
+            assert_eq!(json, format!("\"{}\"", feature.key()));
+            assert_eq!(Feature::parse(feature.key()), Some(*feature));
+            assert_eq!(
+                Feature::parse(&feature.key().to_uppercase()),
+                Some(*feature)
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_feature_does_not_parse() {
+        for bogus in [
+            "",
+            "bank",
+            "admin",
+            "pakaian",
+            "view_audit",
+            "ADMIN_OTORISASI_EXTRA",
+        ] {
+            assert_eq!(Feature::parse(bogus), None, "'{bogus}' must not parse");
+        }
+    }
+
+    #[test]
+    fn the_code_default_is_everything_for_admins_and_nothing_for_everyone_else() {
+        let admin = FeatureSet::default_for_role("admin");
+        assert_eq!(admin.len(), Feature::ALL.len());
+        assert!(admin.contains(Feature::AdminOtorisasi));
+
+        for role in ["superadmin", "admin_pusat", " ADMIN "] {
+            assert_eq!(
+                FeatureSet::default_for_role(role).len(),
+                Feature::ALL.len(),
+                "{role}"
+            );
+        }
+
+        for role in [
+            "operator_satker",
+            "validator_satker",
+            "approver_satker",
+            "validator_wilayah",
+            "validator_pusat",
+            "pusat",
+            "analis_pusat",
+            "role_yang_belum_dikenal",
+            "",
+        ] {
+            assert!(
+                FeatureSet::default_for_role(role).is_empty(),
+                "{role} must see nothing until an administrator (or the seed) grants a menu"
+            );
+        }
+    }
+
+    #[test]
+    fn a_role_without_a_row_resolves_to_nothing_and_a_row_resolves_to_exactly_its_list() {
+        let none = BTreeMap::new();
+        assert!(FeatureSet::resolve(["operator_satker"], &none).is_empty());
+        assert_eq!(
+            FeatureSet::resolve(["admin"], &none).len(),
+            Feature::ALL.len()
+        );
+
+        let mut seeded = BTreeMap::new();
+        seeded.insert(
+            "operator_satker".to_string(),
+            PAKAIAN_DINAS_FEATURES
+                .iter()
+                .map(|f| f.key().to_string())
+                .collect::<Vec<_>>(),
+        );
+        let set = FeatureSet::resolve(["operator_satker", "validator_pusat"], &seeded);
+        assert_eq!(set.len(), PAKAIAN_DINAS_FEATURES.len());
+        assert!(!set.contains(Feature::BankAsetDaftar));
+    }
+
+    #[test]
+    fn an_override_replaces_the_role_default_and_empty_means_none() {
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            "operator_satker".to_string(),
+            vec!["pakaian_jenis".to_string(), "bantuan_helpdesk".to_string()],
+        );
+        let set = FeatureSet::resolve(["operator_satker"], &overrides);
+        assert!(set.contains(Feature::PakaianJenis));
+        assert!(set.contains(Feature::BantuanHelpdesk));
+        assert!(!set.contains(Feature::PakaianLaporan));
+
+        overrides.insert("operator_satker".to_string(), Vec::new());
+        let none = FeatureSet::resolve(["operator_satker"], &overrides);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn unknown_override_keys_grant_nothing() {
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            "operator_satker".to_string(),
+            vec!["pakaian_jenis".to_string(), "fitur_typo".to_string()],
+        );
+        let set = FeatureSet::resolve(["operator_satker"], &overrides);
+        assert_eq!(set.len(), 1);
+        assert!(set.contains(Feature::PakaianJenis));
+    }
+
+    #[test]
+    fn admin_surfaces_can_be_removed_from_a_set() {
+        let mut set = FeatureSet::default_for_role("admin");
+        set.remove_admin_surfaces();
+        assert!(!set.contains(Feature::AdminMaster));
+        assert!(set.contains(Feature::BankAsetDaftar));
     }
 }

@@ -7,6 +7,7 @@ use crate::components::navigation::menu::{PortalMenuItem, resolve_menu_sections,
 use crate::components::navigation::role_switcher::RoleSwitcher;
 use crate::features::auth::{AuthService, UserSession};
 use crate::features::profile::page::PegawaiAvatar;
+use crate::utils::perlengkapan_access::notification_destination_allowed;
 use leptos::prelude::*;
 use lib_ui::components::{
     AvatarSize, BrandedLogo, BrandedLogoSize, GlobalSearchBar, LogoSurface, NotificationBell,
@@ -31,6 +32,7 @@ pub fn Navbar(
     let (mobile_open, set_mobile_open) = signal(false);
     let quick_links = topbar_items(user_session.as_ref());
     let menu_sections = resolve_menu_sections(user_session.as_ref());
+    let destination_allowed = notification_destination_allowed();
 
     let handle_logout_click = {
         let on_logout = Rc::clone(&on_logout_rc);
@@ -117,7 +119,11 @@ pub fn Navbar(
                     // Right Side Actions
                     <div class="flex items-center space-x-1.5 shrink-0">
                         // Notification Bell
-                        {user_session.as_ref().map(|_| view! { <NotificationBell /> })}
+                        {user_session
+                            .as_ref()
+                            .map(|_| {
+                                view! { <NotificationBell destination_allowed=destination_allowed /> }
+                            })}
 
                         // Settings Link
                         {user_session

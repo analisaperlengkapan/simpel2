@@ -20,6 +20,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::notifikasi::{NotifikasiItem, list_notifikasi, mark_all_read, mark_read};
+use crate::components::feature_access::use_features;
+use crate::navigation::notification_allowed;
 // Shared with the helpdesk tickets and the bank-aset dashboard, which
 // printed the same stored format the same wrong way.
 use lib_ui::utils::formatters::format_iso_local;
@@ -40,6 +42,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
     // notifications than the page size could never reach the older ones.
     let (has_more, set_has_more) = signal(false);
     let (loading_more, set_loading_more) = signal(false);
+    let features = use_features();
     // Every (re)load bumps this. A "load more" that was started before the
     // filter changed must not append rows of the OLD filter to the new list.
     let generation = StoredValue::new(0u64);
@@ -226,20 +229,40 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                                             .as_deref()
                                             .and_then(resolve_action_url)
                                             .map(|href| {
+                                                let href_for_check = href.clone();
+                                                let allowed = Signal::derive(move || {
+                                                    notification_allowed(&href_for_check, &features.get())
+                                                });
+                                                let href_for_link = href.clone();
                                                 let id = id.clone();
                                                 view! {
                                                     " · "
-                                                    <a
-                                                        href=href
-                                                        on:click=move |_| {
-                                                            if is_unread {
-                                                                dispatch_mark_one(id.clone(), set_items, set_error);
+                                                    {move || {
+                                                        if allowed.get() {
+                                                            let id = id.clone();
+                                                            view! {
+                                                                <a
+                                                                    href=href_for_link.clone()
+                                                                    on:click=move |_| {
+                                                                        if is_unread {
+                                                                            dispatch_mark_one(id.clone(), set_items, set_error);
+                                                                        }
+                                                                    }
+                                                                    style="color: rgb(var(--info-400)); text-decoration: none; font-weight: 600;"
+                                                                >
+                                                                    "Buka"
+                                                                </a>
                                                             }
+                                                                .into_any()
+                                                        } else {
+                                                            view! {
+                                                                <span style="color: var(--text-dim);">
+                                                                    "Halaman tujuan tidak lagi tersedia"
+                                                                </span>
+                                                            }
+                                                                .into_any()
                                                         }
-                                                        style="color: rgb(var(--info-400)); text-decoration: none; font-weight: 600;"
-                                                    >
-                                                        "Buka"
-                                                    </a>
+                                                    }}
                                                 }
                                             })}
                                     </div>

@@ -5,5 +5,6 @@ pub mod app_state;
 pub mod async_load;
 pub mod authenc_api;
 pub mod config;
+pub mod perlengkapan_access;
 pub mod search_registry;
 pub mod webauthn;

@@ -50,8 +50,21 @@ const ROWS = [
 ];
 
 /** Answer the inbox list and the read calls; record the reads. The rest of /api keeps its real proxy. */
-async function stubInbox(page: Page, rows: unknown[] = ROWS): Promise<string[]> {
+async function stubInbox(
+  page: Page,
+  rows: unknown[] = ROWS,
+  // What the Perlengkapan feature matrix grants the signed-in user. A row only becomes a link when its
+  // destination is a screen the user may open, and this stack has no Perlengkapan backend to say so.
+  features: string[] = ['pakaian_pengajuan'],
+): Promise<string[]> {
   const read: string[] = [];
+  await page.route(/\/api\/v1\/perlengkapan\/authz\/features/, async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: { features }, message: 'ok' }),
+    });
+  });
   await page.route(/\/api\/v1\/perlengkapan\/notifikasi\?/, async (route: Route) => {
     await route.fulfill({
       status: 200,
@@ -220,5 +233,17 @@ test.describe('Portal — notification bell', () => {
     );
     // Only the row that points somewhere gets one.
     await expect(page.getByRole('link', { name: 'Buka' })).toHaveCount(1);
+  });
+
+  // The matrix decides what the Portal offers: a notification that points at a screen the role may not
+  // open is a button that only marks it read, never a link to a page that would answer "Akses Ditolak".
+  test('a destination the role may not open is not offered as a link', async ({ page }) => {
+    await stubInbox(page, ROWS, []);
+    await loginViaUi(page, OPERATOR_USER, getCaptchaAnswer);
+    await expect(bell(page)).toHaveAttribute('aria-label', /belum dibaca/, { timeout: 15000 });
+    await bell(page).click();
+    await expect(panel(page).getByText('Pakaian dinas menunggu pemeriksaan Anda')).toBeVisible();
+    await expect(panel(page).getByRole('link', { name: /Pakaian dinas menunggu pemeriksaan Anda/ })).toHaveCount(0);
+    await expect(panel(page).getByRole('button', { name: /Pakaian dinas menunggu pemeriksaan Anda/ })).toHaveCount(1);
   });
 });

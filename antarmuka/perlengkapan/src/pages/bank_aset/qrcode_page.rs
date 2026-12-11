@@ -14,13 +14,16 @@ use qrcode::QrCode;
 use qrcode::render::svg as qrsvg;
 use serde::Serialize;
 
+use super::akses::AksiBankAset;
 use crate::api::bank_aset::{self, BankAsetItem, ListFilter};
 use crate::api::common::PaginatedResponse;
 use crate::api::error::AppError;
+use crate::components::feature_access::use_features;
 use crate::components::layout::{
     EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
 use crate::routes::path;
+use lib_core::authz::Feature;
 
 const PER_PAGE: i32 = 50;
 
@@ -82,6 +85,8 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
     let (error, set_error) = signal::<Option<AppError>>(None);
     let (reload_tick, set_reload_tick) = signal(0_u32);
     let (show_preview, set_show_preview) = signal(false);
+    let features = use_features();
+    let aksi = Signal::derive(move || AksiBankAset::dari(&features.get()));
     // Jawaban yang tiba paling akhir tak boleh menang atas yang ditanyakan paling
     // akhir. Lihat `lib_ui::hooks::use_latest`.
     let latest = LatestOnly::new();
@@ -176,7 +181,11 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
 
     let breadcrumbs = vec![
         PageBreadcrumb::new("Dashboard", path::DASHBOARD),
-        PageBreadcrumb::new("Bank Aset", path::BANK_ASET_DASHBOARD),
+        PageBreadcrumb::gated(
+            "Bank Aset",
+            path::BANK_ASET_DASHBOARD,
+            Feature::BankAsetDashboard,
+        ),
         PageBreadcrumb::leaf("QR Code"),
     ];
 
@@ -188,15 +197,17 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
-                    <A
-                        href=path::BANK_ASET_DAFTAR
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
-                    >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=ARROW_LEFT />
-                        </span>
-                        "Kembali"
-                    </A>
+                    <Show when=move || aksi.get().daftar>
+                        <A
+                            href=path::BANK_ASET_DAFTAR
+                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                        >
+                            <span class="text-[0.7rem]">
+                                <AppIcon icon=ARROW_LEFT />
+                            </span>
+                            "Kembali"
+                        </A>
+                    </Show>
                 }
                     .into_any()
             })
