@@ -8,8 +8,10 @@ use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::{DATABASE, LIST, MAP_PIN_AREA};
 
+use super::akses::AksiBankAset;
 use crate::api::bank_aset::{self, BankAsetDashboard, LastSyncInfo};
 use crate::api::error::AppError;
+use crate::components::feature_access::use_features;
 use crate::components::layout::{
     ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard, StatCard, StatTone,
 };
@@ -22,6 +24,8 @@ pub fn BankAsetDashboardPage() -> impl IntoView {
     let (loading, set_loading) = signal(true);
     let (error, set_error) = signal::<Option<AppError>>(None);
     let (reload_tick, set_reload_tick) = signal(0_u32);
+    let features = use_features();
+    let aksi = Signal::derive(move || AksiBankAset::dari(&features.get()));
 
     Effect::new(move |_| {
         let _ = reload_tick.get();
@@ -56,24 +60,28 @@ pub fn BankAsetDashboardPage() -> impl IntoView {
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
-                    <A
-                        href=path::BANK_ASET_DAFTAR
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
-                    >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=LIST />
-                        </span>
-                        "Daftar Aset"
-                    </A>
-                    <A
-                        href=path::BANK_ASET_SEBARAN
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
-                    >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=MAP_PIN_AREA />
-                        </span>
-                        "Sebaran"
-                    </A>
+                    <Show when=move || aksi.get().daftar>
+                        <A
+                            href=path::BANK_ASET_DAFTAR
+                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                        >
+                            <span class="text-[0.7rem]">
+                                <AppIcon icon=LIST />
+                            </span>
+                            "Daftar Aset"
+                        </A>
+                    </Show>
+                    <Show when=move || aksi.get().sebaran>
+                        <A
+                            href=path::BANK_ASET_SEBARAN
+                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                        >
+                            <span class="text-[0.7rem]">
+                                <AppIcon icon=MAP_PIN_AREA />
+                            </span>
+                            "Sebaran"
+                        </A>
+                    </Show>
                 }
                     .into_any()
             })

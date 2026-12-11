@@ -1188,6 +1188,9 @@ impl PakaianDinasService {
         if let Some(satker) = labels.satker {
             filters.push(("Satker".to_string(), satker));
         }
+        if let Some(wilayah) = labels.wilayah {
+            filters.push(("Wilayah".to_string(), wilayah));
+        }
         if let Some(jenis_pakaian) = labels.jenis_pakaian {
             filters.push(("Jenis Pakaian".to_string(), jenis_pakaian));
         }
@@ -1208,7 +1211,7 @@ impl PakaianDinasService {
             filters.push(("Status".to_string(), label.to_string()));
         }
         if let Some(eselon) = &filter.eselon {
-            filters.push(("Eselon".to_string(), eselon.clone()));
+            filters.push(("Eselon".to_string(), label_eselon(eselon)));
         }
         // V018: the as-of date of the frozen employee roster, so an exported
         // report says which snapshot of the personnel list it reflects — the
@@ -1624,6 +1627,34 @@ impl PakaianDinasService {
 /// yang tampil sebagai kotak hampa di layar.
 pub(crate) fn keterangan(teks: Option<&str>) -> Option<&str> {
     teks.map(str::trim).filter(|t| !t.is_empty())
+}
+
+/// Eselon seperti dicetak pada kepala laporan: "IV" menjadi "Eselon IV", dan kata kunci
+/// `non_eselon` menjadi "Non Eselon" (bukan kata kuncinya).
+pub(crate) fn label_eselon(nilai: &str) -> String {
+    let nilai = nilai.trim();
+    if nilai.eq_ignore_ascii_case(ESELON_NON) {
+        "Non Eselon".to_string()
+    } else {
+        format!("Eselon {}", nilai.to_uppercase())
+    }
+}
+
+#[cfg(test)]
+mod label_eselon_tests {
+    use super::*;
+
+    #[test]
+    fn a_level_is_printed_as_an_eselon() {
+        assert_eq!(label_eselon("IV"), "Eselon IV");
+        assert_eq!(label_eselon(" iii "), "Eselon III");
+    }
+
+    #[test]
+    fn the_non_eselon_keyword_is_printed_as_words_not_as_the_keyword() {
+        assert_eq!(label_eselon(ESELON_NON), "Non Eselon");
+        assert_eq!(label_eselon("NON_ESELON"), "Non Eselon");
+    }
 }
 
 #[cfg(test)]

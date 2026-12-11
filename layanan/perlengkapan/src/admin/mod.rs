@@ -14,6 +14,7 @@
 pub mod break_glass;
 pub mod handlers;
 pub mod models;
+pub mod rbac;
 pub mod repository;
 pub mod sync_status;
 pub mod templates;
@@ -34,5 +35,6 @@ pub use handlers::{
     create_master_record, delete_master_record, list_master_records, list_master_sources,
     update_master_record,
 };
+pub use rbac::{get_my_features, get_rbac_matrix, reset_rbac_role, update_rbac_role};
 pub use sync_status::list_sync_status;
 pub use templates::{get_template, list_templates, preview_template};

@@ -1,7 +1,7 @@
 /**
  * Tema terang/gelap — tombol di header, tema yang diingat, dan bahwa tema terang benar-benar terbaca.
  *
- * Keadaan awal gelap (aplikasi lahir gelap; sistem operasi yang terang tidak boleh mengubahnya).
+ * Keadaan awal terang (aplikasi lahir terang; sistem operasi yang gelap tidak boleh mengubahnya).
  * SELURUH tampilan berganti bersama: header, menu kiri, area konten, footer, halaman masuk, dan
  * logonya (satu berkas per tema).
  *
@@ -74,12 +74,12 @@ async function buka(page: Page, path: string, tersimpan?: 'light' | 'dark') {
 }
 
 test.describe('Perlengkapan — tema terang/gelap', () => {
-  test('awalnya gelap, walau sistem operasinya terang', async ({ browser, baseURL }) => {
-    const ctx = await browser.newContext({ colorScheme: 'light', storageState: 'results/.auth/perlengkapan.json', baseURL });
+  test('awalnya terang, walau sistem operasinya gelap', async ({ browser, baseURL }) => {
+    const ctx = await browser.newContext({ colorScheme: 'dark', storageState: 'results/.auth/perlengkapan.json', baseURL });
     const page = await ctx.newPage();
     await buka(page, 'dashboard');
-    expect(await tema(page)).toBe('dark');
-    expect(kecerahan(await latarBody(page))).toBeLessThan(60);
+    expect(await tema(page)).toBe('light');
+    expect(kecerahan(await latarBody(page))).toBeGreaterThan(200);
     await ctx.close();
   });
 
@@ -126,7 +126,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
       });
     });
     await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 
   for (const [nama, path] of [
@@ -152,22 +152,34 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
   }
 });
 
-test.describe('Perlengkapan — halaman masuk mengikuti tema', () => {
+test.describe('Perlengkapan — halaman masuk: tampilan sama di kedua tema', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
   for (const mode of ['light', 'dark'] as const) {
-    test(`halaman masuk (tema ${mode})`, async ({ page }) => {
+    test(`halaman masuk (tema tersimpan ${mode})`, async ({ page }) => {
       await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [KUNCI, mode]);
       await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
-      await expect(page.locator('html')).toHaveAttribute('data-theme', mode);
+      // Halaman masuk dikunci terang di kedua tema (sama dengan Portal); tema yang disimpan tak diubah.
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      expect(await page.evaluate(() => document.documentElement.classList.contains('dark'))).toBe(false);
+      expect(await page.evaluate((k) => localStorage.getItem(k), KUNCI), 'pilihan pengguna tak diubah').toBe(mode);
       const judul = page.locator('h1').first();
       await expect(judul).toBeVisible({ timeout: 30_000 });
-      const terang = kecerahan(await judul.evaluate((e) => getComputedStyle(e).color));
-      // Judul gelap di atas kartu putih (tema terang), terang di atas kartu navy (tema gelap).
-      if (mode === 'light') expect(terang).toBeLessThan(100);
-      else expect(terang).toBeGreaterThan(150);
-      expect(await logoTerlihat(page, 'logo-login')).toMatch(mode === 'light' ? /simpel-logo-terang\.png$/ : /simpel-logo\.png$/);
-      // Gaya inline `display: block` pernah mengalahkan `dark:hidden`: dua logo tampil (dan terbaca dua kali).
+      // Judul berada di atas latar navy, jadi terang.
+      expect(kecerahan(await judul.evaluate((e) => getComputedStyle(e).color)), 'judul terang di atas navy').toBeGreaterThan(200);
+      // Kartu putih dengan judul gelap, apa pun tema tersimpannya.
+      const judulKartu = page.locator('h2').first();
+      expect(kecerahan(await judulKartu.evaluate((e) => getComputedStyle(e).color)), 'judul kartu gelap').toBeLessThan(100);
+      const kartu = judulKartu.locator('xpath=..');
+      expect(kecerahan(await kartu.evaluate((e) => getComputedStyle(e).backgroundColor)), 'kartu terang').toBeGreaterThan(240);
+      // Logo versi permukaan gelap (latarnya navy), tepat satu.
+      expect(await logoTerlihat(page, 'logo-login')).toMatch(/simpel-logo\.png$/);
       expect(await jumlahLogoTerlihat(page, 'logo-login'), 'satu logo terlihat, bukan dua').toBe(1);
+      // Tautan masuk tetap ada dan menuju Portal dengan tujuan kembali ke Perlengkapan.
+      const masuk = page.getByRole('link', { name: /Masuk via Portal/i });
+      await expect(masuk).toBeVisible();
+      expect(decodeURIComponent((await masuk.getAttribute('href')) ?? '')).toMatch(/\/portal\/login\?redirect_uri=\/perlengkapan/);
+      // Teks kartu terbaca di atas permukaannya.
+      expect(await teksTakTerbaca(page, 3), `teks dengan kontras < 3:1 (tema tersimpan ${mode})`).toEqual([]);
     });
   }
 });

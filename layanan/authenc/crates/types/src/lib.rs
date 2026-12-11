@@ -35,3 +35,36 @@ pub use domain_types::{
 pub use error::AuthencError;
 pub use result::Result;
 pub use traits::*;
+
+/// Canonical employee number: grouping whitespace is not part of the identity.
+pub fn normalize_nip(nip: &str) -> String {
+    nip.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Keep only the last four digits of an employee number. Service logs must not
+/// carry a full NIP; the IAM audit row is the authorized record.
+pub fn mask_nip(nip: &str) -> String {
+    let digits: String = nip.chars().filter(|c| c.is_ascii_digit()).collect();
+    let start = digits.len().saturating_sub(4);
+    format!("****{}", &digits[start..])
+}
+
+#[cfg(test)]
+mod redact_tests {
+    use super::{mask_nip, normalize_nip};
+
+    #[test]
+    fn masks_all_but_the_last_four_digits() {
+        assert_eq!(mask_nip("200000000000000009"), "****0009");
+        assert_eq!(mask_nip(" 2000 0000 0000 0009 "), "****0009");
+        assert_eq!(mask_nip(""), "****");
+        assert_eq!(mask_nip("abc"), "****");
+    }
+
+    #[test]
+    fn normalizes_grouped_employee_numbers() {
+        assert_eq!(normalize_nip("20000000 000000 0009"), "200000000000000009");
+        assert_eq!(normalize_nip(" 200000000000000009 "), "200000000000000009");
+        assert_eq!(normalize_nip(""), "");
+    }
+}

@@ -74,7 +74,7 @@ export default defineConfig({
     {
       name: 'portal-chromium',
       use: { ...devices['Desktop Chrome'] },
-      testMatch: ['**/portal-auth-e2e.spec.ts'],
+      testMatch: ['**/portal-auth-e2e.spec.ts', '**/portal-login-tema.spec.ts'],
     },
     // F-E2E E-6 — portal core workflows: dashboard (real /me + admin stats),
     // click-driven sidebar navigation, sessions self-service lifecycle,

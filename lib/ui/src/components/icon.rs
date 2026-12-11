@@ -151,6 +151,7 @@ pub fn icon_from_fa_class(class: &str) -> IconData {
         "fa-screwdriver-wrench" => WRENCH,
         "fa-scroll" => SCROLL,
         "fa-shield-alt" => SHIELD,
+        "fa-sliders-h" => SLIDERS_HORIZONTAL,
         "fa-shirt" => T_SHIRT,
         "fa-shoe-prints" => FOOTPRINTS,
         "fa-sign-out-alt" => SIGN_OUT,

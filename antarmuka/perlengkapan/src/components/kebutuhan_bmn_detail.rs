@@ -8,6 +8,8 @@ use crate::api::{
     WorkflowTransitionRequest, delete_kebutuhan_bmn, fetch_kebutuhan_bmn_detail,
     transition_kebutuhan_bmn_status,
 };
+use crate::components::feature_access::use_features;
+use crate::components::kebutuhan_bmn_list::can_create;
 use crate::components::kebutuhan_bmn_tabel::{
     KOLOM_ANGKA_SATKER, KOLOM_SATKER, baris_satker, label_status, nama_satker,
 };
@@ -204,6 +206,7 @@ fn render_detail(
     set_show_delete_modal: WriteSignal<bool>,
     pencarian_satker: TableSearch,
 ) -> impl IntoView {
+    let features = use_features();
     let (transition_comment, set_transition_comment) = komentar;
     let pengajuan = d.pengajuan.clone();
     let status = KebutuhanBmnStatus::from_code(pengajuan.status_kode);
@@ -234,15 +237,17 @@ fn render_detail(
                         badge_class,
                     )>{status_label}</span>
                     <div class="flex gap-2">
-                        <a
-                            href=routes::url::kebutuhan_edit(&pengajuan_id)
-                            class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
-                        >
-                            <span class="text-2xs">
-                                <AppIcon icon=PENCIL_SIMPLE />
-                            </span>
-                            "Edit"
-                        </a>
+                        <Show when=move || can_create(&features.get())>
+                            <a
+                                href=routes::url::kebutuhan_edit(&pengajuan_id)
+                                class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
+                            >
+                                <span class="text-2xs">
+                                    <AppIcon icon=PENCIL_SIMPLE />
+                                </span>
+                                "Edit"
+                            </a>
+                        </Show>
                         <button
                             class="rounded-lg border border-danger-500/30 bg-danger-500/10 px-3 py-1.5 text-xs text-danger-300 transition hover:bg-danger-500/20"
                             on:click=move |_| set_show_delete_modal.set(true)

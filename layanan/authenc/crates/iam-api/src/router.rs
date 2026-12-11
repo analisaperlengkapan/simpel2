@@ -14,7 +14,7 @@ use axum::{
 use std::sync::Arc;
 
 use crate::{
-    handlers::{admin, audit, clients, roles, users},
+    handlers::{admin, audit, clients, pegawai, roles, users},
     middleware::admin_auth_middleware,
     state::IamApiState,
 };
@@ -54,12 +54,24 @@ pub fn create_iam_router(state: Arc<IamApiState>) -> Router {
             post(users::disable_user_mfa),
         )
         // ============================================================
+        // MySIMKARI Employee Lookup (user provisioning by NIP)
+        // ============================================================
+        .route("/api/v1/iam/pegawai/lookup", post(pegawai::lookup_pegawai))
+        // ============================================================
         // Role Listing and Assignment
         // ============================================================
         .route("/api/v1/iam/roles", get(roles::list_roles))
         .route(
             "/api/v1/iam/users/{user_id}/roles/{role_id}",
             post(roles::assign_role_to_user).delete(roles::remove_role_from_user),
+        )
+        .route(
+            "/api/v1/iam/role-grants/bulk",
+            post(roles::bulk_assign_role),
+        )
+        .route(
+            "/api/v1/iam/users/{user_id}/role-grants",
+            get(roles::list_user_role_grants),
         )
         // ============================================================
         // OAuth2 Client Inspection (read-only; clients are seeded config)

@@ -15,6 +15,7 @@ pub mod foto_pegawai;
 pub mod health;
 pub mod jwt_claims;
 pub mod models;
+pub mod perlengkapan;
 pub mod sanitizer;
 pub mod serde_query;
 pub mod validation;

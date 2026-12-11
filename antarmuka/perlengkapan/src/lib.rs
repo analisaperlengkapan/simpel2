@@ -24,6 +24,7 @@ use leptos_meta::*;
 use leptos_router::{components::*, path};
 
 use components::app_chrome::{AppFooter, AppHeader, IntegrasiHealthBanner};
+use components::feature_access::provide_feature_access;
 use components::guards::{AdminLayout, AuthenticatedLayout};
 use components::sidebar::Sidebar;
 use features::auth::AuthService;
@@ -89,6 +90,9 @@ pub fn App() -> impl IntoView {
     // (like Laravel Auth::user() or Next.js useSession())
     provide_context(user_session);
     provide_context(set_user_session);
+    // Which menu entries/routes the session may use. Seeded from the role
+    // defaults, then replaced by `GET /authz/features` (admin overrides).
+    provide_feature_access(user_session);
 
     // Authorization is derived from the session signal by
     // `components::session_authz::use_authz()` — no role is ever *chosen* in

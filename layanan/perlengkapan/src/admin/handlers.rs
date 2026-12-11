@@ -21,7 +21,7 @@ use super::repository;
 /// Master-data administration: `Capability::Administer` (ADMIN_ROLES).
 ///
 /// This used to be `is_cross_satker_role()`, which is "may READ across satkers"
-/// — and so admitted `validator_pusat`, `pusat` and `analis_pusat` to
+/// — and so admitted `validator_pusat` to
 /// create/update/delete master records. Reading the whole estate is not
 /// administering the reference data every workflow validates against.
 fn require_admin(claims: &Claims) -> AppResult<()> {

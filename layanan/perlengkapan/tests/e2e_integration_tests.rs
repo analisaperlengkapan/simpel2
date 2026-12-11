@@ -2,6 +2,7 @@ mod common;
 
 #[cfg(test)]
 mod integration {
+    mod admin_rbac_revision_test;
     mod admin_sync_status_test;
     mod audit_trail_test;
     mod bank_aset_dashboard_breakdown_test;
@@ -30,6 +31,7 @@ mod integration {
     mod pakaian_dinas_laporan_adaptif_test;
     mod pakaian_dinas_laporan_cakupan_test;
     mod pakaian_dinas_laporan_legacy_test;
+    mod pakaian_dinas_laporan_wilayah_test;
     mod pakaian_dinas_notifikasi_test;
     mod pakaian_dinas_pegawai_scope_test;
     mod pakaian_dinas_pengisian_test;
@@ -54,6 +56,7 @@ mod integration {
     mod penghapusan_items_from_siman_test;
     mod rbac_403_test;
     mod rbac_bfla_test;
+    mod rbac_seed_test;
     mod satker_wilayah_test;
     mod siman_dead_columns_test;
     mod sql_relations_exist_test;

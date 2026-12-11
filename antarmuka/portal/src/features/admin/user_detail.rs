@@ -13,7 +13,7 @@ use crate::features::admin::temp_password;
 use crate::features::admin::users::{TempCredential, TempPasswordPanel, changed};
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::async_load::load_value_once;
-use crate::utils::authenc_api::{IamUser, RoleInfo, UpdateUserRequest};
+use crate::utils::authenc_api::{AssignOutcome, IamUser, RoleInfo, UpdateUserRequest};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -281,12 +281,19 @@ pub fn UserDetailPage() -> impl IntoView {
             set_error.set(None);
             spawn_local(async move {
                 let result = if currently_assigned {
-                    api.iam_remove_role(&uid, &role_id).await
+                    api.iam_remove_role(&uid, &role_id)
+                        .await
+                        .map(|_| AssignOutcome::Activated)
                 } else {
                     api.iam_assign_role(&uid, &role_id).await
                 };
                 match result {
-                    Ok(()) => {
+                    Ok(AssignOutcome::Scheduled) => {
+                        set_success
+                            .set(Some("Peran dijadwalkan; belum aktif sekarang".to_string()));
+                        load();
+                    }
+                    Ok(_) => {
                         set_success.set(Some(if currently_assigned {
                             "Peran berhasil dicabut".to_string()
                         } else {

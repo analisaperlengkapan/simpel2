@@ -74,11 +74,6 @@
     /* aksen-dark-selesai */
 
     --galat-latar: linear-gradient(135deg, #0f172a, #1e3a5f, #0a1020);
-    --masuk-latar: radial-gradient(circle at 18% 20%, rgba(30, 64, 175, 0.34), transparent 42%), radial-gradient(circle at 84% 14%, rgba(15, 23, 42, 0.58), transparent 48%), linear-gradient(180deg, #081229 0%, #091833 55%, #071229 100%);
-    --masuk-kartu: linear-gradient(180deg, rgba(4, 14, 38, 0.97) 0%, rgba(3, 12, 34, 0.97) 100%);
-    --masuk-garis: rgba(51, 65, 85, 0.72);
-    --masuk-garis-tengah: rgba(71, 85, 105, 0.74);
-    --masuk-bayang: 0 22px 70px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 
     --peta-laut: #0a1b30;
     --peta-tetangga: #12294a;
@@ -177,11 +172,6 @@
     /* aksen-light-selesai */
 
     --galat-latar: linear-gradient(135deg, #f4f7fb, #e2ebf6, #e9eff7);
-    --masuk-latar: radial-gradient(circle at 18% 20%, rgba(59, 130, 246, 0.16), transparent 42%), radial-gradient(circle at 84% 14%, rgba(148, 163, 184, 0.28), transparent 48%), linear-gradient(180deg, #f4f7fb 0%, #e9eff7 55%, #e2e9f3 100%);
-    --masuk-kartu: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-    --masuk-garis: rgba(15, 23, 42, 0.14);
-    --masuk-garis-tengah: rgba(15, 23, 42, 0.2);
-    --masuk-bayang: 0 22px 70px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 
     --peta-laut: #d4e3f3;
     --peta-tetangga: #e6edf6;

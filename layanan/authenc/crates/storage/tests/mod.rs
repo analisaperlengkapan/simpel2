@@ -31,6 +31,7 @@
 
 mod client_store_tests;
 mod database_tests;
+mod nip_normalization_tests;
 mod realm_store_tests;
 mod session_store_tests;
 mod transaction_tests;

@@ -208,6 +208,11 @@ pub struct PengajuanSatker {
     pub satker_nama: Option<String>,
     #[serde(default)]
     pub satker_kode: Option<String>,
+    /// Kejaksaan Tinggi penaung; kosong untuk satker di luar semua Kejati (Kejagung dan unit pusat).
+    #[serde(default)]
+    pub wilayah_code: Option<String>,
+    #[serde(default)]
+    pub wilayah_nama: Option<String>,
     #[serde(default)]
     pub aktivitas_label: Option<String>,
     #[serde(default)]
@@ -342,10 +347,37 @@ pub async fn fetch_laporan_daftar_kolom(
 pub struct LaporanQuery {
     pub pengajuan_id: Option<String>,
     pub satker_id: Option<String>,
+    /// Kejati penaung (`wilayah_code`) atau `pusat`; mempersempit bersama `satker_id`.
+    pub wilayah: Option<String>,
     pub jenis_pakaian_id: Option<String>,
     pub jenis_kelamin: Option<String>,
+    /// `I`..`V` (tingkat) atau `non_eselon`.
     pub eselon: Option<String>,
     pub jenis: Option<String>,
+}
+
+/// Filter laporan sebagai `k=v&k=v` (tanpa `pengajuan_id`, yang dibawa tiap pemanggil dengan caranya
+/// sendiri), isian kosong dilewati dan nilai di-encode. SATU tempat untuk ketiga permintaan laporan
+/// (rekap, daftar, cetak): masing-masing dulu menyalin rangkaian `if let` yang sama, dan salinan
+/// semacam itulah yang pernah membuat layar dan ekspor menjawab pertanyaan yang berbeda.
+#[cfg(any(target_arch = "wasm32", test))]
+pub fn laporan_filter_query(query: &LaporanQuery) -> String {
+    let pasangan = [
+        ("satker_id", &query.satker_id),
+        ("wilayah", &query.wilayah),
+        ("jenis_pakaian_id", &query.jenis_pakaian_id),
+        ("jenis_kelamin", &query.jenis_kelamin),
+        ("eselon", &query.eselon),
+        ("jenis", &query.jenis),
+    ];
+    pasangan
+        .iter()
+        .filter_map(|(nama, nilai)| {
+            let nilai = nilai.as_deref()?.trim();
+            (!nilai.is_empty()).then(|| format!("{nama}={}", urlencoding::encode(nilai)))
+        })
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 // ============ PAKAIAN DINAS API Functions ============
@@ -1142,20 +1174,9 @@ pub async fn fetch_laporan_rekap_ukuran(
     if let Some(ref pid) = query.pengajuan_id {
         params.push(format!("pengajuan_id={}", pid));
     }
-    if let Some(ref sid) = query.satker_id {
-        params.push(format!("satker_id={}", sid));
-    }
-    if let Some(ref jid) = query.jenis_pakaian_id {
-        params.push(format!("jenis_pakaian_id={}", jid));
-    }
-    if let Some(ref jk) = query.jenis_kelamin {
-        params.push(format!("jenis_kelamin={}", jk));
-    }
-    if let Some(ref e) = query.eselon {
-        params.push(format!("eselon={}", e));
-    }
-    if let Some(ref j) = query.jenis {
-        params.push(format!("jenis={}", j));
+    let filter = laporan_filter_query(&query);
+    if !filter.is_empty() {
+        params.push(filter);
     }
     if !params.is_empty() {
         url.push_str(&format!("?{}", params.join("&")));
@@ -1208,20 +1229,10 @@ pub async fn fetch_laporan_daftar_pegawai(
     if let Some(ref pid) = query.pengajuan_id {
         url.push_str(&format!("&pengajuan_id={}", pid));
     }
-    if let Some(ref sid) = query.satker_id {
-        url.push_str(&format!("&satker_id={}", sid));
-    }
-    if let Some(ref jid) = query.jenis_pakaian_id {
-        url.push_str(&format!("&jenis_pakaian_id={}", jid));
-    }
-    if let Some(ref jk) = query.jenis_kelamin {
-        url.push_str(&format!("&jenis_kelamin={}", jk));
-    }
-    if let Some(ref e) = query.eselon {
-        url.push_str(&format!("&eselon={}", e));
-    }
-    if let Some(ref j) = query.jenis {
-        url.push_str(&format!("&jenis={}", j));
+    let filter = laporan_filter_query(&query);
+    if !filter.is_empty() {
+        url.push('&');
+        url.push_str(&filter);
     }
 
     let token = get_auth_token().ok_or_else(|| {
@@ -1284,23 +1295,13 @@ pub async fn export_laporan_pakaian_dinas(
         "/api/v1/perlengkapan/pakaian-dinas/laporan/cetak?jenis_laporan={}&jenis_file={}&pengajuan_id={}",
         jenis_laporan, jenis_file, pengajuan_id
     );
-    if let Some(ref v) = query.satker_id {
-        url.push_str(&format!("&satker_id={}", v));
-    }
-    // Sent here too, or the export silently widens: the on-screen table would
-    // be narrowed to one clothing type while the spreadsheet beside it covers
-    // every type in the campaign.
-    if let Some(ref v) = query.jenis_pakaian_id {
-        url.push_str(&format!("&jenis_pakaian_id={}", v));
-    }
-    if let Some(ref v) = query.jenis_kelamin {
-        url.push_str(&format!("&jenis_kelamin={}", v));
-    }
-    if let Some(ref v) = query.eselon {
-        url.push_str(&format!("&eselon={}", v));
-    }
-    if let Some(ref v) = query.jenis {
-        url.push_str(&format!("&jenis={}", v));
+    // Every filter, from the SAME function the on-screen queries use, or the export silently widens:
+    // the table would be narrowed to one clothing type (or one wilayah) while the spreadsheet beside
+    // it covers all of them.
+    let filter = laporan_filter_query(query);
+    if !filter.is_empty() {
+        url.push('&');
+        url.push_str(&filter);
     }
     auth_get_binary(&url).await
 }
@@ -1909,5 +1910,73 @@ mod satker_list_query_tests {
             satker_list_query(1, 30, "Jakarta Pusat&status=1008", "1001,1007"),
             "page=1&per_page=30&q=Jakarta%20Pusat%26status%3D1008&status=1001%2C1007"
         );
+    }
+}
+
+#[cfg(test)]
+mod laporan_filter_query_tests {
+    use super::{LaporanQuery, laporan_filter_query};
+
+    fn kosong() -> LaporanQuery {
+        LaporanQuery {
+            pengajuan_id: Some("p-1".to_string()),
+            satker_id: None,
+            wilayah: None,
+            jenis_pakaian_id: None,
+            jenis_kelamin: None,
+            eselon: None,
+            jenis: None,
+        }
+    }
+
+    #[test]
+    fn no_filter_means_an_empty_query_and_the_period_is_not_part_of_it() {
+        assert_eq!(laporan_filter_query(&kosong()), "");
+    }
+
+    #[test]
+    fn every_filter_reaches_the_query_including_the_wilayah() {
+        let q = LaporanQuery {
+            satker_id: Some("10.07".to_string()),
+            wilayah: Some("10".to_string()),
+            jenis_pakaian_id: Some("jp-1".to_string()),
+            jenis_kelamin: Some("L".to_string()),
+            eselon: Some("non_eselon".to_string()),
+            jenis: Some("0".to_string()),
+            ..kosong()
+        };
+        let qs = laporan_filter_query(&q);
+        for bagian in [
+            "satker_id=10.07",
+            "wilayah=10",
+            "jenis_pakaian_id=jp-1",
+            "jenis_kelamin=L",
+            "eselon=non_eselon",
+            "jenis=0",
+        ] {
+            assert!(
+                qs.split('&').any(|p| p == bagian),
+                "{bagian} hilang dari: {qs}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_was_picked_is_encoded_not_interpreted() {
+        let q = LaporanQuery {
+            wilayah: Some("a&satker_id=x".to_string()),
+            ..kosong()
+        };
+        assert_eq!(laporan_filter_query(&q), "wilayah=a%26satker_id%3Dx");
+    }
+
+    #[test]
+    fn a_blank_pick_is_left_out() {
+        let q = LaporanQuery {
+            wilayah: Some("  ".to_string()),
+            eselon: Some(String::new()),
+            ..kosong()
+        };
+        assert_eq!(laporan_filter_query(&q), "");
     }
 }

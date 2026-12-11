@@ -45,7 +45,7 @@ impl std::str::FromStr for ThemeMode {
 // ============================================================================
 
 /// Tema yang sudah dipilih pengguna, bila ada. Tidak jatuh ke preferensi sistem: aplikasi yang punya
-/// tema awal sendiri (Perlengkapan: gelap) memakai ini dengan `unwrap_or` miliknya.
+/// tema awal sendiri (Perlengkapan: terang) memakai ini dengan `unwrap_or` miliknya.
 pub fn stored_theme() -> Option<ThemeMode> {
     use std::str::FromStr;
     let storage = window()?.local_storage().ok().flatten()?;
@@ -117,6 +117,94 @@ pub fn apply_theme(mode: ThemeMode) {
 
     // Set data-theme attribute for CSS targeting
     let _ = html.set_attribute("data-theme", theme_class);
+}
+
+/// Tema yang dipasang pada `<html>` sebelum dikunci, supaya bisa dikembalikan persis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemaTerkunci {
+    punya_dark: bool,
+    punya_light: bool,
+    data_theme: Option<String>,
+}
+
+/// Kelas `<html>` setelah dikunci terang: `dark` dibuang, `light` ada, kelas lain tak disentuh.
+pub fn kelas_terkunci_terang(kelas: &str) -> String {
+    let mut sisa: Vec<&str> = kelas
+        .split_whitespace()
+        .filter(|k| *k != "dark" && *k != "light")
+        .collect();
+    sisa.push("light");
+    sisa.join(" ")
+}
+
+/// Kelas `<html>` sesudah kunci dilepas: hanya `dark`/`light` yang dikembalikan ke keadaan semula;
+/// kelas lain yang ditambahkan selama terkunci (mis. `high-contrast`) dibiarkan.
+pub fn kelas_dilepas(kelas: &str, punya_dark: bool, punya_light: bool) -> String {
+    let mut sisa: Vec<&str> = kelas
+        .split_whitespace()
+        .filter(|k| *k != "dark" && *k != "light")
+        .collect();
+    if punya_light {
+        sisa.push("light");
+    }
+    if punya_dark {
+        sisa.push("dark");
+    }
+    sisa.join(" ")
+}
+
+/// Kunci tampilan terang untuk halaman yang rancangannya tidak boleh berubah mengikuti tema
+/// (halaman masuk). Tema pilihan pengguna TIDAK diubah di penyimpanan: hanya `<html>` yang
+/// dipasang terang selama halaman terpasang, dan `lepas` mengembalikannya persis.
+///
+/// Komponen di dalam halaman (mis. CAPTCHA) memakai kelas `dark:` dan token tema, jadi mengunci
+/// `<html>` menjaga semuanya sekaligus; membuang `dark:` satu per satu dari tiap komponen tidak.
+pub fn kunci_tema_terang() -> TemaTerkunci {
+    let kosong = TemaTerkunci {
+        punya_dark: false,
+        punya_light: false,
+        data_theme: None,
+    };
+    let Some(html) = window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+    else {
+        return kosong;
+    };
+    let kelas = html.class_name();
+    let terkunci = TemaTerkunci {
+        punya_dark: kelas.split_whitespace().any(|k| k == "dark"),
+        punya_light: kelas.split_whitespace().any(|k| k == "light"),
+        data_theme: html.get_attribute("data-theme"),
+    };
+    html.set_class_name(&kelas_terkunci_terang(&kelas));
+    let _ = html.set_attribute("data-theme", "light");
+    terkunci
+}
+
+impl TemaTerkunci {
+    /// Kembalikan `<html>` ke tema sebelum dikunci.
+    pub fn lepas(self) {
+        let Some(html) = window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.document_element())
+        else {
+            return;
+        };
+        html.set_class_name(&kelas_dilepas(
+            &html.class_name(),
+            self.punya_dark,
+            self.punya_light,
+        ));
+        match self.data_theme {
+            Some(nilai) => {
+                let _ = html.set_attribute("data-theme", &nilai);
+            }
+            None => {
+                let _ = html.remove_attribute("data-theme");
+            }
+        }
+    }
 }
 
 /// Check if user prefers dark mode (system setting)
@@ -276,5 +364,55 @@ pub fn use_theme_toggle() -> impl Fn() + Clone {
             }
         };
         set_theme(new_theme);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locking_removes_dark_and_adds_light_and_keeps_other_classes() {
+        assert_eq!(
+            kelas_terkunci_terang("dark high-contrast"),
+            "high-contrast light"
+        );
+        assert_eq!(kelas_terkunci_terang(""), "light");
+        assert_eq!(kelas_terkunci_terang("light"), "light");
+    }
+
+    #[test]
+    fn releasing_restores_only_the_theme_classes() {
+        // Gelap sebelum dikunci, dan satu kelas lain ditambahkan selama terkunci.
+        assert_eq!(
+            kelas_dilepas("light enhanced-focus", true, false),
+            "enhanced-focus dark"
+        );
+        // Terang sebelum dikunci.
+        assert_eq!(kelas_dilepas("light", false, true), "light");
+        // Tak ada kelas tema sama sekali sebelumnya: tak ada yang ditambahkan.
+        assert_eq!(kelas_dilepas("light", false, false), "");
+    }
+
+    #[test]
+    fn lock_then_release_is_a_round_trip_for_every_starting_theme() {
+        for awal in [
+            "",
+            "light",
+            "dark",
+            "dark reduce-motion",
+            "reduce-motion light",
+        ] {
+            let punya_dark = awal.split_whitespace().any(|k| k == "dark");
+            let punya_light = awal.split_whitespace().any(|k| k == "light");
+            let terkunci = kelas_terkunci_terang(awal);
+            assert!(!terkunci.split_whitespace().any(|k| k == "dark"));
+            let kembali = kelas_dilepas(&terkunci, punya_dark, punya_light);
+            let mut a: Vec<_> = awal.split_whitespace().collect();
+            let mut b: Vec<_> = kembali.split_whitespace().collect();
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "dari {awal:?}");
+        }
     }
 }

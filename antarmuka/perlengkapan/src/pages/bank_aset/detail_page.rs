@@ -9,13 +9,16 @@ use lib_ui::hooks::LatestOnly;
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::ARROW_LEFT;
 
+use super::akses::AksiBankAset;
 use super::dashboard_page::format_rupiah;
 use crate::api::bank_aset::{self, BankAsetDetail, RiwayatEntry};
 use crate::api::error::AppError;
+use crate::components::feature_access::use_features;
 use crate::components::layout::{
     EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
 use crate::routes::path;
+use lib_core::authz::Feature;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -35,6 +38,8 @@ pub fn BankAsetDetailPage() -> impl IntoView {
     let (error, set_error) = signal::<Option<AppError>>(None);
     let (tab, set_tab) = signal(Tab::Ringkasan);
     let (reload_tick, set_reload_tick) = signal(0_u32);
+    let features = use_features();
+    let aksi = Signal::derive(move || AksiBankAset::dari(&features.get()));
     // Pindah dari satu id ke id lain selagi permintaan pertama belum selesai tak boleh
     // menampilkan record pertama di bawah URL yang kedua. Tiket diambil di AWAL efek,
     // sebelum cabang id kosong, supaya cabang itu pun membatalkan jawaban yang tertunda.
@@ -71,8 +76,12 @@ pub fn BankAsetDetailPage() -> impl IntoView {
 
     let breadcrumbs = vec![
         PageBreadcrumb::new("Dashboard", path::DASHBOARD),
-        PageBreadcrumb::new("Bank Aset", path::BANK_ASET_DASHBOARD),
-        PageBreadcrumb::new("Daftar", path::BANK_ASET_DAFTAR),
+        PageBreadcrumb::gated(
+            "Bank Aset",
+            path::BANK_ASET_DASHBOARD,
+            Feature::BankAsetDashboard,
+        ),
+        PageBreadcrumb::gated("Daftar", path::BANK_ASET_DAFTAR, Feature::BankAsetDaftar),
         PageBreadcrumb::leaf("Detail"),
     ];
 
@@ -84,15 +93,17 @@ pub fn BankAsetDetailPage() -> impl IntoView {
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
-                    <A
-                        href=path::BANK_ASET_DAFTAR
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
-                    >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=ARROW_LEFT />
-                        </span>
-                        "Kembali ke Daftar"
-                    </A>
+                    <Show when=move || aksi.get().daftar>
+                        <A
+                            href=path::BANK_ASET_DAFTAR
+                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                        >
+                            <span class="text-[0.7rem]">
+                                <AppIcon icon=ARROW_LEFT />
+                            </span>
+                            "Kembali ke Daftar"
+                        </A>
+                    </Show>
                 }
                     .into_any()
             })

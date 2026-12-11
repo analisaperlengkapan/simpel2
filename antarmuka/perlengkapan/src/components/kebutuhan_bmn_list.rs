@@ -9,16 +9,24 @@ use crate::api::{
 use crate::components::batch_operations_toolbar::{
     BatchOperationResult, BatchOperationsToolbar, BatchResultSummary,
 };
+use crate::components::feature_access::use_features;
 use crate::components::layout::{EmptyState, ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::routes;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_fetch::QueryClient;
 use leptos_meta::Title;
+use lib_core::authz::{Feature, FeatureSet};
 use lib_ui::components::DarkPagination;
 use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::{EYE, PENCIL_SIMPLE, PLUS, X};
 use uuid::Uuid;
+
+/// Create and edit are the same grant: the edit form posts to the create
+/// endpoint, so a role with Daftar but not Buat must not be offered either link.
+pub(crate) fn can_create(features: &FeatureSet) -> bool {
+    features.contains(Feature::KebutuhanBuat)
+}
 
 /// leptos-fetch query keyed by `(query, page, per_page, refresh)`.
 /// `KebutuhanBmnQuery` impls Hash + Eq + Clone so leptos-fetch can
@@ -35,6 +43,7 @@ async fn query_kebutuhan_bmn_page(
 
 #[component]
 pub fn KebutuhanBmnList() -> impl IntoView {
+    let features = use_features();
     let (page, set_page) = signal(1);
     let (per_page, _set_per_page) = signal(20);
     let (tahun_filter, set_tahun_filter) = signal::<Option<i32>>(None);
@@ -133,18 +142,20 @@ pub fn KebutuhanBmnList() -> impl IntoView {
             />
 
             // Action bar
-            <div class="mb-4 flex items-center justify-between">
-                <div></div>
-                <a
-                    href=routes::path::KEBUTUHAN_BUAT
-                    class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
-                >
-                    <span class="text-xs">
-                        <AppIcon icon=PLUS />
-                    </span>
-                    "Buat Pengajuan"
-                </a>
-            </div>
+            <Show when=move || can_create(&features.get())>
+                <div class="mb-4 flex items-center justify-between">
+                    <div></div>
+                    <a
+                        href=routes::path::KEBUTUHAN_BUAT
+                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                    >
+                        <span class="text-xs">
+                            <AppIcon icon=PLUS />
+                        </span>
+                        "Buat Pengajuan"
+                    </a>
+                </div>
+            </Show>
 
             // Filters
             <SectionCard title="Filter" dense=true>
@@ -370,15 +381,17 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                                                                                     <AppIcon icon=EYE />
                                                                                 </span>
                                                                             </a>
-                                                                            <a
-                                                                                href=routes::url::kebutuhan_edit(&item.id)
-                                                                                class="text-slate-400 transition hover:text-slate-200"
-                                                                                title="Edit"
-                                                                            >
-                                                                                <span class="text-xs">
-                                                                                    <AppIcon icon=PENCIL_SIMPLE />
-                                                                                </span>
-                                                                            </a>
+                                                                            <Show when=move || can_create(&features.get())>
+                                                                                <a
+                                                                                    href=routes::url::kebutuhan_edit(&item.id)
+                                                                                    class="text-slate-400 transition hover:text-slate-200"
+                                                                                    title="Edit"
+                                                                                >
+                                                                                    <span class="text-xs">
+                                                                                        <AppIcon icon=PENCIL_SIMPLE />
+                                                                                    </span>
+                                                                                </a>
+                                                                            </Show>
                                                                         </div>
                                                                     </td>
                                                                 </tr>
@@ -427,4 +440,17 @@ fn status_badge_class(status: Option<&KebutuhanBmnStatus>) -> &'static str {
         "bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25",
         |s| s.badge_class(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn create_and_edit_links_require_the_create_grant() {
+        let daftar = FeatureSet::from_keys([Feature::KebutuhanDaftar.key()]);
+        let buat = FeatureSet::from_keys([Feature::KebutuhanBuat.key()]);
+        assert!(!can_create(&daftar));
+        assert!(can_create(&buat));
+    }
 }

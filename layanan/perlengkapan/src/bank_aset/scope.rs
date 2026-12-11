@@ -75,8 +75,8 @@ pub enum AsetScope {
 impl AsetScope {
     /// Derive the visibility scope from the authenticated caller's claims.
     pub fn from_claims(claims: &Claims) -> Self {
-        // Cross-satker roles (admin / admin_pusat / superadmin / validator_pusat
-        // / pusat / analis_pusat) see everything.
+        // Cross-satker roles (admin / admin_pusat / superadmin / validator_pusat)
+        // see everything.
         if claims.is_cross_satker_role() {
             return Self::All;
         }
@@ -245,14 +245,7 @@ mod tests {
 
     #[test]
     fn cross_satker_roles_are_unrestricted() {
-        for role in [
-            "admin",
-            "admin_pusat",
-            "superadmin",
-            "validator_pusat",
-            "pusat",
-            "analis_pusat",
-        ] {
+        for role in ["admin", "admin_pusat", "superadmin", "validator_pusat"] {
             // Even with a satker_code present, cross-satker roles see all.
             assert_eq!(
                 AsetScope::from_claims(&claims(role, Some("02.28"))),

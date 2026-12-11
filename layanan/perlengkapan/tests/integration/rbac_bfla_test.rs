@@ -421,8 +421,8 @@ async fn admin_surfaces_are_not_open_to_validator_pusat() {
     let server = TestServer::new(app);
 
     // `require_admin` here used to be "may READ across satkers", which admitted
-    // validator_pusat / pusat / analis_pusat to master-data writes.
-    for role in ["validator_pusat", "pusat", "analis_pusat"] {
+    // validator_pusat to master-data writes.
+    for role in ["validator_pusat"] {
         let r = call(&server, "GET", "/admin/master", role, PUSAT, None).await;
         assert_eq!(r.status_code(), 403, "{role} master list: {:?}", r.text());
         let r = call(&server, "GET", "/admin/templates", role, PUSAT, None).await;

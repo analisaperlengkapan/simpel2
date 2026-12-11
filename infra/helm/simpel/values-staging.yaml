@@ -811,18 +811,18 @@ istio:
   virtualService:
     name: simpelv2-staging-routes
     hosts: ["10.1.7.121"]
-    # Hapus defaultRedirect: Istio TIDAK lagi handle redirect dari path
-    # tidak match. Per spec user: redirect dilakukan di frontend HTML/JS,
-    # bukan di Istio. Path tidak match → 404 (jujur ke user, bukan
-    # dialihkan diam-diam).
+    # defaultRedirect kosong: path yang TIDAK match → 404 (jujur ke user, bukan
+    # dialihkan diam-diam). Root "/" ditangani eksplisit oleh route pertama
+    # (302 ke halaman masuk Perlengkapan), bukan oleh catch-all.
     defaultRedirect: ""
     routes:
-      # Root path / di-route ke portal frontend TANPA rewrite. nginx serve
-      # /usr/share/nginx/html/index.html (portal HTML dengan <base href="/portal/">
-      # dan JS redirect to /portal). Per spec user: Istio hanya routing, tidak
-      # rewrite/redirect — redirect dari / ke /portal dilakukan di portal JS.
+      # Root path / pada deployment single-origin: 302 langsung ke halaman
+      # masuk Perlengkapan. Portal tetap dilayani di /portal/. Bila portal
+      # dibuka pada origin-nya SENDIRI (docker compose / trunk serve), redirect
+      # "/" → "/portal" dilakukan inline script di antarmuka/portal/index.html —
+      # di origin itu tidak ada aplikasi Perlengkapan.
       - match: { exact: / }
-        destination: { host: portal, port: 8080 }
+        redirect: { uri: /perlengkapan/simpel/login, code: 302 }
       - match: { prefix: /api/captcha/ }
         destination: { host: authenc, port: 8088 }
         timeout: 30s

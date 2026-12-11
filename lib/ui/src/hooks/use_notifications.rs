@@ -72,14 +72,15 @@ pub enum NotificationCategory {
 }
 
 impl NotificationCategory {
-    /// Returns the icon emoji for this notification category
-    pub fn icon(&self) -> &'static str {
+    /// Returns the Phosphor icon for this notification category.
+    pub fn icon(&self) -> phosphor_leptos::IconData {
+        use phosphor_leptos::{BELL, CHECK_CIRCLE, INFO, WARNING, X_CIRCLE};
         match self {
-            Self::Info => "ℹ️",
-            Self::Warning => "⚠️",
-            Self::Error => "❌",
-            Self::Success => "✅",
-            Self::System => "🔔",
+            Self::Info => INFO,
+            Self::Warning => WARNING,
+            Self::Error => X_CIRCLE,
+            Self::Success => CHECK_CIRCLE,
+            Self::System => BELL,
         }
     }
 

@@ -154,7 +154,8 @@ fn AuditPageView(mine: bool) -> impl IntoView {
     } else {
         vec![
             PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
-            PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_WORKFLOW),
+            // Admin has no index route; Otorisasi is the always-reachable admin home.
+            PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_ROLES),
             PageBreadcrumb::leaf("Audit Log"),
         ]
     };

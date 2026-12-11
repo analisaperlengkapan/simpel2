@@ -11,6 +11,7 @@
 //!          Konfigurasi/Monitoring Workflow) — admin role only
 //!   Bantuan (Panduan, FAQ, Helpdesk)
 
+use crate::components::feature_access::use_features;
 use crate::components::session_authz::use_authz;
 use crate::{navigation, routes};
 use leptos::prelude::*;
@@ -92,11 +93,7 @@ fn SectionHeader(label: &'static str) -> impl IntoView {
 /// `/pakaian-dinas/pengajuan/<id>/satker` is part of "Pengajuan". A bare prefix test would also
 /// claim `/pakaian-dinas/pengajuan-lama`, so the next character must be a `/`.
 fn belongs_to(path: &str, href: &str) -> bool {
-    let path = path.trim_end_matches('/');
-    path == href
-        || path
-            .strip_prefix(href)
-            .is_some_and(|rest| rest.starts_with('/'))
+    navigation::belongs_to(path, href)
 }
 
 /// The entry of `items` that `path` is on, if any. The LONGEST matching `href` wins, so
@@ -108,7 +105,7 @@ fn belongs_to(path: &str, href: &str) -> bool {
 /// `/kebutuhan-bmn/<id>/edit` and `/kebutuhan-bmn/satker/<id>`, none of which starts with
 /// `/kebutuhan-bmn/daftar`. Those are mapped here, from the real route constants, so a deep link
 /// to one of them still lands on a menu that shows where it is.
-fn active_item(path: &str, items: &'static [navigation::NavItem]) -> Option<&'static str> {
+fn active_item(path: &str, items: &[navigation::NavItem]) -> Option<&'static str> {
     items
         .iter()
         .filter(|item| belongs_to(path, item.href))
@@ -137,7 +134,7 @@ fn turunan_daftar(path: &str) -> Option<&'static str> {
 /// Is `path` anywhere inside the module this group's entries live in (the parent of their URLs)?
 /// A page of the module that is no entry of the menu (`/kebutuhan-bmn/periode`) still opens its
 /// group, with no entry highlighted.
-fn dalam_modul(path: &str, items: &'static [navigation::NavItem]) -> bool {
+fn dalam_modul(path: &str, items: &[navigation::NavItem]) -> bool {
     let Some(modul) = items
         .first()
         .and_then(|i| i.href.rsplit_once('/'))
@@ -219,13 +216,31 @@ fn NavLink(
 #[component]
 fn NavSection(group: navigation::NavGroup) -> impl IntoView {
     let location = use_location();
+    let features = use_features();
+    // Entries the caller may see. The group disappears when this is empty, so a
+    // role with only Pakaian Dinas does not get a long menu of empty folders.
+    let visible = Memo::new(move |_| {
+        group
+            .items
+            .iter()
+            .copied()
+            .filter(|item| {
+                item.feature
+                    .is_none_or(|feature| features.get().contains(feature))
+            })
+            .collect::<Vec<_>>()
+    });
     // Which entry of this group the current page is, if any. A `Memo`, so what follows runs when
     // the page moves to another entry, not on every navigation inside the same one.
-    let active = Memo::new(move |_| active_item(&location.pathname.get(), group.items));
+    let active = Memo::new(move |_| {
+        let items = visible.get();
+        active_item(&location.pathname.get(), &items)
+    });
     // Is the page anywhere in this group's module? True for an entry's own pages and also for a
     // module page that is no menu entry.
     let inside = Memo::new(move |_| {
-        active.get().is_some() || dalam_modul(&location.pathname.get(), group.items)
+        let items = visible.get();
+        active.get().is_some() || dalam_modul(&location.pathname.get(), &items)
     });
     // The group holding the page being shown starts open: a reload, or a link from another app,
     // would otherwise land on a fully collapsed menu with no hint of where the page lives.
@@ -246,47 +261,58 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
     });
 
     view! {
-        <div>
-            <button
-                on:click=move |_| is_open.update(|o| *o = !*o)
-                style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 18px; border: none; background: none; color: rgb(var(--slate-400)); font-size: 0.8rem; cursor: pointer; transition: all 0.15s; text-align: left;"
-                class="hover:bg-tinta/[0.04] hover:text-slate-50"
-            >
-                <span style=format!(
-                    "color: {}; width: 18px; display: inline-flex; justify-content: center;",
-                    group.accent,
-                )>
-                    <AppIcon icon=icon_from_fa_class(group.icon) size=12 />
-                </span>
-                <span style="flex: 1;">{group.label}</span>
-                <span style=move || {
-                    format!(
-                        "color: rgb(var(--slate-600)); transition: transform 0.2s; transform: rotate({}deg); display: inline-flex;",
-                        if is_open.get() { 90 } else { 0 },
-                    )
-                }>
-                    <AppIcon icon=CARET_RIGHT size=10 />
-                </span>
-            </button>
-            <div style=move || gaya_isi_grup(is_open.get())>
-                <div style="padding-left: 14px; border-left: 1px solid rgb(var(--tinta) / 0.05); margin-left: 27px;">
-                    {group
-                        .items
-                        .iter()
-                        .map(|item| {
-                            view! {
-                                <NavLink
-                                    href=item.href
-                                    icon=item.icon
-                                    label=item.label
-                                    active=Signal::derive(move || active.get() == Some(item.href))
-                                />
-                            }
-                        })
-                        .collect_view()}
+        {move || {
+            let items = visible.get();
+            if items.is_empty() {
+                return ().into_any();
+            }
+            view! {
+                <div>
+                    <button
+                        on:click=move |_| is_open.update(|o| *o = !*o)
+                        style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 18px; border: none; background: none; color: rgb(var(--slate-400)); font-size: 0.8rem; cursor: pointer; transition: all 0.15s; text-align: left;"
+                        class="hover:bg-tinta/[0.04] hover:text-slate-50"
+                    >
+                        <span style=format!(
+                            "color: {}; width: 18px; display: inline-flex; justify-content: center;",
+                            group.accent,
+                        )>
+                            <AppIcon icon=icon_from_fa_class(group.icon) size=12 />
+                        </span>
+                        <span style="flex: 1;">{group.label}</span>
+                        <span style=move || {
+                            format!(
+                                "color: rgb(var(--slate-600)); transition: transform 0.2s; transform: rotate({}deg); display: inline-flex;",
+                                if is_open.get() { 90 } else { 0 },
+                            )
+                        }>
+                            <AppIcon icon=CARET_RIGHT size=10 />
+                        </span>
+                    </button>
+                    <div style=move || gaya_isi_grup(is_open.get())>
+                        <div style="padding-left: 14px; border-left: 1px solid rgb(var(--tinta) / 0.05); margin-left: 27px;">
+                            {items
+                                .iter()
+                                .map(|item| {
+                                    let href = item.href;
+                                    let icon = item.icon;
+                                    let label = item.label;
+                                    view! {
+                                        <NavLink
+                                            href=href
+                                            icon=icon
+                                            label=label
+                                            active=Signal::derive(move || active.get() == Some(href))
+                                        />
+                                    }
+                                })
+                                .collect_view()}
+                        </div>
+                    </div>
                 </div>
-            </div>
-        </div>
+            }
+                .into_any()
+        }}
     }
 }
 
@@ -394,11 +420,13 @@ mod tests {
             href: "/perlengkapan/simpel/kebutuhan-bmn",
             icon: "",
             label: "Daftar",
+            feature: None,
         },
         navigation::NavItem {
             href: "/perlengkapan/simpel/kebutuhan-bmn/laporan",
             icon: "",
             label: "Laporan",
+            feature: None,
         },
     ];
 

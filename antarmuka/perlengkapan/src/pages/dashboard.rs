@@ -30,6 +30,7 @@ use crate::api::bank_aset::{
     fetch_filter_options_dasbor,
 };
 use crate::api::dashboard::{PerlengkapanDashboardMetrics, fetch_perlengkapan_metrics};
+use crate::components::feature_access::use_features;
 use crate::components::pakaian_dinas_progres::progres_ringkas;
 use crate::components::session_authz::use_session;
 use crate::pages::dashboard_panels::{
@@ -41,6 +42,7 @@ use chrono::{Datelike, Timelike};
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
 use leptos_meta::Title;
+use lib_core::authz::{Feature, FeatureSet};
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use phosphor_leptos::{BUILDINGS, CALENDAR, CARET_RIGHT, SHIELD};
 
@@ -174,7 +176,12 @@ fn QuickNav(
     label: &'static str,
     description: &'static str,
     tone: &'static str,
+    /// The menu this shortcut opens. The dashboard is reachable with a narrow
+    /// feature set, so it must not offer a shortcut the route guard will refuse.
+    #[prop(optional)]
+    feature: Option<Feature>,
 ) -> impl IntoView {
+    let features = use_features();
     let (icon_bg, icon_text, ring) = match tone {
         "emerald" => (
             "bg-emerald-500/15",
@@ -234,10 +241,11 @@ fn QuickNav(
     };
 
     view! {
-        <a
-            href=href
-            class="group block rounded-xl border border-tinta/10 bg-slate-900/50 p-4 transition-all duration-300 hover:border-tinta/20 hover:bg-slate-900/80"
-        >
+        <Show when=move || feature.is_none_or(|f| features.get().contains(f))>
+            <a
+                href=href
+                class="group block rounded-xl border border-tinta/10 bg-slate-900/50 p-4 transition-all duration-300 hover:border-tinta/20 hover:bg-slate-900/80"
+            >
             <div class="flex items-start gap-3">
                 <div class=format!(
                     "mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg {} {} ring-1 ring-transparent transition-all",
@@ -258,7 +266,8 @@ fn QuickNav(
                     <AppIcon icon=CARET_RIGHT />
                 </span>
             </div>
-        </a>
+            </a>
+        </Show>
     }
 }
 
@@ -335,6 +344,12 @@ async fn query_pakaian_menunggu(
 /// `cargo check` runs (see antarmuka/AGENTS.md on dual-cfg crates).
 #[cfg(target_arch = "wasm32")]
 const REFRESH_MS: u64 = 60_000;
+
+/// Both Pakaian Dinas dashboard summaries stay visible (they carry counts the
+/// role may still need) but only become links when the role may open Pengajuan.
+fn pakaian_links_enabled(features: &FeatureSet) -> bool {
+    features.contains(Feature::PakaianPengajuan)
+}
 
 /// Assets in a given condition, from the SIMAN `kondisi_breakdown`.
 ///
@@ -570,6 +585,23 @@ pub fn DashboardHome() -> impl IntoView {
             .map(|s| s.is_admin())
             .unwrap_or(false)
     };
+    let features = use_features();
+    let show_modul = Signal::derive(move || {
+        let f = features.get();
+        f.contains(Feature::BankAsetDaftar)
+            || f.contains(Feature::KebutuhanDaftar)
+            || f.contains(Feature::PakaianPengajuan)
+            || f.contains(Feature::PengelolaanPemakaian)
+            || f.contains(Feature::PengelolaanPenghapusan)
+    });
+    let show_analitik = Signal::derive(move || features.get().contains(Feature::AnalitikRoadmap));
+    let show_admin = Signal::derive(move || {
+        is_admin()
+            && (features.get().contains(Feature::AdminOtorisasi)
+                || features.get().contains(Feature::AdminAudit)
+                || features.get().contains(Feature::AdminMaster)
+                || features.get().contains(Feature::AdminWorkflow))
+    });
     // A satker-tier caller's "top satker" list is one row naming themselves,
     // and their kebutuhan-by-satker breakdown likewise. Those panels are for
     // readers who actually oversee more than one.
@@ -846,26 +878,35 @@ pub fn DashboardHome() -> impl IntoView {
                     } else {
                         "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
                     };
+                    let pakaian_ok = pakaian_links_enabled(&features.get());
                     let tile_pakaian = menunggu.map(|m| {
                         let subtitle = match m.peran.as_str() {
                             "validator_wilayah" => "Satker menunggu pemeriksaan Anda",
                             "validator_pusat" => "Satker menunggu persetujuan Anda",
                             _ => "Satker dikembalikan untuk diperbaiki",
                         };
-                        view! {
-                            <a
-                                data-testid="menunggu-pakaian-dinas"
-                                href=routes::path::PAKAIAN_PENGAJUAN
-                                class="block transition hover:opacity-90"
-                            >
-                                <StatCard
-                                    icon="fas fa-shirt"
-                                    label="Pakaian Dinas Menunggu"
-                                    value=format_number(m.jumlah)
-                                    subtitle=subtitle
-                                    tone="amber"
-                                />
-                            </a>
+                        let kartu = view! {
+                            <StatCard
+                                icon="fas fa-shirt"
+                                label="Pakaian Dinas Menunggu"
+                                value=format_number(m.jumlah)
+                                subtitle=subtitle
+                                tone="amber"
+                            />
+                        };
+                        if pakaian_ok {
+                            view! {
+                                <a
+                                    data-testid="menunggu-pakaian-dinas"
+                                    href=routes::path::PAKAIAN_PENGAJUAN
+                                    class="block transition hover:opacity-90"
+                                >
+                                    {kartu}
+                                </a>
+                            }
+                            .into_any()
+                        } else {
+                            kartu.into_any()
                         }
                     });
                     view! {
@@ -911,6 +952,7 @@ pub fn DashboardHome() -> impl IntoView {
             // Only campaigns in which the caller has satker, newest first. Silent when there are
             // none (or the list cannot be read): the tile is an addition, never a blocker.
             {move || {
+                let pakaian_ok = pakaian_links_enabled(&features.get());
                 let kegiatan: Vec<_> = progres_resource
                     .get()
                     .and_then(|r| r.ok())
@@ -928,22 +970,38 @@ pub fn DashboardHome() -> impl IntoView {
                             {kegiatan
                                 .into_iter()
                                 .map(|k| {
-                                    let tautan = routes::url::pakaian_satker_list(&k.id);
                                     let blok = k.progres.as_ref().map(progres_ringkas);
-                                    view! {
-                                        <a
-                                            data-testid="progres-pakaian-kegiatan"
-                                            href=tautan
-                                            class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10"
-                                        >
-                                            <h3 class="truncate text-sm font-semibold text-slate-100">
-                                                {k.nama.clone()}
-                                            </h3>
-                                            <p class="text-xs text-slate-400">
-                                                {format!("Tahun {}", k.tahun)}
-                                            </p>
-                                            {blok}
-                                        </a>
+                                    let kartu = view! {
+                                        <h3 class="truncate text-sm font-semibold text-slate-100">
+                                            {k.nama.clone()}
+                                        </h3>
+                                        <p class="text-xs text-slate-400">
+                                            {format!("Tahun {}", k.tahun)}
+                                        </p>
+                                        {blok}
+                                    };
+                                    if pakaian_ok {
+                                        let tautan = routes::url::pakaian_satker_list(&k.id);
+                                        view! {
+                                            <a
+                                                data-testid="progres-pakaian-kegiatan"
+                                                href=tautan
+                                                class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10"
+                                            >
+                                                {kartu}
+                                            </a>
+                                        }
+                                        .into_any()
+                                    } else {
+                                        view! {
+                                            <div
+                                                data-testid="progres-pakaian-kegiatan"
+                                                class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5"
+                                            >
+                                                {kartu}
+                                            </div>
+                                        }
+                                        .into_any()
                                     }
                                 })
                                 .collect_view()}
@@ -1098,6 +1156,7 @@ pub fn DashboardHome() -> impl IntoView {
                 </button>
             </section>
 
+            <Show when=move || show_modul.get()>
             <section>
                 <SectionHeader title="Modul Utama" tone="gold" />
                 <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -1107,6 +1166,7 @@ pub fn DashboardHome() -> impl IntoView {
                         label="Bank Aset"
                         description="Katalog aset BMN dari SIMAN"
                         tone="emerald"
+                        feature=Feature::BankAsetDaftar
                     />
                     <QuickNav
                         href=routes::path::KEBUTUHAN_DAFTAR
@@ -1114,6 +1174,7 @@ pub fn DashboardHome() -> impl IntoView {
                         label="Kebutuhan BMN"
                         description="Pengajuan RKBMN dan analisis kelayakan"
                         tone="blue"
+                        feature=Feature::KebutuhanDaftar
                     />
                     <QuickNav
                         href=routes::path::PAKAIAN_PENGAJUAN
@@ -1121,6 +1182,7 @@ pub fn DashboardHome() -> impl IntoView {
                         label="Pakaian Dinas"
                         description="Pengajuan dan rekap ukuran pakaian dinas"
                         tone="purple"
+                        feature=Feature::PakaianPengajuan
                     />
                     <QuickNav
                         href=routes::path::PENGELOLAAN_PEMAKAIAN
@@ -1128,6 +1190,7 @@ pub fn DashboardHome() -> impl IntoView {
                         label="Pemakaian BMN"
                         description="Izin pemakaian dan pemantauannya"
                         tone="indigo"
+                        feature=Feature::PengelolaanPemakaian
                     />
                     <QuickNav
                         href=routes::path::PENGELOLAAN_PENGHAPUSAN
@@ -1135,10 +1198,13 @@ pub fn DashboardHome() -> impl IntoView {
                         label="Penghapusan BMN"
                         description="Usulan SK penghapusan aset"
                         tone="red"
+                        feature=Feature::PengelolaanPenghapusan
                     />
                 </div>
             </section>
+            </Show>
 
+            <Show when=move || show_analitik.get()>
             <section>
                 <SectionHeader title="Analitik" tone="teal" />
                 <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1148,11 +1214,13 @@ pub fn DashboardHome() -> impl IntoView {
                         label="Analisis Kebutuhan"
                         description="Analisis dan usulan kebutuhan sarana prasarana"
                         tone="teal"
+                        feature=Feature::AnalitikRoadmap
                     />
                 </div>
             </section>
+            </Show>
 
-            <Show when=is_admin>
+            <Show when=move || show_admin.get()>
                 <section>
                     <SectionHeader title="Panel Administrator" tone="red" />
                     <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -1164,6 +1232,7 @@ pub fn DashboardHome() -> impl IntoView {
                             label="Otorisasi Peran"
                             description="Konfigurasi hak akses peran"
                             tone="orange"
+                            feature=Feature::AdminOtorisasi
                         />
                         <QuickNav
                             href=routes::path::ADMIN_AUDIT
@@ -1171,6 +1240,7 @@ pub fn DashboardHome() -> impl IntoView {
                             label="Jejak Audit"
                             description="Riwayat seluruh aktivitas pengguna"
                             tone="indigo"
+                            feature=Feature::AdminAudit
                         />
                         <QuickNav
                             href=routes::path::ADMIN_MASTER
@@ -1178,6 +1248,7 @@ pub fn DashboardHome() -> impl IntoView {
                             label="Master Data"
                             description="Pengelolaan data referensi"
                             tone="cyan"
+                            feature=Feature::AdminMaster
                         />
                         <QuickNav
                             href=routes::path::ADMIN_WORKFLOW
@@ -1185,10 +1256,24 @@ pub fn DashboardHome() -> impl IntoView {
                             label="Konfigurasi Alur Kerja"
                             description="Alur dan tahapan persetujuan"
                             tone="blue"
+                            feature=Feature::AdminWorkflow
                         />
                     </div>
                 </section>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pakaian_summaries_link_only_with_the_pengajuan_grant() {
+        let daftar = FeatureSet::from_keys([Feature::KebutuhanDaftar.key()]);
+        let pakaian = FeatureSet::from_keys([Feature::PakaianPengajuan.key()]);
+        assert!(!pakaian_links_enabled(&daftar));
+        assert!(pakaian_links_enabled(&pakaian));
     }
 }

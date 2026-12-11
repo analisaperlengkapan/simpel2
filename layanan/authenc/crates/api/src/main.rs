@@ -434,7 +434,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // Integrasi gRPC client (optional, enabled via INTEGRASI_GRPC_URL env var)
+    // Integrasi gRPC client (optional, enabled via INTEGRASI_GRPC_URL env var).
+    // Shared with the IAM admin state below so the user-provisioning lookup
+    // reads the same MySIMKARI read-model as login-time enrichment.
+    let mut integrasi_client = None;
     if let Ok(integrasi_url) = std::env::var("INTEGRASI_GRPC_URL") {
         let integrasi_config = authenc_core::config::IntegrasiConfig {
             grpc_url: integrasi_url,
@@ -451,8 +454,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         };
         match authenc_federation::IntegrasiGrpcClient::new_lazy(&integrasi_config) {
             Ok(client) => {
+                let client = Arc::new(client);
                 info!("Integrasi gRPC client configured");
-                state = state.with_integrasi_client(Arc::new(client));
+                state = state.with_integrasi_client(client.clone());
+                integrasi_client = Some(client);
             }
             Err(e) => {
                 warn!("Failed to create integrasi gRPC client: {}", e);
@@ -464,7 +469,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     // read-model bootstrap that used to live here fed only the deleted IAM
     // satker admin endpoints — login-time satker resolution talks to the
     // integrasi client directly.)
-    let iam_state = IamApiState::new(iam_user_service, iam_jwt_service, db.clone());
+    let mut iam_state = IamApiState::new(iam_user_service, iam_jwt_service, db.clone());
+    if let Some(client) = integrasi_client {
+        iam_state = iam_state.with_integrasi_client(client);
+    }
     let iam_router = create_iam_router(Arc::new(iam_state));
 
     // The unified router carries the security-monitoring layer, but this router is

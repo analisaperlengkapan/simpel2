@@ -6,12 +6,14 @@ use crate::api::{
     CreateKebutuhanBmnRequest, PilihanSatker, UpdateKebutuhanBmnRequest, create_kebutuhan_bmn,
     fetch_kebutuhan_bmn_detail, update_kebutuhan_bmn,
 };
+use crate::components::feature_access::use_features;
 use crate::components::layout::{FormField, LoadingState, PageLayout, SectionCard};
 use crate::routes;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
 use leptos_router::hooks::{use_navigate, use_params_map};
+use lib_core::authz::Feature;
 use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::{LatestOnly, use_form, use_toast::use_toast};
@@ -52,6 +54,17 @@ impl Default for KebutuhanFormData {
     }
 }
 
+/// `use_navigate` already applies the router base (`/perlengkapan/simpel`), so
+/// these must stay router-relative. Passing a full `routes::path` constant would
+/// prepend the base twice and land on a page that does not exist.
+fn after_save_path(has_daftar: bool) -> &'static str {
+    if has_daftar {
+        "/kebutuhan-bmn/daftar"
+    } else {
+        "/dashboard"
+    }
+}
+
 #[component]
 pub fn KebutuhanBmnForm() -> impl IntoView {
     let params = use_params_map();
@@ -65,6 +78,7 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
     let form = use_form(KebutuhanFormData::default());
     let toast = use_toast();
     let navigate = use_navigate();
+    let features = use_features();
     let (loading, set_loading) = signal(false);
 
     // Load existing data if editing. Pindah record (atau ke mode buat) selagi muatan
@@ -138,6 +152,8 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
         let data = form.begin_submit();
         let current_mode = mode.get();
         let navigate = navigate.clone();
+        let after_save =
+            after_save_path(features.get_untracked().contains(Feature::KebutuhanDaftar));
 
         spawn_local(async move {
             let result = match current_mode {
@@ -187,7 +203,7 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                     gloo_timers::callback::Timeout::new(1500, move || {
                         form.finish_ok();
                         // Relative path supaya Leptos Router base tidak double-prefix.
-                        navigate("/kebutuhan-bmn/daftar", Default::default());
+                        navigate(after_save, Default::default());
                     })
                     .forget();
                 }
@@ -217,13 +233,25 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
         >
             // Back link
             <a
-                href=routes::path::KEBUTUHAN_DAFTAR
+                href=move || {
+                    if features.get().contains(Feature::KebutuhanDaftar) {
+                        routes::path::KEBUTUHAN_DAFTAR
+                    } else {
+                        routes::path::DASHBOARD
+                    }
+                }
                 class="mb-4 inline-flex items-center gap-2 text-sm text-gold-400 transition hover:text-gold-300"
             >
                 <span class="text-xs">
                     <AppIcon icon=ARROW_LEFT />
                 </span>
-                "Kembali ke Daftar"
+                {move || {
+                    if features.get().contains(Feature::KebutuhanDaftar) {
+                        "Kembali ke Daftar"
+                    } else {
+                        "Kembali ke Dasbor"
+                    }
+                }}
             </a>
 
             // Loading state
@@ -351,7 +379,13 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                         // Action buttons
                         <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-5">
                             <a
-                                href=routes::path::KEBUTUHAN_DAFTAR
+                                href=move || {
+                                    if features.get().contains(Feature::KebutuhanDaftar) {
+                                        routes::path::KEBUTUHAN_DAFTAR
+                                    } else {
+                                        routes::path::DASHBOARD
+                                    }
+                                }
                                 class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
                             >
                                 "Batal"
@@ -376,5 +410,18 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                 </SectionCard>
             </Show>
         </PageLayout>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_post_save_destination_is_router_relative() {
+        assert_eq!(after_save_path(true), "/kebutuhan-bmn/daftar");
+        assert_eq!(after_save_path(false), "/dashboard");
+        assert!(!after_save_path(true).starts_with("/perlengkapan"));
+        assert!(!after_save_path(false).starts_with("/perlengkapan"));
     }
 }

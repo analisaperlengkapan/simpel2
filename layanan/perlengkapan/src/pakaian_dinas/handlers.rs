@@ -109,6 +109,8 @@ pub struct LaporanRekapQuery {
     pub jenis_kelamin: Option<String>,
     pub eselon: Option<String>,
     pub jenis: Option<String>,
+    /// Kejati penaung (`wilayah_code`) atau `pusat`; mempersempit bersama `satker_id`.
+    pub wilayah: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -122,6 +124,8 @@ pub struct LaporanDaftarQuery {
     pub jenis_kelamin: Option<String>,
     pub eselon: Option<String>,
     pub jenis: Option<String>,
+    /// Kejati penaung (`wilayah_code`) atau `pusat`; mempersempit bersama `satker_id`.
+    pub wilayah: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1398,6 +1402,7 @@ pub async fn get_laporan_rekap_ukuran(
         jenis_kelamin: query.jenis_kelamin,
         eselon: query.eselon,
         jenis: query.jenis,
+        wilayah: query.wilayah,
         ..Default::default()
     };
 
@@ -1431,6 +1436,7 @@ pub async fn get_laporan_daftar_pegawai(
         jenis_kelamin: query.jenis_kelamin,
         eselon: query.eselon,
         jenis: query.jenis,
+        wilayah: query.wilayah,
         ..Default::default()
     };
 
@@ -1641,6 +1647,8 @@ pub struct CetakQuery {
     pub jenis_kelamin: Option<String>,
     pub eselon: Option<String>,
     pub jenis: Option<String>,
+    /// Kejati penaung (`wilayah_code`) atau `pusat`; mempersempit bersama `satker_id`.
+    pub wilayah: Option<String>,
 }
 
 /// GET /pakaian-dinas/laporan/cetak
@@ -1670,6 +1678,7 @@ pub async fn cetak_laporan(
         jenis_kelamin: query.jenis_kelamin,
         eselon: query.eselon,
         jenis: query.jenis,
+        wilayah: query.wilayah,
         ..Default::default()
     };
 

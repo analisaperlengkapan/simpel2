@@ -20,10 +20,12 @@ use crate::api::integrasi::{IntegrasiCircuitStatus, fetch_circuit_status};
 use crate::api::notifikasi::{
     NotifikasiItem, fetch_unread_count, list_notifikasi, mark_all_read, mark_read,
 };
+use crate::components::feature_access::use_features;
 use crate::components::logo::LogoSimpel;
 use crate::components::profile_menu::ProfileMenu;
 use crate::components::sidebar::simpan_sidebar_tersembunyi;
 use crate::components::tema::PengalihTema;
+use crate::navigation::notification_allowed;
 use crate::routes;
 
 #[component]
@@ -300,28 +302,8 @@ fn NotifikasiPanel(
     }
 }
 
-/// One row of the panel: a link when the notification points somewhere (see
-/// [`resolve_action_url`]), otherwise a button that only marks it read. A row that does nothing
-/// when clicked is what the bell's panel replaces.
-#[component]
-fn NotifikasiRow(
-    n: NotifikasiItem,
-    /// `(id, was_unread)` of the row that was opened.
-    #[prop(into)]
-    on_open: Callback<(String, bool)>,
-) -> impl IntoView {
-    let href = n.action_url.as_deref().and_then(resolve_action_url);
-    let id = n.id.clone();
-    let is_unread = !n.read;
-    let row_class = format!(
-        "block w-full text-left px-4 py-3 border-b border-tinta/[0.06] border-l-[3px] hover:bg-tinta/[0.04] focus-visible:bg-tinta/[0.06] focus-visible:outline-none {}",
-        if is_unread {
-            "border-l-amber-400"
-        } else {
-            "border-l-transparent"
-        },
-    );
-    let body = view! {
+fn notifikasi_body(n: &NotifikasiItem, is_unread: bool) -> impl IntoView {
+    view! {
         <span class="block text-[0.85rem] font-bold text-slate-200">
             {n.title.clone()}
             {is_unread.then(|| view! { <span class="sr-only">" (belum dibaca)"</span> })}
@@ -332,25 +314,97 @@ fn NotifikasiRow(
         <span class="mt-1 block text-[0.72rem] text-slate-500">
             {format_iso_local(&n.created_at)}
         </span>
-    };
+    }
+}
 
-    match href {
-        Some(href) => view! {
-            <a href=href class=row_class on:click=move |_| on_open.run((id.clone(), is_unread))>
-                {body}
-            </a>
-        }
-        .into_any(),
-        None => view! {
-            <button
-                type="button"
-                class=row_class
-                on:click=move |_| on_open.run((id.clone(), is_unread))
-            >
-                {body}
-            </button>
-        }
-        .into_any(),
+/// One row of the panel: a link when the notification points somewhere (see
+/// [`resolve_action_url`]) and the caller can open it; otherwise a button that
+/// only marks it read. The route guard must not be the first thing that says
+/// "Akses Ditolak" after the click, so a blocked destination gets no link.
+#[component]
+fn NotifikasiRow(
+    n: NotifikasiItem,
+    /// `(id, was_unread)` of the row that was opened.
+    #[prop(into)]
+    on_open: Callback<(String, bool)>,
+) -> impl IntoView {
+    let features = use_features();
+    let href = n.action_url.as_deref().and_then(resolve_action_url);
+    let href_for_check = href.clone();
+    let allowed = Signal::derive(move || {
+        href_for_check
+            .as_ref()
+            .is_none_or(|url| notification_allowed(url, &features.get()))
+    });
+    let id = n.id.clone();
+    let is_unread = !n.read;
+    let row_class = format!(
+        "block w-full text-left px-4 py-3 border-b border-tinta/[0.06] border-l-[3px] hover:bg-tinta/[0.04] focus-visible:bg-tinta/[0.06] focus-visible:outline-none {}",
+        if is_unread {
+            "border-l-amber-400"
+        } else {
+            "border-l-transparent"
+        },
+    );
+    let id_for_fallback = id.clone();
+    let id_for_link = id;
+    let row_class_for_fallback = row_class.clone();
+    let row_class_for_link = row_class;
+    let href_for_link = href;
+
+    view! {
+        {move || {
+            if allowed.get() {
+                match href_for_link.clone() {
+                    Some(href) => {
+                        let id = id_for_link.clone();
+                        view! {
+                            <a
+                                href=href
+                                class=row_class_for_link.clone()
+                                on:click=move |_| on_open.run((id.clone(), is_unread))
+                            >
+                                {notifikasi_body(&n, is_unread)}
+                            </a>
+                        }
+                            .into_any()
+                    }
+                    None => {
+                        let id = id_for_link.clone();
+                        view! {
+                            <button
+                                type="button"
+                                class=row_class_for_link.clone()
+                                on:click=move |_| on_open.run((id.clone(), is_unread))
+                            >
+                                {notifikasi_body(&n, is_unread)}
+                            </button>
+                        }
+                            .into_any()
+                    }
+                }
+            } else {
+                let id = id_for_fallback.clone();
+                view! {
+                    <button
+                        type="button"
+                        class=row_class_for_fallback.clone()
+                        on:click=move |_| on_open.run((id.clone(), is_unread))
+                    >
+                        {notifikasi_body(&n, is_unread)}
+                        {is_unread
+                            .then(|| {
+                                view! {
+                                    <span class="mt-1 block text-[0.7rem] text-amber-300">
+                                        "Halaman tujuan tidak lagi tersedia. Tandai dibaca untuk membersihkan."
+                                    </span>
+                                }
+                            })}
+                    </button>
+                }
+                    .into_any()
+            }
+        }}
     }
 }
 

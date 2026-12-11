@@ -35,6 +35,34 @@ BEGIN;
 -- resolve unqualified relations via search_path (see seed-multisatker.sql).
 SET search_path TO perlengkapan, authenc, integrasi, public;
 
+-- The fixture users also hold the E2E-only `e2e_business_all` role (seeded in
+-- seed-multisatker.sql). Its grants restore the business screens these workflow
+-- specs exercise without widening the application defaults for real operators:
+-- those defaults stay Pakaian Dinas only. Admin surfaces are deliberately absent.
+INSERT INTO perlengkapan.rbac_role_features (role_key, features, updated_at, updated_by)
+VALUES (
+  'e2e_business_all',
+  ARRAY[
+    'bank_aset_dashboard', 'bank_aset_daftar', 'bank_aset_sebaran', 'bank_aset_qrcode',
+    'kebutuhan_daftar', 'kebutuhan_buat', 'kebutuhan_laporan',
+    'pakaian_jenis', 'pakaian_pengajuan', 'pakaian_referensi_ukuran', 'pakaian_laporan',
+    'pengelolaan_pemakaian', 'pengelolaan_penghapusan',
+    'analitik_roadmap', 'bantuan_panduan', 'bantuan_faq', 'bantuan_helpdesk'
+  ],
+  now(), NULL
+)
+ON CONFLICT (role_key) DO UPDATE SET
+  features = EXCLUDED.features,
+  updated_at = now(),
+  updated_by = EXCLUDED.updated_by;
+
+INSERT INTO perlengkapan.rbac_role_revisions (role_key, revision, updated_at, updated_by)
+VALUES ('e2e_business_all', 1, now(), NULL)
+ON CONFLICT (role_key) DO UPDATE SET
+  revision = EXCLUDED.revision,
+  updated_at = now(),
+  updated_by = EXCLUDED.updated_by;
+
 -- ----------------------------------------------------------------------------
 -- 0. Reset: drop what the SUITE created, keep what the FIXTURE creates.
 --

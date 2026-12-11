@@ -3,12 +3,14 @@
 //! Full page view of all user notifications
 
 use crate::components::layout::MainLayout;
+use crate::utils::perlengkapan_access::notification_destination_allowed;
 use leptos::prelude::*;
 use lib_ui::components::NotificationList;
 
 /// Notifications history page component — reads session from context
 #[component]
 pub fn NotificationsPage() -> impl IntoView {
+    let destination_allowed = notification_destination_allowed();
     view! {
         <MainLayout>
             <div class="container mx-auto px-4 py-8">
@@ -23,7 +25,7 @@ pub fn NotificationsPage() -> impl IntoView {
                 </div>
 
                 // Use shared NotificationList component with filters
-                <NotificationList show_filters=true />
+                <NotificationList show_filters=true destination_allowed=destination_allowed />
             </div>
         </MainLayout>
     }
