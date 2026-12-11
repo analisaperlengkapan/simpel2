@@ -665,8 +665,13 @@ impl ComplianceCheck for HIPAAAccessControlCheck {
                             evidence
                                 .push("Standard user roles defined for regular access".to_string());
                             // Check user-role assignments
-                            let assignments =
-                                conn.query_one("SELECT COUNT(*) FROM user_roles", &[]).await;
+                            let assignments = conn
+                                .query_one(
+                                    "SELECT COUNT(*) FROM user_roles \
+                                     WHERE authenc.role_grant_active(valid_from, valid_until)",
+                                    &[],
+                                )
+                                .await;
                             if let Ok(assign_row) = assignments {
                                 let assign_count: i64 = assign_row.get(0);
                                 score += 30.0;

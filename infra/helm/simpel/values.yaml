@@ -344,6 +344,11 @@ authenc:
     name: layanan-authenc
     tag: ""                                # fallback ke global.imageTag
   replicas: 1
+  # Marker read by the deploy pipeline: this image understands
+  # valid_from/valid_until. A rollback to a revision without it revokes
+  # windowed grants before switching images.
+  podAnnotations:
+    simpel.kejaksaan.go.id/role-windows: "true"
   # Schema migration via pre-install/pre-upgrade hook Job (out-of-band; authenc
   # never self-migrates → replicas don't race). See backend/authenc-migrate-job.yaml.
   migrationJob:

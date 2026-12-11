@@ -21,6 +21,14 @@ pub const MASTER_REALM_ID: &str = "00000000-0000-0000-0000-000000000000";
 
 // ─── Request / Response Types ────────────────────────────────────────────────
 
+/// What an add-only role assignment actually did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignOutcome {
+    Activated,
+    Scheduled,
+    Unchanged,
+}
+
 /// Login request body
 #[derive(Clone, Debug, Serialize)]
 pub struct LoginRequest {
@@ -816,14 +824,24 @@ impl AuthencApiClient {
 
     /// Assign role to user
     #[cfg(target_arch = "wasm32")]
-    pub async fn iam_assign_role(&self, user_id: &str, role_id: &str) -> Result<(), String> {
+    pub async fn iam_assign_role(
+        &self,
+        user_id: &str,
+        role_id: &str,
+    ) -> Result<AssignOutcome, String> {
         let resp = self
             .post(
                 &format!("/api/v1/iam/users/{}/roles/{}", user_id, role_id),
-                &serde_json::json!({}),
+                &serde_json::json!({ "mode": "add_only" }),
             )
             .await?;
-        Self::check_ok(resp).await
+        let outcome = match resp.headers().get("x-role-assignment").as_deref() {
+            Some("scheduled") => AssignOutcome::Scheduled,
+            Some("unchanged") => AssignOutcome::Unchanged,
+            _ => AssignOutcome::Activated,
+        };
+        Self::check_ok(resp).await?;
+        Ok(outcome)
     }
 
     /// Remove role from user
@@ -1146,8 +1164,8 @@ impl AuthencApiClient {
         Ok(())
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pub async fn iam_assign_role(&self, _uid: &str, _rid: &str) -> Result<(), String> {
-        Ok(())
+    pub async fn iam_assign_role(&self, _uid: &str, _rid: &str) -> Result<AssignOutcome, String> {
+        Ok(AssignOutcome::Activated)
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn iam_remove_role(&self, _uid: &str, _rid: &str) -> Result<(), String> {

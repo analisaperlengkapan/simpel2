@@ -61,6 +61,14 @@ pub fn create_iam_router(state: Arc<IamApiState>) -> Router {
             "/api/v1/iam/users/{user_id}/roles/{role_id}",
             post(roles::assign_role_to_user).delete(roles::remove_role_from_user),
         )
+        .route(
+            "/api/v1/iam/role-grants/bulk",
+            post(roles::bulk_assign_role),
+        )
+        .route(
+            "/api/v1/iam/users/{user_id}/role-grants",
+            get(roles::list_user_role_grants),
+        )
         // ============================================================
         // OAuth2 Client Inspection (read-only; clients are seeded config)
         // ============================================================

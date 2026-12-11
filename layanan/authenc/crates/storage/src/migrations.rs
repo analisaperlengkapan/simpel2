@@ -21,6 +21,12 @@ pub struct Migration {
     pub sql: String,
 }
 
+/// Manual rollback scripts live beside the forward migrations but must never be
+/// applied by the forward runner: they assume the schema they are undoing.
+fn is_manual_rollback(filename: &str) -> bool {
+    filename.ends_with("_rollback.sql")
+}
+
 /// Migration runner that applies migrations to the database
 pub struct MigrationRunner {
     pool: Pool,
@@ -118,6 +124,11 @@ impl MigrationRunner {
 
             if path.extension().is_some_and(|ext| ext == "sql") {
                 let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+
+                if is_manual_rollback(filename) {
+                    info!("Skipping manual rollback script: {}", filename);
+                    continue;
+                }
 
                 // Parse version from filename (supports both "008_name.sql" and "V009__name.sql" formats)
                 let version = if filename.starts_with('V') {
@@ -388,4 +399,16 @@ pub struct MigrationStatus {
 pub async fn get_schema_version(pool: Pool) -> Result<Option<i32>> {
     let status = check_migration_status(pool).await?;
     Ok(status.latest_version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_manual_rollback;
+
+    #[test]
+    fn rollback_scripts_are_not_forward_migrations() {
+        assert!(is_manual_rollback("007_role_validity_window_rollback.sql"));
+        assert!(!is_manual_rollback("007_role_validity_window.sql"));
+        assert!(!is_manual_rollback("007_rollback_notes.sql"));
+    }
 }

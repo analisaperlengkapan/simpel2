@@ -134,6 +134,11 @@ flowchart TD
   (`crates/api/src/bin/migrate.rs`) — `CREATE SCHEMA authenc` + `run_migrations`; app
   **tidak** self-migrate (replika tak balapan). File: `001_baseline.sql` (schema) +
   `002_seed.sql` (realm/roles/oauth2_clients + seed user). Pra-prod boleh squash.
+- **Rollback jendela peran**: binary pra-007 tidak memfilter `valid_from`/
+  `valid_until` dan akan memperlakukan grant sementara sebagai permanen. Sebelum
+  rollback ke image pra-007, jalankan
+  `migrations/007_role_validity_window_rollback.sql` (mencabut semua grant
+  berjendela; grant permanen tetap).
 - **Operations**: Prepared statements wajib, transaction handling untuk multi-step ops.
 - **Peran: IAM MURNI** — identitas satker SoT = MySIMKARI via integrasi (read-model),
   RBAC authenc ber-FK `satker_code` (lihat #42 SSoT). BUKAN master data referensi.
