@@ -232,19 +232,21 @@ async fn the_date_filter_needs_rfc3339_and_a_future_bound_hides_everything() {
 }
 
 #[tokio::test]
-async fn the_trail_and_its_facets_are_for_admin_and_pusat_only() {
+async fn the_trail_and_its_facets_are_for_admin_and_validator_pusat_only() {
     let (app, db, db_name) = setup_test_app().await;
     let server = TestServer::new(app);
     seed_like_the_real_writers(&PgAuditSink::new(db.pool().clone())).await;
 
     for path in ["/audit", "/audit/facets"] {
-        for (role, user) in [
-            ("admin", ADMIN),
-            ("validator_pusat", PUSAT),
-            ("pusat", PUSAT),
-        ] {
+        for (role, user) in [("admin", ADMIN), ("validator_pusat", PUSAT)] {
             let r = get(&server, path, role, user).await;
             assert_eq!(r.status_code(), 200, "{role} {path}: {:?}", r.text());
+        }
+        // `pusat` and `analis_pusat` are not roles of this system (nothing seeds
+        // them); a role that happens to carry one of those names gets nothing.
+        for role in ["pusat", "analis_pusat"] {
+            let r = get(&server, path, role, PUSAT).await;
+            assert_eq!(r.status_code(), 403, "{role} {path}: {:?}", r.text());
         }
         // The trail names people and IPs across every satker: a satker operator
         // must not read it.
