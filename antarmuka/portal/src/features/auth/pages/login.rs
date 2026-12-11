@@ -39,6 +39,12 @@ pub fn LoginPage(
     /// Callback when login succeeds
     on_login_success: WriteSignal<Option<UserSession>>,
 ) -> impl IntoView {
+    // Halaman masuk tampil sama di tema terang maupun gelap: `<html>` dikunci terang selama halaman
+    // terpasang (kartu, kolom isian, dan CAPTCHA memakai kelas `dark:`), tema pilihan pengguna
+    // dikembalikan saat ia pergi.
+    let kunci_tema = lib_ui::core::theme::kunci_tema_terang();
+    on_cleanup(move || kunci_tema.lepas());
+
     let (username, set_username) = signal(String::new());
     let (password, set_password) = signal(String::new());
     let (error_message, set_error_message) = signal(String::new());

@@ -30,6 +30,3 @@ pub const LOGO_BESAR: &str = "/perlengkapan/simpel/assets/simpel-logo.png";
 /// Logo untuk permukaan TERANG: berkas aslinya, bertulisan abu-abu gelap. Di atas navy ia nyaris
 /// tak terbaca, dan versi latar gelap nyaris tak terbaca di atas putih; tema memilih salah satunya.
 pub const LOGO_TERANG: &str = "/perlengkapan/simpel/assets/simpel-logo-kecil-terang.png";
-
-/// [`LOGO_TERANG`] pada ukuran halaman masuk.
-pub const LOGO_BESAR_TERANG: &str = "/perlengkapan/simpel/assets/simpel-logo-terang.png";
