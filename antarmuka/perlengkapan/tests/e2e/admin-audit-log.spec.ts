@@ -294,6 +294,16 @@ test.describe('Admin audit log shows the real trail', () => {
       )
       .toBeGreaterThan(25);
 
+    // The roles in the trail come from rows that carry the role their writer acted under. Ticket audits
+    // do not, and when this project runs alone against a fresh database nothing else has written one, so
+    // the facet list is EMPTY (the first CI run of the role-from-the-trail version failed exactly there).
+    // Write one row that certainly names its role: an administrator creating a type of Pakaian Dinas.
+    const jenis = await request.post(`${API}/pakaian-dinas/jenis`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { nama: `E2E peran ${stamp}`, is_active: true },
+    });
+    expect(jenis.ok(), await jenis.text()).toBeTruthy();
+
     // Precondition for the regression: the chosen role must fit on one page. The role is CHOSEN from
     // what the trail holds now, not hard-coded: "admin" fit when this test was written, but every
     // module that writes to the trail adds admin rows (a full run holds 30+), so a fixed role turns
