@@ -10,7 +10,7 @@
 //! | `lib_core::auth::UserRole::is_admin` | `starts_with("admin")` |
 //! | `authenc` `admin_auth_middleware` | `roles.contains("admin")` |
 //! | perlengkapan `Claims::require_admin` | `admin \| admin_pusat \| superadmin` |
-//! | perlengkapan `Claims::is_cross_satker_role` | the above **+** `validator_pusat`, `pusat`, `analis_pusat` |
+//! | perlengkapan `Claims::is_cross_satker_role` | the above **+** `validator_pusat` |
 //!
 //! The frontend's answer was the loosest of the four, so the UI could claim
 //! admin while the server refused — or, worse, treat a non-admin as an admin.
@@ -77,14 +77,7 @@ pub fn is_iam_admin_role(role: &str) -> bool {
 /// Superset of [`ADMIN_ROLES`]: verification and analysis roles see the whole
 /// estate without being able to administer it. Mirrors
 /// `Claims::is_cross_satker_role`.
-pub const CROSS_SATKER_ROLES: &[&str] = &[
-    "admin",
-    "superadmin",
-    "admin_pusat",
-    "validator_pusat",
-    "pusat",
-    "analis_pusat",
-];
+pub const CROSS_SATKER_ROLES: &[&str] = &["admin", "superadmin", "admin_pusat", "validator_pusat"];
 
 /// Verification roles, ordered from the narrowest scope to the widest.
 ///
@@ -197,16 +190,6 @@ pub const ROLE_CATALOG: &[RoleInfo] = &[
         key: "operator_satker",
         label: "Operator Satker",
         description: "Pengelola perlengkapan di tingkat Satuan Kerja",
-    },
-    RoleInfo {
-        key: "pusat",
-        label: "Pusat",
-        description: "Akses lintas satker tingkat pusat",
-    },
-    RoleInfo {
-        key: "analis_pusat",
-        label: "Analis Pusat",
-        description: "Analis lintas satker tingkat pusat",
     },
 ];
 
@@ -909,6 +892,21 @@ mod tests {
                 "role '{role}' grants authority but has no display metadata"
             );
         }
+    }
+
+    /// `pusat` and `analis_pusat` once sat in the cross-satker list and the role
+    /// catalogue, but nothing ever created them. A role that merely carries one
+    /// of those names must not read across satkers.
+    #[test]
+    fn roles_nothing_creates_do_not_read_across_satkers() {
+        for role in ["pusat", "analis_pusat"] {
+            assert!(!CROSS_SATKER_ROLES.contains(&role), "{role}");
+            assert!(role_info(role).is_none(), "{role}");
+            let authz = Authorization::from_slice(&[role.to_string()]);
+            assert!(!authz.can(Capability::ViewAllSatker), "{role}");
+            assert!(!authz.can(Capability::Administer), "{role}");
+        }
+        assert!(CROSS_SATKER_ROLES.contains(&"validator_pusat"));
     }
 
     #[test]

@@ -437,14 +437,7 @@ mod tests {
 
     #[test]
     fn cross_satker_roles_are_unrestricted() {
-        for role in [
-            "admin",
-            "admin_pusat",
-            "superadmin",
-            "validator_pusat",
-            "pusat",
-            "analis_pusat",
-        ] {
+        for role in ["admin", "admin_pusat", "superadmin", "validator_pusat"] {
             assert_eq!(
                 SatkerScope::from_claims(&claims(role, Some("02.28"))),
                 SatkerScope::All

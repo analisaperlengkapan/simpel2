@@ -19,15 +19,15 @@ use super::models::{AuditFacets, AuditTrailEntry, AuditTrailQuery};
 use super::repository;
 
 /// Who may read the cross-module trail: administrators (`ViewAudit`) and the
-/// pusat-level oversight roles — the same readership as before, now named instead
+/// central validator — the same readership as before, now named instead
 /// of borrowed from "may read across satkers", which is what the previous check
 /// actually tested.
 fn require_audit_reader(claims: &Claims) -> AppResult<()> {
     claims
-        .require_any_role_or_admin(&["validator_pusat", "analis_pusat", "pusat"])
+        .require_any_role_or_admin(&["validator_pusat"])
         .map_err(|_| {
             AppError::Authorization(
-                "Audit log lintas-modul hanya tersedia untuk role pusat/admin".to_string(),
+                "Audit log lintas-modul hanya tersedia untuk validator pusat/admin".to_string(),
             )
         })
 }

@@ -326,8 +326,6 @@ const PEMAKAIAN_MONITORING_ROLES: &[&str] = &[
     // Audiens monitoring lintas-satker (read-only, mandat stakeholder).
     "validator_wilayah",
     "validator_pusat",
-    "pusat",
-    "analis_pusat",
     // Peran internal-satker — melihat aktivitas pemakaian satkernya sendiri.
     "operator_satker",
     "validator_satker",
