@@ -188,6 +188,9 @@ export default defineConfig({
     //
     // And the admin "Status Sinkronisasi" page (admin-sync-status.spec.ts): every row agrees with
     // what integrasi's scheduler recorded, and non-admins cannot reach it.
+    //
+    // And the matrix of Otorisasi & Fitur (otorisasi-audit.spec.ts): the administrator role cannot be emptied,
+    // and a change to the matrix is audited.
     {
       name: 'perlengkapan-admin-bantuan',
       use: { ...devices['Desktop Chrome'] },
@@ -196,6 +199,7 @@ export default defineConfig({
         '**/admin-bantuan-workflow.spec.ts',
         '**/admin-audit-log.spec.ts',
         '**/admin-sync-status.spec.ts',
+        '**/otorisasi-audit.spec.ts',
       ],
     },
   ],

@@ -11,6 +11,7 @@
 //! newly added feature available to the default roles without a migration.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use axum::{
     Json,
@@ -21,11 +22,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use lib_core::authz::{
-    ADMIN_ROLES, Capability, Feature, FeatureSet, ROLE_CATALOG, is_admin_role, role_info,
-    role_label,
+    ADMIN_ROLES, Capability, Feature, FeatureSet, IAM_ADMIN_ROLES, ROLE_CATALOG, is_admin_role,
+    role_info, role_label,
 };
+use lib_perlengkapan::audit::{AuditAction, AuditEvent};
 use lib_perlengkapan::response::ApiResponse;
 
+use crate::contracts::AuditSink;
 use crate::shared::error::{AppError, AppResult};
 use crate::shared::grpc::clients::AuthencClient;
 use crate::shared::middleware::Claims;
@@ -393,20 +396,66 @@ fn check_revision(role: &str, expected: i64, revisions: &BTreeMap<String, i64>) 
     }
 }
 
-/// Refuse an update that would leave every administrator without the
-/// Otorisasi page: the page is how the next change is made, so removing it
-/// from all admin roles locks the installation out of its own configuration.
+/// Refuse an update that would leave the people who administer the system
+/// without the Otorisasi page: the page is how the next change is made, so
+/// removing it locks the installation out of its own configuration.
+///
+/// "The people who administer" are the holders of the roles the identity
+/// provider really issues ([`IAM_ADMIN_ROLES`], today `admin`). `ADMIN_ROLES`
+/// also lists `superadmin` and `admin_pusat`, which the API accepts but no seed
+/// creates and nobody holds; counting them let `PUT /admin/rbac/admin` with an
+/// empty list through (200) and left every real administrator with no feature
+/// at all (seen on staging v0.1.3-rc1).
 fn ensure_admin_retains_otorisasi(overrides: &BTreeMap<String, RoleOverride>) -> AppResult<()> {
-    let retained = ADMIN_ROLES
+    let retained = IAM_ADMIN_ROLES
         .iter()
-        .any(|role| features_for_role(role, overrides).contains(Feature::AdminOtorisasi));
+        .all(|role| features_for_role(role, overrides).contains(Feature::AdminOtorisasi));
     if retained {
         Ok(())
     } else {
         Err(AppError::BadRequest(
-            "Minimal satu role administrator harus tetap memiliki fitur 'Otorisasi & Fitur'."
-                .to_string(),
+            "Role administrator harus tetap memiliki fitur 'Otorisasi & Fitur'.".to_string(),
         ))
+    }
+}
+
+/// Audit row for a change to the authorization matrix. It names the role and
+/// the feature keys that were added or removed, the revision, and who did it;
+/// no personal data of the people holding the role.
+fn matrix_audit_event(
+    claims: &Claims,
+    action_name: &str,
+    role: &str,
+    message: String,
+    before: &BTreeSet<String>,
+    after: &BTreeSet<String>,
+    revision: i64,
+) -> AuditEvent {
+    let acting_role = claims.acting_role(ADMIN_ROLES);
+    let nama = crate::shared::actor::label_of(claims).unwrap_or_else(|| claims.username.clone());
+    AuditEvent::new("admin", AuditAction::Update, "rbac_role")
+        .actor(claims.user_id, nama)
+        .role(acting_role)
+        .action_name(action_name)
+        .resource_id(role.to_string())
+        .message(message)
+        .metadata(serde_json::json!({
+            "revision": revision,
+            "added": after.difference(before).collect::<Vec<_>>(),
+            "removed": before.difference(after).collect::<Vec<_>>(),
+        }))
+}
+
+fn feature_keys(set: &FeatureSet) -> BTreeSet<String> {
+    set.keys().into_iter().map(str::to_string).collect()
+}
+
+/// The change is already committed when this runs, so a failed audit write is
+/// logged loudly instead of turning a saved change into an error response the
+/// administrator would retry.
+async fn log_matrix_change(audit: &Arc<dyn AuditSink>, event: AuditEvent) {
+    if let Err(e) = audit.log(event).await {
+        tracing::error!(error = %e, "gagal mencatat perubahan matriks otorisasi ke jejak audit");
     }
 }
 
@@ -436,6 +485,7 @@ pub async fn get_rbac_matrix(
 pub async fn update_rbac_role(
     State(pool): State<Pool>,
     State(authenc): State<AuthencClient>,
+    State(audit): State<Arc<dyn AuditSink>>,
     claims: Claims,
     Path(role): Path<String>,
     Json(req): Json<RbacUpdateRequest>,
@@ -457,16 +507,34 @@ pub async fn update_rbac_role(
     let revisions = load_all_revisions(&tx).await?;
     check_revision(&role, req.expected_revision, &revisions)?;
     let next_revision = revision_of(&role, &revisions) + 1;
+    let before = feature_keys(&features_for_role(&role, &hypothetical));
     hypothetical.insert(
         role.clone(),
         RoleOverride {
             features: keys.clone(),
         },
     );
-    ensure_admin_retains_otorisasi(&hypothetical)?;
+    if is_admin_role(&role) {
+        ensure_admin_retains_otorisasi(&hypothetical)?;
+    }
     save_role_features(&tx, &role, &keys, Some(claims.user_id)).await?;
     save_role_revision(&tx, &role, next_revision, Some(claims.user_id)).await?;
     tx.commit().await?;
+
+    let after = feature_keys(&features_for_role(&role, &hypothetical));
+    log_matrix_change(
+        &audit,
+        matrix_audit_event(
+            &claims,
+            "admin.rbac.update",
+            &role,
+            format!("Otorisasi role '{}' diubah", role_label(&role)),
+            &before,
+            &after,
+            next_revision,
+        ),
+    )
+    .await;
 
     let matrix = build_matrix(&pool, &authenc).await?;
     Ok(Json(ApiResponse::success(
@@ -479,6 +547,7 @@ pub async fn update_rbac_role(
 pub async fn reset_rbac_role(
     State(pool): State<Pool>,
     State(authenc): State<AuthencClient>,
+    State(audit): State<Arc<dyn AuditSink>>,
     claims: Claims,
     Path(role): Path<String>,
     Query(revision): Query<RbacRevisionQuery>,
@@ -495,12 +564,40 @@ pub async fn reset_rbac_role(
     .await?;
     let revisions = load_all_revisions(&tx).await?;
     check_revision(&role, revision.expected_revision, &revisions)?;
+    let before_overrides = load_all_overrides(&tx).await?;
+    let before = feature_keys(&features_for_role(&role, &before_overrides));
+    let mut after_overrides = before_overrides.clone();
+    after_overrides.remove(&role);
+    if is_admin_role(&role) {
+        ensure_admin_retains_otorisasi(&after_overrides)?;
+    }
     let removed = delete_role_features(&tx, &role).await?;
+    let mut next_revision = revision_of(&role, &revisions);
     if removed {
-        let next_revision = revision_of(&role, &revisions) + 1;
+        next_revision += 1;
         save_role_revision(&tx, &role, next_revision, Some(claims.user_id)).await?;
     }
     tx.commit().await?;
+
+    if removed {
+        let after = feature_keys(&features_for_role(&role, &after_overrides));
+        log_matrix_change(
+            &audit,
+            matrix_audit_event(
+                &claims,
+                "admin.rbac.reset",
+                &role,
+                format!(
+                    "Otorisasi role '{}' dikembalikan ke bawaan",
+                    role_label(&role)
+                ),
+                &before,
+                &after,
+                next_revision,
+            ),
+        )
+        .await;
+    }
 
     let matrix = build_matrix(&pool, &authenc).await?;
     let message = if removed {
@@ -640,6 +737,64 @@ mod tests {
 
         overrides.insert("admin".to_string(), entry(&["admin_otorisasi"]));
         assert!(ensure_admin_retains_otorisasi(&overrides).is_ok());
+    }
+
+    // Terbukti di staging v0.1.3-rc1: PUT /admin/rbac/admin dengan daftar kosong dijawab 200 dan
+    // pemegang `admin` kehilangan semua fitur, karena penjaga menghitung `superadmin` dan
+    // `admin_pusat` (ada di katalog, tak dipegang siapa pun) sebagai administrator yang masih punya
+    // halaman Otorisasi.
+    #[test]
+    fn emptying_the_admin_role_alone_is_refused_even_though_other_admin_keys_exist() {
+        let mut overrides = BTreeMap::new();
+        overrides.insert("admin".to_string(), entry(&[]));
+        assert!(ensure_admin_retains_otorisasi(&overrides).is_err());
+
+        // `admin` tanpa Otorisasi tetapi dengan fitur lain tetap ditolak: yang dijaga halamannya.
+        overrides.insert(
+            "admin".to_string(),
+            entry(&["admin_audit", "bank_aset_daftar"]),
+        );
+        assert!(ensure_admin_retains_otorisasi(&overrides).is_err());
+
+        // Peran admin lain boleh diubah selama `admin` tetap memilikinya.
+        let mut overrides = BTreeMap::new();
+        overrides.insert("superadmin".to_string(), entry(&[]));
+        overrides.insert("admin_pusat".to_string(), entry(&[]));
+        assert!(ensure_admin_retains_otorisasi(&overrides).is_ok());
+    }
+
+    // Sebelum perbaikan ini mengubah matriks tidak meninggalkan baris apa pun di
+    // `perlengkapan.audit_log` (terbukti di staging v0.1.3-rc1: nol baris setelah PUT dan DELETE).
+    #[test]
+    fn a_matrix_change_is_audited_with_what_was_added_and_removed_and_who_did_it() {
+        let claims = Claims::with_roles(Uuid::from_u128(7), "200000000000000005", ["admin"]);
+        let before: BTreeSet<String> = ["bank_aset_daftar", "pakaian_jenis"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let after: BTreeSet<String> = ["pakaian_jenis", "pakaian_laporan"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let event = matrix_audit_event(
+            &claims,
+            "admin.rbac.update",
+            "approver_satker",
+            "Otorisasi role 'Approver Satker' diubah".to_string(),
+            &before,
+            &after,
+            3,
+        );
+        assert_eq!(event.module, "admin");
+        assert_eq!(event.resource_type, "rbac_role");
+        assert_eq!(event.resource_id.as_deref(), Some("approver_satker"));
+        assert_eq!(event.action_name.as_deref(), Some("admin.rbac.update"));
+        assert_eq!(event.actor_role.as_deref(), Some("admin"));
+        assert_eq!(event.actor_user_id, Some(Uuid::from_u128(7)));
+        let meta = event.metadata.as_ref().expect("metadata");
+        assert_eq!(meta["revision"], 3);
+        assert_eq!(meta["added"], serde_json::json!(["pakaian_laporan"]));
+        assert_eq!(meta["removed"], serde_json::json!(["bank_aset_daftar"]));
     }
 
     #[test]
