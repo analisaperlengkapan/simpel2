@@ -738,7 +738,14 @@ global:
   # "true", staging "false").
   #
   # Yang perlu dilihat di staging: semua yang tercantum untuk rc1 dan rc2.
-  imageTag: v0.1.5-rc1
+  #
+  # v0.1.5-rc1 menetap sebagai rc yang gagal di staging: suite 339/340, satu tes yang cacat di spek (bukan aplikasi):
+  # `otorisasi-audit.spec.ts` menghitung baris audit dengan `per_page=10`, sehingga pada basis data yang menyimpan
+  # >= 10 baris (staging) hitungan sebelum dan sesudah sama-sama 10. Isi aplikasi tidak berubah.
+  #
+  # v0.1.5-rc2 = v0.1.5-rc1 + perbaikan spek itu (memakai `total` dari jawaban berhalaman). Tanpa perubahan kode
+  # aplikasi, migrasi, atau chart. Calon rilis yang diteruskan ke PRODUKSI sebagai `v0.1.5`; isinya lihat rc1 di atas.
+  imageTag: v0.1.5-rc2
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
