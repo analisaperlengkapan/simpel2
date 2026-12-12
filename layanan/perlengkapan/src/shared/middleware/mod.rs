@@ -378,6 +378,18 @@ impl Claims {
             ));
         }
 
+        // A session that must still change its password (a temporary or administrator-set one) is
+        // not a working session: authenc answers 403 `password_change_required` on its own endpoints
+        // and this service refuses it the same way. Without this, a token from a login with the
+        // initial password opened every API here until the owner changed it, which matters most when
+        // one initial password is shared by many accounts.
+        if resp.require_password_change == Some(true) {
+            return Err(AppError::Authorization(
+                "password_change_required: Anda harus mengubah password sebelum memakai fitur ini."
+                    .to_string(),
+            ));
+        }
+
         let user_id = resp
             .user_id
             .as_deref()
@@ -554,6 +566,31 @@ mod policy_tests {
             require_password_change: None,
             mfa_setup_required: None,
         }
+    }
+
+    // A session that still has to change its password (a temporary or administrator-set one) is not a
+    // working session. authenc already answers 403 `password_change_required` on its own endpoints; this
+    // service used to ignore the flag, so a token from a login with the initial password opened every
+    // Perlengkapan API until the owner changed it. With one initial password shared by many accounts that
+    // let anyone who knew it and a NIP use the API as that employee.
+    #[test]
+    fn a_token_that_must_still_change_its_password_is_refused() {
+        let mut resp = response(&["operator_satker"], Some("0100000"));
+        resp.require_password_change = Some(true);
+        match Claims::from_validation(&resp) {
+            Err(AppError::Authorization(m)) => {
+                assert!(m.contains("password_change_required"), "{m}")
+            }
+            other => panic!("expected Authorization(password_change_required), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_token_without_the_flag_or_with_it_cleared_is_accepted() {
+        let mut resp = response(&["operator_satker"], Some("0100000"));
+        assert!(Claims::from_validation(&resp).is_ok(), "flag absent");
+        resp.require_password_change = Some(false);
+        assert!(Claims::from_validation(&resp).is_ok(), "flag false");
     }
 
     #[test]
