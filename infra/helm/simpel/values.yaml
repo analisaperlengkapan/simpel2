@@ -214,6 +214,11 @@ config:
   istioEnabled: "true"
   mtlsMode: ""                             # default: ikut .Values.mtls.mode
   sessionTimeout: "28800"
+  # Satu peran aktif per sesi (NIST INCITS 359): "true" membuat token authenc memuat TEPAT satu peran
+  # (`active_role`) walau pengguna ditugaskan beberapa (`assigned_roles`), dan pergantiannya lewat
+  # `POST /api/v1/auth/session/active-role` (menu profil Perlengkapan dan Portal). "false": semua peran
+  # pengguna ada di token dan berlaku bersamaan, tanpa pergantian. Bawaan "false"; production "true".
+  activeRoleEnforcement: "false"
   portalBaseUrl: http://10.1.7.121
   jwtIssuer: http://10.1.7.121/auth
   webauthn:
@@ -403,6 +408,8 @@ authenc:
       valueFrom: { configMapKeyRef: { name: simpelv2-config, key: APP_ENVIRONMENT, optional: true } }
     - name: REDIS_URL
       valueFrom: { configMapKeyRef: { name: simpelv2-config, key: REDIS_URL, optional: true } }
+    - name: AUTHENC_ACTIVE_ROLE_ENFORCEMENT
+      valueFrom: { configMapKeyRef: { name: simpelv2-config, key: AUTHENC_ACTIVE_ROLE_ENFORCEMENT, optional: true } }
     - name: WEBAUTHN_RP_ID
       valueFrom: { configMapKeyRef: { name: simpelv2-config, key: WEBAUTHN_RP_ID, optional: true } }
     - name: WEBAUTHN_RP_ORIGIN

@@ -2451,6 +2451,7 @@ mod boleh_mengisi_tests {
             roles: roles.iter().map(|r| r.to_string()).collect(),
             role: roles.first().copied().unwrap_or("").to_string(),
             expires_at: None,
+            ..Default::default()
         }
     }
 

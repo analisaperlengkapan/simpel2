@@ -15,8 +15,10 @@
 //! `403` on every link. Worse in the other direction, an admin could select
 //! "Operator Satker" and be told they had no permission.
 //!
-//! Authorization here is now a pure projection of the session, which is itself
-//! a projection of the JWT. There is no writable role.
+//! Authorization here is a pure projection of the session, which is itself a
+//! projection of the JWT. There is no client-side writable role. Switching the
+//! role this session acts as goes through the issuer, which replaces the tokens
+//! (`AuthService::switch_active_role`); the UI only ever reflects the new token.
 //!
 //! # Usage
 //!

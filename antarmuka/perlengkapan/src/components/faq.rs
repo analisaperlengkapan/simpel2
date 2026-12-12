@@ -14,7 +14,7 @@ pub fn FaqPage() -> impl IntoView {
         ),
         (
             "Bagaimana cara mengganti role aktif?",
-            "Klik ikon profil di pojok kanan atas header, lalu pilih role yang diinginkan dari daftar yang tersedia. Perubahan langsung berlaku tanpa perlu reload.",
+            "Klik ikon profil di pojok kanan atas header, lalu pilih role yang diinginkan pada daftar 'Role Anda'. Halaman dimuat ulang dan menu serta hak akses mengikuti role yang dipilih. Bila daftar tidak bisa diklik, semua role Anda sudah berlaku bersamaan sehingga tidak ada yang perlu diganti.",
         ),
         (
             "Apa saja role yang tersedia?",

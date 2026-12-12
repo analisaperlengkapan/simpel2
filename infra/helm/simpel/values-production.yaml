@@ -66,6 +66,12 @@ config:
   appEnvironment: production
   portalBaseUrl: https://simpel.kejaksaan.go.id
   jwtIssuer: https://simpel.kejaksaan.go.id/auth
+  # Satu peran aktif per sesi, dinyalakan 2026-12-12 atas permintaan pemilik: tampilan dan hak akses dipisah
+  # per peran dan bisa diganti di menu profil (Perlengkapan dan Portal). Token authenc kini memuat TEPAT satu
+  # peran (`active_role`) walau akun memegang beberapa; yang berganti peran dilayani server, bukan label di
+  # layar. Login baru masuk sebagai peran utama (admin lebih dulu), peran lain lewat menu. Staging tetap
+  # "false" (bawaan): akun fixture e2e memegang beberapa peran sekaligus dan suite bergantung pada gabungannya.
+  activeRoleEnforcement: "true"
   webauthn:
     rpId: simpel.kejaksaan.go.id
     rpOrigin: https://simpel.kejaksaan.go.id
