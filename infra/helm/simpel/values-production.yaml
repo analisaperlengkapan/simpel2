@@ -106,10 +106,16 @@ redis:
   pdb: { enabled: true, maxUnavailable: 1 }
 authenc:
   replicas: 3
-  # Akun seed migrasi dimatikan dan administrator pertama dibuat (lihat
-  # backend/authenc-bootstrap-job.yaml). WAJIB di produksi.
+  # Job `authenc-bootstrap` (backend/authenc-bootstrap-job.yaml) mematikan akun seed migrasi dan membuat
+  # administrator pertama. DIMATIKAN 2026-12-12 (permintaan operator): administrator sungguhan sudah ada (dua
+  # admin permanen) dan akun seed sudah nonaktif (0 aktif di production). Sebabnya: bila NIP seed dipilih sebagai
+  # admin awal (`199203142014031001`, akun pemilik sistem), Job menimpa sandinya ke nilai di Secret pada SETIAP
+  # upgrade, jadi sandi pilihan pemilik tak pernah bertahan lewat satu rilis pun. Migrasi seed tidak diulang
+  # (authenc mencatat `schema_migrations`), jadi tak ada akun bawaan yang hidup lagi.
+  # NYALAKAN KEMBALI (`enabled: true` + `secrets.authencBootstrapAdmin`) hanya untuk pemasangan dari nol pada
+  # database kosong, karena `002_seed.sql` membuat akun bersandi publik di sana.
   bootstrapAdmin:
-    enabled: true
+    enabled: false
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits:   { cpu: "1",  memory: 1Gi }
