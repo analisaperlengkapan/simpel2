@@ -692,7 +692,24 @@ global:
   #
   # Yang perlu dilihat di staging: PUT daftar kosong ke peran `admin` dijawab 400 dan fitur admin tak berubah;
   # perubahan matriks muncul di halaman Audit Log (modul `admin`); semua yang tercantum untuk rc1.
-  imageTag: v0.1.3-rc2
+  #
+  # v0.1.3-rc2 menetap di staging dan dipromosikan menjadi produksi `v0.1.3` (Helm produksi revisi 15).
+  #
+  # v0.1.4-rc1 = v0.1.3 + #1222 dan #1223, dan calon rilis yang diteruskan ke PRODUKSI sebagai `v0.1.4`.
+  # TANPA migrasi database. Isi: #1223 pergantian peran aktif di menu profil Perlengkapan (daftar "Role Anda"
+  # menjadi tombol bila penerbit memberlakukan satu peran aktif; token baru ditukar lewat
+  # `POST /api/v1/auth/session/active-role`, halaman dimuat ulang); #1222 CronJob sinkron MySIMKARI (tiap 6 jam)
+  # dan SIMAN (Minggu 04:00 WIB) menyala di PRODUKSI dan Job `authenc-bootstrap` dimatikan di produksi.
+  #
+  # CHART berubah: `config.activeRoleEnforcement` menjadi `AUTHENC_ACTIVE_ROLE_ENFORCEMENT` lewat ConfigMap
+  # `simpelv2-config`. PRODUKSI "true"; STAGING tetap "false" (bawaan) karena akun fixture e2e memegang beberapa
+  # peran sekaligus dan suite bergantung pada gabungannya, jadi suite pipeline berjalan seperti biasa.
+  #
+  # Yang perlu dilihat di staging: menu profil Perlengkapan tanpa tombol (pemberlakuan mati); pembuktian server
+  # (token memuat tepat satu peran, pergantian menukar token) lewat jendela uji sementara dengan pemberlakuan
+  # dinyalakan lalu dikembalikan. SIMAN produksi: tarikan pertama dijalankan MANUAL dan dipantau sebelum jadwal
+  # Minggu 04:00 (kredensial klien dengan mekanisme blokir akun).
+  imageTag: v0.1.4-rc1
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
