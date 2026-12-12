@@ -257,8 +257,10 @@ Pemeriksaan pertama menemukan hal-hal yang akan menggagalkan hari pertama:
   `infra/helm/cutover-production.sh` — daftarnya DITURUNKAN dari cluster, default dry-run, menolak
   bila ada rilis Helm atau PVC Bound. Ini satu-satunya `kubectl delete` yang diizinkan ke produksi.
 - **Akun seed migrasi** (`admin`, NIP `199203142014031001` bersandi NIP itu sendiri) dimatikan oleh
-  Job hook `authenc-bootstrap` (`authenc.bootstrapAdmin.enabled: true` hanya di produksi), yang juga
-  membuat administrator pertama. Staging mematikannya karena fixture e2e memakai akun-akun itu.
+  Job hook `authenc-bootstrap` (`authenc.bootstrapAdmin.enabled`), yang juga membuat administrator
+  pertama. Dinyalakan hanya saat pemasangan produksi dari nol pada database kosong; sejak 2026-12-12 produksi
+  yang sudah berjalan mematikannya, karena Job itu menimpa sandi akun pemilik pada setiap upgrade. Staging
+  mematikannya karena fixture e2e memakai akun-akun itu.
 - **`app-2026` dihapus** (chart, matrix rilis, CI, `monolith/APP-2026/`) atas perintah pemilik sistem.
 - **Rehearsal produksi** (`RUNBOOK.md` §1.9) memasang profil produksi ke namespace buangan lewat Helm dan
   menghapusnya dengan `helm uninstall`. Itu satu-satunya pemakai `namespace.retain=false`; tanpanya Namespace

@@ -187,6 +187,9 @@ $EDITOR ~/values-secrets-production.yaml     # isi SEMUA REPLACE_ME; password po
 mematikan akun seed migrasi (superuser `admin` dan NIP `199203142014031001` yang sandinya
 NIP itu sendiri — terlihat di repo publik) lalu membuat akun ini dengan peran `admin` dan
 **wajib ganti sandi di login pertama**. Berikan sandi awalnya lewat saluran terpisah.
+Hanya untuk pemasangan dari nol: produksi yang sudah berjalan mematikan Job ini (`authenc.bootstrapAdmin.enabled:
+false` di `values-production.yaml`), karena pada setiap upgrade ia menimpa sandi akun bila NIP seed dipakai sebagai
+administrator pertama.
 
 Aturan sandi awal (ditegakkan job, `bootstrap_admin.rs::validate_initial_password`): minimal 12
 karakter, TIDAK boleh sama dengan atau memuat NIP-nya, bukan satu karakter berulang. Pelanggarannya

@@ -112,10 +112,16 @@ redis:
   pdb: { enabled: true, maxUnavailable: 1 }
 authenc:
   replicas: 3
-  # Akun seed migrasi dimatikan dan administrator pertama dibuat (lihat
-  # backend/authenc-bootstrap-job.yaml). WAJIB di produksi.
+  # Job `authenc-bootstrap` (backend/authenc-bootstrap-job.yaml) mematikan akun seed migrasi dan membuat
+  # administrator pertama. DIMATIKAN 2026-12-12 (permintaan operator): administrator sungguhan sudah ada (dua
+  # admin permanen) dan akun seed sudah nonaktif (0 aktif di production). Sebabnya: bila NIP seed dipilih sebagai
+  # admin awal (`199203142014031001`, akun pemilik sistem), Job menimpa sandinya ke nilai di Secret pada SETIAP
+  # upgrade, jadi sandi pilihan pemilik tak pernah bertahan lewat satu rilis pun. Migrasi seed tidak diulang
+  # (authenc mencatat `schema_migrations`), jadi tak ada akun bawaan yang hidup lagi.
+  # NYALAKAN KEMBALI (`enabled: true` + `secrets.authencBootstrapAdmin`) hanya untuk pemasangan dari nol pada
+  # database kosong, karena `002_seed.sql` membuat akun bersandi publik di sana.
   bootstrapAdmin:
-    enabled: true
+    enabled: false
   resources:
     requests: { cpu: 250m, memory: 512Mi }
     limits:   { cpu: "1",  memory: 1Gi }
@@ -144,15 +150,19 @@ layananIntegrasi:
     whenUnsatisfiable: ScheduleAnyway
   # CronJob AKTIF di production (override staging suspend=true), KECUALI monsakti.
   # Schedule warisi dari values.yaml:
-  #   SIMAN Minggu 04:00 WIB, MySIMKARI tiap 6 jam.
+  #   SIMAN Minggu 04:00 WIB, MySIMKARI harian 02:00 WIB.
   #
-  # PENGINGAT, KEADAAN DEMO (2026-12-02): ketiganya DI-SUSPEND sampai data dan kredensial asli ada. Produksi
-  # dipasang seadanya untuk presentasi (v0.1.0, 2026-11-28): data integrasi adalah SALINAN staging dan token
-  # MySIMKARI belum ada, jadi sinkron yang berjalan hanya akan gagal atau menimpa salinan itu di tengah
-  # presentasi. Dulu penangguhan ini hanya override tmpfs pada `helm upgrade` manual; pipeline deploy
-  # produksi membawa HANYA `secrets`, sehingga override itu hilang pada upgrade pertama lewat pipeline.
-  # Saat data asli ada: ubah siman dan mysimkari menjadi `suspend: false`, lalu jalankan sinkron pertama
-  # (RUNBOOK 1.7b) dan bandingkan jumlah baris.
+  # DIAKTIFKAN 2026-12-12 (permintaan operator: MySIMKARI harian, SIMAN mingguan). Sebelumnya ketiganya
+  # di-suspend karena production dipasang seadanya untuk presentasi (v0.1.0, 2026-11-28) dengan data salinan
+  # staging dan tanpa token MySIMKARI. Penangguhan itu dulu hanya override tmpfs pada `helm upgrade` manual;
+  # pipeline deploy produksi membawa HANYA `secrets`, sehingga override itu hilang pada upgrade pertama lewat
+  # pipeline.
+  #
+  # SYARAT sebelum rilis yang memuat baris ini dipasang: `secrets.integration.MYSIMKARI_BASE_URL` (jalur
+  # `/api/anbut-v2`), `MYSIMKARI_TOKEN`, dan `MYSIMKARI_TOKEN_PEGAWAI` asli sudah ada di release yang berjalan.
+  # Pipeline tidak pernah mengisinya (ia hanya meneruskan secrets yang sudah ada), jadi isi lewat `helm upgrade`
+  # dengan ~/values-secrets-production.yaml (RUNBOOK 1.7). Tanpa itu Job harian gagal tiap malam terhadap
+  # alamat `.invalid`. Tarikan pertama dijalankan manual dan dibandingkan jumlah barisnya (RUNBOOK 1.7b).
   # monsakti DI-SUSPEND (operator, 2026-11-10): MonSAKTI sudah tidak aktif; penggantinya MyIntress
   # (API + dokumentasinya masih diminta, belum ada klien di layanan-integrasi). Dibiarkan jalan, Job
   # harian ini gagal tiap malam (exit non-nol sejak rc43) terhadap layanan yang sudah mati. Tak ada
@@ -160,8 +170,8 @@ layananIntegrasi:
   # Kunci `MONSAKTI_*` boleh dihilangkan dari `secrets.integration` (pod memakai envFrom: kunci yang
   # tak ada tidak jadi masalah). Nyalakan lagi atau ganti dengan MyIntress bila API-nya sudah ada.
   cronjobs:
-    siman:      { suspend: true }
-    mysimkari:  { suspend: true }
+    siman:      { suspend: false }
+    mysimkari:  { suspend: false }
     monsakti:   { suspend: true }
 layananPerlengkapan:
   replicas: 3
