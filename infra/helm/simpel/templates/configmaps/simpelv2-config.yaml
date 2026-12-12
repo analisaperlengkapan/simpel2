@@ -20,6 +20,7 @@ data:
   SESSION_TIMEOUT: {{ .Values.config.sessionTimeout | quote }}
   PORTAL_BASE_URL: {{ .Values.config.portalBaseUrl | quote }}
   JWT_ISSUER: {{ .Values.config.jwtIssuer | quote }}
+  AUTHENC_ACTIVE_ROLE_ENFORCEMENT: {{ .Values.config.activeRoleEnforcement | quote }}
   WEBAUTHN_RP_ID: {{ .Values.config.webauthn.rpId | quote }}
   WEBAUTHN_RP_ORIGIN: {{ .Values.config.webauthn.rpOrigin | quote }}
   WEBAUTHN_RP_NAME: {{ .Values.config.webauthn.rpName | quote }}

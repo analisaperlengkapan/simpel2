@@ -1,0 +1,149 @@
+/**
+ * Role switching in the profile menu.
+ *
+ * WHAT THIS GUARDS
+ *   The menu lists "Role Anda". The old picker only wrote `ui_active_role` to localStorage while the
+ *   server ignored it, so anyone could "choose" a role they did not hold (removed, see role_identity.rs).
+ *   The replacement is real: when the issuer enforces a single active role the token holds ONE role although
+ *   the user is assigned several, each assigned role is a button, and a pick asks authenc for new tokens
+ *   (`POST /api/v1/auth/session/active-role`, Bearer + refresh token). When nothing can be switched (one
+ *   role, or enforcement off, where every role is already in the token) there must be NO button, because
+ *   the server would refuse it.
+ *
+ * HOW
+ *   The CI stack runs authenc with enforcement off, so a single-role token cannot be minted by the server.
+ *   For the switching tests the browser's session is a forged single-role token (it only drives what the
+ *   page believes about the session) and every API call is forwarded with the REAL token of the storage
+ *   state, so the page loads for real. The active-role endpoint is stubbed; the test asserts what the
+ *   browser sends to it and what it stores afterwards. The enforcement-off test uses the real token.
+ */
+import { test, expect, type Page } from '@playwright/test';
+import { storageStatePath, AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY } from './helpers/real-auth';
+
+const BASE = '/perlengkapan/simpel';
+const ASSIGNED = ['admin', 'validator_pusat'];
+const ACTIVE_ROLE_URL = '**/api/v1/auth/session/active-role';
+
+const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+function forge(active: string, assigned: string[] = ASSIGNED): string {
+  const now = Math.floor(Date.now() / 1000);
+  return [
+    b64url({ alg: 'HS256', typ: 'JWT' }),
+    b64url({
+      sub: 'e2e-ganti-peran',
+      preferred_username: 'e2e-ganti-peran',
+      name: 'E2E Ganti Peran',
+      iss: 'e2e',
+      iat: now,
+      exp: now + 3600,
+      satker_code: '0100000',
+      realm_access: { roles: [active] },
+      assigned_roles: assigned,
+      active_role: active,
+    }),
+    'sig',
+  ].join('.');
+}
+
+const profil = (page: Page) => page.getByTitle('Profil', { exact: true });
+const pilihan = (page: Page, role: string) => page.getByTestId(`role-pilihan-${role}`);
+
+/** Load the app for real, then make the page believe it holds a single-role token. */
+async function masukSebagaiPeranTunggal(page: Page, active: string): Promise<string> {
+  await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+  const asli = await page.evaluate((k) => localStorage.getItem(k), AUTH_TOKEN_KEY);
+  expect(asli, 'the storage state carries a real token').toBeTruthy();
+  // Every API call carries the real token, so the page loads; only the client-side session is forged.
+  await page.route('**/api/v1/**', async (route) => {
+    const headers = { ...route.request().headers() };
+    if (headers['authorization']) headers['authorization'] = `Bearer ${asli}`;
+    await route.fallback({ headers });
+  });
+  const palsu = forge(active);
+  await page.evaluate(
+    ([a, r, t, rt]) => {
+      localStorage.setItem(a, t);
+      localStorage.setItem(r, rt);
+    },
+    [AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY, palsu, 'refresh-lama'],
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+  return palsu;
+}
+
+test.describe('Profile menu — switching the active role', () => {
+  test.use({ storageState: storageStatePath('admin') });
+
+  test('every assigned role is a button, the active one is marked, and a pick swaps the tokens', async ({ page }) => {
+    const palsuAdmin = await masukSebagaiPeranTunggal(page, 'admin');
+    let dikirim: { auth?: string; body?: { role?: string; refresh_token?: string } } = {};
+    await page.route(ACTIVE_ROLE_URL, async (route) => {
+      dikirim = {
+        auth: route.request().headers()['authorization'],
+        body: route.request().postDataJSON(),
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          access_token: forge('validator_pusat'),
+          refresh_token: 'refresh-baru',
+          token_type: 'Bearer',
+          expires_in: 900,
+          active_role: 'validator_pusat',
+          assigned_roles: ASSIGNED,
+        }),
+      });
+    });
+
+    await profil(page).click();
+    await expect(pilihan(page, 'admin'), 'the role being acted as').toHaveAttribute('aria-checked', 'true');
+    await expect(pilihan(page, 'validator_pusat')).toHaveAttribute('aria-checked', 'false');
+    await expect(pilihan(page, 'admin'), 'the active role is not a target').toBeDisabled();
+
+    await pilihan(page, 'validator_pusat').click();
+    await expect.poll(() => dikirim.body?.role, { timeout: 15000 }).toBe('validator_pusat');
+    // The server is asked with the CURRENT access token and the session's refresh token.
+    expect(dikirim.auth).toBe(`Bearer ${palsuAdmin}`);
+    expect(dikirim.body?.refresh_token).toBe('refresh-lama');
+
+    // The new tokens are stored and the page reloads as the new role.
+    await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), REFRESH_TOKEN_KEY), { timeout: 15000 }).toBe('refresh-baru');
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    await profil(page).click();
+    await expect(pilihan(page, 'validator_pusat')).toHaveAttribute('aria-checked', 'true');
+    await expect(pilihan(page, 'admin')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('a switch the server refuses shows its message and leaves the session as it was', async ({ page }) => {
+    const palsuAdmin = await masukSebagaiPeranTunggal(page, 'admin');
+    await page.route(ACTIVE_ROLE_URL, (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'active_role_disabled', message: 'Pergantian role aktif tidak diaktifkan pada lingkungan ini.' }),
+      }),
+    );
+    await profil(page).click();
+    await pilihan(page, 'validator_pusat').click();
+    await expect(page.getByTestId('role-galat')).toHaveText(/tidak diaktifkan/i, { timeout: 15000 });
+    expect(await page.evaluate((k) => localStorage.getItem(k), AUTH_TOKEN_KEY), 'the token is untouched').toBe(palsuAdmin);
+    await expect(pilihan(page, 'admin')).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
+test.describe('Profile menu — nothing is offered that the server would refuse', () => {
+  test.use({ storageState: storageStatePath('operator_a') });
+
+  test('with every role already in the token the roles are listed but none is a button', async ({ page }) => {
+    // operator_a holds two roles; the CI authenc does not enforce a single active role, so both are in the token.
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    await profil(page).click();
+    await expect(page.getByTestId('daftar-role')).toBeVisible();
+    expect(await page.getByTestId('daftar-role').locator('> *').count(), 'the roles are shown').toBeGreaterThanOrEqual(2);
+    await expect(page.locator('[data-testid^="role-pilihan-"]'), 'nothing to switch to').toHaveCount(0);
+  });
+});

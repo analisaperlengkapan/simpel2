@@ -20,7 +20,7 @@ pub const LOGOUT_EVENT_KEY: &str = "logout_event";
 
 /// Session derived from JWT claims. Never constructed from localStorage JSON —
 /// always a projection of `Claims`.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UserSession {
     pub user_id: String,
     pub username: String,
@@ -41,6 +41,14 @@ pub struct UserSession {
     pub roles: Vec<String>,
     /// Primary role picked for UI surfaces that still need a single label.
     pub role: String,
+    /// Every role the user is *assigned* (`assigned_roles` claim). Used only to
+    /// offer the role switcher; authority comes from `roles`.
+    #[serde(default)]
+    pub assigned_roles: Vec<String>,
+    /// The role this session currently acts as (`active_role` claim), when the
+    /// issuer enforces a single active role.
+    #[serde(default)]
+    pub active_role: Option<String>,
     /// JWT expiry as a Unix timestamp (seconds). `None` means the token had
     /// no `exp` claim, which we treat as "already expired".
     pub expires_at: Option<i64>,
@@ -49,6 +57,29 @@ pub struct UserSession {
 impl UserSession {
     pub fn has_role(&self, role: &str) -> bool {
         self.roles.iter().any(|r| r == role)
+    }
+
+    /// The roles the user may switch between, or `None` when there is nothing
+    /// to offer.
+    ///
+    /// Switching is only real when the issuer enforces a single active role: the
+    /// token then carries exactly one role although the user holds several. With
+    /// one assigned role, or with enforcement off (every assigned role is already
+    /// in the token and all of them apply at once), a switch control would be
+    /// something the server refuses (`409 active_role_disabled`), so none is
+    /// offered. This is what separates it from the old localStorage picker, which
+    /// the server ignored and which let anyone "choose" a role they did not hold.
+    pub fn switchable_roles(&self) -> Option<&[String]> {
+        (self.assigned_roles.len() > 1 && self.roles.len() == 1)
+            .then_some(self.assigned_roles.as_slice())
+    }
+
+    /// The role this session acts as: the `active_role` claim, else the only role
+    /// in the token.
+    pub fn acting_role(&self) -> Option<&str> {
+        self.active_role
+            .as_deref()
+            .or_else(|| (self.roles.len() == 1).then(|| self.roles[0].as_str()))
     }
 
     /// Resolve this session's roles into the shared authorization model.
@@ -130,6 +161,24 @@ fn pick_primary_role(roles: &[String]) -> String {
         .to_string()
 }
 
+/// What to tell the user when the server refuses a role switch: its own message
+/// when it sent one, else a sentence for the status.
+pub fn switch_error_message(status: u16, body: &str) -> String {
+    let from_server = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| {
+            v.get("message")
+                .and_then(|m| m.as_str())
+                .map(str::to_string)
+        })
+        .filter(|m| !m.trim().is_empty());
+    from_server.unwrap_or_else(|| match status {
+        401 => "Sesi berakhir; masuk ulang.".to_string(),
+        403 | 409 => "Pergantian role tidak diizinkan.".to_string(),
+        _ => format!("Gagal mengganti role (HTTP {status})."),
+    })
+}
+
 pub struct AuthService;
 
 impl AuthService {
@@ -204,8 +253,64 @@ impl AuthService {
             satker_nama: claims.satker_nama,
             roles,
             role: primary,
+            assigned_roles: claims.assigned_roles,
+            active_role: claims.active_role,
             expires_at: Some(claims.exp as i64),
         })
+    }
+
+    /// Act as another of the user's assigned roles
+    /// (`POST /api/v1/auth/session/active-role`).
+    ///
+    /// The server needs the current access token (Bearer) and the session's
+    /// refresh token, replaces both, and revokes the access token it replaces.
+    /// The caller must reload the page afterwards: the menu, the guards and every
+    /// page's data were resolved for the role being left.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn switch_active_role(role: &str) -> Result<(), String> {
+        let access = Self::read_token().ok_or_else(|| "Sesi tidak ditemukan.".to_string())?;
+        let refresh = Self::read_refresh_token()
+            .ok_or_else(|| "Token pembaruan tidak ada; masuk ulang.".to_string())?;
+        let origin = web_sys::window()
+            .and_then(|w| w.location().origin().ok())
+            .unwrap_or_else(|| "http://localhost:8080".to_string());
+        let body = serde_json::json!({ "role": role, "refresh_token": refresh }).to_string();
+
+        let resp =
+            gloo_net::http::Request::post(&format!("{origin}/api/v1/auth/session/active-role"))
+                .header("Content-Type", "application/json")
+                .header("Authorization", &format!("Bearer {access}"))
+                .body(body)
+                .map_err(|e| e.to_string())?
+                .send()
+                .await
+                .map_err(|e| format!("Jaringan: {e}"))?;
+
+        if !(200..300).contains(&resp.status()) {
+            return Err(switch_error_message(
+                resp.status(),
+                &resp.text().await.unwrap_or_default(),
+            ));
+        }
+
+        #[derive(Deserialize)]
+        struct SwitchResponse {
+            access_token: String,
+            #[serde(default)]
+            refresh_token: Option<String>,
+        }
+        let parsed: SwitchResponse = resp.json().await.map_err(|e| e.to_string())?;
+        Self::store_token(&parsed.access_token);
+        if let Some(new_refresh) = parsed.refresh_token {
+            Self::store_refresh_token(&new_refresh);
+        }
+        Ok(())
+    }
+
+    /// Host builds have no browser to switch in.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn switch_active_role(_role: &str) -> Result<(), String> {
+        Err("Pergantian role hanya tersedia di peramban.".to_string())
     }
 
     /// Persist the token and emit a storage event so other tabs / the portal
@@ -353,5 +458,101 @@ impl AuthService {
         }
 
         closure.forget();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lib_core::encoding::base64_encode_url;
+
+    fn token(payload: serde_json::Value) -> String {
+        format!(
+            "{}.{}.sig",
+            base64_encode_url(br#"{"alg":"HS256","typ":"JWT"}"#),
+            base64_encode_url(payload.to_string().as_bytes())
+        )
+    }
+
+    fn session(assigned: &[&str], roles: &[&str], active: Option<&str>) -> UserSession {
+        UserSession {
+            assigned_roles: assigned.iter().map(|r| r.to_string()).collect(),
+            roles: roles.iter().map(|r| r.to_string()).collect(),
+            active_role: active.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_session_reads_assigned_and_active_role_from_the_token() {
+        let t = token(serde_json::json!({
+            "sub": "u1", "exp": 4_000_000_000_u64, "iat": 1, "iss": "x",
+            "realm_access": { "roles": ["admin"] },
+            "assigned_roles": ["admin", "validator_pusat"],
+            "active_role": "admin",
+        }));
+        let s = AuthService::session_from_token(&t).unwrap();
+        assert_eq!(s.assigned_roles, vec!["admin", "validator_pusat"]);
+        assert_eq!(s.active_role.as_deref(), Some("admin"));
+        assert_eq!(s.roles, vec!["admin"]);
+    }
+
+    #[test]
+    fn a_token_without_the_claims_still_decodes() {
+        let t = token(
+            serde_json::json!({ "sub": "u1", "exp": 4_000_000_000_u64, "iat": 1, "iss": "x" }),
+        );
+        let s = AuthService::session_from_token(&t).unwrap();
+        assert!(s.assigned_roles.is_empty());
+        assert!(s.active_role.is_none());
+    }
+
+    #[test]
+    fn switching_is_offered_only_when_the_token_holds_fewer_roles_than_are_assigned() {
+        // Enforcement on: two assigned, one active -> there is something to switch to.
+        let on = session(&["admin", "validator_pusat"], &["admin"], Some("admin"));
+        assert_eq!(on.switchable_roles().map(|r| r.len()), Some(2));
+        // Enforcement off: every assigned role is in the token, the server would refuse.
+        let off = session(
+            &["admin", "validator_pusat"],
+            &["admin", "validator_pusat"],
+            None,
+        );
+        assert!(off.switchable_roles().is_none());
+        // One assigned role: nothing to choose.
+        let one = session(&["admin"], &["admin"], Some("admin"));
+        assert!(one.switchable_roles().is_none());
+        // An old token with no assigned_roles claim.
+        assert!(session(&[], &["admin"], None).switchable_roles().is_none());
+    }
+
+    #[test]
+    fn the_acting_role_is_the_claim_or_the_only_role() {
+        assert_eq!(
+            session(&["a", "b"], &["a"], Some("a")).acting_role(),
+            Some("a")
+        );
+        assert_eq!(session(&[], &["admin"], None).acting_role(), Some("admin"));
+        assert_eq!(session(&[], &["a", "b"], None).acting_role(), None);
+    }
+
+    #[test]
+    fn a_refused_switch_shows_the_servers_message_or_a_sentence_for_the_status() {
+        assert_eq!(
+            switch_error_message(
+                409,
+                r#"{"error":"active_role_disabled","message":"Tidak diaktifkan."}"#
+            ),
+            "Tidak diaktifkan."
+        );
+        assert_eq!(switch_error_message(401, ""), "Sesi berakhir; masuk ulang.");
+        assert_eq!(
+            switch_error_message(409, "bukan json"),
+            "Pergantian role tidak diizinkan."
+        );
+        assert_eq!(
+            switch_error_message(500, "{}"),
+            "Gagal mengganti role (HTTP 500)."
+        );
     }
 }

@@ -107,7 +107,12 @@ export default defineConfig({
       name: 'perlengkapan-ui-rbac',
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
-      testMatch: ['**/rbac-scoping-ui.spec.ts', '**/dashboard-berjenjang.spec.ts', '**/fitur-memuat.spec.ts'],
+      testMatch: [
+        '**/rbac-scoping-ui.spec.ts',
+        '**/dashboard-berjenjang.spec.ts',
+        '**/fitur-memuat.spec.ts',
+        '**/ganti-peran.spec.ts',
+      ],
     },
     // F5-C route-coverage / navigation reachability (replaces the deleted legacy
     // MOCK ui-*.spec.ts). Real per-role storageState; asserts the authenticated

@@ -94,9 +94,9 @@ pub fn ProfileMenu() -> impl IntoView {
             </div>
 
             // ── Identity: roles as granted by the token ──────
-            // Read-only. There is no role to choose here: the server
-            // re-derives every scope from the bearer token, so a selectable
-            // role could only ever misrepresent authority.
+            // Displayed from the token. Selectable only when the issuer enforces a
+            // single active role (see `RoleIdentity`): the server then replaces the
+            // tokens, so the pick is what is enforced, not a label the UI made up.
             <div style="padding: 10px 12px; border-bottom: 1px solid rgb(var(--tinta) / 0.06);">
                 <div style="font-size: 0.68rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 8px; margin-bottom: 4px;">
                     "Role Anda"

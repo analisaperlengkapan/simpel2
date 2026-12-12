@@ -220,6 +220,7 @@ mod tests {
             roles: roles.iter().map(|r| r.to_string()).collect(),
             role: String::new(),
             expires_at: None,
+            ..Default::default()
         }
     }
 
