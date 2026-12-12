@@ -650,7 +650,7 @@ layananIntegrasi:
     mysimkari:
       enabled: true
       suspend: true
-      schedule: "0 */6 * * *"              # tiap 6 jam
+      schedule: "0 2 * * *"                # harian pukul 02:00 WIB (satu tarikan penuh ±10 menit)
       timeZone: "Asia/Jakarta"
       command: ["./scheduler"]
       args: ["--source", "mysimkari"]
