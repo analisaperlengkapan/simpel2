@@ -18,6 +18,20 @@
 
 SET LOCAL lock_timeout = '15s';
 
+-- `kode_satker` is not in migrations 001-008: the sync adds a column for every key of the SIMAN record it has
+-- not seen (that is how production got it). A database built only from these migrations has no such column
+-- yet, and the trigger below must be able to read it. Added only when absent, so a replay takes no lock.
+DO $do$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'integrasi' AND table_name = 'siman_aset' AND column_name = 'kode_satker'
+    ) THEN
+        ALTER TABLE integrasi.siman_aset ADD COLUMN kode_satker TEXT;
+    END IF;
+END
+$do$;
+
 CREATE OR REPLACE FUNCTION integrasi.siman_aset_kdsatker_keu_dari_kode() RETURNS trigger
     LANGUAGE plpgsql AS $fn$
 BEGIN
