@@ -110,7 +110,12 @@ test.describe('Profile menu — switching the active role', () => {
     expect(dikirim.body?.refresh_token).toBe('refresh-lama');
 
     // The new tokens are stored and the page reloads as the new role.
-    await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), REFRESH_TOKEN_KEY), { timeout: 15000 }).toBe('refresh-baru');
+    // The page reloads right after the tokens are stored, so a read can land in the middle of the navigation
+    // ("Execution context was destroyed"); that is not a failure, it is read again until the page is settled.
+    await expect
+      .poll(() => page.evaluate((k) => localStorage.getItem(k), REFRESH_TOKEN_KEY).catch(() => null), { timeout: 15000 })
+      .toBe('refresh-baru');
+    await page.waitForLoadState('domcontentloaded');
     await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
     await profil(page).click();
     await expect(pilihan(page, 'validator_pusat')).toHaveAttribute('aria-checked', 'true');
