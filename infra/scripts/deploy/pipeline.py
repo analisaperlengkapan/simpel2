@@ -586,12 +586,37 @@ def pod_is_gone(ns: str, name: str) -> bool:
     return proc.returncode != 0 and "NotFound" in (proc.stderr or "")
 
 
+def still_starting(stderr: str | None) -> bool:
+    """kubectl's answer for a pod whose container has not started: `container "x" in pod "y" is waiting to
+    start: ContainerCreating` (or PodInitializing). Such a pod has no log YET; that is not a log that
+    cannot be read."""
+    return "waiting to start" in (stderr or "")
+
+
+def read_pod_log(ns: str, name: str, since: str):
+    """`kubectl logs` for one pod, asked again while the pod is still starting (bounded).
+
+    Rolling a StatefulSet (secreton) restarts its pods one after another, and the scan runs while one of
+    them is in ContainerCreating pulling an image. v0.1.2 and v0.1.3 were each rolled back from production
+    because the scan asked once, got "is waiting to start" and failed closed. A pod that starts within
+    LOGSCAN_START_WAIT_S is scanned like any other; one that does not is returned with its error, and the
+    caller still fails the deploy."""
+    wait = float(os.environ.get("LOGSCAN_START_WAIT_S", "240"))
+    poll = float(os.environ.get("LOGSCAN_START_POLL_S", "5"))
+    deadline = time.monotonic() + wait
+    while True:
+        proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False)
+        if proc.returncode == 0 or not still_starting(proc.stderr) or time.monotonic() >= deadline:
+            return proc
+        time.sleep(poll)
+
+
 def logscan(env: str, since: str) -> list[str]:
     ns = ENVS[env]["namespace"]
     problems, error_groups = [], {}
     for p in long_running_pods(ns):
         name = p["metadata"]["name"]
-        proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False)
+        proc = read_pod_log(ns, name, since)
         # Whatever kubectl wrote is scanned FIRST, whether or not the command then failed. `--all-containers`
         # reads the containers one after another, so a pod with a sidecar can hand back the first container's
         # lines and fail on the next; throwing those lines away because the exit code was not zero would let
@@ -613,6 +638,9 @@ def logscan(env: str, since: str) -> list[str]:
                 continue
             # Fail closed: a log that could not be read (access denied, an unreachable kubelet) must not
             # pass for a clean one, and neither must a pod whose existence cannot be read.
+            if still_starting(proc.stderr):
+                problems.append(f"{name}: did not start within {os.environ.get('LOGSCAN_START_WAIT_S', '240')}s, so its log could not be read (exit {proc.returncode}: {(proc.stderr or '').strip()[-120:]})")
+                continue
             problems.append(f"{name}: its log could not be read (exit {proc.returncode}: {(proc.stderr or '').strip()[-120:]})")
     if error_groups:
         top = sorted(error_groups.items(), key=lambda kv: -kv[1])[:12]

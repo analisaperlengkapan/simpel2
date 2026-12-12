@@ -544,6 +544,26 @@ def run(script: Path) -> int:
                                     {"match": ["get", "pod", "authenc-2"], "rc": 1, "err": "Unable to connect to the server: connection refused"}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", unsure)
     check(p.returncode == 1 and "helm rollback" in calls, "a pod whose existence cannot be read is not assumed gone", p.stdout[-300:])
+    # A pod that is still STARTING has no log yet. Rolling a StatefulSet (secreton) restarts its pods one after
+    # another and the scan runs while one of them is in ContainerCreating: v0.1.2 and v0.1.3 were each rolled
+    # back from production because the scan asked for that log once, got "is waiting to start", and failed
+    # closed. A pod that is starting is waited for (bounded); one that never starts still fails the deploy.
+    wait = 'Error from server (BadRequest): container "authenc" in pod "authenc-2" is waiting to start: ContainerCreating'
+    fast = {"LOGSCAN_START_WAIT_S": "5", "LOGSCAN_START_POLL_S": "0"}
+    starting = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "seq": [
+        {"rc": 1, "err": wait}, {"rc": 1, "err": wait}, {"rc": 0, "out": "INFO started\n"}]}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", starting, extra_env=fast)
+    check(p.returncode == 0 and "helm rollback" not in calls,
+          "a pod that is still starting is waited for, not failed on its first unreadable log", p.stdout[-400:] + p.stderr[-300:])
+    check(calls.count("logs authenc-2") >= 3, "...and its log is asked for again until it can be read", calls[-400:])
+    never = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "err": wait}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", never, extra_env={"LOGSCAN_START_WAIT_S": "0", "LOGSCAN_START_POLL_S": "0"})
+    check(p.returncode == 1 and "helm rollback" in calls and "waiting to start" in p.stdout,
+          "a pod that never starts still fails the deploy, and says why", p.stdout[-400:])
+    fatal_after = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "seq": [
+        {"rc": 1, "err": wait}, {"rc": 0, "out": "FATAL: write failed\n"}]}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", fatal_after, extra_env=fast)
+    check(p.returncode == 1 and "FATAL" in p.stdout, "a FATAL logged once the pod has started still fails the deploy", p.stdout[-400:])
     # the cluster cannot be read while the ROLLBACK is verified: a person is needed, with the dump named
     sc = base_scenario(kubectl=[{"match": ["get", "deploy,sts"], "when": "rolled", "rc": 1, "err": "connection refused"}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", sc, broken=True)
