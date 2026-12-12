@@ -725,7 +725,20 @@ global:
   #
   # Yang perlu dilihat di staging: login akun bersandi awal (wajib ganti sandi) tidak bisa memakai API Perlengkapan
   # (403) sampai sandi diganti; migrasi 009 terpasang tanpa mengunci; semua yang tercantum untuk rc1.
-  imageTag: v0.1.4-rc2
+  #
+  # v0.1.4 TIDAK DIPAKAI: tag git dan image `v0.1.4` sudah berisi digest rc1 (promosi yang deploy produksinya dibatalkan
+  # otomatis oleh pemindai log), dan tag image tak boleh berubah. Isi rc2 dirilis sebagai v0.1.5.
+  #
+  # v0.1.5-rc1 = v0.1.4-rc2 (commit `16236e0e`, lulus staging 340/340 pada percobaan ke-2; satu tes `filter-options`
+  # sempat melewati batas 10 dtk pada percobaan pertama, sesaat) dan calon rilis yang diteruskan ke PRODUKSI sebagai
+  # `v0.1.5`. Isi sama dengan rc2, tanpa perubahan kode: #1223 pergantian peran aktif di menu profil, #1222 CronJob
+  # sinkron MySIMKARI dan SIMAN menyala di produksi dan Job bootstrap dimatikan, #1226 pemindai log menunggu pod yang
+  # masih start, #1225 Perlengkapan menolak token yang masih wajib ganti sandi, #1227 migrasi integrasi 009 (pemicu
+  # `siman_aset.kdsatker_keu`). Satu migrasi aditif (integrasi 009). Chart: `config.activeRoleEnforcement` (produksi
+  # "true", staging "false").
+  #
+  # Yang perlu dilihat di staging: semua yang tercantum untuk rc1 dan rc2.
+  imageTag: v0.1.5-rc1
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
