@@ -59,12 +59,18 @@ test.describe('Otorisasi & Fitur — admin guard and audit trail', () => {
     const { roles, katalog } = await matriks(request);
     const awal = roles.get(ROLE)!;
     const tambah = katalog.find((f) => !f.admin_only && !awal.features.includes(f.key))!.key;
+    // `total` is the size of the whole trail for this role; counting the rows of ONE page stops at the page size
+    // once a long-lived database (staging keeps every earlier run's rows) holds more than that.
     const entri = async () => {
       const res = await request.get(`${API}/audit?module=admin&resource_id=${ROLE}&per_page=10`, { headers: auth });
       expect(res.ok(), await res.text()).toBeTruthy();
-      return (await res.json()).data as Array<{ action_name?: string; actor_role?: string; resource_id?: string; message?: string }>;
+      const body = (await res.json()) as {
+        total: number;
+        data: Array<{ action_name?: string; actor_role?: string; resource_id?: string; message?: string }>;
+      };
+      return { total: body.total, baris: body.data };
     };
-    const barisSebelum = (await entri()).length;
+    const totalSebelum = (await entri()).total;
 
     try {
       const put = await request.put(`${API}/admin/rbac/${ROLE}`, {
@@ -73,9 +79,9 @@ test.describe('Otorisasi & Fitur — admin guard and audit trail', () => {
       });
       expect(put.ok(), await put.text()).toBeTruthy();
 
-      const baris = await entri();
-      expect(baris.length, 'the change added a row to the trail').toBe(barisSebelum + 1);
-      const terbaru = baris[0];
+      const sesudah = await entri();
+      expect(sesudah.total, 'the change added exactly one row to the trail').toBe(totalSebelum + 1);
+      const terbaru = sesudah.baris[0];
       expect(terbaru.action_name).toBe('admin.rbac.update');
       expect(terbaru.resource_id).toBe(ROLE);
       expect(terbaru.actor_role, 'the role the administrator acted with').toBe('admin');
