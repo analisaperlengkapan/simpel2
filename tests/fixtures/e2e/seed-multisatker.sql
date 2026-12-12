@@ -263,6 +263,13 @@ VALUES
   ('77777777-7777-4777-8777-777777777777', '200000000000000007', '200000000000000007@kejaksaan.go.id', '$argon2id$v=19$m=65536,t=3,p=4$TG0TRGGPnVrMiDnG2RfqeQ$wwhai83/MyAlKcB8W4XLHj5iSa5ATcB/DJ/a6/5zg6M', true, true, '00000000-0000-0000-0000-000000000000', false, now(), now(), 0, false, '0200010', false, false, 0, '200000000000000007', 'E2E Approver Satker Jakpus', 'Pengguna Barang Satker', false, false, false, 0)
 ON CONFLICT (id) DO NOTHING;
 
+-- The seed administrator (199203142014031001) is created by migration 002 with require_password_change = true,
+-- so nobody keeps the public seed password. The e2e stack logs in as it (`SEED_USER`), and Perlengkapan now
+-- refuses a session that must still change its password (403 password_change_required, like authenc), so the
+-- fixture clears the flag for this one account. Fixtures are loaded on CI and staging, never on production.
+UPDATE authenc.users SET require_password_change = false
+WHERE username = '199203142014031001' AND require_password_change;
+
 -- E2E-only role for the business features the workflow specs exercise.
 --
 -- The application defaults give operator/validator/approver roles only Pakaian
