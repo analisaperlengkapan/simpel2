@@ -405,6 +405,21 @@ impl PakaianDinasRepository {
 
         tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
 
+        // The transaction just added the whole frozen roster (about 21,000 rows) and one row per satker to
+        // tables the planner knows as empty, and autovacuum only analyzes them a while later. The progress
+        // and readiness queries run the moment the campaign opens, and on those statistics one of them
+        // ran for 25 minutes on production (2026-12-12), held its locks, and stalled the deploy migration
+        // queued behind it. Analyze right away; the campaign already exists, so a failure here is logged,
+        // never returned.
+        for tabel in [
+            "perlengkapan.pengajuan_pakaian_dinas_pegawai_snapshot",
+            "perlengkapan.pengajuan_pakaian_dinas_satker",
+        ] {
+            if let Err(e) = client.batch_execute(&format!("ANALYZE {tabel}")).await {
+                tracing::warn!(error = %e, tabel, "ANALYZE sesudah membuat pengajuan gagal");
+            }
+        }
+
         self.get_pengajuan_by_id(id).await
     }
 
