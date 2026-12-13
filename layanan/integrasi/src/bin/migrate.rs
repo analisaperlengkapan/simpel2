@@ -73,6 +73,16 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "009_siman_kdsatker_keu_dari_kode_satker.sql",
         include_str!("../../migrations/009_siman_kdsatker_keu_dari_kode_satker.sql"),
     ),
+    // 011 needs 010: it maps several SIMAN codes to one satker (`00`), which the old primary key
+    // on `kode_satker` forbids.
+    (
+        "010_satker_code_map_banyak_kode.sql",
+        include_str!("../../migrations/010_satker_code_map_banyak_kode.sql"),
+    ),
+    (
+        "011_satker_code_map_pemetaan_manual.sql",
+        include_str!("../../migrations/011_satker_code_map_pemetaan_manual.sql"),
+    ),
 ];
 
 /// Derived snapshots of `siman_aset`, refreshed together.
