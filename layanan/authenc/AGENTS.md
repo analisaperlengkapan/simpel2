@@ -388,3 +388,18 @@ replika; idempoten).
   sementara tidak dikecualikan.
 - Dibalik oleh admin: aktifkan akun dan reset sandinya lewat konsol IAM (menonaktifkan lewat IAM
   mencabut token seketika dan mengaktifkan kembali memulihkan login: diuji di staging).
+
+## Akun mengikuti data pegawai MySIMKARI (011)
+
+`authenc.sesuaikan_akun_dari_pegawai()` menyamakan akun ber-NIP dengan `integrasi.mysimkari_pegawai`
+SAAT INI (berbasis keadaan, idempoten, tiap 10 menit di server): **pindah satker** ⇒
+`users.satker_code` := satker pegawai (token dicabut: klaim satker ada di token); **pegawai
+nonaktif** ⇒ akun dinonaktifkan (`dinonaktifkan_otomatis_karena = 'pegawai_nonaktif_mysimkari'`);
+**pegawai muncul lagi** ⇒ HANYA akun yang dimatikan fungsi ini yang diaktifkan kembali (yang dimatikan
+admin atau oleh kunci sandi awal tak pernah). Admin permanen tak pernah dinonaktifkan. Mutasi
+langsung berlaku tanpa tinjauan (keputusan pemilik sistem, 2026-12-13); semuanya terbalik sendiri
+bila tarikan berikutnya membalikkan datanya. Tiap tindakan menulis `audit_logs`
+(`user.sinkron_mysimkari`). Membaca skema `integrasi` lintas-skema (pengguna DB yang sama); bila
+skemanya belum ada, tak melakukan apa pun. Pemisahan satker turunan di integrasi (RS, unit pusat,
+atase) mencapai akun lewat fungsi ini.
+
