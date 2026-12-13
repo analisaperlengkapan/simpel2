@@ -100,7 +100,9 @@ VALUES
   ('0200010', '006019999010001KD', 'KEJAKSAAN NEGERI JAKARTA PUSAT',   'manual', TRUE),
   ('0200020', '006019999020001KD', 'KEJAKSAAN NEGERI JAKARTA SELATAN', 'manual', TRUE),
   ('0300010', '006018888010001KD', 'KEJAKSAAN NEGERI BANDUNG',         'manual', TRUE)
-ON CONFLICT (kode_satker) DO NOTHING;
+-- Kunci unik tabel ini adalah kode keuangan (010 melonggarkan kunci `kode_satker`: satu satker
+-- boleh memegang banyak kode), jadi bentrokan dinyatakan di sana.
+ON CONFLICT (kdsatker_keu) WHERE kdsatker_keu IS NOT NULL DO NOTHING;
 
 -- ----------------------------------------------------------------------------
 -- 2b. integrasi: MySIMKARI pegawai — one per DKI satker + one Bandung. Makes the

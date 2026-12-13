@@ -703,6 +703,17 @@ konsumen fetch-at-read/baca cross-schema, dilarang duplikasi.
      cakupan TAPI bisa salah (KEJATI SUMUT→ACEH) → khusus review/seeding; promote hanya
      pasangan terkonfirmasi ke `satker_code_map` (`verified=true`, additive — jangan ubah
      migrasi).
+   - **Satu satker boleh banyak kode keuangan (010, 2026-12-13).** Kunci utama tabel dulu
+     `kode_satker`, jadi satu satker hanya bisa satu kode. MySIMKARI hanya punya satu satker
+     pusat (`00` KEJAKSAAN AGUNG) sedangkan SIMAN memecahnya per unit (JAM, Badiklat, atase,
+     RS Adhyaksa), dan satu kantor bisa punya dua kode. Kunci utama kini `id`; yang tetap
+     unik adalah `kdsatker_keu` (`uq_satker_code_map_kdkeu`). Pengisi: 011 (43 pasangan daerah,
+     diputuskan dari wilayah SIMAN → Kejati yang satu lawan satu + nama + sumber publik).
+     **Wilayah SIMAN ↔ Kejati MySIMKARI harus tetap satu lawan satu** (dijaga
+     `wilayah_kode_and_kejati_are_the_same_partition`); jangan memetakan kode ke Kejati lain
+     tanpa memeriksa itu. Unit pusat (wilayah `0199`) dan RS Adhyaksa SENGAJA belum dipetakan: ke `00` berarti 5.578
+     pegawai Kejaksaan Agung melihat aset semua unit (±115 ribu baris). Pemecahan per unit
+     lewat `mysimkari_pegawai.bidang` (PEMBINAAN, PIDSUS, ...) = pekerjaan lanjutan.
    - ⚠️ **#17 (utang ingest):** scheduler produksi menulis SIMAN via path dinamis
      `db::save_to_database` (schema-on-write, isi field `kode_satker` mentah) dan **TIDAK**
      mengisi `siman_aset.kdsatker_keu` → view auto kosong tanpa backfill. Rekonsiliasi dua
@@ -712,7 +723,7 @@ konsumen fetch-at-read/baca cross-schema, dilarang duplikasi.
 
 **Migrasi:** runner **`integrasi-migrate`** (`src/bin/migrate.rs`, embed
 `001_init_schema.sql` + `002_enhance_integration_schema.sql` +
-`003_satker_code_mapping.sql` via `include_str!`,
+`003_satker_code_mapping.sql` … `011_satker_code_map_pemetaan_manual.sql` via `include_str!`,
 idempotent). Extension dibuat
 `WITH SCHEMA public` (jangan mendarat di schema `integrasi`). Jalan **pertama** dalam urutan
 bring-up (integrasi → authenc → perlengkapan); lihat `layanan/AGENTS.md`.
