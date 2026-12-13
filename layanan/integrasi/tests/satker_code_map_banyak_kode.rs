@@ -175,9 +175,13 @@ async fn the_manual_mapping_fills_what_exists_and_skips_what_does_not() {
 
     // Hanya Tobelo (satker daerah) yang diisi. Unit pusat dan RS sengaja TIDAK dipetakan ke `00`:
     // itu membuka aset semua unit pusat bagi 5.578 pegawai Kejaksaan Agung sekaligus.
+    // (Migrasi 012 memetakan tiga RS sendiri begitu `00` ada; itu bukan bagian dari 011.)
     assert_eq!(
-        db.count("SELECT count(*) FROM integrasi.satker_code_map")
-            .await,
+        db.count(
+            "SELECT count(*) FROM integrasi.satker_code_map \
+             WHERE notes IS DISTINCT FROM 'satker turunan'"
+        )
+        .await,
         1
     );
     assert_eq!(
