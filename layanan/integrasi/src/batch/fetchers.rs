@@ -649,6 +649,21 @@ pub async fn fetch_mysimkari(
             ),
             Err(e) => warn!("satker turunan tidak diterapkan (pegawai tetap di satker induk): {e}"),
         }
+
+        // AFTER the split above: the roster upsert and the split together move the hospital staff out
+        // and back, and only the end state may be compared with the last one recorded.
+        match db
+            .query_one("SELECT integrasi.catat_mutasi_pegawai()", &[])
+            .await
+        {
+            Ok(row) => {
+                let n: i32 = row.get(0);
+                if n > 0 {
+                    info!("📒 {n} mutasi pegawai dicatat");
+                }
+            }
+            Err(e) => warn!("mutasi pegawai tidak dicatat: {e}"),
+        }
     }
 
     info!("✓ MySIMKARI data fetch completed");
