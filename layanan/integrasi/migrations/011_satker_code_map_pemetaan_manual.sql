@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Migration: pemetaan manual satker SIMAN yang tak bisa dicocokkan lewat nama
--- Description: 59 satker SIMAN yang punya aset tetapi tak ketemu lewat pencocokan
+-- Description: 43 satker SIMAN yang punya aset tetapi tak ketemu lewat pencocokan
 --   nama persis (`v_satker_code_map_auto`), jadi aset mereka tak terlihat oleh
 --   satker/wilayahnya sendiri (peran satker membaca nol baris, gagal-tertutup).
 --
@@ -13,13 +13,11 @@
 --     (PALI, Tobelo, Labuha) dicek terpisah di sumber publik;
 --   * pasangan Cabang diputuskan dari nama tempat setelah "DI" (satu-satunya di
 --     Kejati itu);
---   * 16 unit pusat dan RS Adhyaksa dipetakan ke satker `00` KEJAKSAAN AGUNG, satu-
---     satunya satker pusat di MySIMKARI (keterangan pemilik sistem: RS Adhyaksa
---     tergabung di satker Jaksa Agung Muda Bidang Pembinaan di MySIMKARI).
---
---   AKIBAT YANG HARUS DIKETAHUI: peran satker di `00` kini melihat aset SEMUA unit
---   pusat dan RS (±115 ribu baris), sebelumnya nol. Itu konsekuensi satker pusat
---   MySIMKARI yang tunggal; kalau terlalu luas, hapus baris `00` dari tabel ini.
+--   * 16 unit pusat dan RS Adhyaksa (wilayah `0199` dan RS) SENGAJA TIDAK dipetakan di
+--     sini. MySIMKARI hanya punya satu satker pusat (`00`), jadi memetakan semuanya ke
+--     `00` akan membuat setiap pegawai Kejaksaan Agung (5.578 orang) melihat aset SEMUA
+--     unit (±115 ribu baris). Pemecahannya per unit lewat kolom `bidang` pegawai
+--     (PEMBINAAN, PIDSUS, INTELIJEN, ...) adalah pekerjaan lanjutan.
 --
 -- Idempotent: ON CONFLICT DO NOTHING pada kunci unik kode keuangan, jadi koreksi
 --   manual yang sudah ada tidak ditimpa. Baris hanya dibuat bila satker MySIMKARI-
@@ -34,22 +32,6 @@ INSERT INTO integrasi.satker_code_map
     (kode_satker, kdsatker_keu, nama_satker, match_method, verified, notes)
 SELECT v.kode_satker, v.kdsatker_keu, v.nama_satker, 'manual', FALSE, v.notes
 FROM (VALUES
-    ('00', '006010100626351000KD', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199005016000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199009120000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199009137000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199417023000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199417024000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199418326000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199419344000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199419345000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199419346000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199419347000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199666405000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199677111000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010199691270000KP', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006010500691160000KD', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
-    ('00', '006012900626352000KD', 'KEJAKSAAN AGUNG', 'unit pusat atau RS dilebur ke satker Kejaksaan Agung di MySIMKARI'),
     ('01.03.01', '006010600006142000KD', 'CABANG KEJAKSAAN NEGERI PIDIE DI KOTA BAKTI', 'nama dan Kejati cocok'),
     ('01.08.04', '006010600006270000KD', 'CABANG KEJAKSAAN NEGERI ACEH SELATAN DI BAKONGAN', 'nama dan Kejati cocok'),
     ('02', '006010700006287000KD', 'KEJAKSAAN TINGGI SUMATERA UTARA', 'nama dan Kejati cocok'),

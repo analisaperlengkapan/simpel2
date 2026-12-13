@@ -707,12 +707,13 @@ konsumen fetch-at-read/baca cross-schema, dilarang duplikasi.
      `kode_satker`, jadi satu satker hanya bisa satu kode. MySIMKARI hanya punya satu satker
      pusat (`00` KEJAKSAAN AGUNG) sedangkan SIMAN memecahnya per unit (JAM, Badiklat, atase,
      RS Adhyaksa), dan satu kantor bisa punya dua kode. Kunci utama kini `id`; yang tetap
-     unik adalah `kdsatker_keu` (`uq_satker_code_map_kdkeu`). Pengisi: 011 (59 pasangan,
+     unik adalah `kdsatker_keu` (`uq_satker_code_map_kdkeu`). Pengisi: 011 (43 pasangan daerah,
      diputuskan dari wilayah SIMAN → Kejati yang satu lawan satu + nama + sumber publik).
      **Wilayah SIMAN ↔ Kejati MySIMKARI harus tetap satu lawan satu** (dijaga
      `wilayah_kode_and_kejati_are_the_same_partition`); jangan memetakan kode ke Kejati lain
-     tanpa memeriksa itu. Memetakan unit pusat ke `00` membuat peran satker di `00` melihat
-     aset semua unit pusat (±115 ribu baris).
+     tanpa memeriksa itu. Unit pusat (wilayah `0199`) dan RS Adhyaksa SENGAJA belum dipetakan: ke `00` berarti 5.578
+     pegawai Kejaksaan Agung melihat aset semua unit (±115 ribu baris). Pemecahan per unit
+     lewat `mysimkari_pegawai.bidang` (PEMBINAAN, PIDSUS, ...) = pekerjaan lanjutan.
    - ⚠️ **#17 (utang ingest):** scheduler produksi menulis SIMAN via path dinamis
      `db::save_to_database` (schema-on-write, isi field `kode_satker` mentah) dan **TIDAK**
      mengisi `siman_aset.kdsatker_keu` → view auto kosong tanpa backfill. Rekonsiliasi dua

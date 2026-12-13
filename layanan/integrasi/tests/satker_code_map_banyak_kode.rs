@@ -111,7 +111,7 @@ impl Db {
     }
 }
 
-/// Dua satker yang dipakai pemetaan manual: pusat (`00`) dan Kejari Halmahera Utara (Tobelo).
+/// Dua satker: pusat (`00`, tak boleh dipetakan oleh 011) dan Kejari Halmahera Utara (Tobelo).
 async fn seed_satker(db: &Db) {
     db.client
         .batch_execute(
@@ -173,17 +173,18 @@ async fn the_manual_mapping_fills_what_exists_and_skips_what_does_not() {
     seed_satker(&db).await;
     migrate(&db.url);
 
-    // 16 unit pusat dan RS ke `00`, dan Tobelo ke Halmahera Utara; satker lain tak ada, jadi dilewati.
+    // Hanya Tobelo (satker daerah) yang diisi. Unit pusat dan RS sengaja TIDAK dipetakan ke `00`:
+    // itu membuka aset semua unit pusat bagi 5.578 pegawai Kejaksaan Agung sekaligus.
     assert_eq!(
         db.count("SELECT count(*) FROM integrasi.satker_code_map")
             .await,
-        17
+        1
     );
     assert_eq!(
-        db.count("SELECT count(*) FROM integrasi.v_satker_code_map WHERE kode_satker = '00'")
+        db.count("SELECT count(*) FROM integrasi.satker_code_map WHERE kode_satker = '00'")
             .await,
-        16,
-        "every central unit and hospital resolves to the one MySIMKARI central satker"
+        0,
+        "the one central satker must not swallow every central unit's assets"
     );
     let tobelo: String = db
         .client
