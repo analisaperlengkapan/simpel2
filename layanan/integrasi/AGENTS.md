@@ -714,6 +714,15 @@ konsumen fetch-at-read/baca cross-schema, dilarang duplikasi.
      tanpa memeriksa itu. Unit pusat (wilayah `0199`) dan RS Adhyaksa SENGAJA belum dipetakan: ke `00` berarti 5.578
      pegawai Kejaksaan Agung melihat aset semua unit (±115 ribu baris). Pemecahan per unit
      lewat `mysimkari_pegawai.bidang` (PEMBINAAN, PIDSUS, ...) = pekerjaan lanjutan.
+   - **Satker turunan (012, 2026-12-13).** MySIMKARI menggabungkan unit tertentu ke satker
+     induknya (RS Adhyaksa ke `00`), padahal SIMAN memberi tiap unit kode keuangan sendiri.
+     `satker_turunan` menyatakan pola jabatan pegawai yang menjadi anggota unit itu;
+     `terapkan_satker_turunan()` membuat unitnya sebagai baris satker biasa (`api_id`
+     `turunan-<kode>`, kode = kode 6 digit SIMAN), memindahkan pegawai aktif yang cocok, dan
+     memetakan kode keuangannya. Dijalankan di migrasi DAN di akhir tiap tarikan pegawai
+     (tarikan menimpa `satker_id` ke induk). Baris satker dari API tak pernah ditimpa. Pegawai
+     yang jabatannya tak menyebut wilayah RS tetap di induk (tak bisa dipastikan). Mekanisme
+     sama dipakai untuk memecah unit pusat per `bidang`.
    - ⚠️ **#17 (utang ingest):** scheduler produksi menulis SIMAN via path dinamis
      `db::save_to_database` (schema-on-write, isi field `kode_satker` mentah) dan **TIDAK**
      mengisi `siman_aset.kdsatker_keu` → view auto kosong tanpa backfill. Rekonsiliasi dua

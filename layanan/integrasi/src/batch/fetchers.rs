@@ -631,6 +631,24 @@ pub async fn fetch_mysimkari(
         } else {
             info!("✅ MySIMKARI: Semua pegawai eksisting masih aktif");
         }
+
+        // The roster upsert above put every employee back under the satker it was fetched for, so
+        // the units MySIMKARI folds into a parent (the Adhyaksa hospitals) have to be split out
+        // again. A failure here must not fail the sync: the data just stays under the parent.
+        match db
+            .query_one(
+                "SELECT satker_dibuat, pegawai_dipindah FROM integrasi.terapkan_satker_turunan()",
+                &[],
+            )
+            .await
+        {
+            Ok(row) => info!(
+                "🏥 satker turunan: {} satker diperbarui, {} pegawai dipindahkan",
+                row.get::<_, i32>(0),
+                row.get::<_, i32>(1)
+            ),
+            Err(e) => warn!("satker turunan tidak diterapkan (pegawai tetap di satker induk): {e}"),
+        }
     }
 
     info!("✓ MySIMKARI data fetch completed");

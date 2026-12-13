@@ -1534,3 +1534,215 @@ async fn a_one_shot_run_logs_no_error_about_a_scheduler_it_never_used() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Satker turunan: the Adhyaksa hospitals are their own satker, not part of the Kejaksaan Agung.
+// ---------------------------------------------------------------------------------------------
+
+/// MySIMKARI folds the hospitals into the central satker `00`. One satker, whose roster is the
+/// given employees.
+async fn mount_pusat(server: &MockServer, roster: Vec<Value>) {
+    server.reset().await;
+    let mut induk = satker(1);
+    induk["kode_satker"] = json!("00");
+    induk["nama_satker"] = json!("KEJAKSAAN AGUNG");
+    induk["tipe_satker"] = json!("Kejaksaan Agung");
+    Mock::given(method("GET"))
+        .and(path("/get-satker"))
+        .and(header(
+            "Authorization",
+            format!("Bearer {SATKER_TOKEN}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(envelope(json!([induk]))))
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/pegawai-satker/{}", satker_id(1))))
+        .and(header(
+            "Authorization",
+            format!("Bearer {PEGAWAI_TOKEN}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(envelope(json!(roster))))
+        .mount(server)
+        .await;
+}
+
+fn dengan_jabatan(k: u32, jabatan: &str) -> Value {
+    let mut p = pegawai(1, k);
+    p["jabatan"] = json!(jabatan);
+    p
+}
+
+async fn satker_of(db: &Db, k: u32) -> String {
+    db.text(&format!(
+        "SELECT s.kode_satker FROM integrasi.mysimkari_pegawai p \
+         JOIN integrasi.mysimkari_satker s ON s.api_id = p.satker_id WHERE p.nip = '{}'",
+        nip(1, k)
+    ))
+    .await
+    .expect("the employee must belong to a known satker")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_adhyaksa_hospital_becomes_its_own_satker_and_the_rest_stay_in_the_central_one() {
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+    let roster = || {
+        vec![
+            dengan_jabatan(1, "Dokter Ahli Muda pada Rumah Sakit Adhyaksa Jakarta"),
+            dengan_jabatan(2, "Perawat Ahli Pertama pada RSU Adhyaksa Jawa Timur"),
+            dengan_jabatan(
+                3,
+                "Kepala Seksi Keperawatan pada Bidang Pelayanan Medik Rumah Sakit Adhyaksa Banten",
+            ),
+            // Which hospital is not stated: it cannot be told, so it stays where it is.
+            dengan_jabatan(4, "Analis pada Rumah Sakit Adhyaksa"),
+            dengan_jabatan(
+                5,
+                "Dokter Gigi pada Klinik Adhyaksa Pusat Kesehatan Yustisial Kejaksaan Agung",
+            ),
+            dengan_jabatan(6, "Penata Laksana Barang pada Biro Perlengkapan"),
+        ]
+    };
+    mount_mysimkari(&server, &vec![]).await;
+    mount_pusat(&server, roster()).await;
+
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the sync failed:\n{log}");
+
+    assert_eq!(
+        satker_of(&db, 1).await,
+        "626351",
+        "Rumah Sakit Adhyaksa Jakarta"
+    );
+    assert_eq!(satker_of(&db, 2).await, "691160", "RSU Adhyaksa Jawa Timur");
+    assert_eq!(
+        satker_of(&db, 3).await,
+        "626352",
+        "Rumah Sakit Adhyaksa Banten"
+    );
+    for k in [4, 5, 6] {
+        assert_eq!(
+            satker_of(&db, k).await,
+            "00",
+            "employee {k} cannot be placed in a hospital for certain, so it stays in the parent"
+        );
+    }
+    // The hospital is an ordinary satker row below the central one, so readers need no special case.
+    assert_eq!(
+        db.count(
+            "SELECT count(*) FROM integrasi.mysimkari_satker h \
+             JOIN integrasi.mysimkari_satker p ON p.api_id = h.parent_id AND p.kode_satker = '00' \
+             WHERE h.kode_satker IN ('626351', '691160', '626352')"
+        )
+        .await,
+        3
+    );
+    // Each hospital's assets are its own, and the central satker holds none of them.
+    let kode_aset = |kd: &str| {
+        format!("SELECT kode_satker FROM integrasi.v_satker_code_map WHERE kdsatker_keu = '{kd}'")
+    };
+    assert_eq!(
+        db.text(&kode_aset("006010100626351000KD")).await.as_deref(),
+        Some("626351")
+    );
+    assert_eq!(
+        db.text(&kode_aset("006012900626352000KD")).await.as_deref(),
+        Some("626352")
+    );
+    assert_eq!(
+        db.count("SELECT count(*) FROM integrasi.v_satker_code_map WHERE kode_satker = '00'")
+            .await,
+        0
+    );
+
+    // A second sync puts every employee back under the parent before the split is applied again;
+    // the end state must be the same, not "whoever the last upsert touched".
+    mount_pusat(&server, roster()).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the second sync failed:\n{log}");
+    assert_eq!(satker_of(&db, 1).await, "626351");
+    assert_eq!(satker_of(&db, 4).await, "00");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_employee_whose_post_no_longer_names_a_hospital_goes_back_to_the_parent() {
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+    mount_pusat(
+        &server,
+        vec![dengan_jabatan(
+            1,
+            "Dokter Ahli Muda pada Rumah Sakit Adhyaksa Jakarta",
+        )],
+    )
+    .await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the sync failed:\n{log}");
+    assert_eq!(satker_of(&db, 1).await, "626351");
+
+    mount_pusat(
+        &server,
+        vec![dengan_jabatan(
+            1,
+            "Penata Laksana Barang pada Biro Perlengkapan",
+        )],
+    )
+    .await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the second sync failed:\n{log}");
+    assert_eq!(
+        satker_of(&db, 1).await,
+        "00",
+        "a mutation is applied straight away: nobody keeps a hospital they have left"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_satker_that_mysimkari_itself_delivers_is_never_overwritten_by_the_derived_one() {
+    let db = Db::new().await;
+    db.client
+        .batch_execute(
+            "INSERT INTO integrasi.mysimkari_satker (api_id, kode_satker, nama_satker, tipe_satker) \
+             VALUES ('uji-induk', '00', 'KEJAKSAAN AGUNG', 'Kejaksaan Agung'), \
+                    ('dari-api', '626351', 'NAMA RESMI DARI API', 'Rumah Sakit Resmi')",
+        )
+        .await
+        .unwrap();
+    db.client
+        .batch_execute("SELECT * FROM integrasi.terapkan_satker_turunan()")
+        .await
+        .unwrap();
+    assert_eq!(
+        db.text("SELECT nama_satker FROM integrasi.mysimkari_satker WHERE kode_satker = '626351'")
+            .await
+            .as_deref(),
+        Some("NAMA RESMI DARI API"),
+        "the row MySIMKARI delivered is the truth"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_split_works_on_a_database_whose_ids_were_loaded_ahead_of_the_sequence() {
+    // A seed or a restored copy inserts rows with explicit ids and leaves the sequence behind
+    // (staging has 4 such sequences). The first row the split inserts then takes id 1 again and collides on the key.
+    let db = Db::new().await;
+    db.client
+        .batch_execute(
+            "INSERT INTO integrasi.mysimkari_satker (id, api_id, kode_satker, nama_satker, tipe_satker) \
+             VALUES (1, 'uji-induk', '00', 'KEJAKSAAN AGUNG', 'Kejaksaan Agung'), \
+                    (2, 'uji-lain', '99.01', 'SATKER LAIN', 'Kejaksaan Negeri'), \
+                    (3, 'uji-lain-2', '99.02', 'SATKER LAIN 2', 'Kejaksaan Negeri')",
+        )
+        .await
+        .unwrap();
+    db.client
+        .batch_execute("SELECT * FROM integrasi.terapkan_satker_turunan()")
+        .await
+        .expect("the split must not depend on the sequence being ahead of the data");
+    assert_eq!(
+        db.count("SELECT count(*) FROM integrasi.mysimkari_satker WHERE api_id LIKE 'turunan-%'")
+            .await,
+        3
+    );
+}
