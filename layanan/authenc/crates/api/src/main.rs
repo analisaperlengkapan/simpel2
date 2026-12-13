@@ -370,6 +370,25 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Akun yang tak mengganti sandi awalnya dalam batas kebijakan dikunci otomatis. Tak aktif
+    // sampai `authenc.kebijakan_akun.hitung_mulai` diisi. Aman dijalankan tiap replika sekaligus:
+    // pernyataannya idempoten (akun yang sudah dikunci tak cocok lagi).
+    {
+        let db = db.clone();
+        let revocation_store = revocation_store.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(600));
+            loop {
+                interval.tick().await;
+                if let Err(e) =
+                    authenc_api::akun_otomatis::kunci_akun_sandi_awal(&db, &revocation_store).await
+                {
+                    warn!("{e}");
+                }
+            }
+        });
+    }
+
     // gRPC server (service<->service channel: authenc <-> perlengkapan /
     // integrasi). Enforces the same token revocation as the REST
     // surface and is secured with mTLS — transport-level zero-trust — in

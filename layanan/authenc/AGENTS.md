@@ -370,3 +370,21 @@ Saat `secretonAuth.enabled=true` di Helm values:
 **Last Updated:** April 23, 2026
 **Maintainer:** SIMPEL Team
 **Related:** `/AGENTS.md`, `layanan/AGENTS.md`
+
+## Kunci otomatis akun yang tak mengganti sandi awal (010)
+
+Akun yang dibuat dengan sandi awal (tambah pengguna, atau pembuatan akun massal) wajib ganti
+sandi pada login pertama. `authenc.kunci_akun_sandi_awal()` menonaktifkan (`enabled = false`) akun
+yang MASIH wajib ganti sandi dan sudah lewat `kebijakan_akun.batas_hari_sandi_awal` (7 hari),
+menandainya di `users.dinonaktifkan_otomatis_karena`, menulis `audit_logs`
+(`user.auto_disabled`), dan server mencabut tokennya (`akun_otomatis.rs`, tiap 10 menit di tiap
+replika; idempoten).
+
+- **Tak aktif sampai `kebijakan_akun.hitung_mulai` diisi** (tanggal pengumuman):
+  `UPDATE authenc.kebijakan_akun SET hitung_mulai = '2026-12-20 00:00+07' WHERE id = 1;`
+  Jam tiap akun = yang LEBIH AKHIR antara pembuatan/reset sandinya dan `hitung_mulai`, jadi akun
+  yang dibuat sebelum pengumuman tak terkunci sebelum dikabari. `NULL` mematikan kebijakan.
+- **Admin permanen tak pernah dikunci** (mengunci satu-satunya admin mengunci sistem). Admin
+  sementara tidak dikecualikan.
+- Dibalik oleh admin: aktifkan akun dan reset sandinya lewat konsol IAM (menonaktifkan lewat IAM
+  mencabut token seketika dan mengaktifkan kembali memulihkan login: diuji di staging).

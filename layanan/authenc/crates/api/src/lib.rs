@@ -32,6 +32,7 @@
 // Re-export types from authenc-types
 pub use authenc_types::*;
 
+pub mod akun_otomatis;
 pub mod app;
 pub mod handlers;
 pub mod middleware;
