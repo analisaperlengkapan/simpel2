@@ -351,6 +351,8 @@ pub struct AuditLogEntry {
 pub struct AuditLogQuery {
     pub event_type: Option<String>,
     pub user_id: Option<String>,
+    /// Username atau ID akun, sebagai pelaku maupun akun yang terkena peristiwa.
+    pub akun: Option<String>,
     pub from_date: Option<String>,
     pub to_date: Option<String>,
     pub page: Option<u32>,
@@ -956,6 +958,9 @@ impl AuthencApiClient {
         }
         if let Some(ref uid) = query.user_id {
             path.push_str(&format!("user_id={}&", urlencoding::encode(uid)));
+        }
+        if let Some(ref akun) = query.akun {
+            path.push_str(&format!("akun={}&", urlencoding::encode(akun)));
         }
         if let Some(ref from) = query.from_date {
             path.push_str(&format!("from_date={}&", urlencoding::encode(from)));

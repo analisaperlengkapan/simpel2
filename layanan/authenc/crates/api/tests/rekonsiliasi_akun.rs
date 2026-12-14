@@ -486,6 +486,7 @@ async fn the_iam_audit_names_the_account_an_automatic_event_touched() {
         per_page: 50,
         event_type: Some("user.sinkron_mysimkari".into()),
         user_id: None,
+        akun: None,
         from_date: None,
         to_date: None,
     };
@@ -506,6 +507,44 @@ async fn the_iam_audit_names_the_account_an_automatic_event_touched() {
     nama.sort();
     assert_eq!(nama, vec![A.to_string(), B.to_string()]);
     assert!(baris.iter().all(|e| e.target_user_id.is_some()));
+
+    // Mencari satu akun (username atau ID) menemukan peristiwa otomatis yang menimpanya, padahal filter `user_id`
+    // (pelaku) tak pernah menemukannya karena peristiwa itu tak punya pelaku.
+    let id_a = u
+        .teks(&format!(
+            "SELECT id::text FROM authenc.users WHERE username = '{A}'"
+        ))
+        .await;
+    for kata in [A.to_string(), id_a.clone()] {
+        let cari = ListAuditLogsQuery {
+            page: 1,
+            per_page: 50,
+            event_type: None,
+            user_id: None,
+            akun: Some(kata.clone()),
+            from_date: None,
+            to_date: None,
+        };
+        let hasil = query_entries(&u.db, &cari, 50, 0).await.unwrap();
+        assert_eq!(hasil.len(), 1, "mencari {kata:?}");
+        assert_eq!(hasil[0].target_username.as_deref(), Some(A));
+    }
+    let sebagai_pelaku = ListAuditLogsQuery {
+        page: 1,
+        per_page: 50,
+        event_type: None,
+        user_id: Some(id_a.parse().unwrap()),
+        akun: None,
+        from_date: None,
+        to_date: None,
+    };
+    assert!(
+        query_entries(&u.db, &sebagai_pelaku, 50, 0)
+            .await
+            .unwrap()
+            .is_empty(),
+        "filter pelaku lama tak berubah: peristiwa otomatis tak punya pelaku"
+    );
 }
 
 /// Konsol IAM menulis `enabled` hanya bila admin mengubahnya (formulir profil) atau menskors dengan tegas.

@@ -42,6 +42,10 @@ pub struct ListAuditLogsQuery {
     pub per_page: u32,
     pub event_type: Option<String>,
     pub user_id: Option<Uuid>,
+    /// Cari akun: username atau ID, baik sebagai PELAKU maupun sebagai akun yang TERKENA peristiwa. Peristiwa
+    /// otomatis (penguncian, rekonsiliasi MySIMKARI) tak punya pelaku dan hanya mencatat akun yang terkena,
+    /// jadi `user_id` (khusus pelaku, dipertahankan untuk pemakai lama) tak pernah menemukannya.
+    pub akun: Option<String>,
     /// ISO 8601 lower bound (inclusive)
     pub from_date: Option<chrono::DateTime<chrono::Utc>>,
     /// ISO 8601 upper bound (inclusive)
@@ -111,6 +115,18 @@ fn build_filters(q: &ListAuditLogsQuery) -> (String, Vec<Box<dyn ToSql + Sync + 
     if let Some(uid) = q.user_id {
         params.push(Box::new(uid));
         clauses.push(format!("a.user_id = ${}", params.len()));
+    }
+    if let Some(akun) = q.akun.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        params.push(Box::new(akun.to_string()));
+        let n = params.len();
+        // Username persis atau ID (teks, supaya akun yang sudah dihapus tetap ditemukan lewat ID-nya);
+        // predikat yang sama dipakai daftar, hitungan, dan ekspor karena ketiganya memanggil fungsi ini.
+        clauses.push(format!(
+            "(a.user_id::text = ${n} \
+              OR (a.resource_type = 'user' AND a.resource_id::text = ${n}) \
+              OR EXISTS (SELECT 1 FROM users su WHERE su.username = ${n} \
+                         AND (a.user_id = su.id OR (a.resource_type = 'user' AND a.resource_id = su.id))))"
+        ));
     }
     if let Some(from) = q.from_date {
         params.push(Box::new(from));
@@ -230,27 +246,12 @@ pub async fn export_audit_logs(
         .map_err(crate::error::ApiError)?;
 
     match params.format.as_str() {
-        "csv" => {
-            let mut csv = String::from(
-                "timestamp,event_type,user_id,username,ip_address,success,details,target_user_id,target_username\n",
-            );
-            for e in &entries {
-                // Quote free-text fields; details JSON may contain commas.
-                csv.push_str(&format!(
-                    "{},{},{},{},{},{},\"{}\",{},{}\n",
-                    e.timestamp.to_rfc3339(),
-                    e.event_type,
-                    e.user_id.map(|u| u.to_string()).unwrap_or_default(),
-                    e.username.clone().unwrap_or_default(),
-                    e.ip_address.clone().unwrap_or_default(),
-                    e.success,
-                    e.details.clone().unwrap_or_default().replace('"', "\"\""),
-                    e.target_user_id.map(|u| u.to_string()).unwrap_or_default(),
-                    e.target_username.clone().unwrap_or_default(),
-                ));
-            }
-            Ok((StatusCode::OK, [(header::CONTENT_TYPE, "text/csv")], csv).into_response())
-        }
+        "csv" => Ok((
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "text/csv")],
+            entries_to_csv(&entries),
+        )
+            .into_response()),
         "json" => {
             let body = serde_json::json!({
                 "logs": entries,
@@ -266,5 +267,79 @@ pub async fn export_audit_logs(
         _ => Err(crate::error::ApiError(AuthencError::validation(
             "Invalid format. Use 'csv' or 'json'",
         ))),
+    }
+}
+
+/// Satu sel CSV: dikutip, tanda kutip digandakan, dan dinetralkan terhadap injeksi rumus. Spreadsheet
+/// menafsirkan sel yang diawali `=`, `+`, `-`, `@` (atau tab/CR) sebagai rumus; nama pengguna boleh diawali
+/// tanda hubung, jadi sel seperti itu diberi awalan `'` supaya tampil sebagai teks.
+fn csv_cell(value: &str) -> String {
+    let aman = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{value}")
+    } else {
+        value.to_string()
+    };
+    format!("\"{}\"", aman.replace('"', "\"\""))
+}
+
+/// CSV ekspor audit. Semua sel teks lewat [`csv_cell`]; kolom lama tetap di tempatnya dan kolom akun
+/// terkena ditambahkan di ujung.
+pub fn entries_to_csv(entries: &[AuditLogEntry]) -> String {
+    let mut csv = String::from(
+        "timestamp,event_type,user_id,username,ip_address,success,details,target_user_id,target_username\n",
+    );
+    for e in entries {
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{}\n",
+            e.timestamp.to_rfc3339(),
+            csv_cell(&e.event_type),
+            e.user_id.map(|u| u.to_string()).unwrap_or_default(),
+            csv_cell(e.username.as_deref().unwrap_or_default()),
+            csv_cell(e.ip_address.as_deref().unwrap_or_default()),
+            e.success,
+            csv_cell(e.details.as_deref().unwrap_or_default()),
+            e.target_user_id.map(|u| u.to_string()).unwrap_or_default(),
+            csv_cell(e.target_username.as_deref().unwrap_or_default()),
+        ));
+    }
+    csv
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entri(username: &str, target: &str) -> AuditLogEntry {
+        AuditLogEntry {
+            id: Uuid::nil(),
+            event_type: "user.auto_disabled".into(),
+            user_id: None,
+            username: Some(username.into()),
+            target_user_id: None,
+            target_username: Some(target.into()),
+            ip_address: None,
+            details: Some("{\"alasan\":\"x\"}".into()),
+            realm: None,
+            timestamp: chrono::DateTime::from_timestamp(0, 0).unwrap(),
+            success: true,
+        }
+    }
+
+    #[test]
+    fn account_names_that_start_like_a_formula_are_written_as_text() {
+        let csv = entries_to_csv(&[entri("-cmd|calc", "=HYPERLINK(\"x\")")]);
+        let baris = csv.lines().nth(1).unwrap();
+        assert!(baris.contains("\"'-cmd|calc\""), "{baris}");
+        assert!(baris.contains("\"'=HYPERLINK(\"\"x\"\")\""), "{baris}");
+        assert!(
+            !baris.contains(",-cmd") && !baris.contains(",=HYPERLINK"),
+            "{baris}"
+        );
+    }
+
+    #[test]
+    fn a_name_with_a_comma_stays_one_cell() {
+        let csv = entries_to_csv(&[entri("a,b", "c")]);
+        assert!(csv.lines().nth(1).unwrap().contains("\"a,b\""));
     }
 }

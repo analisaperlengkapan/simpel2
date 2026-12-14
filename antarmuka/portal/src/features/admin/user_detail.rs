@@ -157,7 +157,9 @@ pub fn UserDetailPage() -> impl IntoView {
                 return;
             }
             let api = api.clone();
-            let uid = user_id();
+            // Id dibaca TANPA berlangganan parameter rute: efek ini berjalan karena pemicunya naik, bukan karena
+            // halaman berpindah ke pengguna lain (komponen yang sama dipakai ulang untuk id baru).
+            let uid = untrack(user_id);
             let load = load.clone();
             set_saving.set(true);
             set_error.set(None);
@@ -191,20 +193,20 @@ pub fn UserDetailPage() -> impl IntoView {
     // Skors tegas: akun yang sudah nonaktif (mis. dimatikan otomatis karena pegawainya tak aktif di MySIMKARI)
     // ditetapkan nonaktif OLEH ADMIN, supaya tak menyala sendiri saat pegawai itu kembali. Hanya ini (bukan
     // simpan profil) yang mengirim `enabled: false` untuk akun yang memang sudah nonaktif.
-    let (tegas_trigger, set_tegas_trigger) = signal(0u32);
-    {
+    // Action, bukan pemicu + efek: id akun diambil SAAT tombol diklik dan dibawa sebagai masukan. Efek yang
+    // membaca `user_id()` berlangganan parameter rute; komponen ini dipakai ulang saat riwayat peramban
+    // melompat ke pengguna lain, dan pemicu yang sudah naik akan mengirim skors lagi untuk akun yang
+    // tak pernah diklik.
+    let tegaskan = {
         let api = api.clone();
         let load = load_user.clone();
-        Effect::new(move || {
-            if tegas_trigger.get() == 0 {
-                return;
-            }
+        Action::new_local(move |uid: &String| {
+            let uid = uid.clone();
             let api = api.clone();
-            let uid = user_id();
             let load = load.clone();
-            set_saving.set(true);
-            set_error.set(None);
-            spawn_local(async move {
+            async move {
+                set_saving.set(true);
+                set_error.set(None);
                 let req = UpdateUserRequest {
                     enabled: Some(false),
                     ..Default::default()
@@ -220,9 +222,9 @@ pub fn UserDetailPage() -> impl IntoView {
                     Err(e) => set_error.set(Some(format!("Gagal menetapkan nonaktif: {}", e))),
                 }
                 set_saving.set(false);
-            });
-        });
-    }
+            }
+        })
+    };
 
     // Reset password handler.
     //
@@ -263,7 +265,9 @@ pub fn UserDetailPage() -> impl IntoView {
             };
             set_resetting.set(true);
             let api = api.clone();
-            let uid = user_id();
+            // Id dibaca TANPA berlangganan parameter rute: efek ini berjalan karena pemicunya naik, bukan karena
+            // halaman berpindah ke pengguna lain (komponen yang sama dipakai ulang untuk id baru).
+            let uid = untrack(user_id);
             let username = user.get_untracked().map(|u| u.username).unwrap_or_default();
             spawn_local(async move {
                 match api.iam_reset_user_password(&uid, &password).await {
@@ -323,7 +327,9 @@ pub fn UserDetailPage() -> impl IntoView {
             }
             let api = api.clone();
             let load = load.clone();
-            let uid = user_id();
+            // Id dibaca TANPA berlangganan parameter rute: efek ini berjalan karena pemicunya naik, bukan karena
+            // halaman berpindah ke pengguna lain (komponen yang sama dipakai ulang untuk id baru).
+            let uid = untrack(user_id);
             set_role_busy.set(true);
             set_error.set(None);
             spawn_local(async move {
@@ -679,7 +685,9 @@ pub fn UserDetailPage() -> impl IntoView {
                                                     type="button"
                                                     data-testid="suspend-user-explicit"
                                                     disabled=move || saving.get()
-                                                    on:click=move |_| set_tegas_trigger.update(|n| *n += 1)
+                                                    on:click=move |_| {
+                                                        tegaskan.dispatch_local(untrack(user_id));
+                                                    }
                                                     class="px-5 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 disabled:opacity-50 transition-colors"
                                                     title="Menetapkan akun nonaktif oleh admin: akun yang dimatikan otomatis tak akan menyala sendiri saat pegawainya kembali aktif di MySIMKARI"
                                                 >

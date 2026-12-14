@@ -158,10 +158,13 @@ pub fn AuditLogsPage() -> impl IntoView {
                     } else {
                         Some(event_type_filter.get())
                     },
-                    user_id: if user_filter.get().is_empty() {
+                    // Satu kotak cari akun: username atau ID, pelaku maupun akun yang terkena (peristiwa
+                    // otomatis tak punya pelaku, jadi filter `user_id` tak menemukannya).
+                    user_id: None,
+                    akun: if user_filter.get().trim().is_empty() {
                         None
                     } else {
-                        Some(user_filter.get())
+                        Some(user_filter.get().trim().to_string())
                     },
                     from_date: None,
                     to_date: None,
@@ -242,7 +245,8 @@ pub fn AuditLogsPage() -> impl IntoView {
                         type="text"
                         prop:value=user_filter
                         on:input=move |ev| set_user_filter.set(event_target_value(&ev))
-                        placeholder="Filter by User ID..."
+                        data-testid="audit-akun-filter"
+                        placeholder="Cari akun (username atau ID)..."
                         class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-64"
                     />
                     <button
@@ -294,19 +298,15 @@ pub fn AuditLogsPage() -> impl IntoView {
                                                 | "SUSPICIOUS_ACTIVITY" | "MFA_DISABLE" => {
                                                     "bg-red-100 text-red-700"
                                                 }
-                                                "AUTH_SUCCESS" | "LOGIN_SUCCESS" | "login"
-                                                | "USER_CREATE" | "user_create" => {
-                                                    "bg-green-100 text-green-700"
-                                                }
+                                                "AUTH_SUCCESS" | "LOGIN_SUCCESS" | "login" | "USER_CREATE"
+                                                | "user_create" => "bg-green-100 text-green-700",
                                                 "LOGOUT" | "logout" => "bg-gray-100 text-gray-700",
                                                 _ => "bg-blue-100 text-blue-700",
                                             };
                                             view! {
                                                 <tr class="hover:bg-gray-50 text-sm">
                                                     <td class="px-4 py-2.5 text-gray-500 whitespace-nowrap">
-                                                        {lib_ui::utils::format_iso_local(
-                                                            &log_entry.timestamp,
-                                                        )}
+                                                        {lib_ui::utils::format_iso_local(&log_entry.timestamp)}
                                                     </td>
                                                     <td class="px-4 py-2.5">
                                                         <span class=format!(
@@ -336,9 +336,7 @@ pub fn AuditLogsPage() -> impl IntoView {
                                                             .unwrap_or_else(|| "-".to_string())}
                                                     </td>
                                                     <td class="px-4 py-2.5 text-gray-500 text-xs break-words">
-                                                        {event_details(
-                                                            log_entry.details.as_deref(),
-                                                        )}
+                                                        {event_details(log_entry.details.as_deref())}
                                                     </td>
                                                 </tr>
                                             }
