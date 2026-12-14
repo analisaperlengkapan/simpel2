@@ -54,7 +54,7 @@ rilis Perlengkapan dari staging, 14,999,866 B mentah):
 | gzip level 1 (bawaan nginx dinamis, keadaan sebelumnya) | 4,83 MB | baseline |
 | gzip -9 | 4,10 MB | dipakai sebagai cadangan (`gzip_static`) |
 | `wasm-opt -Oz` + gzip -9 | 3,99 MB (−3%); mentah 12,3 MB (−18%) | **tidak diadopsi**: transfer nyaris sama, membuat build lebih lama dan berisiko melambatkan runtime |
-| zstd -19 | 2,50 MB | peramban belum menerima `zstd` secara merata untuk WASM; tidak dipilih |
+| zstd -19 | 2,50 MB | tidak dipilih: dukungan peramban untuk `zstd` sebagai Content-Encoding belum saya verifikasi, sedangkan Brotli sudah dikenal semua peramban modern |
 | **Brotli q11 (pra-kompresi saat build)** | **2,29 MB (−53%)** | **diadopsi** |
 
 - **Pengunjung kembali:** service worker PWA menyajikan WASM ber-hash dari cache (cache-dulu), jadi
