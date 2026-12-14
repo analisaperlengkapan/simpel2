@@ -64,7 +64,9 @@ test.describe('portal setelah masuk', () => {
   test('on a phone the drawer closes once a menu is chosen', async ({ page }) => {
     await page.setViewportSize(HP);
     await page.goto(`${PORTAL_URL}/portal/dashboard`, { waitUntil: 'domcontentloaded' });
-    const tombol = page.locator('nav button[aria-expanded]').first();
+    // Bukan `button[aria-expanded]` pertama: lonceng notifikasi juga punya aria-expanded dan letaknya
+    // lebih dulu di DOM, jadi klik itu membuka panel notifikasi yang lalu menutupi menu.
+    const tombol = page.getByRole('button', { name: 'Buka menu navigasi' });
     await expect(tombol).toBeVisible({ timeout: 30000 });
     await tombol.click();
     await expect(tombol).toHaveAttribute('aria-expanded', 'true');
