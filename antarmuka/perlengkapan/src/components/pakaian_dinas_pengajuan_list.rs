@@ -487,6 +487,15 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                         placeholder="Cari nama atau kode satker"
                                         prop:value=move || form_cari_satker.get()
                                         on:input=move |ev| form_cari_satker.set(event_target_value(&ev))
+                                        // Enter di kolom pencarian mengaktifkan tombol Simpan bawaan formulir dan
+                                        // membuat kampanye hanya dengan satker yang sudah dicentang. Pencarian sudah
+                                        // reaktif; menyimpan tetap lewat tombol Simpan. (Enter saat menyusun
+                                        // karakter dengan IME hanya mengonfirmasi komposisi.)
+                                        on:keydown=move |ev| {
+                                            if ev.key() == "Enter" && !ev.is_composing() {
+                                                ev.prevent_default();
+                                            }
+                                        }
                                     />
                                     <div
                                         data-testid="pilih-satker"

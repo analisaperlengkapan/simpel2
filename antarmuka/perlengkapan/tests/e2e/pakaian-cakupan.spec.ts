@@ -72,4 +72,43 @@ test.describe("form kampanye pakaian dinas: lingkup", () => {
     await expect(daftar.locator("label")).toHaveCount(awal, { timeout: 15000 });
     await expect(daftar.locator('input[type="checkbox"]:checked')).toHaveCount(1);
   });
+
+  test("Enter in the satker search does not create the campaign; only Simpan does", async ({ page }) => {
+    // Enter in a search field inside a form activates the form's default submit button. With one satker
+    // already ticked and every required field filled, that used to save the campaign for the satker ticked so
+    // far, while the person was still looking for the next one.
+    const nama = `e2e-enter-${Date.now()}`;
+    const dibuat: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && /\/pakaian-dinas\/pengajuan\/?$/.test(new URL(r.url()).pathname)) dibuat.push(r.url());
+    });
+    await bukaForm(page);
+    await page.getByPlaceholder("Contoh: Pengajuan PDH Tahun 2027").fill(nama);
+    await page.getByTestId("pengajuan-tgl-mulai").pressSequentially("01012030");
+    await page.getByTestId("pengajuan-tgl-selesai").pressSequentially("31122030");
+    await expect(page.getByText("Spesifikasi Pakaian (pilih satu atau lebih)")).toBeVisible();
+    // The first checkbox label without a test id: the specification choices come before the scope controls
+    // (those carry test ids) and before the satker list.
+    const pilihSpesifikasi = page.locator('form label:has(input[type="checkbox"]):not(:has([data-testid]))').first();
+    await expect(pilihSpesifikasi).toBeVisible({ timeout: 20000 });
+    await pilihSpesifikasi.locator('input[type="checkbox"]').check();
+
+    await page.getByTestId("lingkup-sebagian").check();
+    const daftar = page.getByTestId("pilih-satker");
+    await expect(daftar.locator('input[type="checkbox"]').first()).toBeVisible({ timeout: 20000 });
+    await daftar.locator("label").first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText(/1 satker dipilih/)).toBeVisible();
+
+    await page.getByTestId("cari-satker").fill("a");
+    await page.getByTestId("cari-satker").press("Enter");
+    await page.waitForTimeout(1500);
+    expect(dibuat, "Enter in the search field must not post the campaign").toEqual([]);
+    await expect(page.getByTestId("lingkup-sebagian"), "the form is still open").toBeVisible();
+
+    // Control: the form IS valid, so the explicit Simpan does create it (the check above is not vacuous).
+    await page.getByTestId("cari-satker").fill("");
+    const kirim = page.waitForRequest((r) => r.method() === "POST" && /\/pakaian-dinas\/pengajuan\/?$/.test(new URL(r.url()).pathname));
+    await page.getByRole("button", { name: "Simpan", exact: true }).click();
+    await kirim;
+  });
 });
