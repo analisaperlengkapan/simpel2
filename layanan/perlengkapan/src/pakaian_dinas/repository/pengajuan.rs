@@ -459,6 +459,57 @@ impl PakaianDinasRepository {
             }
         };
 
+        // Kolom khusus satu gender (mis. Hijab = perempuan) tak berlaku untuk pegawai gender lain. Satker yang
+        // pegawai sasarannya (angkatan yang dipilih) tak satu pun punya kolom yang berlaku akan terbuka tanpa
+        // sel yang bisa diisi, dan tombol Ajukan menuntut sekurangnya satu ukuran: tak akan pernah bisa
+        // dikirim. Maka hanya satker yang punya sekurangnya satu pasangan (pegawai, kolom) berlaku yang dibuka,
+        // memakai gender spesifikasi yang sama dengan yang dibekukan ke kolom kampanye di atas. Bila semua
+        // kolom berlaku untuk semua orang dan tak ada angkatan, daftar dibiarkan (perilaku lama).
+        let ada_kolom_khusus: bool = if request.spesifikasi_ids.is_empty() {
+            false
+        } else {
+            tx.query_one(
+                "SELECT EXISTS (SELECT 1 FROM perlengkapan.ms_spesifikasi_pakaian_dinas
+                                 WHERE id = ANY($1) AND gender IN ('L', 'P'))",
+                &[&request.spesifikasi_ids],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?
+            .get(0)
+        };
+        let satker_workflow: Vec<String> = if angkatan_param.is_none() && !ada_kolom_khusus {
+            satker_workflow
+        } else {
+            let berlaku: Vec<String> = tx
+                .query(
+                    "SELECT DISTINCT ms.kode_satker
+                       FROM integrasi.mysimkari_pegawai p
+                       JOIN integrasi.mysimkari_satker ms ON ms.api_id = p.satker_id
+                      WHERE ms.kode_satker = ANY($1)
+                        AND ($2::text[] IS NULL OR substring(p.nip FROM 9 FOR 6) = ANY($2))
+                        AND EXISTS (
+                              SELECT 1 FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
+                               WHERE s.id = ANY($3)
+                                 AND (s.gender NOT IN ('L', 'P') OR s.gender = upper(p.jk)))",
+                    &[&satker_workflow, &angkatan_param, &request.spesifikasi_ids],
+                )
+                .await
+                .map_err(|e| bad_request(&e.to_string()))?
+                .iter()
+                .map(|row| row.get::<_, String>(0))
+                .collect();
+            if berlaku.is_empty() {
+                return Err(bad_request(
+                    "Tidak ada pegawai sasaran yang punya kolom ukuran berlaku di satker yang dipilih \
+                     (kolom khusus laki-laki atau perempuan tak berlaku untuk gender lain).",
+                ));
+            }
+            satker_workflow
+                .into_iter()
+                .filter(|k| berlaku.contains(k))
+                .collect()
+        };
+
         for satker_id in &satker_workflow {
             // Tak ada unique constraint pada (pengajuan_id, satker_id), jadi
             // penjagaannya di predikat — `ON CONFLICT` akan diam-diam tidak
