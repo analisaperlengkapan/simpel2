@@ -9,7 +9,12 @@ Karena itu pemeriksaan ini dua arah:
   - pembaca kunci yang berubah: hash pod HARUS berubah;
   - pembaca ConfigMap yang tak membaca kunci itu: hash pod HARUS sama.
 
-Pemakaian: check-config-rollout.py RENDER_A.yaml RENDER_B.yaml KUNCI
+Beban kerja yang sengaja tak ikut bergulir (`rolloutOnConfigChange: false`, mis. Secreton yang tersegel
+setelah mulai ulang) disebut eksplisit lewat `--tanpa-gulir=nama1,nama2`: templat pod mereka TIDAK boleh
+memuat checksum, dan tak boleh berubah walau kuncinya mereka baca. Daftarnya tak diturunkan otomatis, supaya
+beban kerja yang kebetulan kehilangan checksum tetap ketahuan.
+
+Pemakaian: check-config-rollout.py [--tanpa-gulir=nama,...] RENDER_A.yaml RENDER_B.yaml KUNCI
 dengan dua render chart yang hanya berbeda di satu nilai `config.*`, dan KUNCI = nama kunci ConfigMap yang
 ikut berubah (mis. AUTHENC_ACTIVE_ROLE_ENFORCEMENT). Siapa yang membaca kunci DITURUNKAN dari hasil render
 (blok `configMapKeyRef`), bukan dari daftar tulis-tangan. Hanya pustaka standar.
@@ -43,10 +48,15 @@ def pembaca(path):
     return hasil
 
 
-def main(a, b, kunci):
+def main(a, b, kunci, dikecualikan=()):
     ra, rb = pembaca(a), pembaca(b)
     masalah = []
-    pemakai = [n for n, (ks, _) in ra.items() if ks]
+    for nama in dikecualikan:
+        if nama not in ra:
+            masalah.append(f"{nama}: disebut --tanpa-gulir tetapi tak ada di render")
+        elif ra[nama][1] is not None or rb.get(nama, (set(), None))[1] is not None:
+            masalah.append(f"{nama}: disebut --tanpa-gulir tetapi templat pod memuat checksum/simpelv2-config")
+    pemakai = [n for n, (ks, _) in ra.items() if ks and n not in dikecualikan]
     bergulir = [n for n in pemakai if kunci in ra[n][0]]
     if not pemakai:
         masalah.append("tak ada beban kerja yang membaca simpelv2-config di render: pemeriksaan ini buta")
@@ -63,12 +73,20 @@ def main(a, b, kunci):
     if masalah:
         print("::error::" + "\n::error::".join(masalah))
         return 1
-    diam = sorted(set(pemakai) - set(bergulir))
+    diam = sorted((set(pemakai) - set(bergulir)) | set(dikecualikan))
     print(f"OK {kunci}: bergulir = {', '.join(sorted(bergulir))}; tidak ikut = {', '.join(diam) or '-'}")
     return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("pemakaian: check-config-rollout.py RENDER_A.yaml RENDER_B.yaml KUNCI")
-    sys.exit(main(*sys.argv[1:]))
+    argumen = [x for x in sys.argv[1:] if not x.startswith("--")]
+    opsi = [x for x in sys.argv[1:] if x.startswith("--")]
+    kecuali = ()
+    for o in opsi:
+        if o.startswith("--tanpa-gulir="):
+            kecuali = tuple(n for n in o.split("=", 1)[1].split(",") if n)
+        else:
+            sys.exit(f"opsi tak dikenal: {o}")
+    if len(argumen) != 3:
+        sys.exit("pemakaian: check-config-rollout.py [--tanpa-gulir=nama,...] RENDER_A.yaml RENDER_B.yaml KUNCI")
+    sys.exit(main(*argumen, dikecualikan=kecuali))

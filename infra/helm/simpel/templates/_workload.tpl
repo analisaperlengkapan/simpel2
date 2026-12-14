@@ -90,7 +90,17 @@ spec:
                yang memulai ulang. Hash ini membuat perubahan ConfigMap menjadi rollout, tetapi HANYA
                atas kunci yang dibaca beban kerja itu: hash seluruh ConfigMap ikut memulai ulang Secreton
                (yang hanya membaca RUST_LOG dan APP_ENVIRONMENT) tiap kali satu bendera authenc berubah,
-               dan Secreton yang dimulai ulang kembali tersegel sampai operator membukanya lagi. */}}
+               dan Secreton yang dimulai ulang kembali tersegel sampai operator membukanya lagi.
+
+               Beban kerja yang TIDAK BOLEH bergulir sendiri karena perubahan ConfigMap (Secreton: pod
+               tunggal di staging, tersegel setelah mulai ulang, dan `/ready` tetap hijau saat permintaan
+               rahasia sudah 503) menyetel `rolloutOnConfigChange: false` di values-nya. Mengubah konfigurasi
+               vault adalah operasi sendiri yang disengaja: mulai ulang lalu buka segel dan buktikan rahasia
+               bisa dibaca (skill `secreton-ops`). */}}
+        {{- $ikutGulir := true }}
+        {{- if hasKey $values "rolloutOnConfigChange" }}
+        {{- $ikutGulir = $values.rolloutOnConfigChange }}
+        {{- end }}
         {{- $kunciCm := list }}
         {{- range (default (list) $values.env) }}
         {{- if kindIs "map" . }}
@@ -103,7 +113,7 @@ spec:
         {{- end }}
         {{- end }}
         {{- end }}
-        {{- if $kunciCm }}
+        {{- if and $kunciCm $ikutGulir }}
         {{- $cm := include (print $ctx.Template.BasePath "/configmaps/simpelv2-config.yaml") $ctx | fromYaml }}
         {{- $dibaca := dict }}
         {{- range $kunciCm }}
