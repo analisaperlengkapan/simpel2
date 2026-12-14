@@ -433,6 +433,8 @@ pub async fn finish_authentication_handler(
             }
         })?;
 
+    crate::handlers::auth_helpers::catat_login(&state, user_id.0).await;
+
     let response = Json(FinishAuthenticationResponse {
         access_token,
         refresh_token,

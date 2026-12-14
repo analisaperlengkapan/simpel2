@@ -792,9 +792,7 @@ echo "5. Checking system alerts..."
 
 **Kontak Support**:
 
-- **Email**: admin-mfa@kejaksaan.go.id
-- **Telepon**: (021) 123-4567 ext. 800
-- **Emergency**: +62-812-9999-9999 (24/7)
+- **WhatsApp (LAPAK)**: +62 898-0452-009 (Senin-Jumat, 08.00-16.30 WIB; di luar jam itu diproses hari kerja berikutnya)
 
 **Dokumen Terkait**:
 

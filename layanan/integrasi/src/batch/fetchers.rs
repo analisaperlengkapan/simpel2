@@ -488,6 +488,25 @@ pub async fn fetch_glp(
     Ok(())
 }
 
+/// Split the units MySIMKARI folds into a parent satker (hospitals, central units, attaches) out of the
+/// parent again. A failure must not fail the sync: the data just stays under the parent until the next run.
+async fn terapkan_pemecahan(db: &tokio_postgres::Client) {
+    match db
+        .query_one(
+            "SELECT satker_dibuat, pegawai_dipindah FROM integrasi.terapkan_satker_turunan()",
+            &[],
+        )
+        .await
+    {
+        Ok(row) => info!(
+            "🏥 satker turunan: {} satker diperbarui, {} pegawai dipindahkan",
+            row.get::<_, i32>(0),
+            row.get::<_, i32>(1)
+        ),
+        Err(e) => warn!("satker turunan tidak diterapkan (pegawai tetap di satker induk): {e}"),
+    }
+}
+
 /// Fetch MySIMKARI (satker and employees) into `integrasi.mysimkari_satker` and
 /// `integrasi.mysimkari_pegawai`, the tables every reader of satker and employee data uses.
 ///
@@ -529,6 +548,20 @@ pub async fn fetch_mysimkari(
         .save_with_table(client, "mysimkari_satker", &satker, "global")
         .await?;
 
+    // Satker that have units folded into them. Their roster is split again right after it is saved, not at
+    // the end of the pull: a pull takes minutes, and for all of that time the central roster (`00`) would
+    // otherwise show hospital and unit staff under the parent to the parent's operators.
+    let induk: std::collections::HashSet<String> = match client.get_db_client() {
+        Some(db) if storage.writes_database() => db
+            .query(
+                "SELECT DISTINCT induk_kode FROM integrasi.satker_turunan",
+                &[],
+            )
+            .await
+            .map(|rows| rows.iter().map(|r| r.get::<_, String>(0)).collect())
+            .unwrap_or_default(),
+        _ => Default::default(),
+    };
     let mut fresh_nips: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut failures: Vec<String> = Vec::new();
 
@@ -562,12 +595,23 @@ pub async fn fetch_mysimkari(
                         }
                     }
                     let empty = list.is_empty();
-                    if !empty
-                        && let Err(e) = storage
+                    if !empty {
+                        match storage
                             .save_with_table(client, "mysimkari_pegawai", &roster, "global")
                             .await
-                    {
-                        failures.push(format!("satker {id}: pegawai tidak tersimpan: {e}"));
+                        {
+                            Err(e) => {
+                                failures.push(format!("satker {id}: pegawai tidak tersimpan: {e}"))
+                            }
+                            Ok(_) => {
+                                let kode = item.get("kode_satker").and_then(|v| v.as_str());
+                                if kode.is_some_and(|k| induk.contains(k))
+                                    && let Some(db) = client.get_db_client()
+                                {
+                                    terapkan_pemecahan(db).await;
+                                }
+                            }
+                        }
                     }
                 }
                 None => failures.push(format!("satker {id}: daftar pegawai bukan daftar")),
@@ -589,6 +633,19 @@ pub async fn fetch_mysimkari(
                 fresh_nips.len()
             );
         }
+    }
+
+    // The roster upsert put every employee back under the satker it was fetched for, so the units MySIMKARI
+    // folds into a parent (the Adhyaksa hospitals, the central units, the attaches) have to be split out
+    // again. This runs BEFORE the pull is judged: a roster that failed later in the same run must not leave
+    // the ones already saved under the parent, where central operators can read hospital staff and change
+    // their uniform sizes, and where the account reconciliation would copy the parent satker into a
+    // person's account. A failure of the split itself must not fail the sync: the data just stays under
+    // the parent until the next run.
+    if storage.writes_database()
+        && let Some(db) = client.get_db_client()
+    {
+        terapkan_pemecahan(db).await;
     }
 
     if !failures.is_empty() {
@@ -632,26 +689,9 @@ pub async fn fetch_mysimkari(
             info!("✅ MySIMKARI: Semua pegawai eksisting masih aktif");
         }
 
-        // The roster upsert above put every employee back under the satker it was fetched for, so
-        // the units MySIMKARI folds into a parent (the Adhyaksa hospitals) have to be split out
-        // again. A failure here must not fail the sync: the data just stays under the parent.
-        match db
-            .query_one(
-                "SELECT satker_dibuat, pegawai_dipindah FROM integrasi.terapkan_satker_turunan()",
-                &[],
-            )
-            .await
-        {
-            Ok(row) => info!(
-                "🏥 satker turunan: {} satker diperbarui, {} pegawai dipindahkan",
-                row.get::<_, i32>(0),
-                row.get::<_, i32>(1)
-            ),
-            Err(e) => warn!("satker turunan tidak diterapkan (pegawai tetap di satker induk): {e}"),
-        }
-
-        // AFTER the split above: the roster upsert and the split together move the hospital staff out
-        // and back, and only the end state may be compared with the last one recorded.
+        // AFTER the split (applied before the pull was judged, see above): the roster upsert and the split
+        // together move the hospital staff out and back, and only the end state may be compared with the
+        // last one recorded.
         match db
             .query_one("SELECT integrasi.catat_mutasi_pegawai()", &[])
             .await
