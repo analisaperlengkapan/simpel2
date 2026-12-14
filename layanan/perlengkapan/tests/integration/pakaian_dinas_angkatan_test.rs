@@ -292,6 +292,62 @@ async fn a_satker_with_nobody_from_the_angkatan_is_not_opened() {
 }
 
 #[tokio::test]
+async fn a_unit_the_campaign_did_not_open_does_not_see_the_campaign_either() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tambah_pegawai(&db).await;
+    let (jenis, spesifikasi) = siapkan_pakaian(&server).await;
+
+    // 202412 hanya ada di SKR001; SKR002 sama-sama disasar secara geografis tetapi tak dibukakan baris.
+    let res = buat_kampanye(&server, &jenis, &spesifikasi, Some(json!(["202412"]))).await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let berangkatan = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Kampanye tanpa angkatan: SKR002 ikut, jadi tetap melihatnya (kontrol).
+    let res = buat_kampanye(&server, &jenis, &spesifikasi, None).await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let biasa = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let lihat = |satker: &'static str| {
+        let server = &server;
+        async move {
+            let r = get(
+                server,
+                "/pakaian-dinas/pengajuan?per_page=100",
+                "operator_satker",
+                OPERATOR,
+                satker,
+            )
+            .await;
+            assert_eq!(r.status_code(), 200, "{:?}", r.text());
+            r.text()
+        }
+    };
+    let a = lihat(SATKER_A).await;
+    assert!(
+        a.contains(&berangkatan),
+        "satker yang dibuka melihat kampanyenya: {a}"
+    );
+    assert!(a.contains(&biasa));
+    let b = lihat(SATKER_B).await;
+    assert!(
+        !b.contains(&berangkatan),
+        "satker yang tak punya pegawai sasaran tak boleh melihat kampanye yang tak membukanya: {b}"
+    );
+    assert!(
+        b.contains(&biasa),
+        "kampanye tanpa angkatan tetap terlihat: {b}"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
 async fn a_bad_angkatan_or_one_nobody_belongs_to_is_refused_and_nothing_is_created() {
     let (app, db, db_name) = setup_test_app().await;
     let server = TestServer::new(app);

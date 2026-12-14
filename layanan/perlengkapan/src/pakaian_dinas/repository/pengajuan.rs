@@ -366,9 +366,13 @@ impl PakaianDinasRepository {
                     INSERT INTO perlengkapan.pengajuan_pakaian_dinas_pakaian
                         (id, pengajuan_id, jenis_pakaian_id, jenis_pakaian_nama,
                          spesifikasi_id, spesifikasi_nama, spesifikasi_ukuran_group,
-                         jenis_ada_pilihan_hijab)
+                         jenis_ada_pilihan_hijab, subspesifikasi_gender)
+                    -- Gender spesifikasi ikut dibekukan: spesifikasi khusus perempuan (mis. Hijab) tanpa ini
+                    -- dianggap berlaku untuk semua, dan pegawai laki-laki diberi pilihan yang bukan miliknya.
+                    -- 'SEMUA' disimpan NULL, sama dengan kolom lain yang berlaku untuk semua orang.
                     SELECT $1, $2, s.jenis_pakaian_dinas_id, j.nama, s.id, s.nama, s.ukuran_group,
-                           COALESCE(j.ada_pilihan_hijab, false)
+                           COALESCE(j.ada_pilihan_hijab, false),
+                           CASE WHEN s.gender IN ('L', 'P') THEN s.gender END
                     FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                     LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                     WHERE s.id = $3

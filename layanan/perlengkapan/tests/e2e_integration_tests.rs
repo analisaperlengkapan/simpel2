@@ -25,6 +25,7 @@ mod integration {
     mod pakaian_dinas_cakupan_test;
     mod pakaian_dinas_campaign_scope_test;
     mod pakaian_dinas_gambar_test;
+    mod pakaian_dinas_gender_beku_test;
     mod pakaian_dinas_hapus_jenis_test;
     mod pakaian_dinas_hapus_kampanye_test;
     mod pakaian_dinas_hijab_jenis_test;

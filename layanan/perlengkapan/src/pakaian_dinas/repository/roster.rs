@@ -553,7 +553,7 @@ impl PakaianDinasRepository {
             // kampanye saat dibuat) ikut dibaca di sini untuk memeriksa nilainya.
             let milik = tx
                 .query_opt(
-                    "SELECT spesifikasi_nama, spesifikasi_ukuran_group
+                    "SELECT spesifikasi_nama, spesifikasi_ukuran_group, subspesifikasi_gender
                      FROM perlengkapan.pengajuan_pakaian_dinas_pakaian
                      WHERE id = $1 AND pengajuan_id = $2",
                     &[&item.pakaian_id, &pengajuan_id],
@@ -565,6 +565,20 @@ impl PakaianDinasRepository {
                 })?;
             let nama_kolom: String = milik.get("spesifikasi_nama");
             let grup_kolom: String = milik.get("spesifikasi_ukuran_group");
+            // Kolom khusus satu gender (mis. Hijab) hanya berlaku untuk gender itu: aturan yang sama dengan
+            // layar, impor Excel, dan laporan. Tanpa ini klien yang menyimpan langsung bisa menulis jawaban
+            // untuk pegawai yang kolomnya tidak berlaku.
+            let gender_kolom: Option<String> =
+                milik.try_get("subspesifikasi_gender").ok().flatten();
+            if let Some(g) = gender_kolom.as_deref()
+                && matches!(g, "L" | "P")
+                && g != jk
+            {
+                return Err(bad_request(&format!(
+                    "{nama_kolom}: kolom ini tidak berlaku untuk pegawai {}",
+                    if jk == "L" { "laki-laki" } else { "perempuan" }
+                )));
+            }
             // Aturan yang sama dengan profil: pilihan harus dari daftar grupnya, teks dibatasi
             // panjangnya. Grup yang sudah tak ada (kolom kampanye lama) dilewati, bukan ditolak:
             // kampanye itu sah ketika dibuat.
