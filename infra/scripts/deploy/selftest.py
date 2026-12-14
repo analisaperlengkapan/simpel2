@@ -431,6 +431,14 @@ def run(script: Path) -> int:
     untouched("downgrade", p, calls)
     p, calls = e.run_env("staging", "v0.1.0-rc52", sc, "--allow-downgrade", "--dry-run")
     check(p.returncode == 0, "downgrade passes with --allow-downgrade")
+    # A LOGSCAN_* override that is empty, not a number or not positive is refused BEFORE the upgrade: it used to
+    # raise a ValueError from the first pod log read, after helm upgrade and outside the rollback path.
+    for nome, valor in [("LOGSCAN_READ_TIMEOUT_S", ""), ("LOGSCAN_READ_TIMEOUT_S", "abc"), ("LOGSCAN_READ_TIMEOUT_S", "0"),
+                        ("LOGSCAN_LOOKUP_TIMEOUT_S", ""), ("LOGSCAN_LOOKUP_TIMEOUT_S", "-5"), ("LOGSCAN_LOOKUP_TIMEOUT_S", "1.5"),
+                        ("LOGSCAN_START_WAIT_S", "nan"), ("LOGSCAN_START_POLL_S", "x")]:
+        p, calls = e.run_env("staging", "v0.1.0-rc52", base_scenario(), extra_env={nome: valor})
+        untouched(f"{nome}={valor!r}", p, calls)
+        check(nome in p.stdout, f"{nome}={valor!r}: the refusal names the setting", p.stdout[-300:])
     sc = base_scenario(helm=[{"match": ["lint"], "rc": 1}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", sc)
     untouched("helm lint fails", p, calls)

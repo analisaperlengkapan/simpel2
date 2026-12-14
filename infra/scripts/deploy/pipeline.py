@@ -591,13 +591,37 @@ def since_flag(since: str) -> str:
     return f"--since={since}"
 
 
+def logscan_settings() -> dict:
+    """The four LOGSCAN_* overrides, parsed and checked. `cmd_run` calls this BEFORE any cluster change, so a
+    setting that is empty or not a number refuses the deploy (exit 2, nothing upgraded) instead of raising a
+    ValueError from the first pod log read, after the upgrade and outside the rollback path. The two timeouts
+    must be positive whole seconds (0 would mean "no limit" to some callers and "instant" to others); the wait
+    and the poll interval may be 0 (the self-test uses that) but not negative, NaN or infinite."""
+    def numero(nome: str, padrao: str, *, inteiro: bool, minimo_exclusivo: bool):
+        bruto = os.environ.get(nome, padrao)
+        try:
+            v = int(bruto) if inteiro else float(bruto)
+        except ValueError:
+            raise Refused(f"{nome}={bruto!r} is not a {'whole number' if inteiro else 'number'} of seconds") from None
+        if v != v or v in (float("inf"), float("-inf")) or v < 0 or (minimo_exclusivo and v == 0):
+            raise Refused(f"{nome}={bruto!r} must be {'greater than' if minimo_exclusivo else 'at least'} 0 seconds")
+        return v
+
+    return {
+        "start_wait": numero("LOGSCAN_START_WAIT_S", "240", inteiro=False, minimo_exclusivo=False),
+        "start_poll": numero("LOGSCAN_START_POLL_S", "5", inteiro=False, minimo_exclusivo=False),
+        "read_timeout": numero("LOGSCAN_READ_TIMEOUT_S", "180", inteiro=True, minimo_exclusivo=True),
+        "lookup_timeout": numero("LOGSCAN_LOOKUP_TIMEOUT_S", "30", inteiro=True, minimo_exclusivo=True),
+    }
+
+
 def pod_is_gone(ns: str, name: str) -> bool:
     """True only when the API server itself answers NotFound for the pod. Anything else (it exists,
     access denied, the server unreachable) is "not known to be gone"."""
     # Bounded like the log read: when the API server accepts connections and never answers, an unbounded lookup
     # would hold the deploy until the job expires, before the rollback ever starts. A lookup that timed out
     # has no NotFound in it, so the pod is "not known to be gone" and the unreadable log is recorded.
-    limite = int(os.environ.get("LOGSCAN_LOOKUP_TIMEOUT_S", "30"))
+    limite = logscan_settings()["lookup_timeout"]
     proc = sh(["kubectl", "-n", ns, "get", "pod", name, "-o", "name"], check=False, timeout=limite)
     return proc.returncode != 0 and "NotFound" in (proc.stderr or "")
 
@@ -617,13 +641,13 @@ def read_pod_log(ns: str, name: str, since: str):
     because the scan asked once, got "is waiting to start" and failed closed. A pod that starts within
     LOGSCAN_START_WAIT_S is scanned like any other; one that does not is returned with its error, and the
     caller still fails the deploy."""
-    wait = float(os.environ.get("LOGSCAN_START_WAIT_S", "240"))
-    poll = float(os.environ.get("LOGSCAN_START_POLL_S", "5"))
+    cfg = logscan_settings()
+    wait, poll = cfg["start_wait"], cfg["start_poll"]
     deadline = time.monotonic() + wait
     # One read is bounded too: an API server or kubelet that accepts the connection and never answers would
     # otherwise hold the deploy forever, after the upgrade, with no rollback. A timed-out read comes back
     # as exit 124, which `logscan` reports as an unreadable log (fail closed).
-    read_timeout = int(os.environ.get("LOGSCAN_READ_TIMEOUT_S", "180"))
+    read_timeout = cfg["read_timeout"]
     while True:
         proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False, timeout=read_timeout, keep_partial=True)
         if proc.returncode == 0 or not still_starting(proc.stderr) or time.monotonic() >= deadline:
@@ -946,6 +970,13 @@ def cmd_run(a) -> int:
     if env == "production" and (a.reseed or a.e2e_cmd):
         log("REFUSED: --reseed and --e2e-cmd are staging only; production gets the non-destructive smoke")
         return EXIT_REFUSED
+    try:
+        logscan_settings()
+        done("log scan settings", "ok")
+    except Refused as e:
+        done("log scan settings", f"REFUSED: {e}")
+        log(f"REFUSED: {e}")
+        return finish(EXIT_REFUSED, f"{env} {tag}: refused, nothing changed")
     try:
         check_smoke_target(a.base_url, a.host_header)
         done("smoke address", "ok")
