@@ -354,24 +354,17 @@ pub struct AuditLogEntry {
     pub success: bool,
 }
 
-/// Isi permintaan penetapan peran. Penetapan menulis ulang KEDUA tanggal di server, jadi mengubah masa
-/// berlaku tanpa mengirim awal yang sudah tersimpan membuat peran yang dijadwalkan langsung aktif.
-/// `valid_from` (awal tersimpan) ikut dikirim bila masa berlaku diubah atau ditimpa; mode tambah-saja
-/// tak menimpa apa pun, jadi tak membawanya.
-pub fn assign_role_body(
-    valid_until: Option<&str>,
-    valid_from: Option<&str>,
-    timpa: bool,
-) -> serde_json::Value {
-    let mut badan = match (valid_until, timpa) {
-        (Some(batas), _) => serde_json::json!({ "valid_until": batas }),
-        (None, true) => serde_json::json!({}),
+/// Isi permintaan penetapan peran. Mengubah masa berlaku peran yang SUDAH ada memakai mode `expiry_only`:
+/// server mempertahankan awal yang tersimpan di basis data dan memvalidasi masa berlaku baru terhadapnya dalam
+/// transaksi yang sama (salinan awal di layar bisa basi bila admin lain mengubah peran itu di tab lain).
+/// Penetapan baru tak membawa awal: `valid_until` saja (sementara), atau mode tambah-saja (permanen).
+pub fn assign_role_body(valid_until: Option<&str>, timpa: bool) -> serde_json::Value {
+    match (valid_until, timpa) {
+        (Some(batas), true) => serde_json::json!({ "mode": "expiry_only", "valid_until": batas }),
+        (None, true) => serde_json::json!({ "mode": "expiry_only" }),
+        (Some(batas), false) => serde_json::json!({ "valid_until": batas }),
         (None, false) => serde_json::json!({ "mode": "add_only" }),
-    };
-    if let (Some(awal), true) = (valid_from, valid_until.is_some() || timpa) {
-        badan["valid_from"] = serde_json::json!(awal);
     }
-    badan
 }
 
 #[cfg(test)]
@@ -380,36 +373,25 @@ mod assign_role_body_tests {
     use serde_json::json;
 
     #[test]
-    fn a_new_expiry_keeps_the_stored_start() {
+    fn editing_an_existing_grant_never_sends_a_start_date() {
         assert_eq!(
-            assign_role_body(
-                Some("2027-01-10T00:00:00Z"),
-                Some("2026-12-20T00:00:00Z"),
-                true
-            ),
-            json!({"valid_until": "2027-01-10T00:00:00Z", "valid_from": "2026-12-20T00:00:00Z"})
+            assign_role_body(Some("2027-01-10T00:00:00Z"), true),
+            json!({"mode": "expiry_only", "valid_until": "2027-01-10T00:00:00Z"})
+        );
+        assert_eq!(
+            assign_role_body(None, true),
+            json!({"mode": "expiry_only"}),
+            "tanpa batas = permanen, awalnya tetap"
         );
     }
 
     #[test]
-    fn making_a_scheduled_grant_permanent_keeps_its_start() {
+    fn a_new_grant_keeps_the_old_shapes() {
         assert_eq!(
-            assign_role_body(None, Some("2026-12-20T00:00:00Z"), true),
-            json!({"valid_from": "2026-12-20T00:00:00Z"})
-        );
-    }
-
-    #[test]
-    fn without_a_stored_start_nothing_is_added_and_add_only_never_carries_one() {
-        assert_eq!(
-            assign_role_body(Some("2027-01-10T00:00:00Z"), None, true),
+            assign_role_body(Some("2027-01-10T00:00:00Z"), false),
             json!({"valid_until": "2027-01-10T00:00:00Z"})
         );
-        assert_eq!(assign_role_body(None, None, true), json!({}));
-        assert_eq!(
-            assign_role_body(None, Some("2026-12-20T00:00:00Z"), false),
-            json!({"mode": "add_only"})
-        );
+        assert_eq!(assign_role_body(None, false), json!({"mode": "add_only"}));
     }
 }
 
@@ -973,13 +955,12 @@ impl AuthencApiClient {
         user_id: &str,
         role_id: &str,
         valid_until: Option<&str>,
-        valid_from: Option<&str>,
         timpa: bool,
     ) -> Result<AssignOutcome, String> {
         // Penetapan menulis ulang KEDUA tanggal. Mengubah masa berlaku tanpa mengirim awal yang sudah ada
         // membuat peran yang dijadwalkan langsung aktif (awalnya jadi kosong); pemanggil meneruskan awal
         // yang tersimpan lewat `valid_from`.
-        let badan = assign_role_body(valid_until, valid_from, timpa);
+        let badan = assign_role_body(valid_until, timpa);
         let resp = self
             .post(
                 &format!("/api/v1/iam/users/{}/roles/{}", user_id, role_id),
@@ -1325,7 +1306,6 @@ impl AuthencApiClient {
         _uid: &str,
         _rid: &str,
         _valid_until: Option<&str>,
-        _valid_from: Option<&str>,
         _timpa: bool,
     ) -> Result<AssignOutcome, String> {
         Ok(AssignOutcome::Activated)
