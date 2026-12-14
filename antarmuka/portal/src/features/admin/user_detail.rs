@@ -59,6 +59,12 @@ impl UserTab {
 }
 
 /// User detail page — takes user ID from path
+/// Nilai `enabled` yang dikirim saat menyimpan profil: hanya bila admin mengubahnya. Server memperlakukan
+/// penyimpanan `enabled` (walau sama) sebagai keputusan admin dan menghapus penanda "dimatikan otomatis".
+fn changed_flag(edit: bool, orig: bool) -> Option<bool> {
+    (edit != orig).then_some(edit)
+}
+
 #[component]
 pub fn UserDetailPage() -> impl IntoView {
     let api = use_api_client();
@@ -92,6 +98,10 @@ pub fn UserDetailPage() -> impl IntoView {
     let (orig_nip, set_orig_nip) = signal(String::new());
     let (orig_jabatan, set_orig_jabatan) = signal(String::new());
     let (orig_satker, set_orig_satker) = signal(String::new());
+    // Status akun saat dimuat: `enabled` hanya dikirim bila admin mengubahnya. Menyimpan `enabled` (walau
+    // nilainya sama) dianggap keputusan admin oleh server dan menghapus penanda "dimatikan otomatis"; tanpa
+    // pembedaan ini, mengoreksi email akun yang dimatikan umpan MySIMKARI membuatnya tak pulih otomatis.
+    let (orig_enabled, set_orig_enabled) = signal(true);
     let (saving, set_saving) = signal(false);
 
     // Load user
@@ -132,6 +142,7 @@ pub fn UserDetailPage() -> impl IntoView {
             set_edit_first_name.set(u.first_name.unwrap_or_default());
             set_edit_last_name.set(u.last_name.unwrap_or_default());
             set_edit_enabled.set(u.enabled);
+            set_orig_enabled.set(u.enabled);
             let nip = u.nip.unwrap_or_default();
             let jabatan = u.jabatan.unwrap_or_default();
             set_edit_nip.set(nip.clone());
@@ -163,7 +174,9 @@ pub fn UserDetailPage() -> impl IntoView {
                 return;
             }
             let api = api.clone();
-            let uid = user_id();
+            // Id dibaca TANPA berlangganan parameter rute: efek ini berjalan karena pemicunya naik, bukan karena
+            // halaman berpindah ke pengguna lain (komponen yang sama dipakai ulang untuk id baru).
+            let uid = untrack(user_id);
             let load = load.clone();
             set_saving.set(true);
             set_error.set(None);
@@ -173,7 +186,7 @@ pub fn UserDetailPage() -> impl IntoView {
                     email: Some(edit_email.get()),
                     first_name: Some(edit_first_name.get()),
                     last_name: Some(edit_last_name.get()),
-                    enabled: Some(edit_enabled.get()),
+                    enabled: changed_flag(edit_enabled.get(), orig_enabled.get()),
                     // Only what the admin changed: an untouched field would put the
                     // value from page-open back over a newer save. Blank means
                     // "leave as it is", so the form cannot clear these.
@@ -193,6 +206,42 @@ pub fn UserDetailPage() -> impl IntoView {
             });
         });
     }
+
+    // Skors tegas: akun yang sudah nonaktif (mis. dimatikan otomatis karena pegawainya tak aktif di MySIMKARI)
+    // ditetapkan nonaktif OLEH ADMIN, supaya tak menyala sendiri saat pegawai itu kembali. Hanya ini (bukan
+    // simpan profil) yang mengirim `enabled: false` untuk akun yang memang sudah nonaktif.
+    // Action, bukan pemicu + efek: id akun diambil SAAT tombol diklik dan dibawa sebagai masukan. Efek yang
+    // membaca `user_id()` berlangganan parameter rute; komponen ini dipakai ulang saat riwayat peramban
+    // melompat ke pengguna lain, dan pemicu yang sudah naik akan mengirim skors lagi untuk akun yang
+    // tak pernah diklik.
+    let tegaskan = {
+        let api = api.clone();
+        let load = load_user.clone();
+        Action::new_local(move |uid: &String| {
+            let uid = uid.clone();
+            let api = api.clone();
+            let load = load.clone();
+            async move {
+                set_saving.set(true);
+                set_error.set(None);
+                let req = UpdateUserRequest {
+                    enabled: Some(false),
+                    ..Default::default()
+                };
+                match api.iam_update_user(&uid, &req).await {
+                    Ok(_) => {
+                        set_success.set(Some(
+                            "Akun ditetapkan nonaktif oleh admin; tidak akan menyala otomatis"
+                                .to_string(),
+                        ));
+                        load();
+                    }
+                    Err(e) => set_error.set(Some(format!("Gagal menetapkan nonaktif: {}", e))),
+                }
+                set_saving.set(false);
+            }
+        })
+    };
 
     // Reset password handler.
     //
@@ -233,7 +282,9 @@ pub fn UserDetailPage() -> impl IntoView {
             };
             set_resetting.set(true);
             let api = api.clone();
-            let uid = user_id();
+            // Id dibaca TANPA berlangganan parameter rute: efek ini berjalan karena pemicunya naik, bukan karena
+            // halaman berpindah ke pengguna lain (komponen yang sama dipakai ulang untuk id baru).
+            let uid = untrack(user_id);
             let username = user.get_untracked().map(|u| u.username).unwrap_or_default();
             spawn_local(async move {
                 match api.iam_reset_user_password(&uid, &password).await {
@@ -292,7 +343,9 @@ pub fn UserDetailPage() -> impl IntoView {
             }
             let api = api.clone();
             let load = load.clone();
-            let uid = user_id();
+            // Id dibaca TANPA berlangganan parameter rute: efek ini berjalan karena pemicunya naik, bukan karena
+            // halaman berpindah ke pengguna lain (komponen yang sama dipakai ulang untuk id baru).
+            let uid = untrack(user_id);
             set_role_busy.set(true);
             set_error.set(None);
             spawn_local(async move {
@@ -655,6 +708,20 @@ pub fn UserDetailPage() -> impl IntoView {
                                                     if saving.get() { "Menyimpan..." } else { "Simpan" }
                                                 }}
                                             </button>
+                                            <Show when=move || !orig_enabled.get()>
+                                                <button
+                                                    type="button"
+                                                    data-testid="suspend-user-explicit"
+                                                    disabled=move || saving.get()
+                                                    on:click=move |_| {
+                                                        tegaskan.dispatch_local(untrack(user_id));
+                                                    }
+                                                    class="px-5 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 disabled:opacity-50 transition-colors"
+                                                    title="Menetapkan akun nonaktif oleh admin: akun yang dimatikan otomatis tak akan menyala sendiri saat pegawainya kembali aktif di MySIMKARI"
+                                                >
+                                                    "Tetapkan nonaktif oleh admin"
+                                                </button>
+                                            </Show>
                                         </div>
                                     </form>
                                 </Show>
@@ -792,5 +859,22 @@ pub fn UserDetailPage() -> impl IntoView {
                 </Show>
             </div>
         </MainLayout>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::changed_flag;
+
+    #[test]
+    fn enabled_is_sent_only_when_the_admin_changed_it() {
+        assert_eq!(
+            changed_flag(false, false),
+            None,
+            "profil saja pada akun nonaktif: tak ada enabled"
+        );
+        assert_eq!(changed_flag(true, true), None);
+        assert_eq!(changed_flag(true, false), Some(true));
+        assert_eq!(changed_flag(false, true), Some(false));
     }
 }
