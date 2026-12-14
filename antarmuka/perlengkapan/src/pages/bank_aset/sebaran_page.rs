@@ -499,7 +499,6 @@ mod tests {
             provinsi: prov.map(str::to_string),
             wilayah_kode: None,
             wilayah_nama: None,
-            aset_bergps: 0,
         }
     }
 

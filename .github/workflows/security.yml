@@ -695,6 +695,33 @@ jobs:
             [ "$c" = "infra/helm/simpel" ] && continue
             helm template "$(basename "$c")" "$c" > "rendered/$(basename "$c").yaml"
           done
+      # Mengubah SATU nilai ConfigMap harus menggulirkan pod yang membacanya, dan hanya itu. Variabel
+      # lingkungan dari ConfigMap hanya dibaca saat proses mulai; tanpa hash di templat pod, `helm upgrade`
+      # selesai hijau sementara authenc tetap memakai nilai lama. Sebaliknya hash seluruh ConfigMap
+      # memulai ulang Secreton (tersegel lagi sampai operator membukanya) tiap bendera authenc berubah.
+      # Secreton bahkan tak ikut bergulir untuk kunci yang DIA baca (RUST_LOG): pod tunggal di staging yang
+      # tersegel setelah mulai ulang, dengan /ready hijau sementara permintaan rahasia sudah 503. Mengubah
+      # konfigurasi vault adalah operasi sendiri (mulai ulang + buka segel + periksa rahasia terbaca).
+      # Dua kasus, di kedua profil: kunci milik satu beban kerja (hanya authenc bergulir) dan kunci bersama
+      # (semua bergulir kecuali Secreton). Siapa yang membaca kunci diturunkan dari render; pengecualian
+      # Secreton disebut eksplisit dan diperiksa (tak boleh memuat checksum).
+      - name: Perubahan simpelv2-config menggulirkan pembacanya saja
+        if: steps.filter.outputs.helm == 'true'
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          for profil in production staging; do
+            for v in true false; do
+              helm template simpel infra/helm/simpel \
+                -f "infra/helm/simpel/values-$profil.yaml" \
+                --set config.activeRoleEnforcement="$v" > "$d/flag-$profil-$v.yaml"
+              helm template simpel infra/helm/simpel \
+                -f "infra/helm/simpel/values-$profil.yaml" \
+                --set config.rustLog="$v" > "$d/log-$profil-$v.yaml"
+            done
+            python3 -I infra/scripts/check-config-rollout.py --tanpa-gulir=secreton "$d/flag-$profil-true.yaml" "$d/flag-$profil-false.yaml" AUTHENC_ACTIVE_ROLE_ENFORCEMENT
+            python3 -I infra/scripts/check-config-rollout.py --tanpa-gulir=secreton "$d/log-$profil-true.yaml" "$d/log-$profil-false.yaml" RUST_LOG
+          done
       # Pemisah `---` yang hilang menelan satu objek utuh TANPA error di mana
       # pun: `helm template` sukses, `helm lint` hijau, kube-linter hijau —
       # hasilnya tetap YAML yang sah, hanya saja satu dokumen lebih sedikit.

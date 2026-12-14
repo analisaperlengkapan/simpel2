@@ -31,7 +31,9 @@ pub fn LoginPage() -> impl IntoView {
         <div class="min-h-screen flex flex-col bg-gradient-to-br from-navy-800 via-navy-900 to-navy-950 overflow-x-hidden">
             <div class="h-1 w-full flex-shrink-0 bg-gradient-to-r from-[#e3c162] via-[#d4a843] to-[#e3c162]"></div>
 
-            <main class="flex-1 flex items-center justify-center px-4 py-8 sm:py-12 w-full" role="main">
+            // Bukan <main>: `App` (lib.rs) sudah menyediakan satu-satunya landmark utama, dan rute masuk
+            // dirender DI DALAMNYA. Landmark kedua membuat pembaca layar menemukan dua "utama" tanpa nama.
+            <div class="flex-1 flex items-center justify-center px-4 py-8 sm:py-12 w-full">
                 <div class="w-full max-w-md mx-auto">
                     <div class="text-center mb-6">
                         <img
@@ -71,7 +73,7 @@ pub fn LoginPage() -> impl IntoView {
                         </div>
                     </div>
                 </div>
-            </main>
+            </div>
 
             <footer class="flex-shrink-0 border-t border-[rgba(255,255,255,0.1)]" role="contentinfo">
                 <div class="max-w-7xl mx-auto px-4 py-4">

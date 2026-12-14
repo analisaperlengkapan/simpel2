@@ -436,4 +436,4 @@
 - Backup aplikasi authenticator secara berkala
 - Gunakan kode cadangan jika app bermasalah
 
-**Kontak Bantuan**: helpdesk-simipelv2@kejaksaan.go.id
+**Kontak Bantuan**: WhatsApp LAPAK +62 898-0452-009 (Senin-Jumat, 08.00-16.30 WIB)

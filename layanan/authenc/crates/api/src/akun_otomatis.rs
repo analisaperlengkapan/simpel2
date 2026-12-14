@@ -43,3 +43,48 @@ pub async fn kunci_akun_sandi_awal(
     }
     Ok(rows.len())
 }
+
+/// Satu putaran: samakan akun dengan data pegawai MySIMKARI (pindah satker, nonaktif, aktif
+/// kembali). Akun yang dinonaktifkan atau berpindah satker dicabut tokennya: klaim `satker_code`
+/// ada di dalam token, jadi tanpa itu token lama tetap memegang satker lama sampai kedaluwarsa.
+pub async fn sesuaikan_akun_dari_pegawai(
+    db: &Database,
+    revocation: &PostgresRevocationStore,
+) -> Result<usize, String> {
+    let rows = db
+        .query(
+            "SELECT user_id, tindakan FROM authenc.sesuaikan_akun_dari_pegawai()",
+            &[],
+        )
+        .await
+        .map_err(|e| format!("sesuaikan_akun_dari_pegawai gagal: {e}"))?;
+    let (mut nonaktif, mut aktif, mut pindah) = (0usize, 0usize, 0usize);
+    for row in &rows {
+        let id: uuid::Uuid = row.get(0);
+        let tindakan: String = row.get(1);
+        match tindakan.as_str() {
+            "aktifkan" => {
+                aktif += 1;
+                continue;
+            }
+            "nonaktifkan" => nonaktif += 1,
+            _ => pindah += 1,
+        }
+        if let Err(e) = revocation
+            .revoke_user(
+                &id.to_string(),
+                chrono::Utc::now() + chrono::Duration::days(8),
+                Some("disesuaikan dengan data pegawai MySIMKARI"),
+            )
+            .await
+        {
+            warn!(user_id = %id, "akun disesuaikan tetapi tokennya gagal dicabut: {e}");
+        }
+    }
+    if !rows.is_empty() {
+        info!(
+            "akun disesuaikan dengan MySIMKARI: {nonaktif} dinonaktifkan, {aktif} diaktifkan kembali, {pindah} pindah satker"
+        );
+    }
+    Ok(rows.len())
+}

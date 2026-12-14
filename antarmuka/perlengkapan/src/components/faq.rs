@@ -34,7 +34,7 @@ pub fn FaqPage() -> impl IntoView {
         ),
         (
             "Data SIMAN tidak sinkron, bagaimana?",
-            "Sinkronisasi data SIMAN dilakukan secara otomatis oleh sistem. Jika ada ketidaksesuaian, hubungi tim support melalui menu 'Bantuan' → 'Helpdesk'.",
+            "Sinkronisasi data SIMAN dilakukan secara otomatis oleh sistem. Jika ada ketidaksesuaian, hubungi layanan LAPAK (WhatsApp Business Biro Perlengkapan) melalui menu 'Bantuan' → 'Helpdesk'.",
         ),
         (
             "Bagaimana cara mengajukan pakaian dinas?",

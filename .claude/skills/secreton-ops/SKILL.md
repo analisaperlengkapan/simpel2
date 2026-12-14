@@ -136,6 +136,12 @@ holds the connection/role/lease state, so provisioning + issuance MUST hit the
   exited+restarted — check `kubectl logs` for the renewal task, and the DB role TTL.
 - **Recovery when sealed & keys needed** → retrieve offline unseal keys; `unseal`.
   Raft snapshot/restore for data loss (see `layanan/secreton/AGENTS.md`).
+- **Changing Secreton's configuration** (`config.rustLog`, `APP_ENVIRONMENT`, anything in `simpelv2-config`
+  it reads) does NOT roll the pod: `secreton` sets `rolloutOnConfigChange: false` because a restarted pod is
+  sealed while `/ready` stays green and secret requests already return 503. Do it as its own operation:
+  `kubectl rollout restart statefulset/secreton`, unseal ×threshold, then PROVE secrets are readable
+  (a real `GetSecret`/`Verify a pod sees its secret`), not just that the pod is Ready. A release that bumps the
+  image tag restarts it anyway, so the same unseal step applies there.
 - **Verify a pod sees its secret** → exec in, check the mounted/fetched value;
   confirm `secreton.simpel.io/role` annotation + SA token mount.
 

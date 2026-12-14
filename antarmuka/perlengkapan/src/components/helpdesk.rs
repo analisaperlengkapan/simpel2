@@ -16,14 +16,16 @@ use crate::api::bantuan::{
 };
 use crate::components::layout::{FormField, PageLayout, SectionCard};
 use crate::components::session_authz::use_authz;
+#[cfg(target_arch = "wasm32")]
+use crate::features::auth::HELPDESK_DRAF_KEY;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use lib_core::authz::Capability;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::{
-    ARROW_CLOCKWISE, CHAT_CIRCLE, CHECK_CIRCLE, CLOCK, ENVELOPE, PAPER_PLANE_TILT, PHONE,
-    WARNING_CIRCLE,
+    ARROW_CLOCKWISE, CHAT_CIRCLE, CHECK_CIRCLE, CLOCK, PAPER_PLANE_TILT, WARNING_CIRCLE,
+    WHATSAPP_LOGO,
 };
 
 /// Tailwind classes per status, so a ticket's state is legible at a glance.
@@ -48,11 +50,72 @@ fn allowed_transitions(from: &str) -> &'static [&'static str] {
     }
 }
 
+/// Draf pesan di `sessionStorage`: per tab dan hilang saat tab ditutup, bertahan saat halaman dimuat ulang
+/// (mis. sesudah ganti peran). Draf milik SATU akun: nilainya diawali id pemilik, dan draf akun lain dibuang
+/// alih-alih dipulihkan, jadi akun berikutnya di tab yang sama tak melihat ketikan akun sebelumnya. Keluar
+/// (`AuthService::clear_session`) juga menghapusnya.
+#[cfg(target_arch = "wasm32")]
+fn draf_penyimpanan() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok().flatten()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn pemilik_draf() -> String {
+    crate::features::auth::AuthService::load_session()
+        .map(|s| s.user_id)
+        .unwrap_or_default()
+}
+
+/// Draf tersimpan `(prioritas, subjek, pesan)`; nilai bawaan bila tak ada, bukan milik akun ini, atau rusak.
+fn baca_draf() -> (String, String, String) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(st) = draf_penyimpanan()
+        && let Some(isi) = st.get_item(HELPDESK_DRAF_KEY).ok().flatten()
+    {
+        let bagian: Vec<&str> = isi.splitn(4, '\u{1f}').collect();
+        if let [pemilik, prioritas, subjek, pesan] = bagian[..]
+            && !pemilik.is_empty()
+            && pemilik == pemilik_draf()
+        {
+            let prioritas = if PRIORITY_OPTIONS.iter().any(|(v, _)| *v == prioritas) {
+                prioritas
+            } else {
+                "normal"
+            };
+            return (prioritas.to_string(), subjek.to_string(), pesan.to_string());
+        }
+        // Milik akun lain (atau rusak): dibuang, tidak dipulihkan.
+        let _ = st.remove_item(HELPDESK_DRAF_KEY);
+    }
+    ("normal".to_string(), String::new(), String::new())
+}
+
+/// Simpan draf; tanpa subjek dan pesan, draf dihapus (prioritas saja bukan draf).
+fn simpan_draf(prioritas: &str, subjek: &str, pesan: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(st) = draf_penyimpanan() {
+        let pemilik = pemilik_draf();
+        if (subjek.is_empty() && pesan.is_empty()) || pemilik.is_empty() {
+            let _ = st.remove_item(HELPDESK_DRAF_KEY);
+        } else {
+            let _ = st.set_item(
+                HELPDESK_DRAF_KEY,
+                &format!("{pemilik}\u{1f}{prioritas}\u{1f}{subjek}\u{1f}{pesan}"),
+            );
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (prioritas, subjek, pesan);
+}
+
 #[component]
 pub fn HelpdeskPage() -> impl IntoView {
-    let subject = RwSignal::new(String::new());
-    let message = RwSignal::new(String::new());
-    let priority = RwSignal::new("normal".to_string());
+    let (draf_prioritas, draf_subjek, draf_pesan) = baca_draf();
+    let subject = RwSignal::new(draf_subjek);
+    let message = RwSignal::new(draf_pesan);
+    let priority = RwSignal::new(draf_prioritas);
+    // Setiap ketikan dan pilihan prioritas disimpan; kiriman yang berhasil mengosongkan kolom, jadi draf ikut terhapus.
+    Effect::new(move |_| simpan_draf(&priority.get(), &subject.get(), &message.get()));
     let submitting = RwSignal::new(false);
     let submit_error = RwSignal::new(None::<String>);
     let last_created = RwSignal::new(None::<SupportTicket>);
@@ -126,34 +189,54 @@ pub fn HelpdeskPage() -> impl IntoView {
         <PageLayout
             title="Helpdesk"
             icon="fas fa-headset"
-            description="Hubungi tim dukungan teknis SIMPEL"
+            description="Hubungi layanan bantuan Biro Perlengkapan (LAPAK) lewat WhatsApp"
         >
-            // Contact cards
+            // Kontak: layanan resmi Biro Perlengkapan lewat WhatsApp Business (LAPAK). Tidak ada surel
+            // atau telepon kantor; nomor, nama layanan, dan jam layanan dari profil bisnis LAPAK
+            // (Nota Dinas B-1775/C.6/Cpl.1/12/2026).
             <div class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <SectionCard title="Email" dense=true>
-                    <div class="flex items-start gap-3">
-                        <span class="text-info-400 text-lg">
-                            <AppIcon icon=ENVELOPE />
-                        </span>
-                        <span class="text-sm text-slate-300">
-                            "helpdesk-simpel@kejaksaan.go.id"
-                        </span>
-                    </div>
-                </SectionCard>
-                <SectionCard title="Telepon" dense=true>
+                <SectionCard title="WhatsApp (LAPAK)" dense=true>
                     <div class="flex items-start gap-3">
                         <span class="text-success-400 text-lg">
-                            <AppIcon icon=PHONE />
+                            <AppIcon icon=WHATSAPP_LOGO />
                         </span>
-                        <span class="text-sm text-slate-300">"(021) 123-4567 ext. 890"</span>
+                        <div class="text-sm text-slate-300">
+                            <a
+                                data-testid="helpdesk-whatsapp"
+                                href="https://wa.me/628980452009"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="font-medium text-gold-400 hover:underline"
+                            >
+                                "+62 898-0452-009"
+                            </a>
+                            <p class="mt-1 text-xs text-slate-400">
+                                "Layanan Bantuan Analisis Kebutuhan, Biro Perlengkapan Kejaksaan Agung RI"
+                            </p>
+                        </div>
                     </div>
                 </SectionCard>
-                <SectionCard title="Jam Kerja" dense=true>
+                <SectionCard title="Jam Layanan" dense=true>
                     <div class="flex items-start gap-3">
                         <span class="text-gold-400 text-lg">
                             <AppIcon icon=CLOCK />
                         </span>
-                        <span class="text-sm text-slate-300">"Senin - Jumat, 08:00 - 16:00"</span>
+                        <div class="text-sm text-slate-300">
+                            "Senin - Jumat, 08.00 - 16.30 WIB"
+                            <p class="mt-1 text-xs text-slate-400">
+                                "Sabtu, Minggu, dan hari libur nasional tutup; pesan diproses pada hari kerja berikutnya."
+                            </p>
+                        </div>
+                    </div>
+                </SectionCard>
+                <SectionCard title="Sertakan dalam Pesan" dense=true>
+                    <div class="flex items-start gap-3">
+                        <span class="text-info-400 text-lg">
+                            <AppIcon icon=CHAT_CIRCLE />
+                        </span>
+                        <span class="text-sm text-slate-300">
+                            "Nama satker, nama PIC, kontak, dan ringkasan kebutuhan Anda, supaya layanan lebih cepat."
+                        </span>
                     </div>
                 </SectionCard>
             </div>

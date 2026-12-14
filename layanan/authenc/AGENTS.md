@@ -116,19 +116,32 @@ flowchart TD
 
 ## 🔐 Pengecualian: IAM admin console
 
-Portal admin boleh memanggil langsung endpoint IAM lewat proxy `/api/v1/iam/` untuk dua operasi provisioning:
+> Aturan akar `AGENTS.md` melarang frontend mengakses Authenc dan satu-satunya pengecualiannya tercatat di sana
+> (bagian "System Architecture & Contracts"). Bagian ini hanya merinci SYARAT pengecualian itu; ia tidak
+> mengizinkan apa pun di luar yang dicatat di akar.
 
-- `iam_create_user` — `POST /api/v1/iam/users`
-- `iam_lookup_pegawai` — `POST /api/v1/iam/pegawai/lookup` (`antarmuka/portal/src/utils/authenc_api.rs`)
+Portal admin memanggil endpoint IAM lewat proxy `/api/v1/iam/` untuk konsol administrasi IAM: pengguna (daftar,
+buat, ubah, hapus, reset sandi), peran (daftar, tetapkan, cabut, masa berlaku/`role-grants`, penetapan massal),
+klien OAuth (hanya baca), log audit (cari, ekspor), statistik, dan pencarian pegawai
+(`antarmuka/portal/src/utils/authenc_api.rs`, fungsi `iam_*`). Daftar ini dulu hanya menyebut dua operasi
+(`iam_create_user`, `iam_lookup_pegawai`) dan sudah tertinggal dari kenyataan; yang berlaku sekarang adalah
+seluruh permukaan konsol, dengan syarat yang sama:
 
-Ini **pengecualian terbatas**, bukan pola umum untuk microfrontend. Syaratnya:
-
-1. Endpoint dijaga `AdminUser` (role admin), bukan token pengguna biasa.
-2. Lookup hanya **exact-NIP**; tidak ada pencarian nama/free-text yang bisa menjelajahi roster nasional.
+1. SELURUH rute `/api/v1/iam/*` dilindungi `admin_auth_middleware` (`route_layer` di
+   `layanan/authenc/crates/iam-api/src/router.rs`), bukan token pengguna biasa. Rute baru di router itu otomatis
+   terlindungi; rute IAM di luar router itu tidak boleh dibuat.
+2. Lookup pegawai hanya **exact-NIP**; tidak ada pencarian nama/free-text yang bisa menjelajahi roster nasional.
 3. Setiap lookup diaudit sebagai `USER_LOOKUP` (NIP, nama, jabatan, dan foto adalah data pribadi).
-4. Portal **tidak pernah** memanggil integrasi langsung; data pegawai tetap diambil service Authenc lewat gRPC.
+4. Portal **tidak pernah** memanggil integrasi langsung; data pegawai tetap diambil service Authenc.
+5. Ini pengecualian untuk konsol admin, **bukan** pola untuk microfrontend lain.
 
-> **TODO(#1214)**: pindahkan provisioning ini ke backend domain (REST masuk ke backend domain, lalu gRPC ke Authenc) agar portal tidak memegang akses langsung ke IAM. Lihat issue #1214.
+> **TODO(#1214)**: memindahkan konsol ke backend domain (BFF) belum dikerjakan, dan bukan sekadar memindahkan
+> pemanggilan: `AuthencService` (gRPC) hanya punya RPC kasar untuk pengguna dan peran. Yang belum ada di gRPC:
+> pencarian pegawai, masa berlaku peran (`role-grants`) dan penetapan massal, reset sandi, klien OAuth, log
+> audit (cari/ekspor), dan statistik. BFF juga harus mengulang pemeriksaan admin dan pemetaan audit di sisinya
+> dan menambah satu lompatan jaringan pada konsol yang dipakai tiap hari, sedangkan pemeriksaan admin yang
+> sebenarnya tetap di server Authenc. Kerjakan bertahap (satu kelompok operasi per PR) bila kebijakan
+> mensyaratkannya; jangan memindahkan sebagian sehingga dua jalur hidup berdampingan.
 
 ---
 
@@ -388,3 +401,17 @@ replika; idempoten).
   sementara tidak dikecualikan.
 - Dibalik oleh admin: aktifkan akun dan reset sandinya lewat konsol IAM (menonaktifkan lewat IAM
   mencabut token seketika dan mengaktifkan kembali memulihkan login: diuji di staging).
+
+## Akun mengikuti data pegawai MySIMKARI (011)
+
+`authenc.sesuaikan_akun_dari_pegawai()` menyamakan akun ber-NIP dengan `integrasi.mysimkari_pegawai`
+SAAT INI (berbasis keadaan, idempoten, tiap 10 menit di server): **pindah satker** ⇒
+`users.satker_code` := satker pegawai (token dicabut: klaim satker ada di token); **pegawai
+nonaktif** ⇒ akun dinonaktifkan (`dinonaktifkan_otomatis_karena = 'pegawai_nonaktif_mysimkari'`);
+**pegawai muncul lagi** ⇒ HANYA akun yang dimatikan fungsi ini yang diaktifkan kembali (yang dimatikan
+admin atau oleh kunci sandi awal tak pernah). Admin permanen tak pernah dinonaktifkan. Mutasi
+langsung berlaku tanpa tinjauan (keputusan pemilik sistem, 2026-12-13); semuanya terbalik sendiri
+bila tarikan berikutnya membalikkan datanya. Tiap tindakan menulis `audit_logs`
+(`user.sinkron_mysimkari`). Membaca skema `integrasi` lintas-skema (pengguna DB yang sama); bila
+skemanya belum ada, tak melakukan apa pun. Pemisahan satker turunan di integrasi (RS, unit pusat,
+atase) mencapai akun lewat fungsi ini.

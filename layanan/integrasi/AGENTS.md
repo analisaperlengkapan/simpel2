@@ -723,6 +723,12 @@ konsumen fetch-at-read/baca cross-schema, dilarang duplikasi.
      (tarikan menimpa `satker_id` ke induk). Baris satker dari API tak pernah ditimpa. Pegawai
      yang jabatannya tak menyebut wilayah RS tetap di induk (tak bisa dipastikan). Mekanisme
      sama dipakai untuk memecah unit pusat per `bidang`.
+   - **Unit pusat dan atase (014).** Aturan `satker_turunan` bisa berdasar jabatan (`pola_jabatan`,
+     prioritas 10), `bidang` (prioritas 50) atau `penampung` (100). Tiap pegawai induk `00` diberi
+     SATU unit: aturan cocok dengan prioritas terkecil, jadi jabatan (RS, atase) menang atas
+     `bidang`. Sisanya, termasuk tanpa `bidang` atau `bidang` tak dikenal, ke Jaksa Agung Muda
+     Bidang Pembinaan (`005016`). Setelah ini `00` tak berisi pegawai. **Akun yang `satker_code`-nya
+     masih `00` harus direkonsiliasi ke unitnya** (akan kehilangan daftar pegawai satkernya).
    - **Mutasi pegawai (013, 2026-12-13).** Tarikan MySIMKARI menimpa `mysimkari_pegawai` di
      tempat. `pegawai_terakhir` (foto) dan `pegawai_mutasi` (hanya bertambah: baru,
      pindah_satker, ganti_jabatan, nonaktif, aktif_kembali) dihitung oleh
