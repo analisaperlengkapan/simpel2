@@ -86,6 +86,7 @@ export default defineConfig({
         '**/portal-core-workflow.spec.ts',
         '**/portal-notification-bell.spec.ts',
         '**/portal-header.spec.ts',
+        '**/portal-ganti-peran.spec.ts',
       ],
     },
     {
