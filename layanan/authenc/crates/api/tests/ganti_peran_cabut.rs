@@ -159,7 +159,11 @@ async fn a_failed_write_revokes_neither_token_so_the_pair_is_never_half_revoked(
         .expect("trigger uji");
 
     let gagal = revoke_replaced_pair(&toko, ("akses-lama", nanti), ("refresh-lama", nanti)).await;
-    assert_eq!(gagal, vec!["access", "refresh"], "kegagalan harus dilaporkan");
+    assert_eq!(
+        gagal,
+        vec!["access", "refresh"],
+        "kegagalan harus dilaporkan"
+    );
     for jti in ["akses-lama", "refresh-lama"] {
         assert!(
             !toko
@@ -169,4 +173,46 @@ async fn a_failed_write_revokes_neither_token_so_the_pair_is_never_half_revoked(
             "{jti} tercabut sebagian: pasangan harus atomik"
         );
     }
+}
+
+/// Validasi JWT menerima token sepanjang detik `exp` (dan selisih jam antarpod); pencabutan yang berhenti tepat
+/// pada `exp` membiarkan token yang dicabut hidup lagi sebentar. Margin satu menit menutupnya, dan pembersihan
+/// tak menghapus baris yang masih di dalam margin.
+#[tokio::test]
+async fn a_revocation_outlives_the_token_exp_by_a_margin() {
+    let u = Uji::baru().await;
+    let toko = PostgresRevocationStore::new(u.db.clone());
+    let iat = chrono::Utc::now().timestamp() - 3600;
+    let sekarang = chrono::Utc::now();
+
+    toko.revoke_jti("baru-lewat", sekarang - chrono::Duration::seconds(2), None)
+        .await
+        .unwrap();
+    toko.revoke_jti("sudah-lama", sekarang - chrono::Duration::minutes(5), None)
+        .await
+        .unwrap();
+
+    assert!(
+        toko.is_revoked("baru-lewat", None, "pengguna-1", iat)
+            .await
+            .unwrap(),
+        "token yang baru lewat exp-nya masih bisa diterima validasi JWT: pencabutannya harus masih berlaku"
+    );
+    assert!(
+        !toko
+            .is_revoked("sudah-lama", None, "pengguna-1", iat)
+            .await
+            .unwrap(),
+        "di luar margin pencabutan boleh berakhir"
+    );
+    assert_eq!(
+        toko.cleanup_expired().await.unwrap(),
+        1,
+        "hanya baris di luar margin yang dibersihkan"
+    );
+    assert!(
+        toko.is_revoked("baru-lewat", None, "pengguna-1", iat)
+            .await
+            .unwrap()
+    );
 }

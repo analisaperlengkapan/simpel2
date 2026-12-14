@@ -135,7 +135,10 @@ impl PostgresRevocationStore {
         let sql = r#"
             SELECT EXISTS (
                 SELECT 1 FROM authenc.token_revocations r
-                WHERE r.expires_at > NOW() AND (
+                -- Tanpa margin, pencabutan berhenti berlaku tepat pada `exp` token, padahal validasi JWT
+                -- (`Claims::is_expired`: exp < sekarang, dalam detik) masih menerima token itu sepanjang detik
+                -- `exp` dan selisih jam antarpod: token yang dicabut hidup lagi sebentar. Margin ini menutupnya.
+                WHERE r.expires_at + INTERVAL '1 minute' > NOW() AND (
                        (r.kind = 'jti'  AND r.value = $1)
                     OR (r.kind = 'sid'  AND r.value = $2)
                     OR (r.kind = 'user' AND r.value = $3 AND r.revoked_at > to_timestamp($4))
@@ -155,7 +158,7 @@ impl PostgresRevocationStore {
         let n = self
             .db
             .execute(
-                "DELETE FROM authenc.token_revocations WHERE expires_at <= NOW()",
+                "DELETE FROM authenc.token_revocations WHERE expires_at + INTERVAL '1 minute' <= NOW()",
                 &[],
             )
             .await?;
