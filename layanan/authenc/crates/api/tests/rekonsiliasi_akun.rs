@@ -315,3 +315,372 @@ async fn only_what_the_feed_switched_off_is_switched_back_on() {
         "an admin's decision to disable stands, whatever the feed says"
     );
 }
+
+#[tokio::test]
+async fn an_employee_who_returns_in_another_satker_comes_back_with_the_new_satker() {
+    // Dua UPDATE atas baris yang sama dalam satu pernyataan: hanya satu yang berlaku. Akun yang
+    // menyala dengan satker lamanya sampai putaran berikutnya melihat data satker yang sudah ditinggalkan.
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.satker("S2").await;
+    u.pegawai(A, "S2", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+
+    let hasil = u.jalankan().await;
+    assert_eq!(
+        u.keadaan(A).await,
+        "S2|true|-",
+        "menyala DAN pindah dalam satu putaran (hasil: {hasil})"
+    );
+    assert!(
+        hasil.contains(&format!("{A}:aktifkan")) && hasil.contains(&format!("{A}:pindah_satker")),
+        "{hasil}"
+    );
+}
+
+#[tokio::test]
+async fn a_switch_off_or_a_move_revokes_the_tokens_in_the_same_statement() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.satker("S2").await;
+    u.pegawai(A, "S1", "nonaktif").await; // akan dinonaktifkan
+    u.akun(A, "S1", true, None).await;
+    u.pegawai(B, "S2", "aktif").await; // akan pindah
+    u.akun(B, "S1", true, None).await;
+    u.pegawai(C, "S1", "aktif").await; // tak berubah
+    u.akun(C, "S1", true, None).await;
+
+    u.jalankan().await;
+    assert_eq!(
+        u.teks(
+            "SELECT u.username FROM authenc.token_revocations t JOIN authenc.users u ON u.id::text = t.value \
+              WHERE t.kind = 'user' ORDER BY 1"
+        )
+        .await,
+        format!("{A},{B}"),
+        "akun yang dinonaktifkan dan yang pindah dicabut tokennya; yang tak berubah tidak"
+    );
+}
+
+#[tokio::test]
+async fn reactivating_a_returning_employee_revokes_nothing() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+    assert_eq!(u.jalankan().await, format!("{A}:aktifkan"));
+    assert_eq!(
+        u.teks("SELECT count(*)::text FROM authenc.token_revocations")
+            .await,
+        "0",
+        "menyalakan akun tak perlu mencabut apa pun"
+    );
+}
+
+#[tokio::test]
+async fn an_administrators_suspension_is_not_undone_when_the_employee_returns() {
+    // Akun dimatikan umpan (penanda terpasang). Admin kemudian menyimpannya sebagai nonaktif lewat
+    // konsol: itu keputusan admin, jadi penanda tak berlaku lagi dan pegawai yang muncul kembali tak
+    // menyalakannya.
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+    u.pegawai(B, "S1", "aktif").await;
+    u.akun(B, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+
+    // Konsol IAM menyimpan `enabled`; hanya A yang disimpan admin.
+    u.sql(&format!(
+        "UPDATE authenc.users SET enabled = false WHERE username = '{A}'"
+    ))
+    .await;
+
+    assert_eq!(
+        u.jalankan().await,
+        format!("{B}:aktifkan"),
+        "hanya akun yang masih dimatikan umpan yang dinyalakan kembali"
+    );
+    assert_eq!(u.keadaan(A).await, "S1|false|-", "skors admin tetap");
+    assert_eq!(u.keadaan(B).await, "S1|true|-");
+}
+
+/// Admin menskors akun SELAGI putaran rekonsiliasi berjalan: kelayakan "aktifkan kembali" dihitung dari snapshot
+/// pernyataan (penanda masih terpasang), lalu UPDATE menunggu kunci baris admin. Sesudah admin commit penanda
+/// sudah dihapus trigger, tetapi UPDATE lama tetap menyalakan akun yang baru diskors.
+#[tokio::test]
+async fn a_suspension_committed_during_the_run_is_not_overwritten() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+
+    // Transaksi admin: menyimpan `enabled = false` lewat konsol, belum commit (baris terkunci).
+    let admin = u.db.get_connection().await.unwrap();
+    admin
+        .batch_execute(&format!(
+            "BEGIN; UPDATE authenc.users SET enabled = false WHERE username = '{A}'"
+        ))
+        .await
+        .unwrap();
+
+    // Putaran rekonsiliasi berjalan sekarang dan menunggu kunci itu.
+    let putaran = {
+        let db = u.db.clone();
+        tokio::spawn(async move {
+            let c = db.get_connection().await.unwrap();
+            c.query(
+                "SELECT user_id, tindakan FROM authenc.sesuaikan_akun_dari_pegawai()",
+                &[],
+            )
+            .await
+            .unwrap()
+            .len()
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert!(
+        !putaran.is_finished(),
+        "putaran seharusnya menunggu kunci baris admin"
+    );
+    admin.batch_execute("COMMIT").await.unwrap();
+
+    assert_eq!(
+        putaran.await.unwrap(),
+        0,
+        "akun yang baru diskors admin tak boleh diaktifkan kembali"
+    );
+    assert_eq!(u.keadaan(A).await, "S1|false|-", "skors admin tetap");
+}
+
+/// Penguncian dan penyesuaian otomatis dilakukan sistem (`user_id` kosong) dan hanya mencatat akun yang terkena
+/// di `resource_id`. Respons konsol IAM (dan ekspornya) harus menyebut akun itu tanpa mengubah siapa pelakunya.
+#[tokio::test]
+async fn the_iam_audit_names_the_account_an_automatic_event_touched() {
+    use authenc_iam_api::handlers::audit::{ListAuditLogsQuery, query_entries};
+
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.satker("S2").await;
+    u.pegawai(A, "S2", "aktif").await;
+    u.akun(A, "S1", true, None).await;
+    u.pegawai(B, "S2", "aktif").await;
+    u.akun(B, "S1", true, None).await;
+    assert_eq!(
+        u.jalankan().await,
+        format!("{A}:pindah_satker,{B}:pindah_satker")
+    );
+
+    let filter = ListAuditLogsQuery {
+        page: 1,
+        per_page: 50,
+        event_type: Some("user.sinkron_mysimkari".into()),
+        user_id: None,
+        akun: None,
+        from_date: None,
+        to_date: None,
+    };
+    let baris = query_entries(&u.db, &filter, 50, 0).await.unwrap();
+    assert_eq!(baris.len(), 2);
+    let mut nama: Vec<String> = baris
+        .iter()
+        .map(|e| {
+            assert!(
+                e.user_id.is_none(),
+                "pelakunya sistem, bukan akun yang terkena"
+            );
+            e.target_username
+                .clone()
+                .expect("akun yang terkena harus disebut")
+        })
+        .collect();
+    nama.sort();
+    assert_eq!(nama, vec![A.to_string(), B.to_string()]);
+    assert!(baris.iter().all(|e| e.target_user_id.is_some()));
+
+    // Mencari satu akun (username atau ID) menemukan peristiwa otomatis yang menimpanya, padahal filter `user_id`
+    // (pelaku) tak pernah menemukannya karena peristiwa itu tak punya pelaku.
+    let id_a = u
+        .teks(&format!(
+            "SELECT id::text FROM authenc.users WHERE username = '{A}'"
+        ))
+        .await;
+    // ID dalam penulisan lain yang sah (huruf besar, tanpa tanda hubung) dan username dengan huruf berbeda
+    // juga menemukannya: hanya penulisan kanonik Postgres yang cocok bila dibandingkan sebagai teks.
+    let id_besar = id_a.to_uppercase();
+    let id_rapat = id_a.replace('-', "");
+    for kata in [
+        A.to_string(),
+        A.to_uppercase(),
+        A.to_lowercase(),
+        id_a.clone(),
+        id_besar,
+        id_rapat,
+        format!("  {id_a}  "),
+    ] {
+        let cari = ListAuditLogsQuery {
+            page: 1,
+            per_page: 50,
+            event_type: None,
+            user_id: None,
+            akun: Some(kata.clone()),
+            from_date: None,
+            to_date: None,
+        };
+        let hasil = query_entries(&u.db, &cari, 50, 0).await.unwrap();
+        assert_eq!(hasil.len(), 1, "mencari {kata:?}");
+        assert_eq!(hasil[0].target_username.as_deref(), Some(A));
+    }
+    let sebagai_pelaku = ListAuditLogsQuery {
+        page: 1,
+        per_page: 50,
+        event_type: None,
+        user_id: Some(id_a.parse().unwrap()),
+        akun: None,
+        from_date: None,
+        to_date: None,
+    };
+    assert!(
+        query_entries(&u.db, &sebagai_pelaku, 50, 0)
+            .await
+            .unwrap()
+            .is_empty(),
+        "filter pelaku lama tak berubah: peristiwa otomatis tak punya pelaku"
+    );
+}
+
+/// Username dibedakan huruf besar/kecilnya, jadi `Budi` dan `budi` bisa menjadi dua akun. Penulisan persis
+/// mengisolasi akunnya; tanpa yang persis, pencarian tanpa beda huruf hanya dipakai bila tepat satu akun cocok;
+/// bila ambigu tak ada yang cocok (pencari memakai ID akun).
+#[tokio::test]
+async fn an_exact_username_isolates_its_account_and_an_ambiguous_spelling_matches_nobody() {
+    use authenc_iam_api::handlers::audit::{ListAuditLogsQuery, query_entries};
+
+    let u = Uji::baru().await;
+    for (nama, email) in [
+        ("Budi", "budi1@uji.invalid"),
+        ("budi", "budi2@uji.invalid"),
+        ("Sari", "sari@uji.invalid"),
+        ("Rudi", "rudi1@uji.invalid"),
+        ("rudi", "rudi2@uji.invalid"),
+    ] {
+        u.sql(&format!(
+            "INSERT INTO authenc.users (id, username, email, password_hash, email_verified, enabled, federated, \
+               require_password_change, password_changed_at, realm_id) \
+             VALUES (gen_random_uuid(), '{nama}', '{email}', 'x', true, true, false, false, now(), \
+               '00000000-0000-0000-0000-000000000000');
+             INSERT INTO authenc.audit_logs (event_type, resource_type, resource_id, action, status) \
+             SELECT 'user.diubah', 'user', id, 'update', 'success' FROM authenc.users WHERE username = '{nama}'"
+        ))
+        .await;
+    }
+    // `Rudi` dihapus (barisnya tetap, deleted_at terisi) lalu `rudi` dibuat: akun yang terhapus tak boleh
+    // menghalangi pencarian akun aktif, baik sebagai yang "persis" maupun dalam hitungan ambigu.
+    u.sql("UPDATE authenc.users SET deleted_at = now() WHERE username = 'Rudi'")
+        .await;
+    let cari = |kata: &str| {
+        let db = &u.db;
+        let kata = kata.to_string();
+        async move {
+            let q = ListAuditLogsQuery {
+                page: 1,
+                per_page: 50,
+                event_type: None,
+                user_id: None,
+                akun: Some(kata),
+                from_date: None,
+                to_date: None,
+            };
+            let mut nama: Vec<String> = query_entries(db, &q, 50, 0)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter_map(|e| e.target_username)
+                .collect();
+            nama.sort();
+            nama
+        }
+    };
+    assert_eq!(
+        cari("Budi").await,
+        vec!["Budi"],
+        "penulisan persis hanya akun itu"
+    );
+    assert_eq!(cari("budi").await, vec!["budi"], "bukan riwayat `Budi`");
+    assert!(
+        cari("BUDI").await.is_empty(),
+        "ejaan ambigu (dua akun cocok tanpa beda huruf) tak mencocokkan siapa pun"
+    );
+    assert_eq!(
+        cari("sari").await,
+        vec!["Sari"],
+        "tanpa beda huruf, bila tepat satu akun yang cocok"
+    );
+    assert_eq!(
+        cari("RUDI").await,
+        vec!["rudi"],
+        "akun terhapus tak ikut dihitung"
+    );
+    assert_eq!(
+        cari("Rudi").await,
+        vec!["rudi"],
+        "tak ada yang persis di antara akun aktif: satu-satunya yang cocok tanpa beda huruf"
+    );
+    let id_rudi_lama = u
+        .teks("SELECT id::text FROM authenc.users WHERE username = 'Rudi'")
+        .await;
+    assert_eq!(
+        cari(&id_rudi_lama).await,
+        vec!["Rudi"],
+        "akun terhapus tetap bisa ditelusuri lewat ID"
+    );
+    let id_budi = u
+        .teks("SELECT id::text FROM authenc.users WHERE username = 'Budi'")
+        .await;
+    assert_eq!(cari(&id_budi).await, vec!["Budi"], "ID selalu tegas");
+}
+
+/// Konsol IAM menulis `enabled` hanya bila admin mengubahnya (formulir profil) atau menskors dengan tegas.
+/// Mengoreksi email akun yang dimatikan umpan TIDAK boleh menghapus penanda, sehingga akun pulih otomatis saat
+/// pegawainya kembali; skors tegas menghapusnya, sehingga akun tetap nonaktif.
+#[tokio::test]
+async fn a_profile_edit_keeps_automatic_recovery_but_an_explicit_suspension_ends_it() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+    u.pegawai(B, "S1", "aktif").await;
+    u.akun(B, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+
+    // A: hanya email yang disimpan (tanpa `enabled`). B: skors tegas (`enabled = false` pada akun nonaktif).
+    u.sql(&format!(
+        "UPDATE authenc.users SET email = 'baru@uji.invalid' WHERE username = '{A}'"
+    ))
+    .await;
+    u.sql(&format!(
+        "UPDATE authenc.users SET enabled = false WHERE username = '{B}'"
+    ))
+    .await;
+    assert_eq!(u.keadaan(A).await, "S1|false|pegawai_nonaktif_mysimkari");
+    assert_eq!(u.keadaan(B).await, "S1|false|-");
+
+    assert_eq!(
+        u.jalankan().await,
+        format!("{A}:aktifkan"),
+        "pemulihan otomatis tetap berlaku bagi akun yang hanya diedit profilnya"
+    );
+    assert_eq!(u.keadaan(B).await, "S1|false|-", "skors tegas tetap");
+}
