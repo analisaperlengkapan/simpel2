@@ -154,6 +154,15 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
 
 test.describe('Perlengkapan — halaman masuk: tampilan sama di kedua tema', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
+  test('halaman masuk punya tepat satu landmark utama', async ({ page }) => {
+    // `App` menyediakan <main>; rute masuk dirender di dalamnya. Landmark kedua di halaman masuk membuat
+    // pembaca layar menemukan dua "utama" tanpa nama.
+    await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('h1').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('main')).toHaveCount(1);
+    await expect(page.locator('main main, [role="main"] main, main [role="main"]')).toHaveCount(0);
+  });
+
   for (const mode of ['light', 'dark'] as const) {
     test(`halaman masuk (tema tersimpan ${mode})`, async ({ page }) => {
       await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [KUNCI, mode]);
