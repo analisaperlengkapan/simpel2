@@ -315,3 +315,99 @@ async fn only_what_the_feed_switched_off_is_switched_back_on() {
         "an admin's decision to disable stands, whatever the feed says"
     );
 }
+
+#[tokio::test]
+async fn an_employee_who_returns_in_another_satker_comes_back_with_the_new_satker() {
+    // Dua UPDATE atas baris yang sama dalam satu pernyataan: hanya satu yang berlaku. Akun yang
+    // menyala dengan satker lamanya sampai putaran berikutnya melihat data satker yang sudah ditinggalkan.
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.satker("S2").await;
+    u.pegawai(A, "S2", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+
+    let hasil = u.jalankan().await;
+    assert_eq!(
+        u.keadaan(A).await,
+        "S2|true|-",
+        "menyala DAN pindah dalam satu putaran (hasil: {hasil})"
+    );
+    assert!(
+        hasil.contains(&format!("{A}:aktifkan")) && hasil.contains(&format!("{A}:pindah_satker")),
+        "{hasil}"
+    );
+}
+
+#[tokio::test]
+async fn a_switch_off_or_a_move_revokes_the_tokens_in_the_same_statement() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.satker("S2").await;
+    u.pegawai(A, "S1", "nonaktif").await; // akan dinonaktifkan
+    u.akun(A, "S1", true, None).await;
+    u.pegawai(B, "S2", "aktif").await; // akan pindah
+    u.akun(B, "S1", true, None).await;
+    u.pegawai(C, "S1", "aktif").await; // tak berubah
+    u.akun(C, "S1", true, None).await;
+
+    u.jalankan().await;
+    assert_eq!(
+        u.teks(
+            "SELECT u.username FROM authenc.token_revocations t JOIN authenc.users u ON u.id::text = t.value \
+              WHERE t.kind = 'user' ORDER BY 1"
+        )
+        .await,
+        format!("{A},{B}"),
+        "akun yang dinonaktifkan dan yang pindah dicabut tokennya; yang tak berubah tidak"
+    );
+}
+
+#[tokio::test]
+async fn reactivating_a_returning_employee_revokes_nothing() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+    assert_eq!(u.jalankan().await, format!("{A}:aktifkan"));
+    assert_eq!(
+        u.teks("SELECT count(*)::text FROM authenc.token_revocations")
+            .await,
+        "0",
+        "menyalakan akun tak perlu mencabut apa pun"
+    );
+}
+
+#[tokio::test]
+async fn an_administrators_suspension_is_not_undone_when_the_employee_returns() {
+    // Akun dimatikan umpan (penanda terpasang). Admin kemudian menyimpannya sebagai nonaktif lewat
+    // konsol: itu keputusan admin, jadi penanda tak berlaku lagi dan pegawai yang muncul kembali tak
+    // menyalakannya.
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+    u.pegawai(B, "S1", "aktif").await;
+    u.akun(B, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+
+    // Konsol IAM menyimpan `enabled`; hanya A yang disimpan admin.
+    u.sql(&format!(
+        "UPDATE authenc.users SET enabled = false WHERE username = '{A}'"
+    ))
+    .await;
+
+    assert_eq!(
+        u.jalankan().await,
+        format!("{B}:aktifkan"),
+        "hanya akun yang masih dimatikan umpan yang dinyalakan kembali"
+    );
+    assert_eq!(u.keadaan(A).await, "S1|false|-", "skors admin tetap");
+    assert_eq!(u.keadaan(B).await, "S1|true|-");
+}

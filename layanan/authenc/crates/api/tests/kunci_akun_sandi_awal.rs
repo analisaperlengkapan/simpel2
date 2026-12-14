@@ -273,3 +273,69 @@ async fn the_clock_starts_at_the_announcement_for_accounts_created_before_it() {
         "a_lama_wajib,b_lama_wajib,g_admin_sementara"
     );
 }
+
+#[tokio::test]
+async fn the_lock_revokes_the_tokens_in_the_same_statement() {
+    // Pencabutan tak boleh bergantung pada server yang menulisnya SESUDAH fungsi selesai: bila penulisan
+    // itu gagal, akun sudah mati dan putaran berikutnya melewatinya, jadi tokennya hidup sampai habis.
+    let u = Uji::baru().await;
+    semua_kasus(&u).await;
+    u.mulai(Some(10)).await;
+    assert_eq!(
+        u.jalankan().await,
+        "a_lama_wajib,b_lama_wajib,g_admin_sementara"
+    );
+    assert_eq!(
+        u.teks(
+            "SELECT u.username FROM authenc.token_revocations t JOIN authenc.users u ON u.id::text = t.value \
+              WHERE t.kind = 'user' ORDER BY 1"
+        )
+        .await,
+        "a_lama_wajib,b_lama_wajib,g_admin_sementara",
+        "tepat akun yang dikunci yang tokennya dicabut, tanpa langkah kedua dari server"
+    );
+}
+
+#[tokio::test]
+async fn an_account_an_administrator_switches_back_on_gets_a_whole_new_week() {
+    // Pemulihan = aktifkan lalu reset sandi, dua operasi terpisah. Di antaranya akun masih wajib ganti
+    // sandi dan sudah lewat batas; tanpa masa baru putaran berikutnya langsung mengunci lagi.
+    let u = Uji::baru().await;
+    u.akun("a_lama_wajib", 30, true, true).await;
+    u.mulai(Some(10)).await;
+    assert_eq!(u.jalankan().await, "a_lama_wajib");
+
+    u.sql(
+        "UPDATE authenc.users SET enabled = true, dinonaktifkan_otomatis_karena = NULL WHERE username = 'a_lama_wajib'",
+    )
+    .await;
+    assert_eq!(
+        u.jalankan().await,
+        "",
+        "dikunci lagi sebelum admin sempat mereset sandinya"
+    );
+
+    // Seminggu kemudian tanpa ganti sandi: dikunci lagi, seperti akun lain.
+    u.sql(
+        "UPDATE authenc.users SET diaktifkan_ulang_pada = now() - interval '8 days' WHERE username = 'a_lama_wajib'",
+    )
+    .await;
+    assert_eq!(u.jalankan().await, "a_lama_wajib");
+}
+
+#[tokio::test]
+async fn the_audit_of_a_lock_names_the_system_not_the_locked_account_as_the_actor() {
+    let u = Uji::baru().await;
+    u.akun("a_lama_wajib", 30, true, true).await;
+    u.mulai(Some(10)).await;
+    assert_eq!(u.jalankan().await, "a_lama_wajib");
+    assert_eq!(
+        u.teks(
+            "SELECT (user_id IS NULL)::text || '|' || (resource_id = (SELECT id FROM authenc.users WHERE username = 'a_lama_wajib'))::text \
+               FROM authenc.audit_logs WHERE event_type = 'user.auto_disabled'"
+        )
+        .await,
+        "true|true",
+        "pelaku kosong (sistem), akun yang terkena tercatat sebagai sumber daya"
+    );
+}

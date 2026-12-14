@@ -388,6 +388,12 @@ replika; idempoten).
   sementara tidak dikecualikan.
 - Dibalik oleh admin: aktifkan akun dan reset sandinya lewat konsol IAM (menonaktifkan lewat IAM
   mencabut token seketika dan mengaktifkan kembali memulihkan login: diuji di staging).
+  Urutan bebas (migrasi 012): akun yang diaktifkan ulang mendapat satu masa penuh lagi
+  (`diaktifkan_ulang_pada`), jadi jeda antara "aktifkan" dan "reset sandi" tak membuatnya terkunci lagi.
+  Penguncian mencabut token di pernyataan SQL yang sama (bukan langkah kedua dari server) dan
+  mencatat audit dengan pelaku kosong (sistem); akun yang terkena ada di `resource_id`.
+  Menyimpan `enabled` lewat konsol IAM menghapus penanda "dimatikan otomatis" (keputusan admin), jadi
+  pegawai yang kembali di MySIMKARI tak menyalakan akun yang diskors admin.
 
 ## Akun mengikuti data pegawai MySIMKARI (011)
 
