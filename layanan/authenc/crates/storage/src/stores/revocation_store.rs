@@ -39,6 +39,29 @@ impl PostgresRevocationStore {
         self.insert("jti", jti, expires_at, reason).await
     }
 
+    /// Revoke several tokens by `jti` in ONE statement: either every row is written or none is. A role
+    /// switch replaces an access and a refresh token together; two separate writes could leave the old
+    /// refresh token alive after the access token was already revoked.
+    pub async fn revoke_jtis(
+        &self,
+        tokens: &[(&str, DateTime<Utc>)],
+        reason: Option<&str>,
+    ) -> Result<()> {
+        if tokens.is_empty() {
+            return Ok(());
+        }
+        let nilai: Vec<&str> = tokens.iter().map(|(j, _)| *j).collect();
+        let berakhir: Vec<DateTime<Utc>> = tokens.iter().map(|(_, e)| *e).collect();
+        let sql = r#"
+            INSERT INTO authenc.token_revocations (kind, value, expires_at, reason)
+            SELECT 'jti', v, e, $3
+            FROM unnest($1::text[], $2::timestamptz[]) AS t(v, e)
+            ON CONFLICT (kind, value) DO NOTHING
+        "#;
+        self.db.execute(sql, &[&nilai, &berakhir, &reason]).await?;
+        Ok(())
+    }
+
     /// Revoke an entire session by its `sid` (logout). Every token carrying this
     /// `sid` is rejected until `expires_at`.
     pub async fn revoke_session(

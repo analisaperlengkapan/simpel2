@@ -133,3 +133,40 @@ async fn a_role_switch_revokes_both_the_old_access_and_the_old_refresh_token() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_failed_write_revokes_neither_token_so_the_pair_is_never_half_revoked() {
+    let u = Uji::baru().await;
+    let toko = PostgresRevocationStore::new(u.db.clone());
+    let nanti = chrono::Utc::now().timestamp() + 3600;
+    let iat = chrono::Utc::now().timestamp() - 10;
+
+    // The database refuses exactly the refresh token's row. With two separate writes the access token would
+    // already be revoked by then, leaving the pair half-done.
+    u.db.get_connection()
+        .await
+        .unwrap()
+        .batch_execute(
+            "CREATE FUNCTION authenc.tolak_refresh_uji() RETURNS trigger AS $$
+             BEGIN
+               IF NEW.value = 'refresh-lama' THEN RAISE EXCEPTION 'ditolak untuk uji'; END IF;
+               RETURN NEW;
+             END $$ LANGUAGE plpgsql;
+             CREATE TRIGGER tolak_refresh_uji BEFORE INSERT ON authenc.token_revocations
+               FOR EACH ROW EXECUTE FUNCTION authenc.tolak_refresh_uji();",
+        )
+        .await
+        .expect("trigger uji");
+
+    let gagal = revoke_replaced_pair(&toko, ("akses-lama", nanti), ("refresh-lama", nanti)).await;
+    assert_eq!(gagal, vec!["access", "refresh"], "kegagalan harus dilaporkan");
+    for jti in ["akses-lama", "refresh-lama"] {
+        assert!(
+            !toko
+                .is_revoked(jti, Some("sesi-1"), "pengguna-1", iat)
+                .await
+                .unwrap(),
+            "{jti} tercabut sebagian: pasangan harus atomik"
+        );
+    }
+}

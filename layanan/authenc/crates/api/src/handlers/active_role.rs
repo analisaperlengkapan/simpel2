@@ -283,26 +283,28 @@ pub async fn switch_active_role_handler(
     response
 }
 
-/// Revoke the access and refresh token a role switch replaces, each until its own `exp`. Returns the kinds
-/// that could NOT be revoked (empty = both done) so the caller can log them; one failing never skips the other.
+/// Revoke the access and refresh token a role switch replaces, each until its own `exp`, in ONE statement:
+/// both are written or neither is, so the old refresh token can never outlive an already-revoked access
+/// token. Returns the kinds that could NOT be revoked (empty = both done) so the caller can log them.
 pub async fn revoke_replaced_pair(
     store: &authenc_storage::PostgresRevocationStore,
     access: (&str, i64),
     refresh: (&str, i64),
 ) -> Vec<&'static str> {
-    let mut gagal = Vec::new();
-    for (kind, (jti, exp)) in [("access", access), ("refresh", refresh)] {
-        let expires_at = chrono::DateTime::from_timestamp(exp, 0)
-            .unwrap_or_else(|| chrono::Utc::now() + chrono::Duration::days(30));
-        if store
-            .revoke_jti(jti, expires_at, Some("active role switched"))
-            .await
-            .is_err()
-        {
-            gagal.push(kind);
-        }
+    let sampai = |exp: i64| {
+        chrono::DateTime::from_timestamp(exp, 0)
+            .unwrap_or_else(|| chrono::Utc::now() + chrono::Duration::days(30))
+    };
+    match store
+        .revoke_jtis(
+            &[(access.0, sampai(access.1)), (refresh.0, sampai(refresh.1))],
+            Some("active role switched"),
+        )
+        .await
+    {
+        Ok(()) => Vec::new(),
+        Err(_) => vec!["access", "refresh"],
     }
-    gagal
 }
 
 async fn switch(
