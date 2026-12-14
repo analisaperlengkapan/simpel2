@@ -240,6 +240,10 @@ test.describe('Portal core — sessions self-service (operator_b)', () => {
   });
 
   test('logout clears the session locally and returns to the login page', async ({ page }) => {
+    // Draf Helpdesk Perlengkapan yang diketik akun ini tak boleh tertinggal untuk orang berikutnya di tab ini.
+    await page.evaluate(() =>
+      sessionStorage.setItem('simpel_helpdesk_draf', ['akun', 'normal', 'Subjek pribadi', 'Isi pribadi'].join('\u001f')),
+    );
     await page.getByRole('button', { name: 'Keluar' }).click();
 
     // Back at the (inline or routed) login screen with storage cleared.
@@ -249,6 +253,10 @@ test.describe('Portal core — sessions self-service (operator_b)', () => {
         timeout: 10000,
       })
       .toBeNull();
+    expect(
+      await page.evaluate(() => sessionStorage.getItem('simpel_helpdesk_draf')),
+      'draf Helpdesk tertinggal sesudah keluar dari Portal',
+    ).toBeNull();
   });
 
   test('cross-tab: logout in one tab signs the other tab out', async ({ page, context }) => {
