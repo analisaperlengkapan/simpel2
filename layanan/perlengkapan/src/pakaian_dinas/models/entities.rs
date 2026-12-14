@@ -813,6 +813,10 @@ pub struct RosterPengisian {
     /// dua status yang sama yang mengizinkan operator menekan "Ajukan"
     /// (`services.rs` transition table).
     pub dapat_diubah: bool,
+    /// Satker ini tak punya Kejati di atasnya, jadi pengajuannya langsung ke validator pusat
+    /// (`satker_jalur_pusat`). Hanya untuk teks tombol "Ajukan"; keputusan alurnya tetap di server.
+    #[serde(default)]
+    pub jalur_pusat: bool,
     /// Kapan daftar pegawai kampanye ini dibekukan (V018). `None` berarti
     /// daftar dibaca live dari MySIMKARI (kampanye lama). Ditampilkan ke semua
     /// role sebagai "data pegawai per <tanggal>".

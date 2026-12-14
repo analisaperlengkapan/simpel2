@@ -640,8 +640,12 @@ impl PakaianDinasService {
         // move is valid. (This used to test only `claims.role`, so which role a
         // multi-role user was checked as depended on the order the token listed
         // them in.)
+        let jalur_pusat = self
+            .repository
+            .satker_jalur_pusat(&satker.satker_id)
+            .await?;
         let (user_role, next_status) =
-            Self::resolve_actor(satker.aktivitas_id, &request.aksi, user_roles)?;
+            Self::resolve_actor(satker.aktivitas_id, &request.aksi, user_roles, jalur_pusat)?;
         let user_role = user_role.as_str();
 
         // The campaign's dates, last: an unauthorised or impossible move is
@@ -892,10 +896,11 @@ impl PakaianDinasService {
         current_status: i32,
         action: &str,
         roles: &[String],
+        jalur_pusat: bool,
     ) -> AppResult<(String, i32)> {
         let mut first_err = None;
         for role in roles {
-            match Self::determine_next_status(current_status, action, role) {
+            match Self::determine_next_status(current_status, action, role, jalur_pusat) {
                 Ok(next) => return Ok((role.clone(), next)),
                 Err(e) => {
                     first_err.get_or_insert(e);
@@ -938,10 +943,35 @@ impl PakaianDinasService {
         )))
     }
 
-    /// Determine the next workflow status based on current status and action
-    fn determine_next_status(current_status: i32, action: &str, role: &str) -> AppResult<i32> {
+    /// Determine the next workflow status based on current status and action.
+    ///
+    /// `jalur_pusat`: the satker has no Kejaksaan Tinggi above it (Kejaksaan Agung, its pusat units, the
+    /// attachés, Rumah Sakit Adhyaksa; `PakaianDinasRepository::satker_jalur_pusat`). The wilayah step
+    /// belongs to the Kejati, and only a `validator_wilayah` can act on it, so a row of such a satker sent
+    /// there waits for a role that does not exist for it. Its submission goes straight to the pusat
+    /// validator, and a return from pusat goes back to the operator (there is no wilayah to receive it).
+    fn determine_next_status(
+        current_status: i32,
+        action: &str,
+        role: &str,
+        jalur_pusat: bool,
+    ) -> AppResult<i32> {
         let current = AktivitasStatus::from_i32(current_status)
             .ok_or_else(|| bad_request("Status aktivitas tidak valid"))?;
+
+        if jalur_pusat {
+            match (current.clone(), action, role) {
+                (
+                    AktivitasStatus::Input | AktivitasStatus::RevisiPelaksana,
+                    "submit",
+                    "operator_satker",
+                ) => return Ok(AktivitasStatus::SubmitToPusat.to_i32()),
+                (AktivitasStatus::SubmitToPusat, "reject", "validator_pusat") => {
+                    return Ok(AktivitasStatus::RevisiPelaksana.to_i32());
+                }
+                _ => {}
+            }
+        }
 
         match (current.clone(), action, role) {
             // Satker mengajukan ke validator wilayah.
@@ -1952,11 +1982,34 @@ mod tests {
         ];
         for (from, aksi, role, to) in legal {
             assert_eq!(
-                PakaianDinasService::determine_next_status(from, aksi, role).ok(),
+                PakaianDinasService::determine_next_status(from, aksi, role, false).ok(),
                 Some(to),
                 "{role} {aksi} at {from} should lead to {to}"
             );
         }
+    }
+
+    /// A satker with no Kejati above it skips the wilayah step: its operator submits to pusat, and pusat sends
+    /// a return to the operator. Everything else (pusat approving, other roles) is unchanged.
+    #[test]
+    fn a_satker_without_a_kejati_goes_straight_to_pusat() {
+        let f = PakaianDinasService::determine_next_status;
+        assert_eq!(f(1000, "submit", "operator_satker", true).ok(), Some(1004));
+        assert_eq!(f(1003, "submit", "operator_satker", true).ok(), Some(1004));
+        assert_eq!(f(1004, "approve", "validator_pusat", true).ok(), Some(1008));
+        assert_eq!(f(1004, "reject", "validator_pusat", true).ok(), Some(1003));
+        // The same moves for a satker WITH a Kejati keep the wilayah step.
+        assert_eq!(f(1000, "submit", "operator_satker", false).ok(), Some(1001));
+        assert_eq!(f(1004, "reject", "validator_pusat", false).ok(), Some(1007));
+        // Skipping the step is not a way around the role: admin and the validators still cannot submit.
+        for role in ["admin", "validator_wilayah", "validator_pusat"] {
+            assert!(
+                f(1000, "submit", role, true).is_err(),
+                "{role} must not submit for a satker"
+            );
+        }
+        // Pusat's reject must not be reachable by the wilayah validator through the shortcut.
+        assert!(f(1004, "reject", "validator_wilayah", true).is_err());
     }
 
     /// No status may be a dead end unless it is final. A state with no legal move
@@ -1972,7 +2025,7 @@ mod tests {
             let has_exit = roles.iter().any(|r| {
                 actions
                     .iter()
-                    .any(|a| PakaianDinasService::determine_next_status(code, a, r).is_ok())
+                    .any(|a| PakaianDinasService::determine_next_status(code, a, r, false).is_ok())
             });
             assert!(has_exit, "status {code} has no legal move out for any role");
         }
@@ -1990,7 +2043,7 @@ mod tests {
             ("approve", "operator_satker"),
         ] {
             assert!(
-                PakaianDinasService::determine_next_status(1007, aksi, role).is_err(),
+                PakaianDinasService::determine_next_status(1007, aksi, role, false).is_err(),
                 "{role} {aksi} must not be allowed at 1007"
             );
         }

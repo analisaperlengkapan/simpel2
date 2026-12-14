@@ -653,6 +653,18 @@ struct AjukanPending {
     pengajuan_satker_id: String,
     belum: usize,
     total: usize,
+    /// Satker tanpa Kejati: pengajuannya langsung ke Validator Pusat, bukan Validator Wilayah.
+    jalur_pusat: bool,
+}
+
+/// Penerima pengajuan operator, untuk teks tombol dan dialog. Keputusannya di server (`satker_jalur_pusat`);
+/// ini hanya agar teksnya tidak menyebut validator yang tak ada untuk satker itu.
+fn penerima_pengajuan(jalur_pusat: bool) -> &'static str {
+    if jalur_pusat {
+        "Validator Pusat"
+    } else {
+        "Validator Wilayah"
+    }
 }
 
 #[component]
@@ -760,14 +772,15 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                     .get()
                     .map(|p| {
                         let pesan = format!(
-                            "Ukuran {} pegawai satker ini akan diajukan ke Validator Wilayah. Setelah diajukan, ukurannya tidak dapat diubah sampai dikembalikan.",
+                            "Ukuran {} pegawai satker ini akan diajukan ke {}. Setelah diajukan, ukurannya tidak dapat diubah sampai dikembalikan.",
                             p.total,
+                            penerima_pengajuan(p.jalur_pusat),
                         );
                         let warning = (p.belum > 0)
                             .then(|| {
                                 format!(
-                                    "{} dari {} pegawai belum mengisi ukuran. Anda tetap dapat mengajukan sekarang, tetapi mereka baru bisa dilengkapi bila Validator Wilayah mengembalikan pengajuan ini.",
-                                    p.belum, p.total,
+                                    "{} dari {} pegawai belum mengisi ukuran. Anda tetap dapat mengajukan sekarang, tetapi mereka baru bisa dilengkapi bila {} mengembalikan pengajuan ini.",
+                                    p.belum, p.total, penerima_pengajuan(p.jalur_pusat),
                                 )
                             });
                         let id_lanjut = p.pengajuan_satker_id.clone();
@@ -778,7 +791,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                         };
                         view! {
                             <ConfirmDialog
-                                title="Ajukan ke Validator Wilayah?"
+                                title=format!("Ajukan ke {}?", penerima_pengajuan(p.jalur_pusat))
                                 message=pesan
                                 warning=warning
                                 confirm_label=label.to_string()
@@ -914,6 +927,7 @@ fn halaman(
         &data.satker_kode,
     );
     let terkunci = !data.dapat_diubah;
+    let jalur_pusat = data.jalur_pusat;
     let dapat_diubah = data.dapat_diubah && boleh_isi;
     let pengajuan_satker_id = data.pengajuan_satker_id.clone();
     // `view!` memindahkan nilai ke closure tombol sebelum atribut lain dievaluasi.
@@ -958,11 +972,11 @@ fn halaman(
                         prop:disabled=move || { !aksi_daftar_ok.get() || terisi.get() == 0 }
                         title=move || {
                             if !aksi_daftar_ok.get() {
-                                "Tunggu sampai semua perubahan tersimpan"
+                                "Tunggu sampai semua perubahan tersimpan".to_string()
                             } else if terisi.get() == 0 {
-                                "Isi ukuran minimal satu pegawai sebelum mengajukan"
+                                "Isi ukuran minimal satu pegawai sebelum mengajukan".to_string()
                             } else {
-                                "Ajukan ke Validator Wilayah"
+                                format!("Ajukan ke {}", penerima_pengajuan(jalur_pusat))
                             }
                         }
                         on:click={
@@ -975,13 +989,14 @@ fn halaman(
                                             pengajuan_satker_id: id.clone(),
                                             belum: h.belum(),
                                             total: h.total,
+                                            jalur_pusat,
                                         }),
                                     )
                             }
                         }
                     >
                         <AppIcon icon=PAPER_PLANE_TILT />
-                        "Ajukan ke Validator Wilayah"
+                        {format!("Ajukan ke {}", penerima_pengajuan(jalur_pusat))}
                     </button>
                 </Show>
             </div>
