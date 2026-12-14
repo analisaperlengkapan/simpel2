@@ -661,7 +661,11 @@ struct AjukanPending {
 /// Penerima pengajuan operator, untuk teks tombol dan dialog. Keputusannya di server (`satker_jalur_pusat`);
 /// ini hanya agar teksnya tidak menyebut validator yang tak ada untuk satker itu.
 fn penerima_pengajuan(jalur_pusat: bool) -> &'static str {
-    if jalur_pusat { "Validator Pusat" } else { "Validator Wilayah" }
+    if jalur_pusat {
+        "Validator Pusat"
+    } else {
+        "Validator Wilayah"
+    }
 }
 
 #[component]
