@@ -16,6 +16,8 @@ use crate::api::bantuan::{
 };
 use crate::components::layout::{FormField, PageLayout, SectionCard};
 use crate::components::session_authz::use_authz;
+#[cfg(target_arch = "wasm32")]
+use crate::features::auth::HELPDESK_DRAF_KEY;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use lib_core::authz::Capability;
@@ -48,49 +50,72 @@ fn allowed_transitions(from: &str) -> &'static [&'static str] {
     }
 }
 
-/// Kunci draf pesan di `sessionStorage`. Per tab dan hilang saat tab ditutup, jadi tidak bocor ke
-/// pengguna lain di perangkat bersama; bertahan saat halaman dimuat ulang (mis. sesudah ganti peran).
-#[cfg(target_arch = "wasm32")]
-const DRAF_KUNCI: &str = "simpel_helpdesk_draf";
-
+/// Draf pesan di `sessionStorage`: per tab dan hilang saat tab ditutup, bertahan saat halaman dimuat ulang
+/// (mis. sesudah ganti peran). Draf milik SATU akun: nilainya diawali id pemilik, dan draf akun lain dibuang
+/// alih-alih dipulihkan, jadi akun berikutnya di tab yang sama tak melihat ketikan akun sebelumnya. Keluar
+/// (`AuthService::clear_session`) juga menghapusnya.
 #[cfg(target_arch = "wasm32")]
 fn draf_penyimpanan() -> Option<web_sys::Storage> {
     web_sys::window()?.session_storage().ok().flatten()
 }
 
-/// Draf tersimpan `(subjek, pesan)`; kosong bila tak ada.
-fn baca_draf() -> (String, String) {
-    #[cfg(target_arch = "wasm32")]
-    if let Some(isi) = draf_penyimpanan().and_then(|st| st.get_item(DRAF_KUNCI).ok().flatten())
-        && let Some((subjek, pesan)) = isi.split_once('\u{1f}')
-    {
-        return (subjek.to_string(), pesan.to_string());
-    }
-    (String::new(), String::new())
+#[cfg(target_arch = "wasm32")]
+fn pemilik_draf() -> String {
+    crate::features::auth::AuthService::load_session()
+        .map(|s| s.user_id)
+        .unwrap_or_default()
 }
 
-/// Simpan draf; draf kosong menghapus kuncinya.
-fn simpan_draf(subjek: &str, pesan: &str) {
+/// Draf tersimpan `(prioritas, subjek, pesan)`; nilai bawaan bila tak ada, bukan milik akun ini, atau rusak.
+fn baca_draf() -> (String, String, String) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(st) = draf_penyimpanan()
+        && let Some(isi) = st.get_item(HELPDESK_DRAF_KEY).ok().flatten()
+    {
+        let bagian: Vec<&str> = isi.splitn(4, '\u{1f}').collect();
+        if let [pemilik, prioritas, subjek, pesan] = bagian[..]
+            && !pemilik.is_empty()
+            && pemilik == pemilik_draf()
+        {
+            let prioritas = if PRIORITY_OPTIONS.iter().any(|(v, _)| *v == prioritas) {
+                prioritas
+            } else {
+                "normal"
+            };
+            return (prioritas.to_string(), subjek.to_string(), pesan.to_string());
+        }
+        // Milik akun lain (atau rusak): dibuang, tidak dipulihkan.
+        let _ = st.remove_item(HELPDESK_DRAF_KEY);
+    }
+    ("normal".to_string(), String::new(), String::new())
+}
+
+/// Simpan draf; tanpa subjek dan pesan, draf dihapus (prioritas saja bukan draf).
+fn simpan_draf(prioritas: &str, subjek: &str, pesan: &str) {
     #[cfg(target_arch = "wasm32")]
     if let Some(st) = draf_penyimpanan() {
-        if subjek.is_empty() && pesan.is_empty() {
-            let _ = st.remove_item(DRAF_KUNCI);
+        let pemilik = pemilik_draf();
+        if (subjek.is_empty() && pesan.is_empty()) || pemilik.is_empty() {
+            let _ = st.remove_item(HELPDESK_DRAF_KEY);
         } else {
-            let _ = st.set_item(DRAF_KUNCI, &format!("{subjek}\u{1f}{pesan}"));
+            let _ = st.set_item(
+                HELPDESK_DRAF_KEY,
+                &format!("{pemilik}\u{1f}{prioritas}\u{1f}{subjek}\u{1f}{pesan}"),
+            );
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (subjek, pesan);
+    let _ = (prioritas, subjek, pesan);
 }
 
 #[component]
 pub fn HelpdeskPage() -> impl IntoView {
-    let (draf_subjek, draf_pesan) = baca_draf();
+    let (draf_prioritas, draf_subjek, draf_pesan) = baca_draf();
     let subject = RwSignal::new(draf_subjek);
     let message = RwSignal::new(draf_pesan);
-    // Setiap ketikan disimpan; kiriman yang berhasil mengosongkan kedua kolom, jadi draf ikut terhapus.
-    Effect::new(move |_| simpan_draf(&subject.get(), &message.get()));
-    let priority = RwSignal::new("normal".to_string());
+    let priority = RwSignal::new(draf_prioritas);
+    // Setiap ketikan dan pilihan prioritas disimpan; kiriman yang berhasil mengosongkan kolom, jadi draf ikut terhapus.
+    Effect::new(move |_| simpan_draf(&priority.get(), &subject.get(), &message.get()));
     let submitting = RwSignal::new(false);
     let submit_error = RwSignal::new(None::<String>);
     let last_created = RwSignal::new(None::<SupportTicket>);

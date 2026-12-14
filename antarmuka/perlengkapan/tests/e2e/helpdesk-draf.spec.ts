@@ -3,7 +3,8 @@
  *
  * Mengganti peran aktif memuat ulang halaman, dan draf yang sedang diketik hilang begitu saja.
  * Draf kini disimpan di `sessionStorage` (per tab, tidak dibawa ke pengguna lain) dan dihapus saat
- * kolomnya kosong lagi.
+ * kolomnya kosong lagi. Prioritas yang dipilih ikut bertahan, dan draf milik satu akun: draf akun lain
+ * dibuang, tidak dipulihkan.
  */
 import { test, expect } from '@playwright/test';
 
@@ -28,6 +29,36 @@ test.describe('Helpdesk — draf pesan', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(subjek).toHaveValue('', { timeout: 30000 });
     await expect(pesan).toHaveValue('');
+    expect(await page.evaluate(() => sessionStorage.getItem('simpel_helpdesk_draf'))).toBeNull();
+  });
+
+  test('prioritas yang dipilih bertahan bersama draf, dan kembali ke normal setelah dikosongkan', async ({ page }) => {
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    const prioritas = page.getByTestId('helpdesk-priority');
+    await expect(prioritas).toBeVisible({ timeout: 30000 });
+    await page.getByTestId('helpdesk-subject').fill('Mendesak');
+    await prioritas.selectOption('high');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('helpdesk-subject')).toHaveValue('Mendesak', { timeout: 30000 });
+    await expect(prioritas, 'prioritas bukan kembali ke normal').toHaveValue('high');
+
+    await page.getByTestId('helpdesk-subject').fill('');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(prioritas).toHaveValue('normal', { timeout: 30000 });
+  });
+
+  test('draf akun lain di tab yang sama dibuang, tidak dipulihkan', async ({ page }) => {
+    await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('helpdesk-subject')).toBeVisible({ timeout: 30000 });
+    // Draf yang ditinggalkan akun lain: pemilik berbeda dari akun yang masuk.
+    await page.evaluate(() =>
+      sessionStorage.setItem('simpel_helpdesk_draf', ['akun-lain', 'high', 'Subjek rahasia', 'Isi rahasia'].join('\u001f')),
+    );
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('helpdesk-subject')).toHaveValue('', { timeout: 30000 });
+    await expect(page.getByTestId('helpdesk-message')).toHaveValue('');
+    await expect(page.getByTestId('helpdesk-priority')).toHaveValue('normal');
     expect(await page.evaluate(() => sessionStorage.getItem('simpel_helpdesk_draf'))).toBeNull();
   });
 
