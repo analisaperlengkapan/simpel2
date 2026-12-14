@@ -87,9 +87,29 @@ spec:
         {{- /* Variabel lingkungan dari ConfigMap hanya dibaca saat proses mulai. Mengubah nilainya saja
                (mis. config.activeRoleEnforcement) mengubah ConfigMap tetapi bukan templat pod, sehingga
                `helm upgrade` selesai "berhasil" sementara authenc tetap memakai nilai lama sampai ada
-               yang memulai ulang. Hash ini membuat setiap perubahan ConfigMap menjadi rollout. */}}
-        {{- if contains "simpelv2-config" (toYaml (default (list) $values.env)) }}
-        checksum/simpelv2-config: {{ include (print $ctx.Template.BasePath "/configmaps/simpelv2-config.yaml") $ctx | sha256sum }}
+               yang memulai ulang. Hash ini membuat perubahan ConfigMap menjadi rollout, tetapi HANYA
+               atas kunci yang dibaca beban kerja itu: hash seluruh ConfigMap ikut memulai ulang Secreton
+               (yang hanya membaca RUST_LOG dan APP_ENVIRONMENT) tiap kali satu bendera authenc berubah,
+               dan Secreton yang dimulai ulang kembali tersegel sampai operator membukanya lagi. */}}
+        {{- $kunciCm := list }}
+        {{- range (default (list) $values.env) }}
+        {{- if kindIs "map" . }}
+        {{- with .valueFrom }}
+        {{- with .configMapKeyRef }}
+        {{- if eq .name "simpelv2-config" }}
+        {{- $kunciCm = append $kunciCm .key }}
+        {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- if $kunciCm }}
+        {{- $cm := include (print $ctx.Template.BasePath "/configmaps/simpelv2-config.yaml") $ctx | fromYaml }}
+        {{- $dibaca := dict }}
+        {{- range $kunciCm }}
+        {{- $_ := set $dibaca . (get $cm.data .) }}
+        {{- end }}
+        checksum/simpelv2-config: {{ toJson $dibaca | sha256sum }}
         {{- end }}
         {{- with $values.podAnnotations }}
         {{- toYaml . | nindent 8 }}

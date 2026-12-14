@@ -695,11 +695,13 @@ jobs:
             [ "$c" = "infra/helm/simpel" ] && continue
             helm template "$(basename "$c")" "$c" > "rendered/$(basename "$c").yaml"
           done
-      # Mengubah SATU nilai ConfigMap (mis. config.activeRoleEnforcement) harus menggulirkan pod yang
-      # membacanya. Variabel lingkungan dari ConfigMap hanya dibaca saat proses mulai; tanpa hash di
-      # templat pod, `helm upgrade` selesai hijau sementara authenc tetap memakai nilai lama.
-      # Cakupan diturunkan dari render (semua beban kerja yang menyebut simpelv2-config).
-      - name: Perubahan simpelv2-config menggulirkan pod pembacanya
+      # Mengubah SATU nilai ConfigMap harus menggulirkan pod yang membacanya, dan hanya itu. Variabel
+      # lingkungan dari ConfigMap hanya dibaca saat proses mulai; tanpa hash di templat pod, `helm upgrade`
+      # selesai hijau sementara authenc tetap memakai nilai lama. Sebaliknya hash seluruh ConfigMap
+      # memulai ulang Secreton (tersegel lagi sampai operator membukanya) tiap bendera authenc berubah.
+      # Dua kasus: kunci milik satu beban kerja (hanya authenc bergulir) dan kunci bersama (semua bergulir).
+      # Siapa yang membaca kunci diturunkan dari render, bukan dari daftar tulis-tangan.
+      - name: Perubahan simpelv2-config menggulirkan pembacanya saja
         if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
@@ -707,9 +709,13 @@ jobs:
           for v in true false; do
             helm template simpel infra/helm/simpel \
               -f infra/helm/simpel/values-production.yaml \
-              --set config.activeRoleEnforcement="$v" > "$d/$v.yaml"
+              --set config.activeRoleEnforcement="$v" > "$d/flag-$v.yaml"
+            helm template simpel infra/helm/simpel \
+              -f infra/helm/simpel/values-production.yaml \
+              --set config.rustLog="$v" > "$d/log-$v.yaml"
           done
-          python3 -I infra/scripts/check-config-rollout.py "$d/true.yaml" "$d/false.yaml"
+          python3 -I infra/scripts/check-config-rollout.py "$d/flag-true.yaml" "$d/flag-false.yaml" AUTHENC_ACTIVE_ROLE_ENFORCEMENT
+          python3 -I infra/scripts/check-config-rollout.py "$d/log-true.yaml" "$d/log-false.yaml" RUST_LOG
       # Pemisah `---` yang hilang menelan satu objek utuh TANPA error di mana
       # pun: `helm template` sukses, `helm lint` hijau, kube-linter hijau —
       # hasilnya tetap YAML yang sah, hanya saja satu dokumen lebih sedikit.

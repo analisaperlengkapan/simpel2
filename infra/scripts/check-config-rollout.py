@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Setiap beban kerja yang membaca ConfigMap `simpelv2-config` harus ikut bergulir saat isinya berubah.
+"""Beban kerja yang membaca satu kunci `simpelv2-config` bergulir saat kunci itu berubah, dan hanya itu.
 
-Variabel lingkungan dari ConfigMap hanya dibaca saat proses mulai. Bila templat pod tidak memuat hash
-ConfigMap itu, mengubah satu nilai (mis. `config.activeRoleEnforcement`) membuat `helm upgrade` selesai
-"berhasil" sementara pod lama tetap memakai nilai lama. Itu yang hampir terjadi pada penegakan peran aktif.
+Variabel lingkungan dari ConfigMap hanya dibaca saat proses mulai. Bila templat pod tidak memuat hash,
+mengubah satu nilai (mis. `config.activeRoleEnforcement`) membuat `helm upgrade` selesai "berhasil"
+sementara pod lama tetap memakai nilai lama. Sebaliknya, hash seluruh ConfigMap memulai ulang beban kerja
+yang tak membaca kunci itu, dan untuk Secreton itu berarti tersegel lagi sampai operator membukanya.
+Karena itu pemeriksaan ini dua arah:
+  - pembaca kunci yang berubah: hash pod HARUS berubah;
+  - pembaca ConfigMap yang tak membaca kunci itu: hash pod HARUS sama.
 
-Pemakaian: check-config-rollout.py RENDER_A.yaml RENDER_B.yaml
-dengan dua render chart yang hanya berbeda di satu nilai `config.*`. Cakupan DITURUNKAN dari hasil render
-(semua Deployment/StatefulSet yang menyebut `simpelv2-config`), bukan dari daftar tulis-tangan.
-Hanya pustaka standar.
+Pemakaian: check-config-rollout.py RENDER_A.yaml RENDER_B.yaml KUNCI
+dengan dua render chart yang hanya berbeda di satu nilai `config.*`, dan KUNCI = nama kunci ConfigMap yang
+ikut berubah (mis. AUTHENC_ACTIVE_ROLE_ENFORCEMENT). Siapa yang membaca kunci DITURUNKAN dari hasil render
+(blok `configMapKeyRef`), bukan dari daftar tulis-tangan. Hanya pustaka standar.
 """
 import re
 import sys
@@ -16,10 +20,12 @@ import sys
 ANOTASI = re.compile(r"^\s*checksum/simpelv2-config:\s*(\S+)\s*$", re.M)
 JENIS = re.compile(r"^kind:\s*(Deployment|StatefulSet)\s*$", re.M)
 NAMA = re.compile(r"^  name:\s*(\S+)\s*$", re.M)
+# `toYaml` mengurutkan kunci (key, name, optional), tetapi urutannya tak diandalkan: blok dibaca utuh.
+BLOK = re.compile(r"configMapKeyRef:\s*\n((?:[ ]+(?:key|name|optional):[^\n]*\n)+)")
 
 
 def pembaca(path):
-    """{nama beban kerja: (membaca_configmap, hash atau None)} dari satu hasil render."""
+    """{nama beban kerja: (kunci yang dibaca dari simpelv2-config, hash atau None)} dari satu render."""
     hasil = {}
     for dok in re.split(r"^---\s*$", open(path, encoding="utf-8").read(), flags=re.M):
         if not JENIS.search(dok):
@@ -27,31 +33,42 @@ def pembaca(path):
         nama = NAMA.search(dok)
         if not nama:
             continue
+        kunci = set()
+        for blok in BLOK.findall(dok):
+            kv = dict(re.findall(r"(\w+):\s*(\S+)", blok))
+            if kv.get("name") == "simpelv2-config" and "key" in kv:
+                kunci.add(kv["key"])
         cocok = ANOTASI.search(dok)
-        hasil[nama.group(1)] = ("name: simpelv2-config" in dok, cocok.group(1) if cocok else None)
+        hasil[nama.group(1)] = (kunci, cocok.group(1) if cocok else None)
     return hasil
 
 
-def main(a, b):
+def main(a, b, kunci):
     ra, rb = pembaca(a), pembaca(b)
     masalah = []
-    pembaca_cm = [n for n, (baca, _) in ra.items() if baca]
-    if not pembaca_cm:
+    pemakai = [n for n, (ks, _) in ra.items() if ks]
+    bergulir = [n for n in pemakai if kunci in ra[n][0]]
+    if not pemakai:
         masalah.append("tak ada beban kerja yang membaca simpelv2-config di render: pemeriksaan ini buta")
-    for nama in pembaca_cm:
-        ha, hb = ra[nama][1], rb.get(nama, (False, None))[1]
+    if not bergulir:
+        masalah.append(f"tak ada beban kerja yang membaca {kunci}: pemeriksaan ini buta")
+    for nama in pemakai:
+        ha, hb = ra[nama][1], rb.get(nama, (set(), None))[1]
         if ha is None or hb is None:
             masalah.append(f"{nama}: membaca simpelv2-config tetapi templat pod tak memuat checksum/simpelv2-config")
-        elif ha == hb:
-            masalah.append(f"{nama}: ConfigMap berubah di antara dua render tetapi hash pod sama; tak akan bergulir")
+        elif nama in bergulir and ha == hb:
+            masalah.append(f"{nama}: membaca {kunci}, yang berubah di antara dua render, tetapi hash pod sama; tak akan bergulir")
+        elif nama not in bergulir and ha != hb:
+            masalah.append(f"{nama}: tak membaca {kunci} tetapi hash pod berubah; akan dimulai ulang tanpa perlu")
     if masalah:
         print("::error::" + "\n::error::".join(masalah))
         return 1
-    print(f"OK: {len(pembaca_cm)} beban kerja bergulir saat simpelv2-config berubah: {', '.join(sorted(pembaca_cm))}")
+    diam = sorted(set(pemakai) - set(bergulir))
+    print(f"OK {kunci}: bergulir = {', '.join(sorted(bergulir))}; tidak ikut = {', '.join(diam) or '-'}")
     return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        sys.exit("pemakaian: check-config-rollout.py RENDER_A.yaml RENDER_B.yaml")
-    sys.exit(main(sys.argv[1], sys.argv[2]))
+    if len(sys.argv) != 4:
+        sys.exit("pemakaian: check-config-rollout.py RENDER_A.yaml RENDER_B.yaml KUNCI")
+    sys.exit(main(*sys.argv[1:]))
