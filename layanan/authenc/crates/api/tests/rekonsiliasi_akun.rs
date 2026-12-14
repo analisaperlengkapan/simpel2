@@ -515,7 +515,19 @@ async fn the_iam_audit_names_the_account_an_automatic_event_touched() {
             "SELECT id::text FROM authenc.users WHERE username = '{A}'"
         ))
         .await;
-    for kata in [A.to_string(), id_a.clone()] {
+    // ID dalam penulisan lain yang sah (huruf besar, tanpa tanda hubung) dan username dengan huruf berbeda
+    // juga menemukannya: hanya penulisan kanonik Postgres yang cocok bila dibandingkan sebagai teks.
+    let id_besar = id_a.to_uppercase();
+    let id_rapat = id_a.replace('-', "");
+    for kata in [
+        A.to_string(),
+        A.to_uppercase(),
+        A.to_lowercase(),
+        id_a.clone(),
+        id_besar,
+        id_rapat,
+        format!("  {id_a}  "),
+    ] {
         let cari = ListAuditLogsQuery {
             page: 1,
             per_page: 50,

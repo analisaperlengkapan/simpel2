@@ -117,14 +117,20 @@ fn build_filters(q: &ListAuditLogsQuery) -> (String, Vec<Box<dyn ToSql + Sync + 
         clauses.push(format!("a.user_id = ${}", params.len()));
     }
     if let Some(akun) = q.akun.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        // Dua cara mencari, satu masukan: ID (huruf besar, tanpa tanda hubung, dan bentuk lain yang sah
+        // dibaca lebih dulu menjadi UUID bertipe, bukan dibandingkan sebagai teks dengan penulisan kanonik
+        // Postgres), dan username (tanpa membedakan huruf besar/kecil, termasuk username yang kebetulan
+        // berbentuk UUID). Akun yang sudah dihapus tetap ditemukan lewat ID-nya karena kolom pelaku dan akun
+        // terkena dibandingkan langsung. Predikat yang sama dipakai daftar, hitungan, dan ekspor.
+        params.push(Box::new(Uuid::parse_str(akun).ok()));
+        let id_n = params.len();
         params.push(Box::new(akun.to_string()));
-        let n = params.len();
-        // Username persis atau ID (teks, supaya akun yang sudah dihapus tetap ditemukan lewat ID-nya);
-        // predikat yang sama dipakai daftar, hitungan, dan ekspor karena ketiganya memanggil fungsi ini.
+        let nama_n = params.len();
         clauses.push(format!(
-            "(a.user_id::text = ${n} \
-              OR (a.resource_type = 'user' AND a.resource_id::text = ${n}) \
-              OR EXISTS (SELECT 1 FROM users su WHERE su.username = ${n} \
+            "(((${id_n}::uuid IS NOT NULL) \
+               AND (a.user_id = ${id_n}::uuid \
+                    OR (a.resource_type = 'user' AND a.resource_id = ${id_n}::uuid))) \
+              OR EXISTS (SELECT 1 FROM users su WHERE lower(su.username) = lower(${nama_n}) \
                          AND (a.user_id = su.id OR (a.resource_type = 'user' AND a.resource_id = su.id))))"
         ));
     }
