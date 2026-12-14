@@ -651,6 +651,16 @@ impl AuthService {
                 // Clear Perlengkapan token as well (Global Logout)
                 let _ = storage.remove_item("jwt_token");
             }
+            // Draf Helpdesk Perlengkapan (subjek dan pesan yang diketik) hidup di sessionStorage tab ini,
+            // satu origin dengan Portal. Tanpa ini, keluar dari Portal di tab yang sama meninggalkan teks
+            // akun sebelumnya terbaca di penyimpanan peramban oleh orang berikutnya. Kuncinya sama dengan
+            // `HELPDESK_DRAF_KEY` di antarmuka/perlengkapan (aplikasi terpisah, jadi disalin di sini).
+            if let Some(sesi) = web_sys::window()
+                .and_then(|w| w.session_storage().ok())
+                .flatten()
+            {
+                let _ = sesi.remove_item("simpel_helpdesk_draf");
+            }
         }
 
         // 3. Call backend logout endpoint asynchronously
