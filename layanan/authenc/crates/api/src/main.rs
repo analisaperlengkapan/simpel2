@@ -385,6 +385,12 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 {
                     warn!("{e}");
                 }
+                if let Err(e) =
+                    authenc_api::akun_otomatis::sesuaikan_akun_dari_pegawai(&db, &revocation_store)
+                        .await
+                {
+                    warn!("{e}");
+                }
             }
         });
     }
