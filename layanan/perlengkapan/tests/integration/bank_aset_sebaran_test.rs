@@ -97,7 +97,7 @@ async fn seed(db: &layanan_perlengkapan::shared::db::Database) {
 }
 
 #[tokio::test]
-async fn each_satker_is_listed_once_with_its_place_its_wilayah_and_its_gps_count() {
+async fn each_satker_is_listed_once_with_its_place_and_its_wilayah() {
     let (app, db, db_name) = setup_test_app().await;
     let server = TestServer::new(app);
     seed(&db).await;
@@ -122,8 +122,11 @@ async fn each_satker_is_listed_once_with_its_place_its_wilayah_and_its_gps_count
     assert_eq!(a["lintang"], -6.2);
     assert_eq!(a["bujur"], 106.8);
     assert_eq!(a["provinsi"], "DKI Jakarta");
-    // One asset has GPS, one has an empty string, one NULL would not count either.
-    assert_eq!(a["aset_bergps"], 1);
+    // The map shows the SATKER's point (from MySIMKARI), never one point per asset.
+    assert!(
+        a.get("aset_bergps").is_none(),
+        "no per-asset GPS count is reported: {a}"
+    );
 
     // Listed and counted, never placed: out of range, not a number, swapped, no counterpart.
     for kode in [B, C, D, E] {
@@ -133,7 +136,6 @@ async fn each_satker_is_listed_once_with_its_place_its_wilayah_and_its_gps_count
             r["lintang"].is_null() && r["bujur"].is_null(),
             "{kode} has no place: {r}"
         );
-        assert_eq!(r["aset_bergps"], 0, "{kode}");
     }
 
     // Wilayah = digits 6-9, named by the Kejati above ANY satker of that wilayah: B and E have no
@@ -164,34 +166,6 @@ async fn each_satker_is_listed_once_with_its_place_its_wilayah_and_its_gps_count
     assert_eq!(mine.len(), 5, "no satker dropped or duplicated: {rows:?}");
     let total: i64 = mine.iter().map(|r| r["total_aset"].as_i64().unwrap()).sum();
     assert_eq!(total, 7, "the table's total is the asset count, once each");
-
-    teardown_test_db(&db_name).await;
-}
-
-#[tokio::test]
-async fn an_environment_without_the_gps_columns_still_answers() {
-    let (app, db, db_name) = setup_test_app().await;
-    let server = TestServer::new(app);
-    seed(&db).await;
-    // The ingest creates a column per payload key; one whose payload never carried GPS has none.
-    let client = db.pool().get().await.unwrap();
-    client
-        .batch_execute(
-            "ALTER TABLE integrasi.siman_aset
-               DROP COLUMN gps_latitude, DROP COLUMN gps_longitude",
-        )
-        .await
-        .unwrap();
-    drop(client);
-
-    let rows = sebaran(&server).await;
-    let a = rows
-        .iter()
-        .find(|r| r["kode_satker"] == A)
-        .expect("A listed");
-    assert_eq!(a["total_aset"], 3);
-    assert_eq!(a["aset_bergps"], 0, "no column, no coordinates: {a}");
-    assert_eq!(a["lintang"], -6.2, "the satker's own place is unaffected");
 
     teardown_test_db(&db_name).await;
 }

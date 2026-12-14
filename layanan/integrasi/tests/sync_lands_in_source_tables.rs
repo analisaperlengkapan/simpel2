@@ -153,6 +153,13 @@ impl Db {
             .get(0)
     }
 
+    async fn exec(&self, sql: &str) {
+        self.client
+            .batch_execute(sql)
+            .await
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
     async fn text(&self, sql: &str) -> Option<String> {
         self.client
             .query_one(sql, &[])
@@ -474,6 +481,103 @@ async fn a_roster_that_could_not_be_read_fails_the_run_and_retires_nobody() {
             .await,
         14,
         "{log}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_pull_leaves_the_split_units_where_they_belong() {
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+    // Satker 99.02 folds a unit into itself, like the hospitals under `00`: whoever's jabatan matches
+    // lives in unit 99T1, not in the parent.
+    db.exec(
+        "INSERT INTO integrasi.satker_turunan (kode_satker, nama_satker, tipe_satker, provinsi, induk_kode, pola_jabatan) \
+         VALUES ('99T1', 'Unit Uji', 'Unit Khusus', 'Provinsi Uji', '99.02', 'unit uji')",
+    )
+    .await;
+    let mut plan = full_plan();
+    let mut di_unit = pegawai(2, 1);
+    di_unit["jabatan"] = json!("Staf Unit Uji");
+    plan[1].1 = Some(vec![di_unit, pegawai(2, 2)]);
+    mount_mysimkari(&server, &plan).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "first sync failed:\n{log}");
+    let satker_pegawai = format!(
+        "SELECT satker_id FROM integrasi.mysimkari_pegawai WHERE nip = '{}'",
+        nip(2, 1)
+    );
+    assert_eq!(
+        db.text(&satker_pegawai).await.as_deref(),
+        Some("turunan-99T1"),
+        "{log}"
+    );
+
+    // Next pull: an UNRELATED roster (satker 5) cannot be read. The rosters before it were already saved,
+    // and saving puts the employee back under the parent. The run fails, and the employee must still be
+    // in the unit: until the next good pull the parent's operators would otherwise read the unit's staff.
+    plan[4].1 = None;
+    mount_mysimkari(&server, &plan).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(!ok, "a pull with an unreadable roster exited 0:\n{log}");
+    assert_eq!(
+        db.text(&satker_pegawai).await.as_deref(),
+        Some("turunan-99T1"),
+        "a failed pull left the unit's employee under the parent satker:\n{log}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_unit_is_split_out_of_its_parent_while_the_pull_is_still_running() {
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+    db.exec(
+        "INSERT INTO integrasi.satker_turunan (kode_satker, nama_satker, tipe_satker, provinsi, induk_kode, pola_jabatan) \
+         VALUES ('99T1', 'Unit Uji', 'Unit Khusus', 'Provinsi Uji', '99.02', 'unit uji')",
+    )
+    .await;
+    let mut plan = full_plan();
+    let mut di_unit = pegawai(2, 1);
+    di_unit["jabatan"] = json!("Staf Unit Uji");
+    plan[1].1 = Some(vec![di_unit, pegawai(2, 2)]);
+    mount_mysimkari(&server, &plan).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "first sync failed:\n{log}");
+    let satker_pegawai = format!(
+        "SELECT satker_id FROM integrasi.mysimkari_pegawai WHERE nip = '{}'",
+        nip(2, 1)
+    );
+    assert_eq!(
+        db.text(&satker_pegawai).await.as_deref(),
+        Some("turunan-99T1"),
+        "{log}"
+    );
+
+    // Second pull: the LAST roster answers slowly, so for seconds the early rosters are saved and the pull
+    // is not over. The parent's roster was written again, and the unit's employee must not sit under the
+    // parent for the rest of the pull.
+    Mock::given(method("GET"))
+        .and(path(format!("/pegawai-satker/{}", satker_id(7))))
+        .and(header(
+            "Authorization",
+            format!("Bearer {PEGAWAI_TOKEN}").as_str(),
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(8))
+                .set_body_json(envelope(json!([pegawai(7, 1), pegawai(7, 2)]))),
+        )
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let mut anak = spawn_scheduler(&db, "mysimkari", mysimkari_env(&server));
+    // Satker 1-6 take about 3 s (500 ms between rosters); the sample is taken inside the 8 s wait.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let tengah = db.text(&satker_pegawai).await;
+    let _ = anak.wait();
+    assert_eq!(
+        tengah.as_deref(),
+        Some("turunan-99T1"),
+        "in the middle of a pull the unit's employee was back under the parent satker"
     );
 }
 

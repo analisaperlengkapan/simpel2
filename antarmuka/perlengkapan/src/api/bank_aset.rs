@@ -108,9 +108,6 @@ pub struct SebaranSatker {
     pub wilayah_kode: Option<String>,
     #[serde(default)]
     pub wilayah_nama: Option<String>,
-    /// Berapa aset satker ini yang membawa koordinat GPS dari SIMAN.
-    #[serde(default)]
-    pub aset_bergps: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -425,6 +422,5 @@ mod tests {
                       "aset_baik":1,"aset_rusak":0}"#;
         let s: SebaranSatker = serde_json::from_str(old).expect("old shape");
         assert!(s.lintang.is_none() && s.wilayah_kode.is_none());
-        assert_eq!(s.aset_bergps, 0);
     }
 }

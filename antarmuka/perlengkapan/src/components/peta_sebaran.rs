@@ -79,7 +79,6 @@ pub struct Ringkasan {
     pub nilai: f64,
     pub baik: i64,
     pub rusak: i64,
-    pub bergps: i64,
 }
 
 impl Ringkasan {
@@ -91,7 +90,6 @@ impl Ringkasan {
             r.nilai += s.nilai_perolehan;
             r.baik += s.aset_baik;
             r.rusak += s.aset_rusak;
-            r.bergps += s.aset_bergps;
         }
         r
     }
@@ -947,16 +945,6 @@ fn kartu_satker(
     let rincian = terpilih.then(|| {
         view! { <RincianSatker kode=s.kode_satker.clone() /> }
     });
-    let gps = if s.aset_bergps > 0 {
-        format!(
-            "{} dari {} aset punya koordinat GPS di SIMAN.",
-            ribuan(s.aset_bergps),
-            ribuan(s.total_aset)
-        )
-    } else {
-        "SIMAN belum menyertakan koordinat GPS untuk aset satker ini, jadi titik aset belum bisa digambar."
-            .to_string()
-    };
     let tanpa_tempat = (s.lintang.is_none() || s.bujur.is_none()).then_some(
         "Satker ini belum punya koordinat di MySIMKARI, jadi tidak ada titiknya di peta.",
     );
@@ -996,7 +984,6 @@ fn kartu_satker(
                 </div>
             </dl>
             {rincian}
-            <p data-testid="gps-satker" class="text-[0.7rem] text-slate-500">{gps}</p>
             {tanpa_tempat.map(|t| view! { <p class="text-[0.7rem] text-slate-500">{t}</p> })}
             // Only the opened satker carries a link: a hover preview vanishes with the pointer.
             // The link is hidden too when the caller cannot open the list; the route guard
@@ -1129,7 +1116,6 @@ mod tests {
             provinsi: None,
             wilayah_kode: wilayah.map(|w| w.0.to_string()),
             wilayah_nama: wilayah.and_then(|w| w.1.map(str::to_string)),
-            aset_bergps: 0,
         }
     }
 

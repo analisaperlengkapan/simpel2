@@ -345,6 +345,8 @@ pub async fn mfa_verify_handler(
         .generate_refresh_token(&user_id.to_string(), &session_id)
         .map_err(|e| MfaApiError::internal(format!("Failed to generate refresh token: {}", e)))?;
 
+    crate::handlers::auth_helpers::catat_login(&state, user_id).await;
+
     Ok(Json(MfaVerifyResponse {
         access_token,
         token_type: "Bearer".to_string(),
@@ -623,6 +625,8 @@ pub async fn mfa_verify_recovery_handler(
         .jwt_service
         .generate_refresh_token(&user_id.to_string(), &session_id)
         .map_err(|e| MfaApiError::internal(format!("Failed to generate refresh token: {}", e)))?;
+
+    crate::handlers::auth_helpers::catat_login(&state, user_id).await;
 
     Ok(Json(MfaVerifyResponse {
         access_token,

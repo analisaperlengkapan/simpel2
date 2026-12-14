@@ -115,6 +115,19 @@ test.describe('Helpdesk — reporter files and tracks a ticket', () => {
     await expect(page.getByTestId('helpdesk-error')).toContainText('Subjek wajib diisi');
   });
 
+  test('the helpdesk points at LAPAK on WhatsApp, with no placeholder phone or email', async ({ page }) => {
+    await page.goto(`${BASE}/bantuan/helpdesk`);
+    await expect(shell(page)).toBeVisible({ timeout: 20000 });
+    const wa = page.getByTestId('helpdesk-whatsapp');
+    await expect(wa).toHaveText('+62 898-0452-009');
+    await expect(wa).toHaveAttribute('href', 'https://wa.me/628980452009');
+    await expect(page.getByText('08.00 - 16.30 WIB')).toBeVisible();
+    // The placeholders this page used to show must not come back.
+    const isi = await page.locator('main').innerText();
+    expect(isi).not.toContain('123-4567');
+    expect(isi).not.toContain('helpdesk-simpel@');
+  });
+
   test('create ticket → appears open in Tiket Saya → comment thread works → scoped per user', async ({
     page,
     request,

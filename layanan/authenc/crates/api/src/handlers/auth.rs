@@ -563,6 +563,8 @@ pub async fn login_handler(
                 }
             };
 
+            crate::handlers::auth_helpers::catat_login(&state, *user_id.as_uuid()).await;
+
             let response = (
                 axum::http::StatusCode::OK,
                 axum::Json(LoginResponse {

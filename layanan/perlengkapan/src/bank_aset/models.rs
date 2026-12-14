@@ -168,9 +168,6 @@ pub struct SebaranSatker {
     /// kelompok yang tak berada di bawah Kejati mana pun (Kejaksaan Agung dan unit pusat).
     pub wilayah_kode: Option<String>,
     pub wilayah_nama: Option<String>,
-    /// Berapa aset satker ini yang membawa koordinat GPS dari SIMAN. Kolomnya ada, tetapi belum
-    /// tentu terisi: titik aset hanya bisa digambar bila angka ini lebih dari nol.
-    pub aset_bergps: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
