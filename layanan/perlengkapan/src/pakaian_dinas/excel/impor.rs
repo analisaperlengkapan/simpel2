@@ -399,20 +399,10 @@ pub fn periksa_impor(
         let mut hijab_eksplisit = false;
         let galat_sebelum = cat.total;
 
-        // Kampanye tanpa pakaian yang menawarkan pilihan hijab tak punya kolom itu (templatnya tak
-        // memuatnya). Berkas yang tetap membawa kolomnya dengan isi menyatakan sesuatu yang tak bisa
-        // disimpan: ditolak dengan jelas, bukan dibuang diam-diam.
-        if let Some(c) = kol_hijab.filter(|_| !hijab_berlaku)
-            && !sel(c).trim().is_empty()
-        {
-            cat.tambah(
-                baris.nomor,
-                Some(&nip),
-                KOLOM_HIJAB,
-                "Pengajuan ini tidak memiliki pilihan berhijab (tak ada pakaian di dalamnya yang menawarkannya). Kosongkan sel ini."
-                    .to_string(),
-            );
-        }
+        // Kampanye tanpa pakaian yang menawarkan pilihan hijab tak punya kolom itu. Berkas hasil unduhan SEBELUM
+        // V030 masih membawanya, dan operator yang mengisinya sah: kolom "Berhijab" bawaan dipensiunkan, bukan
+        // salah isi. Selnya DIABAIKAN (tak ditolak, tak menimpa jawaban tersimpan) supaya ukuran yang valid
+        // di berkas yang sama tetap tersimpan. Kolom ukuran referensi tetap divalidasi seperti biasa.
         if let Some(c) = kol_hijab.filter(|_| hijab_berlaku) {
             let dibaca = if baris.galat_sel.contains(&c) {
                 cat.tambah(
@@ -702,21 +692,15 @@ mod tests {
     }
 
     #[test]
-    fn a_campaign_without_a_hijab_option_refuses_a_filled_hijab_cell() {
-        // Berkas dari templat lama (atau yang kolomnya ditambahkan sendiri) menyatakan jawaban yang
-        // tak punya tempat: ditolak dengan jelas, bukan dibuang diam-diam.
-        for nilai in ["Y", "T"] {
+    fn a_workbook_downloaded_before_the_hijab_column_was_retired_still_imports_its_sizes() {
+        // Berkas unduhan sebelum V030 membawa kolom "Berhijab" yang terisi. Kolom itu dipensiunkan: selnya
+        // diabaikan (tanpa galat, tanpa menimpa jawaban tersimpan), dan ukuran yang valid tetap tersimpan.
+        for nilai in ["Y", "T", "x-bukan-pilihan"] {
             let mut d = dunia();
             tanpa_pilihan_hijab(&mut d);
             let h = periksa(&d, vec![baris(2, &[NIP_B, "", "", nilai, "M", "", ""])]);
-            assert_eq!(h.galat_total, 1, "{nilai}: {:?}", h.galat);
-            assert_eq!(h.galat[0].kolom, KOLOM_HIJAB);
-            assert!(
-                h.galat[0].pesan.contains("tidak memiliki pilihan berhijab"),
-                "{}",
-                h.galat[0].pesan
-            );
-            assert!(h.diubah.is_empty(), "satu galat menolak seluruh berkas");
+            assert_eq!(h.galat_total, 0, "{nilai}: {:?}", h.galat);
+            assert_eq!(h.diubah.len(), 1, "ukuran yang valid tetap tersimpan");
         }
     }
 

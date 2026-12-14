@@ -32,11 +32,16 @@ use crate::shared::satker_scope::SatkerScope;
 
 type BoxedParam = Box<dyn tokio_postgres::types::ToSql + Sync + Send>;
 
-/// Kampanye tanpa angkatan melibatkan semua satker dalam cakupannya. Kampanye berangkatan hanya membuka
-/// baris kerja untuk satker yang punya pegawai angkatan itu, jadi satker lain tak punya apa-apa untuk dibuka
-/// dan tidak boleh melihat kampanyenya (daftar satkernya kosong). Cakupan geografis tetap menentukan
-/// siapa yang BOLEH disasar; baris kerja menentukan siapa yang benar-benar ikut.
-const TANPA_ANGKATAN: &str = "(pp.angkatan IS NULL OR cardinality(pp.angkatan) = 0)";
+/// Kampanye yang pembuatannya TIDAK mempersempit peserta di luar cakupan geografis melibatkan semua satker
+/// dalam cakupannya. Dua hal mempersempit: angkatan (hanya satker yang punya pegawai angkatan itu) dan kolom
+/// khusus satu gender yang dibekukan (hanya satker yang punya pegawai dengan kolom berlaku, mis. kampanye
+/// Hijab saja tak membuka satker yang semua pegawainya laki-laki). Satker yang tak dibuka tak punya apa-apa
+/// untuk dikerjakan dan tidak boleh melihat kampanyenya. Kampanye lama (gender kolom NULL, tanpa angkatan)
+/// tetap seperti dulu. Cakupan geografis menentukan siapa yang BOLEH disasar; baris kerja menentukan siapa
+/// yang benar-benar ikut.
+const TANPA_ANGKATAN: &str = "((pp.angkatan IS NULL OR cardinality(pp.angkatan) = 0) \
+     AND NOT EXISTS (SELECT 1 FROM perlengkapan.pengajuan_pakaian_dinas_pakaian pk \
+                      WHERE pk.pengajuan_id = pp.id AND pk.subspesifikasi_gender IN ('L', 'P')))";
 
 /// Build the campaign-visibility predicate to be ANDed onto a query whose outer
 /// alias for `perlengkapan.pengajuan_pakaian_dinas` is `p` (so the predicate

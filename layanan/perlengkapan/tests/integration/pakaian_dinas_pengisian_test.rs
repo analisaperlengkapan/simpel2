@@ -138,7 +138,10 @@ pub(crate) async fn buat_kampanye_periode(
         "admin",
         ADMIN,
         SATKER_A,
-        json!({"nama": "PDH", "deskripsi": "Pakaian Dinas Harian", "is_active": true}),
+        // Jenis baru tak lagi menawarkan pertanyaan "Berhijab" bawaan (V030); banyak tes memakai kampanye
+        // yang menawarkannya, jadi fixture ini menyalakannya secara tegas.
+        json!({"nama": "PDH", "deskripsi": "Pakaian Dinas Harian", "is_active": true,
+               "ada_pilihan_hijab": true}),
     )
     .await;
     assert_eq!(res.status_code(), 201, "buat jenis: {:?}", res.text());

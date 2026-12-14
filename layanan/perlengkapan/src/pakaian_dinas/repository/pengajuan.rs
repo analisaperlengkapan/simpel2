@@ -562,9 +562,22 @@ impl PakaianDinasRepository {
                 WHERE ms.kode_satker = ANY($3)
                   -- Angkatan = NIP digit 9-14 (TMT CPNS, YYYYMM); NULL = semua pegawai.
                   AND ($4::text[] IS NULL OR substring(p.nip FROM 9 FOR 6) = ANY($4))
+                  -- Hanya pegawai yang punya SEDIKITNYA SATU kolom berlaku (gender spesifikasi yang dibekukan):
+                  -- aturan yang sama dengan pemilihan satker di atas. Pegawai tanpa kolom berlaku tak punya
+                  -- sel yang bisa diisi, namun ikut terhitung "belum selesai" di kesiapan dan progres.
+                  AND (cardinality($5::uuid[]) = 0 OR EXISTS (
+                        SELECT 1 FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
+                         WHERE s.id = ANY($5)
+                           AND (s.gender NOT IN ('L', 'P') OR s.gender = upper(p.jk))))
                 ON CONFLICT (pengajuan_id, satker_id, nip) DO NOTHING
                 "#,
-            &[&id, &now, &satker_workflow, &angkatan_param],
+            &[
+                &id,
+                &now,
+                &satker_workflow,
+                &angkatan_param,
+                &request.spesifikasi_ids,
+            ],
         )
         .await
         .map_err(|e| bad_request(&e.to_string()))?;

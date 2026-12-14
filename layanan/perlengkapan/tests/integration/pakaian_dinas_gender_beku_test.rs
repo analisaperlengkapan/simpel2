@@ -383,3 +383,118 @@ async fn a_satker_with_no_applicable_column_is_not_opened() {
 
     teardown_test_db(&db_name).await;
 }
+
+/// Kampanye khusus Hijab di satker campuran: daftar pegawai kampanye hanya memuat yang punya kolom berlaku
+/// (kesiapan dan progres tak menghitung yang tak punya sel untuk diisi), dan satker yang tak dibuka (semuanya
+/// laki-laki) tak melihat kampanyenya meski ia berada dalam cakupan geografis kampanye.
+#[tokio::test]
+async fn only_employees_with_an_applicable_column_are_frozen_and_unopened_satkers_do_not_see_it() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+
+    let jenis = auth(
+        server
+            .post("/pakaian-dinas/jenis")
+            .json(&json!({"nama": "Hijab saja", "is_active": true})),
+        "admin",
+        ADMIN,
+        "SKR001",
+    )
+    .await
+    .json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let hijab = auth(
+        server.post("/pakaian-dinas/spesifikasi").json(&json!({
+            "jenis_pakaian_dinas_id": jenis, "nama": "Hijab", "gender": "P",
+            "ukuran_group": "BAJU", "is_active": true})),
+        "admin",
+        ADMIN,
+        "SKR001",
+    )
+    .await
+    .json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    {
+        let c = db.pool().get().await.unwrap();
+        for (nip, jk) in [
+            ("19900101200001100001", "L"),
+            ("19900101200001100002", "L"),
+            ("19900101200001100003", "L"),
+            ("19900101200001200004", "P"),
+        ] {
+            c.execute(
+                "INSERT INTO integrasi.mysimkari_pegawai (nip, nama, satker_id, nama_satker, jabatan, jk)
+                 VALUES ($1, 'Pegawai ' || $1, 'api-skr001', 'SATKER UJI', 'Staf', $2)",
+                &[&nip, &jk],
+            )
+            .await
+            .unwrap();
+        }
+    }
+    // Tanpa satker_ids: seluruh cakupan (semua satker). SKR003 hanya berisi laki-laki.
+    let res = auth(
+        server.post("/pakaian-dinas/pengajuan").json(&json!({
+            "nama": "Hijab semua", "tahun": 2026,
+            "tgl_mulai": periode_berjalan().0, "tgl_selesai": periode_berjalan().1,
+            "pilihan_satker": "semua", "spesifikasi_ids": [hijab]})),
+        "validator_pusat",
+        PUSAT,
+        "SKR001",
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{}", res.text());
+    let id: uuid::Uuid = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    // Hanya perempuan yang dibekukan; laki-laki satker itu tak ikut terhitung belum selesai.
+    let pegawai: Vec<(String, String)> = db
+        .pool()
+        .get()
+        .await
+        .unwrap()
+        .query(
+            "SELECT satker_id, upper(jenis_kelamin)
+               FROM perlengkapan.pengajuan_pakaian_dinas_pegawai_snapshot
+              WHERE pengajuan_id = $1 AND satker_id = 'SKR001'",
+            &[&id],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert!(
+        !pegawai.is_empty() && pegawai.iter().all(|(_, jk)| jk == "P"),
+        "hanya pegawai dengan kolom berlaku yang dibekukan: {pegawai:?}"
+    );
+
+    // Pembaca di satker yang tak dibuka (SKR003, hanya laki-laki) tak melihat kampanye ini; yang dibuka melihat.
+    let ada = |satker: &'static str, peran: &'static str| {
+        let server = &server;
+        async move {
+            let res = auth(
+                server.get(&format!("/pakaian-dinas/pengajuan/{id}")),
+                peran,
+                OPERATOR,
+                satker,
+            )
+            .await;
+            res.status_code().as_u16()
+        }
+    };
+    assert_eq!(ada("SKR001", "operator_satker").await, 200);
+    assert_eq!(
+        ada("SKR003", "operator_satker").await,
+        404,
+        "satker tanpa baris kerja tak melihat kampanyenya"
+    );
+
+    teardown_test_db(&db_name).await;
+}
