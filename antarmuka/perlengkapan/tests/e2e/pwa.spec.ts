@@ -1,0 +1,89 @@
+/**
+ * PWA — Perlengkapan dapat dipasang dan cangkangnya tetap terbuka saat sinyal putus.
+ *
+ * Yang dijaga bukan "ada berkas manifest", melainkan hal yang membuat pemasangan gagal diam-diam:
+ * manifest tersaji dengan jenis yang benar dan ikonnya benar-benar ada; sw.js TIDAK ikut aturan
+ * `immutable 1y` (versi rusak yang tersangkut setahun tak bisa diganti); service worker terdaftar
+ * pada lingkup aplikasi ini saja; berkas ber-hash dilayani dari service worker saat luring; dan
+ * tak satu pun jawaban /api/ masuk ke cache peramban (data pegawai/aset dan token).
+ *
+ * Tanpa login: hanya butuh aplikasi tersaji. Service worker dibolehkan di sini; spek lain memblokirnya
+ * (playwright.config: serviceWorkers 'block') supaya cache tak mengubah hasil mereka.
+ */
+import { test, expect } from '@playwright/test';
+
+const BASE = '/perlengkapan/simpel';
+
+test.use({ serviceWorkers: 'allow', storageState: { cookies: [], origins: [] } });
+
+test.describe('PWA Perlengkapan', () => {
+  test('manifest tersaji, sah, dan semua ikonnya ada dengan ukuran yang dijanjikan', async ({ page, request }) => {
+    await page.goto(`${BASE}/`);
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+    expect(href, 'index.html harus menautkan manifest').toBeTruthy();
+    const url = new URL(href!, page.url()).toString();
+
+    const r = await request.get(url);
+    expect(r.status()).toBe(200);
+    expect(r.headers()['content-type']).toContain('manifest+json');
+    expect(r.headers()['cache-control']).toContain('no-cache');
+    const m = await r.json();
+    expect(m.display).toBe('standalone');
+    expect(new URL(m.start_url, url).pathname).toBe(`${BASE}/`);
+    expect(new URL(m.scope, url).pathname).toBe(`${BASE}/`);
+
+    const kombinasi = m.icons.map((i: { sizes: string; purpose?: string }) => `${i.sizes}/${i.purpose ?? 'any'}`);
+    expect(kombinasi).toEqual(expect.arrayContaining(['192x192/any', '512x512/any', '512x512/maskable']));
+    for (const ik of m.icons) {
+      const res = await request.get(new URL(ik.src, url).toString());
+      expect(res.status(), ik.src).toBe(200);
+      expect(res.headers()['content-type']).toBe('image/png');
+      const png = await res.body();
+      const [w, h] = ik.sizes.split('x').map(Number);
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], `ukuran piksel ${ik.src}`).toEqual([w, h]);
+    }
+  });
+
+  test('service worker dan pendaftarnya tidak di-cache setahun', async ({ request }) => {
+    for (const berkas of ['sw.js', 'daftar-pwa.js']) {
+      const r = await request.get(`${BASE}/${berkas}`);
+      expect(r.status(), berkas).toBe(200);
+      expect(r.headers()['content-type'], berkas).toMatch(/javascript/);
+      expect(r.headers()['cache-control'], berkas).toContain('no-cache');
+      expect(r.headers()['cache-control'], berkas).not.toContain('immutable');
+    }
+  });
+
+  test('terdaftar pada lingkup aplikasi ini, dan luring tetap membuka cangkang tanpa menyimpan API', async ({ page, context }) => {
+    // Di localhost pendaftaran sengaja mati kecuali dinyalakan (agar trunk serve/e2e lain tak membaca versi lama).
+    await page.addInitScript(() => localStorage.setItem('simpel_pwa', '1'));
+    await page.goto(`${BASE}/`);
+    const lingkup = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+    expect(new URL(lingkup).pathname).toBe(`${BASE}/`);
+
+    // Muat ulang SEKALI saat daring: berkas yang dimuat sebelum service worker mengendalikan halaman
+    // tidak lewat dia, jadi baru muat ulang ini yang mengisi cache.
+    await page.reload({ waitUntil: 'networkidle' });
+    expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+
+    await context.setOffline(true);
+    const dariSW: string[] = [];
+    page.on('response', (res) => {
+      if (res.fromServiceWorker()) dariSW.push(new URL(res.url()).pathname);
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page).toHaveTitle(/SIMPEL/);
+    expect(dariSW.some((p) => p.endsWith('.wasm')), `WASM harus dilayani service worker saat luring: ${dariSW.join(', ')}`).toBe(true);
+    await context.setOffline(false);
+
+    const kunciCache: string[] = await page.evaluate(async () => {
+      const hasil: string[] = [];
+      for (const nama of await caches.keys()) {
+        for (const req of await (await caches.open(nama)).keys()) hasil.push(new URL(req.url).pathname);
+      }
+      return hasil;
+    });
+    expect(kunciCache.length, 'cache terisi').toBeGreaterThan(0);
+    expect(kunciCache.filter((p) => p.includes('/api/') || p.endsWith('config.json')), 'tak boleh ada API di cache').toEqual([]);
+  });
+});

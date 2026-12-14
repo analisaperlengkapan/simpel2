@@ -42,6 +42,10 @@ export default defineConfig({
     /* Base URL to use in actions like `await page.goto('/')`. */
     baseURL: process.env.FRONTEND_URL || process.env.BASE_URL || 'http://localhost:8080',
 
+    /* Service worker PWA (lihat pwa.spec.ts) menyimpan berkas; di semua spek lain diblokir supaya cache
+       tak mengubah hasilnya dan page.route() tetap melihat setiap permintaan. */
+    serviceWorkers: 'block',
+
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
 
@@ -74,7 +78,7 @@ export default defineConfig({
       name: 'perlengkapan-smoke',
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
       dependencies: ['setup'],
-      testMatch: ['**/guards-smoke.spec.ts', '**/tema.spec.ts'],
+      testMatch: ['**/guards-smoke.spec.ts', '**/tema.spec.ts', '**/pwa.spec.ts'],
     },
     // F5-C per-role RoleGate regression (#482 guard dedup, beyond the
     // single-route AuthGate smoke). Browser-driven: each test reuses a per-role

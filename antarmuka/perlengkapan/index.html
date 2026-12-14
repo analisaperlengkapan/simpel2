@@ -24,7 +24,17 @@
     <link data-trunk rel="tailwind-css" href="styles/tailwind.css" />
     <link data-trunk rel="copy-dir" href="assets/" />
     <link rel="icon" type="image/png" sizes="64x64" href="/perlengkapan/simpel/assets/simpel-ikon-64.png" />
-    <link rel="apple-touch-icon" href="/perlengkapan/simpel/assets/simpel-ikon-192.png" />
+    <link rel="apple-touch-icon" href="/perlengkapan/simpel/assets/simpel-pwa-192.png" />
+    <!-- PWA (lihat antarmuka/AGENTS.md "PWA"): alamat relatif dibaca terhadap <base href>. -->
+    <meta name="theme-color" content="#1e3a5f">
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="SIMPEL">
+    <link data-trunk rel="copy-file" href="pwa/manifest.webmanifest" />
+    <link data-trunk rel="copy-file" href="pwa/sw.js" />
+    <link data-trunk rel="copy-file" href="pwa/daftar-pwa.js" />
+    <script src="daftar-pwa.js" defer></script>
     <link
         data-trunk
         rel="rust"
