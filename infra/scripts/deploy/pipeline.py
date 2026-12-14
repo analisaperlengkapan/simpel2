@@ -137,7 +137,16 @@ def summary(md: str) -> None:
             fh.write(md + "\n")
 
 
-def sh(cmd: list[str], *, check: bool = True, input_text: str | None = None, timeout: int | None = None):
+def _teks(bagian) -> str:
+    """Output captured before a timeout: `subprocess` hands it back as bytes (even in text mode) or as None."""
+    if bagian is None:
+        return ""
+    if isinstance(bagian, bytes):
+        return bagian.decode("utf-8", errors="replace")
+    return bagian
+
+
+def sh(cmd: list[str], *, check: bool = True, input_text: str | None = None, timeout: int | None = None, keep_partial: bool = False):
     """Run a command. stdout/stderr are captured and NEVER echoed: some of what we run
     (`helm get values`) prints secrets. A failure reports the command name, its exit code
     and the last lines of stderr only."""
@@ -148,7 +157,10 @@ def sh(cmd: list[str], *, check: bool = True, input_text: str | None = None, tim
             # A best-effort caller (the rollback's emergency stop) must not be
             # turned into an exception by a slow API server: the rollback error
             # path has to keep returning False so cmd_run reaches exit 3.
-            return subprocess.CompletedProcess(cmd, 124, "", f"timed out after {timeout}s")
+            # `keep_partial`: what the command had already written is still evidence (a log read that returned
+            # one container's lines and then stalled on the next). Opt-in, so the callers that never looked at
+            # stdout of a timed-out command keep seeing an empty one.
+            return subprocess.CompletedProcess(cmd, 124, _teks(e.stdout) if keep_partial else "", f"timed out after {timeout}s")
         # A timeout is a failure of the step like any other: raised as the bare exception it would skip the
         # rollback below, and the cluster would be left as the half-finished upgrade made it.
         raise Failed(f"`{cmd[0]} {cmd[1] if len(cmd) > 1 else ''}` did not finish within {timeout}s") from e
@@ -582,7 +594,11 @@ def since_flag(since: str) -> str:
 def pod_is_gone(ns: str, name: str) -> bool:
     """True only when the API server itself answers NotFound for the pod. Anything else (it exists,
     access denied, the server unreachable) is "not known to be gone"."""
-    proc = sh(["kubectl", "-n", ns, "get", "pod", name, "-o", "name"], check=False)
+    # Bounded like the log read: when the API server accepts connections and never answers, an unbounded lookup
+    # would hold the deploy until the job expires, before the rollback ever starts. A lookup that timed out
+    # has no NotFound in it, so the pod is "not known to be gone" and the unreadable log is recorded.
+    limite = int(os.environ.get("LOGSCAN_LOOKUP_TIMEOUT_S", "30"))
+    proc = sh(["kubectl", "-n", ns, "get", "pod", name, "-o", "name"], check=False, timeout=limite)
     return proc.returncode != 0 and "NotFound" in (proc.stderr or "")
 
 
@@ -609,7 +625,7 @@ def read_pod_log(ns: str, name: str, since: str):
     # as exit 124, which `logscan` reports as an unreadable log (fail closed).
     read_timeout = int(os.environ.get("LOGSCAN_READ_TIMEOUT_S", "180"))
     while True:
-        proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False, timeout=read_timeout)
+        proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False, timeout=read_timeout, keep_partial=True)
         if proc.returncode == 0 or not still_starting(proc.stderr) or time.monotonic() >= deadline:
             return proc
         time.sleep(poll)
