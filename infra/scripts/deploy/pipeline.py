@@ -604,8 +604,12 @@ def read_pod_log(ns: str, name: str, since: str):
     wait = float(os.environ.get("LOGSCAN_START_WAIT_S", "240"))
     poll = float(os.environ.get("LOGSCAN_START_POLL_S", "5"))
     deadline = time.monotonic() + wait
+    # One read is bounded too: an API server or kubelet that accepts the connection and never answers would
+    # otherwise hold the deploy forever, after the upgrade, with no rollback. A timed-out read comes back
+    # as exit 124, which `logscan` reports as an unreadable log (fail closed).
+    read_timeout = int(os.environ.get("LOGSCAN_READ_TIMEOUT_S", "180"))
     while True:
-        proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False)
+        proc = sh(["kubectl", "-n", ns, "logs", name, "--all-containers", since_flag(since), "--tail=20000"], check=False, timeout=read_timeout)
         if proc.returncode == 0 or not still_starting(proc.stderr) or time.monotonic() >= deadline:
             return proc
         time.sleep(poll)

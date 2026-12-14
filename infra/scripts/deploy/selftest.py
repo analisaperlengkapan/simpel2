@@ -560,6 +560,12 @@ def run(script: Path) -> int:
     p, calls = e.run_env("staging", "v0.1.0-rc52", never, extra_env={"LOGSCAN_START_WAIT_S": "0", "LOGSCAN_START_POLL_S": "0"})
     check(p.returncode == 1 and "helm rollback" in calls and "waiting to start" in p.stdout,
           "a pod that never starts still fails the deploy, and says why", p.stdout[-400:])
+    # a `kubectl logs` that never answers must not hold the deploy forever: the read is bounded, and one that
+    # timed out is an unreadable log, which fails the deploy like any other.
+    hung = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "sleep": 30, "out": "INFO started\n"}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", hung, extra_env={"LOGSCAN_READ_TIMEOUT_S": "1"})
+    check(p.returncode == 1 and "helm rollback" in calls and "could not be read" in p.stdout and "timed out" in p.stdout,
+          "a log read that hangs is cut off and fails the deploy, not waited for", p.stdout[-400:] + p.stderr[-300:])
     fatal_after = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "seq": [
         {"rc": 1, "err": wait}, {"rc": 0, "out": "FATAL: write failed\n"}]}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", fatal_after, extra_env=fast)
