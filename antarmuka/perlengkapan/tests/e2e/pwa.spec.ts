@@ -31,6 +31,10 @@ test.describe('PWA Perlengkapan', () => {
     expect(m.display).toBe('standalone');
     expect(new URL(m.start_url, url).pathname).toBe(`${BASE}/`);
     expect(new URL(m.scope, url).pathname).toBe(`${BASE}/`);
+    // Identitas pemasangan: `id` dibaca terhadap ASAL start_url, bukan folder manifest. "./" jatuh ke akar
+    // situs, dan di domain bersama Portal dan Perlengkapan lalu menjadi aplikasi yang sama bagi Chrome
+    // (yang kedua dianggap sudah terpasang).
+    expect(new URL(m.id, new URL(m.start_url, url).origin).pathname, 'id pemasangan khas aplikasi ini').toBe(`${BASE}/`);
 
     const kombinasi = m.icons.map((i: { sizes: string; purpose?: string }) => `${i.sizes}/${i.purpose ?? 'any'}`);
     expect(kombinasi).toEqual(expect.arrayContaining(['192x192/any', '512x512/any', '512x512/maskable']));
@@ -115,5 +119,28 @@ test.describe('PWA Perlengkapan', () => {
 
     // `.wasm.br` hanya untuk dialihkan nginx, bukan untuk diminta langsung.
     expect((await request.get(`${wasm[0]}.br`)).status()).toBe(404);
+  });
+
+  test('peluncuran luring PERTAMA setelah dipasang membuka cangkang, tanpa muat ulang daring di antaranya', async ({ page, context }) => {
+    await page.addInitScript(() => localStorage.setItem('simpel_pwa', '1'));
+    await page.goto(`${BASE}/`);
+    await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+    // Pemasangan selesai dan service worker mengendalikan halaman, tetapi halaman ini TIDAK dimuat ulang:
+    // cache harus sudah terisi oleh pemasangan itu sendiri.
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
+
+    await context.setOffline(true);
+    const peluncuran = await context.newPage();
+    const dariSW: string[] = [];
+    peluncuran.on('response', (res) => {
+      if (res.fromServiceWorker()) dariSW.push(new URL(res.url()).pathname);
+    });
+    await peluncuran.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    // Judul halaman "tidak ada sambungan" juga memuat kata SIMPEL, jadi yang dibuktikan adalah WASM aplikasi.
+    await expect(peluncuran).not.toHaveTitle(/luring/i);
+    await expect
+      .poll(() => dariSW.some((p) => p.endsWith('.wasm')), { message: `WASM harus dilayani service worker: ${dariSW.join(', ')}` })
+      .toBe(true);
+    await context.setOffline(false);
   });
 });

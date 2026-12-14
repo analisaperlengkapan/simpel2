@@ -108,6 +108,13 @@ menerima `br` DAN berkasnya ada, selain itu `.gz` (`gzip_static`), selain itu as
 menjawab 404 dan aplikasi tak mau terbuka. Penjaga: `infra/scripts/check-wasm-compression.py`; e2e di
 `pwa.spec.ts` / `portal-pwa.spec.ts`. Alasan memilih ini dan bukan SSR: `docs/adr/0006-frontend-tetap-csr.md`.
 
+**Helm mengganti nginx.conf image.** Di staging dan produksi nginx memakai ConfigMap `portal-nginx-config` /
+`perlengkapan-nginx-config` (`infra/helm/simpel/templates/configmaps/nginx.yaml`), BUKAN `antarmuka/*/nginx.conf`.
+Aturan PWA (sw.js, daftar-pwa.js, manifest tanpa `immutable 1y`) dan negosiasi Brotli ada di keduanya; potongan
+bersamanya di `templates/_nginx_frontend.tpl`. Mengubah salah satu tanpa yang lain berarti aturan itu tak berlaku
+di klaster. Penjaga: `infra/scripts/check-helm-nginx.py` menjalankan nginx nyata dengan konfigurasi hasil render
+(job helm di `security.yml`).
+
 ### Struktur feature-first (F0-B)
 
 Tiap app diorganisir **per bounded-context di `src/features/<domain>/`**, bukan

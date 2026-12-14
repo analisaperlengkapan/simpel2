@@ -63,7 +63,7 @@ for app, csp in (("portal", "$portal_csp"), ("perlengkapan", "$perlengkapan_csp"
         if "rewrite" not in b or ".br last" not in b:
             gagal(app, ".wasm: tanpa rewrite ke .br")
     if not re.search(r"br\\s\*;\\s\*q=0", n):
-        gagal(app, "peta $aceita_br tak menolak `br;q=0` (penolakan eksplisit klien)")
+        gagal(app, "peta $terima_br tak menolak `br;q=0` (penolakan eksplisit klien)")
     pos_q0 = n.find(r"q=0(")
     pos_umum = n.find(r'br\s*(;|,|$)" 1;')
     if pos_q0 == -1 or pos_umum == -1 or pos_q0 > pos_umum:
