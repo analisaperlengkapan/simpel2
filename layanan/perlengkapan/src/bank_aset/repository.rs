@@ -657,19 +657,6 @@ impl BankAsetRepository {
             .map(|c| format!(" WHERE {c}"))
             .unwrap_or_default();
 
-        // The GPS columns are not in any migration: the SIMAN ingest creates a column for every key
-        // the API payload carries, so an environment whose payload never had them has no such
-        // column, and naming it would turn the whole page into a 500. Count them only when present.
-        let gps_count = if self
-            .siman_has_columns(&client, &["gps_latitude", "gps_longitude"])
-            .await?
-        {
-            "COUNT(*) FILTER (WHERE NULLIF(BTRIM(gps_latitude), '') IS NOT NULL \
-                                AND NULLIF(BTRIM(gps_longitude), '') IS NOT NULL)::BIGINT"
-        } else {
-            "0::BIGINT"
-        };
-
         // One row per SIMAN satker, with the place MySIMKARI knows it at. The coordinates are
         // TEXT in the owner's table, so each is parsed only when it IS a number (a CASE, because
         // WHERE conjuncts have no guaranteed order and a bare cast would abort the whole page on
@@ -694,8 +681,7 @@ impl BankAsetRepository {
                             COUNT(*)::BIGINT AS total_aset,
                             COALESCE(SUM(CASE WHEN rph_aset ~ '^[0-9]+(\\.[0-9]+)?$' THEN rph_aset::FLOAT8 ELSE 0 END), 0)::FLOAT8 AS nilai_perolehan,
                             COUNT(*) FILTER (WHERE UPPER(COALESCE(ur_kondisi, '')) = 'BAIK')::BIGINT AS aset_baik,
-                            COUNT(*) FILTER (WHERE UPPER(COALESCE(ur_kondisi, '')) LIKE 'RUSAK%')::BIGINT AS aset_rusak,
-                            {gps_count} AS aset_bergps
+                            COUNT(*) FILTER (WHERE UPPER(COALESCE(ur_kondisi, '')) LIKE 'RUSAK%')::BIGINT AS aset_rusak
                          FROM integrasi.siman_aset{where_clause}
                          -- By CODE: a code the register spells two ways is still one satker, and
                          -- grouping on the name too would split its assets across two dots. Rows with
@@ -770,7 +756,6 @@ impl BankAsetRepository {
                     .try_get::<_, Option<String>>("wilayah_nama")
                     .ok()
                     .flatten(),
-                aset_bergps: r.get("aset_bergps"),
             })
             .collect();
 

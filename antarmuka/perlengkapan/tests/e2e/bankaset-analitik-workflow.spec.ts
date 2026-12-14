@@ -368,13 +368,14 @@ test.describe("Bank Aset — sebaran + QR code", () => {
     // The satker table narrows to the same wilayah.
     await expect(page.getByTestId("hitungan-sebaran")).toContainText(`${dki.length} dari`);
 
-    // Level 3: pick a satker. Its card, its BMN by jenis, and what GPS the assets have.
+    // Level 3: pick a satker. Its card and its BMN by jenis. The map draws the SATKER's own point (MySIMKARI);
+    // there is no per-asset point, and the card no longer talks about one.
     await page.getByRole("button", { name: /KEJAKSAAN NEGERI JAKARTA SELATAN/ }).first().click();
     const kartu = page.getByTestId("kartu-satker");
     await expect(kartu).toContainText("KEJAKSAAN NEGERI JAKARTA SELATAN");
     await expect(page.getByTestId("rincian-satker")).toContainText("Jenis BMN");
     await expect(page.getByTestId("rincian-satker")).not.toContainText("Memuat rincian", { timeout: 20000 });
-    await expect(page.getByTestId("gps-satker")).toBeVisible();
+    await expect(kartu).not.toContainText("GPS");
     await expect(kartu.getByRole("link", { name: "Lihat aset satker ini" })).toHaveAttribute("href", /\?kode_siman=/);
 
     // Back up through the trail.
