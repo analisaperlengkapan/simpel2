@@ -48,10 +48,48 @@ fn allowed_transitions(from: &str) -> &'static [&'static str] {
     }
 }
 
+/// Kunci draf pesan di `sessionStorage`. Per tab dan hilang saat tab ditutup, jadi tidak bocor ke
+/// pengguna lain di perangkat bersama; bertahan saat halaman dimuat ulang (mis. sesudah ganti peran).
+#[cfg(target_arch = "wasm32")]
+const DRAF_KUNCI: &str = "simpel_helpdesk_draf";
+
+#[cfg(target_arch = "wasm32")]
+fn draf_penyimpanan() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok().flatten()
+}
+
+/// Draf tersimpan `(subjek, pesan)`; kosong bila tak ada.
+fn baca_draf() -> (String, String) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(isi) = draf_penyimpanan().and_then(|st| st.get_item(DRAF_KUNCI).ok().flatten())
+        && let Some((subjek, pesan)) = isi.split_once('\u{1f}')
+    {
+        return (subjek.to_string(), pesan.to_string());
+    }
+    (String::new(), String::new())
+}
+
+/// Simpan draf; draf kosong menghapus kuncinya.
+fn simpan_draf(subjek: &str, pesan: &str) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(st) = draf_penyimpanan() {
+        if subjek.is_empty() && pesan.is_empty() {
+            let _ = st.remove_item(DRAF_KUNCI);
+        } else {
+            let _ = st.set_item(DRAF_KUNCI, &format!("{subjek}\u{1f}{pesan}"));
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (subjek, pesan);
+}
+
 #[component]
 pub fn HelpdeskPage() -> impl IntoView {
-    let subject = RwSignal::new(String::new());
-    let message = RwSignal::new(String::new());
+    let (draf_subjek, draf_pesan) = baca_draf();
+    let subject = RwSignal::new(draf_subjek);
+    let message = RwSignal::new(draf_pesan);
+    // Setiap ketikan disimpan; kiriman yang berhasil mengosongkan kedua kolom, jadi draf ikut terhapus.
+    Effect::new(move |_| simpan_draf(&subject.get(), &message.get()));
     let priority = RwSignal::new("normal".to_string());
     let submitting = RwSignal::new(false);
     let submit_error = RwSignal::new(None::<String>);
