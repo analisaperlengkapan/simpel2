@@ -22,8 +22,8 @@ use lib_core::authz::Capability;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::{
-    ARROW_CLOCKWISE, CHAT_CIRCLE, CHECK_CIRCLE, CLOCK, ENVELOPE, PAPER_PLANE_TILT, PHONE,
-    WARNING_CIRCLE,
+    ARROW_CLOCKWISE, CHAT_CIRCLE, CHECK_CIRCLE, CLOCK, PAPER_PLANE_TILT, WARNING_CIRCLE,
+    WHATSAPP_LOGO,
 };
 
 /// Tailwind classes per status, so a ticket's state is legible at a glance.
@@ -126,34 +126,54 @@ pub fn HelpdeskPage() -> impl IntoView {
         <PageLayout
             title="Helpdesk"
             icon="fas fa-headset"
-            description="Hubungi tim dukungan teknis SIMPEL"
+            description="Hubungi layanan bantuan Biro Perlengkapan (LAPAK) lewat WhatsApp"
         >
-            // Contact cards
+            // Kontak: layanan resmi Biro Perlengkapan lewat WhatsApp Business (LAPAK). Tidak ada surel
+            // atau telepon kantor; nomor, nama layanan, dan jam layanan dari profil bisnis LAPAK
+            // (Nota Dinas B-1775/C.6/Cpl.1/12/2026).
             <div class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <SectionCard title="Email" dense=true>
-                    <div class="flex items-start gap-3">
-                        <span class="text-info-400 text-lg">
-                            <AppIcon icon=ENVELOPE />
-                        </span>
-                        <span class="text-sm text-slate-300">
-                            "helpdesk-simpel@kejaksaan.go.id"
-                        </span>
-                    </div>
-                </SectionCard>
-                <SectionCard title="Telepon" dense=true>
+                <SectionCard title="WhatsApp (LAPAK)" dense=true>
                     <div class="flex items-start gap-3">
                         <span class="text-success-400 text-lg">
-                            <AppIcon icon=PHONE />
+                            <AppIcon icon=WHATSAPP_LOGO />
                         </span>
-                        <span class="text-sm text-slate-300">"(021) 123-4567 ext. 890"</span>
+                        <div class="text-sm text-slate-300">
+                            <a
+                                data-testid="helpdesk-whatsapp"
+                                href="https://wa.me/628980452009"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="font-medium text-gold-400 hover:underline"
+                            >
+                                "+62 898-0452-009"
+                            </a>
+                            <p class="mt-1 text-xs text-slate-400">
+                                "Layanan Bantuan Analisis Kebutuhan, Biro Perlengkapan Kejaksaan Agung RI"
+                            </p>
+                        </div>
                     </div>
                 </SectionCard>
-                <SectionCard title="Jam Kerja" dense=true>
+                <SectionCard title="Jam Layanan" dense=true>
                     <div class="flex items-start gap-3">
                         <span class="text-gold-400 text-lg">
                             <AppIcon icon=CLOCK />
                         </span>
-                        <span class="text-sm text-slate-300">"Senin - Jumat, 08:00 - 16:00"</span>
+                        <div class="text-sm text-slate-300">
+                            "Senin - Jumat, 08.00 - 16.30 WIB"
+                            <p class="mt-1 text-xs text-slate-400">
+                                "Sabtu, Minggu, dan hari libur nasional tutup; pesan diproses pada hari kerja berikutnya."
+                            </p>
+                        </div>
+                    </div>
+                </SectionCard>
+                <SectionCard title="Sertakan dalam Pesan" dense=true>
+                    <div class="flex items-start gap-3">
+                        <span class="text-info-400 text-lg">
+                            <AppIcon icon=CHAT_CIRCLE />
+                        </span>
+                        <span class="text-sm text-slate-300">
+                            "Nama satker, nama PIC, kontak, dan ringkasan kebutuhan Anda, supaya layanan lebih cepat."
+                        </span>
                     </div>
                 </SectionCard>
             </div>
