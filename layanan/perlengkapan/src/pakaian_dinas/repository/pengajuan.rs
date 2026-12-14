@@ -454,6 +454,37 @@ impl PakaianDinasRepository {
             .collect())
     }
 
+    /// Does this satker have NO Kejaksaan Tinggi above it? True for Kejaksaan Agung, its pusat units, the
+    /// attachés and Rumah Sakit Adhyaksa: they have no row in `integrasi.v_satker_wilayah`, so no
+    /// `validator_wilayah` can act for them, and their pakaian dinas goes to pusat directly.
+    ///
+    /// Defensive on purpose: absent from the view is not enough. A Kejari or Cabjari whose hierarchy is
+    /// broken upstream is also absent, and must NOT skip its wilayah; a satker of a Kejati/Kejari/Cabjari
+    /// type, an unknown satker, or one with no type is therefore never "jalur pusat".
+    pub async fn satker_jalur_pusat(&self, satker_id: &str) -> AppResult<bool> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let row = client
+            .query_one(
+                "SELECT EXISTS ( \
+                     SELECT 1 FROM integrasi.mysimkari_satker s \
+                      WHERE s.kode_satker = $1 \
+                        AND s.tipe_satker IS NOT NULL \
+                        AND lower(s.tipe_satker) NOT LIKE '%tinggi%' \
+                        AND lower(s.tipe_satker) NOT LIKE '%negeri%' \
+                        AND NOT EXISTS (SELECT 1 FROM integrasi.v_satker_wilayah w \
+                                         WHERE w.kode_satker = s.kode_satker) \
+                 ) AS jalur_pusat",
+                &[&satker_id],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        Ok(row.get::<_, bool>("jalur_pusat"))
+    }
+
     /// Refuse a change to a campaign that is outside its dates.
     ///
     /// After `tgl_selesai` NOTHING changes for anyone (the legacy report locks the
