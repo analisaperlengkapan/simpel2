@@ -289,8 +289,15 @@ pub fn Navbar(
             // Mobile Navigation Drawer
             <div class=move || {
                 format!(
-                    "lg:hidden border-t border-white/10 bg-navy-800 dark:bg-navy-900 transition-all duration-300 overflow-hidden {}",
-                    if mobile_open.get() { "max-h-screen opacity-100" } else { "max-h-0 opacity-0" },
+                    "lg:hidden border-t border-white/10 bg-navy-800 dark:bg-navy-900 transition-all duration-300 {}",
+                    // Terbuka: setinggi layar dikurangi bilah atas dan BISA DIGULIR. Dulu `max-h-screen`
+                    // dengan `overflow-hidden`: isi yang lebih tinggi dari layar HP terpotong dan
+                    // butir menu di bawahnya tak bisa dijangkau.
+                    if mobile_open.get() {
+                        "max-h-[calc(100dvh-4rem)] overflow-y-auto opacity-100"
+                    } else {
+                        "max-h-0 overflow-hidden opacity-0"
+                    },
                 )
             }>
                 <div class="container mx-auto px-4 py-4 space-y-1">
