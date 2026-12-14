@@ -7,10 +7,11 @@
 
 use crate::api::{
     AppError, CreatePengajuanPakaianDinasRequest, JenisPakaianDinas, PaginatedResponse,
-    PengajuanPakaianDinas, SpesifikasiPakaianDinas, UpdatePengajuanPakaianDinasRequest,
-    WilayahKejati, create_pengajuan_pakaian_dinas, delete_pengajuan_pakaian_dinas,
-    fetch_jenis_pakaian_dinas, fetch_pengajuan_pakaian_dinas, fetch_spesifikasi_pakaian,
-    fetch_wilayah_kejati, update_pengajuan_pakaian_dinas,
+    PengajuanPakaianDinas, SatkerPilihan, SpesifikasiPakaianDinas,
+    UpdatePengajuanPakaianDinasRequest, WilayahKejati, create_pengajuan_pakaian_dinas,
+    delete_pengajuan_pakaian_dinas, fetch_jenis_pakaian_dinas, fetch_pengajuan_pakaian_dinas,
+    fetch_satker_pilihan, fetch_spesifikasi_pakaian, fetch_wilayah_kejati,
+    update_pengajuan_pakaian_dinas,
 };
 use crate::components::layout::{
     ActionError, EmptyState, ErrorState, FormField, LoadingState, PageLayout, SectionCard,
@@ -45,6 +46,10 @@ async fn query_wilayah(_: ()) -> Vec<WilayahKejati> {
     fetch_wilayah_kejati().await.unwrap_or_default()
 }
 
+async fn query_satker(cari: String) -> Vec<SatkerPilihan> {
+    fetch_satker_pilihan(cari).await.unwrap_or_default()
+}
+
 async fn query_spesifikasi(jenis_id: String) -> Vec<SpesifikasiPakaianDinas> {
     let jid = if jenis_id.is_empty() {
         None
@@ -76,7 +81,11 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
     let form_jenis_id = RwSignal::new(String::new());
     let form_spesifikasi_ids = RwSignal::new(Vec::<String>::new());
     let form_scope = RwSignal::new("semua".to_string());
-    let form_wilayah = RwSignal::new(String::new());
+    // Cakupan: satu atau lebih wilayah, atau satker tertentu; pusat boleh dikecualikan di semuanya.
+    let form_wilayah_ids = RwSignal::new(Vec::<String>::new());
+    let form_satker_ids = RwSignal::new(Vec::<String>::new());
+    let form_cari_satker = RwSignal::new(String::new());
+    let form_kecualikan_pusat = RwSignal::new(false);
     let form_angkatan = RwSignal::new(String::new());
     let (form_keterangan, set_form_keterangan) = signal(String::new());
     let (is_loading, set_is_loading) = signal(false);
@@ -96,6 +105,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
     });
     let jenis_resource = client.local_resource(query_jenis, || ());
     let wilayah_resource = client.local_resource(query_wilayah, || ());
+    let satker_resource = client.local_resource(query_satker, move || form_cari_satker.get());
     let spesifikasi_resource =
         client.local_resource(query_spesifikasi, move || form_jenis_id.get());
 
@@ -108,7 +118,9 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
         let tgl_selesai = form_tgl_selesai.get();
         let spesifikasi_ids = form_spesifikasi_ids.get();
         let scope = form_scope.get();
-        let wilayah = form_wilayah.get();
+        let wilayah_ids = form_wilayah_ids.get();
+        let satker_ids = form_satker_ids.get();
+        let kecualikan_pusat = form_kecualikan_pusat.get();
         let angkatan_teks = form_angkatan.get();
         let jenis_id = form_jenis_id.get();
         let keterangan = form_keterangan.get();
@@ -124,8 +136,14 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
             set_error_message.set(Some("Pilih minimal satu spesifikasi pakaian".to_string()));
             return;
         }
-        if scope == "wilayah" && wilayah.is_empty() {
-            set_error_message.set(Some("Pilih wilayah Kejaksaan Tinggi".to_string()));
+        if scope == "wilayah" && wilayah_ids.is_empty() {
+            set_error_message.set(Some(
+                "Pilih minimal satu wilayah Kejaksaan Tinggi".to_string(),
+            ));
+            return;
+        }
+        if scope == "sebagian" && satker_ids.is_empty() {
+            set_error_message.set(Some("Pilih minimal satu satuan kerja".to_string()));
             return;
         }
 
@@ -160,13 +178,15 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                     Some(jenis_id)
                 },
                 spesifikasi_ids,
-                satker_ids: None,
-                wilayah_id: if scope == "wilayah" {
-                    Some(wilayah)
-                } else {
-                    None
-                },
+                satker_ids: (scope == "sebagian").then_some(satker_ids),
+                wilayah_id: None,
                 angkatan,
+                wilayah_ids: if scope == "wilayah" {
+                    wilayah_ids
+                } else {
+                    Vec::new()
+                },
+                kecualikan_pusat,
             };
 
             match create_pengajuan_pakaian_dinas(request).await {
@@ -177,7 +197,10 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                     form_jenis_id.set(String::new());
                     form_spesifikasi_ids.set(Vec::new());
                     form_scope.set("semua".to_string());
-                    form_wilayah.set(String::new());
+                    form_wilayah_ids.set(Vec::new());
+                    form_satker_ids.set(Vec::new());
+                    form_cari_satker.set(String::new());
+                    form_kecualikan_pusat.set(false);
                     form_angkatan.set(String::new());
                     set_form_keterangan.set(String::new());
                     set_show_form.set(false);
@@ -348,7 +371,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                             </FormField>
                         </div>
 
-                        // Scope satker (semua / wilayah)
+                        // Lingkup: semua satker, satu atau lebih wilayah, atau satker tertentu.
                         <div class="mt-5">
                             <FormField label="Lingkup Satker" full_width=true>
                                 <div class="flex flex-wrap gap-6">
@@ -356,6 +379,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                         <input
                                             type="radio"
                                             name="scope_satker"
+                                            data-testid="lingkup-semua"
                                             class="h-4 w-4"
                                             prop:checked=move || form_scope.get() == "semua"
                                             on:change=move |_| form_scope.set("semua".to_string())
@@ -366,42 +390,168 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                         <input
                                             type="radio"
                                             name="scope_satker"
+                                            data-testid="lingkup-wilayah"
                                             class="h-4 w-4"
                                             prop:checked=move || form_scope.get() == "wilayah"
                                             on:change=move |_| form_scope.set("wilayah".to_string())
                                         />
-                                        "Per Wilayah (Kejati)"
+                                        "Per Wilayah Hukum (satu atau lebih Kejati)"
+                                    </label>
+                                    <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
+                                        <input
+                                            type="radio"
+                                            name="scope_satker"
+                                            data-testid="lingkup-sebagian"
+                                            class="h-4 w-4"
+                                            prop:checked=move || form_scope.get() == "sebagian"
+                                            on:change=move |_| form_scope.set("sebagian".to_string())
+                                        />
+                                        "Satuan Kerja Tertentu"
                                     </label>
                                 </div>
+                                <label class="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-200">
+                                    <input
+                                        type="checkbox"
+                                        data-testid="kecualikan-pusat"
+                                        class="mt-0.5 h-4 w-4"
+                                        prop:checked=move || form_kecualikan_pusat.get()
+                                        on:change=move |ev| {
+                                            form_kecualikan_pusat.set(event_target_checked(&ev))
+                                        }
+                                    />
+                                    <span>
+                                        "Kecualikan Kejaksaan Agung dan unit pusat "
+                                        <span class="text-slate-400">
+                                            "(satker di luar semua Kejaksaan Tinggi, wilayah 0199): hanya satker daerah yang ikut."
+                                        </span>
+                                    </span>
+                                </label>
                             </FormField>
                         </div>
 
                         <Show when=move || form_scope.get() == "wilayah">
                             <div class="mt-3">
-                                <FormField label="Wilayah Kejaksaan Tinggi" full_width=true>
-                                    <select
-                                        class=input_class
-                                        prop:value=move || form_wilayah.get()
-                                        on:change=move |ev| {
-                                            form_wilayah.set(event_target_value(&ev))
-                                        }
+                                <FormField label="Wilayah Kejaksaan Tinggi (pilih satu atau lebih)" full_width=true>
+                                    <div
+                                        data-testid="pilih-wilayah"
+                                        class="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto rounded-lg border border-tinta/10 p-3 sm:grid-cols-2"
                                     >
-                                        <option value="">"— Pilih wilayah —"</option>
                                         {move || {
                                             wilayah_resource
                                                 .get()
                                                 .unwrap_or_default()
                                                 .into_iter()
                                                 .map(|w| {
-                                                    // Nilai = kode_satker Kejati (stabil, disimpan
-                                                    // sebagai wilayah_id); label = namanya.
+                                                    let kode = w.kode.clone();
+                                                    let kode_cek = w.kode.clone();
                                                     view! {
-                                                        <option value=w.kode.clone()>{w.nama.clone()}</option>
+                                                        <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
+                                                            <input
+                                                                type="checkbox"
+                                                                class="h-4 w-4"
+                                                                prop:checked=move || {
+                                                                    form_wilayah_ids.get().contains(&kode_cek)
+                                                                }
+                                                                on:change=move |ev| {
+                                                                    let nyala = event_target_checked(&ev);
+                                                                    form_wilayah_ids
+                                                                        .update(|d| {
+                                                                            d.retain(|x| x != &kode);
+                                                                            if nyala {
+                                                                                d.push(kode.clone());
+                                                                            }
+                                                                        });
+                                                                }
+                                                            />
+                                                            {w.nama.clone()}
+                                                        </label>
                                                     }
                                                 })
                                                 .collect_view()
                                         }}
-                                    </select>
+                                    </div>
+                                    <p class="mt-1 text-xs text-slate-400">
+                                        {move || format!("{} wilayah dipilih", form_wilayah_ids.get().len())}
+                                    </p>
+                                </FormField>
+                            </div>
+                        </Show>
+
+                        <Show when=move || form_scope.get() == "sebagian">
+                            <div class="mt-3">
+                                <FormField label="Satuan Kerja (cari dan centang)" full_width=true>
+                                    <input
+                                        type="search"
+                                        data-testid="cari-satker"
+                                        class=input_class
+                                        placeholder="Cari nama atau kode satker"
+                                        prop:value=move || form_cari_satker.get()
+                                        on:input=move |ev| form_cari_satker.set(event_target_value(&ev))
+                                        // Enter di kolom pencarian mengaktifkan tombol Simpan bawaan formulir dan
+                                        // membuat kampanye hanya dengan satker yang sudah dicentang. Pencarian sudah
+                                        // reaktif; menyimpan tetap lewat tombol Simpan. (Enter saat menyusun
+                                        // karakter dengan IME hanya mengonfirmasi komposisi.)
+                                        on:keydown=move |ev| {
+                                            if ev.key() == "Enter" && !ev.is_composing() {
+                                                ev.prevent_default();
+                                            }
+                                        }
+                                    />
+                                    <div
+                                        data-testid="pilih-satker"
+                                        class="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-tinta/10 p-3"
+                                    >
+                                        {move || {
+                                            satker_resource
+                                                .get()
+                                                .unwrap_or_default()
+                                                .into_iter()
+                                                .map(|sk| {
+                                                    let kode = sk.kode.clone();
+                                                    let kode_cek = sk.kode.clone();
+                                                    let pusat = sk.pusat;
+                                                    view! {
+                                                        <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
+                                                            <input
+                                                                type="checkbox"
+                                                                class="h-4 w-4"
+                                                                prop:checked=move || {
+                                                                    form_satker_ids.get().contains(&kode_cek)
+                                                                }
+                                                                on:change=move |ev| {
+                                                                    let nyala = event_target_checked(&ev);
+                                                                    form_satker_ids
+                                                                        .update(|d| {
+                                                                            d.retain(|x| x != &kode);
+                                                                            if nyala {
+                                                                                d.push(kode.clone());
+                                                                            }
+                                                                        });
+                                                                }
+                                                            />
+                                                            <span>{format!("{} · {}", sk.kode, sk.nama)}</span>
+                                                            {pusat
+                                                                .then(|| {
+                                                                    view! {
+                                                                        <span class="rounded bg-gold-400/15 px-1.5 text-xs text-gold-400">
+                                                                            "pusat"
+                                                                        </span>
+                                                                    }
+                                                                })}
+                                                        </label>
+                                                    }
+                                                })
+                                                .collect_view()
+                                        }}
+                                    </div>
+                                    <p class="mt-1 text-xs text-slate-400">
+                                        {move || {
+                                            format!(
+                                                "{} satker dipilih (pilihan tetap tersimpan saat pencarian diganti; daftar menampilkan paling banyak 100)",
+                                                form_satker_ids.get().len(),
+                                            )
+                                        }}
+                                    </p>
                                 </FormField>
                             </div>
                         </Show>
@@ -626,6 +776,11 @@ fn render_pengajuan_cards(
                         .clone()
                         .map(|iso| format!("Data pegawai per {}", format_iso_wib(&iso)));
                     let has_snapshot = snapshot_line.is_some();
+                    let lingkup_line = lingkup_label(
+                        &item.pilihan_satker,
+                        &item.wilayah_ids,
+                        item.kecualikan_pusat,
+                    );
                     let angkatan_line = (!item.angkatan.is_empty())
                         .then(|| format!("Khusus angkatan {}", item.angkatan.join(", ")));
                     view! {
@@ -637,6 +792,12 @@ fn render_pengajuan_cards(
                                     </h3>
                                     <p class="text-xs text-slate-400">
                                         "Tahun: " {item.tahun.to_string()}
+                                    </p>
+                                    <p
+                                        data-testid="pengajuan-lingkup"
+                                        class="mt-0.5 text-xs text-slate-400"
+                                    >
+                                        {lingkup_line}
                                     </p>
                                     {angkatan_line
                                         .map(|teks| {
@@ -803,6 +964,21 @@ fn render_pengajuan_cards(
     }.into_any()
 }
 
+/// Teks lingkup kampanye untuk kartu: siapa yang disasar.
+fn lingkup_label(pilihan: &str, wilayah_ids: &[String], kecualikan_pusat: bool) -> String {
+    let dasar = match pilihan {
+        "wilayah" if wilayah_ids.len() == 1 => "Satu wilayah hukum".to_string(),
+        "wilayah" => format!("{} wilayah hukum", wilayah_ids.len()),
+        "sebagian" => "Satuan kerja tertentu".to_string(),
+        _ => "Semua satker".to_string(),
+    };
+    if kecualikan_pusat {
+        format!("{dasar}, tanpa Kejaksaan Agung dan unit pusat")
+    } else {
+        dasar
+    }
+}
+
 /// Angkatan dari isian: nilai dipisah koma atau spasi, masing-masing `YYYYMM` (NIP digit 9-14,
 /// bulan 01-12). Kosong = tanpa penyaringan. Cermin aturan server (`normalkan_angkatan`), supaya
 /// salah ketik terlihat di form, bukan sebagai penolakan sesudah dikirim.
@@ -852,5 +1028,30 @@ mod angkatan_tests {
             assert!(urai_angkatan(buruk).is_err(), "{buruk}");
         }
         assert!(urai_angkatan("202505, 202513").is_err());
+    }
+}
+
+#[cfg(test)]
+mod lingkup_tests {
+    use super::lingkup_label;
+
+    #[test]
+    fn the_label_says_who_is_targeted_and_whether_pusat_is_left_out() {
+        let dua = vec!["02".to_string(), "10".to_string()];
+        assert_eq!(lingkup_label("semua", &[], false), "Semua satker");
+        assert_eq!(lingkup_label("all", &[], false), "Semua satker");
+        assert_eq!(
+            lingkup_label("wilayah", &dua[..1], false),
+            "Satu wilayah hukum"
+        );
+        assert_eq!(lingkup_label("wilayah", &dua, false), "2 wilayah hukum");
+        assert_eq!(
+            lingkup_label("sebagian", &[], false),
+            "Satuan kerja tertentu"
+        );
+        assert_eq!(
+            lingkup_label("semua", &[], true),
+            "Semua satker, tanpa Kejaksaan Agung dan unit pusat"
+        );
     }
 }

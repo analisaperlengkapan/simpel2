@@ -79,6 +79,14 @@ pub struct CreatePengajuanRequest {
     /// adalah `kode_satker` Kejaksaan Tinggi penaung.
     #[serde(default)]
     pub wilayah_id: Option<String>,
+    /// Satu atau lebih Kejaksaan Tinggi (kode satker) bila `pilihan_satker = "wilayah"`. Bersama
+    /// `wilayah_id` (satu nilai, bentuk lama) dipakai sebagai satu daftar.
+    #[serde(default)]
+    pub wilayah_ids: Option<Vec<String>>,
+    /// Kecualikan Kejaksaan Agung dan unit pusat: satker yang tak berada di bawah Kejaksaan Tinggi
+    /// mana pun (wilayah SIMAN 0199). Berlaku untuk semua pilihan lingkup.
+    #[serde(default)]
+    pub kecualikan_pusat: bool,
     /// Hanya pegawai dengan angkatan ini yang wajib mengisi: NIP digit 9-14 (TMT CPNS, `YYYYMM`),
     /// mis. `202505`. Kosong atau tidak diisi = semua pegawai.
     #[serde(default)]

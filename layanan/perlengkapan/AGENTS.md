@@ -597,6 +597,14 @@ point any more, and should not be re-added as it was. The page lived under `/adm
 > **angkatan** (`pengajuan_pakaian_dinas.angkatan text[]`, NIP digit 9-14 = TMT CPNS `YYYYMM`): hanya
 > pegawai berangkatan itu yang dibekukan, hanya satker yang punya mereka dibuka, nilai tak sah atau
 > angkatan tanpa seorang pun ditolak 400.
+>
+> **Cakupan kampanye (V032).** `pilihan_satker` = `semua` | `wilayah` (satu atau lebih Kejati lewat
+> `wilayah_ids`) | `sebagian` (`satker_ids`), dan `kecualikan_pusat` (Kejaksaan Agung dan unit pusat =
+> satker tanpa baris di `v_satker_wilayah`, wilayah SIMAN 0199) berlaku di ketiganya. Semuanya
+> dijabarkan menjadi daftar satker eksplisit (`satker_terpilih`) kecuali satu wilayah dan "semua";
+> `scope_satker` yang dibaca pembatas akses adalah `scope_efektif` (banyak wilayah dan semua-tanpa-pusat
+> menjadi `sebagian`), sedangkan `pilihan_satker`, `wilayah_ids`, dan `kecualikan_pusat` menyimpan apa
+> yang dipilih untuk ditampilkan. Pemilih satker: `GET /pakaian-dinas/satker-pilihan` (validator pusat).
 
 The campaign workflow has three gates — `satker` (operator → wilayah),
 `wilayah` (wilayah → pusat), `pusat` (pusat finishes the activity). Three

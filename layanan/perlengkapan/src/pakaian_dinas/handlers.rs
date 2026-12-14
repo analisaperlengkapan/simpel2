@@ -830,6 +830,35 @@ pub async fn get_pengajuan_pakaian_by_id(
     )))
 }
 
+/// Query `GET /pakaian-dinas/satker-pilihan`.
+#[derive(Debug, Deserialize)]
+pub struct SatkerPilihanQuery {
+    /// Mencari pada nama dan kode satker.
+    pub q: Option<String>,
+    /// Membatasi ke satu Kejaksaan Tinggi (kode satker).
+    pub wilayah: Option<String>,
+    /// Maksimum baris (bawaan 100, paling banyak 600).
+    pub limit: Option<i64>,
+}
+
+/// GET /pakaian-dinas/satker-pilihan — satker untuk pemilih "satuan kerja tertentu" di form kampanye.
+/// Hanya pembuat kampanye (validator pusat) yang memakainya.
+pub async fn list_satker_pilihan(
+    State(service): State<PakaianDinasService>,
+    claims: Claims,
+    Query(query): Query<SatkerPilihanQuery>,
+) -> Result<Json<ApiResponse<Vec<SatkerPilihan>>>, AppError> {
+    claims.require_any_role(&["validator_pusat"])?;
+    let batas = query.limit.unwrap_or(100).clamp(1, 600);
+    let daftar = service
+        .list_satker_pilihan(query.q.as_deref(), query.wilayah.as_deref(), batas)
+        .await?;
+    Ok(Json(ApiResponse::success(
+        daftar,
+        "Daftar satker berhasil diambil".to_string(),
+    )))
+}
+
 pub async fn create_pengajuan_pakaian(
     State(service): State<PakaianDinasService>,
     claims: Claims,

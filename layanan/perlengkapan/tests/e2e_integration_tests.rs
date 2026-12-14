@@ -22,6 +22,7 @@ mod integration {
     mod notifikasi_giliran_test;
     mod pakaian_dinas_angkatan_test;
     mod pakaian_dinas_audit_test;
+    mod pakaian_dinas_cakupan_test;
     mod pakaian_dinas_campaign_scope_test;
     mod pakaian_dinas_gambar_test;
     mod pakaian_dinas_hapus_jenis_test;
