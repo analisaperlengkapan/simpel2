@@ -1746,3 +1746,136 @@ async fn the_split_works_on_a_database_whose_ids_were_loaded_ahead_of_the_sequen
         3
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Mutasi pegawai: what changed between two pulls is recorded, and only that.
+// ---------------------------------------------------------------------------------------------
+
+async fn mutasi(db: &Db, nip: &str) -> Vec<String> {
+    db.client
+        .query(
+            "SELECT jenis || ':' || coalesce(satker_dari, '-') || '>' || coalesce(satker_ke, '-') \
+             FROM integrasi.pegawai_mutasi WHERE nip = $1 ORDER BY id",
+            &[&nip],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get::<_, String>(0))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_records_who_moved_changed_post_left_or_came_back_and_nothing_else() {
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+
+    // Pull 1: the baseline. Forty-odd thousand "new" employees are not mutations.
+    mount_mysimkari(&server, &full_plan()).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the first sync failed:\n{log}");
+    assert_eq!(
+        db.count("SELECT count(*) FROM integrasi.pegawai_mutasi")
+            .await,
+        0,
+        "the first pull is a baseline, not 14 'new' employees"
+    );
+
+    // Pull 2: (1,2) is gone, (1,3) is new, (2,1) moved to satker 3, (3,1) has another post.
+    let mut plan: Plan = full_plan();
+    plan[0].1 = Some(vec![pegawai(1, 1), pegawai(1, 3)]);
+    plan[1].1 = Some(vec![pegawai(2, 2)]);
+    let mut dipindah = pegawai(2, 1);
+    dipindah["jabatan"] = json!("Pengadministrasi Uji");
+    plan[2].1 = Some(vec![
+        dipindah,
+        {
+            let mut p = pegawai(3, 1);
+            p["jabatan"] = json!("Kepala Subbagian Uji");
+            p
+        },
+        pegawai(3, 2),
+    ]);
+    mount_mysimkari(&server, &plan).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the second sync failed:\n{log}");
+
+    assert_eq!(mutasi(&db, &nip(1, 2)).await, vec!["nonaktif:99.01>99.01"]);
+    assert_eq!(mutasi(&db, &nip(1, 3)).await, vec!["baru:->99.01"]);
+    assert_eq!(
+        mutasi(&db, &nip(2, 1)).await,
+        vec!["pindah_satker:99.02>99.03"]
+    );
+    assert_eq!(
+        mutasi(&db, &nip(3, 1)).await,
+        vec!["ganti_jabatan:99.03>99.03"]
+    );
+    assert_eq!(
+        db.count("SELECT count(*) FROM integrasi.pegawai_mutasi")
+            .await,
+        4,
+        "exactly the four changes, nothing for the ten employees who did not change"
+    );
+
+    // The same pull again records nothing.
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the third sync failed:\n{log}");
+    assert_eq!(
+        db.count("SELECT count(*) FROM integrasi.pegawai_mutasi")
+            .await,
+        4
+    );
+
+    // Pull 4: (1,2) is back.
+    plan[0].1 = Some(vec![pegawai(1, 1), pegawai(1, 2), pegawai(1, 3)]);
+    mount_mysimkari(&server, &plan).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the fourth sync failed:\n{log}");
+    assert_eq!(
+        mutasi(&db, &nip(1, 2)).await,
+        vec!["nonaktif:99.01>99.01", "aktif_kembali:99.01>99.01"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hospital_split_is_not_recorded_as_a_move_on_every_pull() {
+    // Every pull puts the hospital staff back under the central satker and the split moves them out
+    // again. Compared before the split they would be thousands of moves per pull; compared after it,
+    // none.
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+    let roster = || {
+        vec![dengan_jabatan(
+            1,
+            "Dokter Ahli Muda pada Rumah Sakit Adhyaksa Jakarta",
+        )]
+    };
+    mount_pusat(&server, roster()).await;
+    for run in 1..=3 {
+        let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+        assert!(ok, "sync {run} failed:\n{log}");
+        assert_eq!(
+            db.count("SELECT count(*) FROM integrasi.pegawai_mutasi")
+                .await,
+            0,
+            "after pull {run}, the staff of a derived satker must not show up as moving"
+        );
+    }
+
+    // A move BETWEEN two hospitals is a real one, and is recorded under the hospitals' own codes:
+    // were the pull compared before the split, both ends would read "00" and nothing would show.
+    mount_pusat(
+        &server,
+        vec![dengan_jabatan(
+            1,
+            "Dokter Ahli Muda pada Rumah Sakit Adhyaksa Banten",
+        )],
+    )
+    .await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the sync after the transfer failed:\n{log}");
+    assert_eq!(
+        mutasi(&db, &nip(1, 1)).await.first().map(String::as_str),
+        Some("pindah_satker:626351>626352")
+    );
+}

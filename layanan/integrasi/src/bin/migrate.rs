@@ -87,6 +87,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "012_satker_turunan.sql",
         include_str!("../../migrations/012_satker_turunan.sql"),
     ),
+    (
+        "013_pegawai_mutasi.sql",
+        include_str!("../../migrations/013_pegawai_mutasi.sql"),
+    ),
 ];
 
 /// Derived snapshots of `siman_aset`, refreshed together.

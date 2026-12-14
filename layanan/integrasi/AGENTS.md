@@ -723,6 +723,13 @@ konsumen fetch-at-read/baca cross-schema, dilarang duplikasi.
      (tarikan menimpa `satker_id` ke induk). Baris satker dari API tak pernah ditimpa. Pegawai
      yang jabatannya tak menyebut wilayah RS tetap di induk (tak bisa dipastikan). Mekanisme
      sama dipakai untuk memecah unit pusat per `bidang`.
+   - **Mutasi pegawai (013, 2026-12-13).** Tarikan MySIMKARI menimpa `mysimkari_pegawai` di
+     tempat. `pegawai_terakhir` (foto) dan `pegawai_mutasi` (hanya bertambah: baru,
+     pindah_satker, ganti_jabatan, nonaktif, aktif_kembali) dihitung oleh
+     `catat_mutasi_pegawai()` di akhir tarikan, SESUDAH `terapkan_satker_turunan()` (kalau
+     sebelum, pemisahan RS tampak sebagai ribuan "pindah"). Pemanggilan pertama hanya foto
+     dasar. Hanya NIP, satker, jabatan, waktu (data pribadi minimum); belum ada masa simpan.
+     Mutasi langsung berlaku, tanpa tinjauan; konsumennya (rekonsiliasi akun) menyusul.
    - ⚠️ **#17 (utang ingest):** scheduler produksi menulis SIMAN via path dinamis
      `db::save_to_database` (schema-on-write, isi field `kode_satker` mentah) dan **TIDAK**
      mengisi `siman_aset.kdsatker_keu` → view auto kosong tanpa backfill. Rekonsiliasi dua
