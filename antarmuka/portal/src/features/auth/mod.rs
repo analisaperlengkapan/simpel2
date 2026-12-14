@@ -509,6 +509,21 @@ impl AuthService {
         }
     }
 
+    /// The refresh token both apps share (`refresh_token`), if there is one.
+    pub fn read_shared_refresh_token() -> Option<String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            web_sys::window()
+                .and_then(|w| w.local_storage().ok().flatten())
+                .and_then(|s| s.get_item("refresh_token").ok().flatten())
+                .filter(|t| !t.is_empty())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            None
+        }
+    }
+
     /// Save refresh token to localStorage
     pub fn save_refresh_token(token: &str) {
         #[cfg(target_arch = "wasm32")]
@@ -636,6 +651,16 @@ impl AuthService {
                 // Clear Perlengkapan token as well (Global Logout)
                 let _ = storage.remove_item("jwt_token");
             }
+            // Draf Helpdesk Perlengkapan (subjek dan pesan yang diketik) hidup di sessionStorage tab ini,
+            // satu origin dengan Portal. Tanpa ini, keluar dari Portal di tab yang sama meninggalkan teks
+            // akun sebelumnya terbaca di penyimpanan peramban oleh orang berikutnya. Kuncinya sama dengan
+            // `HELPDESK_DRAF_KEY` di antarmuka/perlengkapan (aplikasi terpisah, jadi disalin di sini).
+            if let Some(sesi) = web_sys::window()
+                .and_then(|w| w.session_storage().ok())
+                .flatten()
+            {
+                let _ = sesi.remove_item("simpel_helpdesk_draf");
+            }
         }
 
         // 3. Call backend logout endpoint asynchronously
@@ -709,7 +734,16 @@ impl AuthService {
         {
             use lib_ui::utils::storage::load_from_storage;
             let session: Option<UserSession> = load_from_storage("user_session");
-            session.filter(Self::is_session_valid)
+            // The refresh token lives in ONE place that both apps share (`refresh_token`): Perlengkapan
+            // reads and writes only that key. The copy inside `user_session` goes stale as soon as the
+            // other app switches roles, and since a switch revokes the refresh token it replaces, a stale
+            // copy is a 401 and a logout. So the shared key wins whenever it holds something.
+            session.filter(Self::is_session_valid).map(|mut s| {
+                if let Some(bersama) = Self::read_shared_refresh_token() {
+                    s.refresh_token = Some(bersama);
+                }
+                s
+            })
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -891,7 +925,12 @@ impl AuthService {
     pub fn update_session_token(token_response: &TokenResponse) {
         if let Some(mut session) = Self::load_session() {
             session.access_token = Some(token_response.access_token.clone());
-            session.refresh_token = token_response.refresh_token.clone();
+            // A response without a refresh token keeps the current one; a response with one replaces it in
+            // the shared key too, so the other app renews with the new token instead of a revoked one.
+            if let Some(baru) = &token_response.refresh_token {
+                session.refresh_token = Some(baru.clone());
+                Self::save_refresh_token(baru);
+            }
 
             // Calculate new expiration time
             let now = chrono::Utc::now();

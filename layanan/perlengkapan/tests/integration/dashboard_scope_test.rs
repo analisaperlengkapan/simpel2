@@ -98,7 +98,7 @@ async fn post(
 
 /// SIMAN assets across the harness's three satkers, chosen so the three tiers
 /// give three DIFFERENT answers. SKR001 and SKR002 share Kejati KJT01
-/// (`kdsatker_keu` digits 6-9 = 0199); SKR003 sits under KJT02 (1100).
+/// (`kdsatker_keu` digits 6-9 = 0107); SKR003 sits under KJT02 (1100).
 ///
 ///   pusat            -> 9 assets, 3 satkers
 ///   wilayah @SKR001  -> 5 assets, 2 satkers   (SKR001 + SKR002)
@@ -117,18 +117,30 @@ async fn seed_siman(db: &layanan_perlengkapan::shared::db::Database) {
         .execute("TRUNCATE integrasi.siman_aset", &[])
         .await
         .unwrap();
+    // Wilayah 0199 adalah wilayah PUSAT (unit Kejaksaan Agung): validator_wilayah tak pernah mendapatkannya dari
+    // satkernya. Dua satker uji ini mewakili Kejari di bawah satu Kejati biasa, jadi kode keuangannya dipindah
+    // ke wilayah 0107 (digit 6-9) di berkas ini saja; tes lain tetap memakai pemetaan bawaan harness.
+    client
+        .execute(
+            "UPDATE integrasi.satker_code_map
+                SET kdsatker_keu = replace(kdsatker_keu, '006010199', '006010107')
+              WHERE kode_satker IN ('SKR001', 'SKR002')",
+            &[],
+        )
+        .await
+        .unwrap();
     client
         .execute(
             "INSERT INTO integrasi.siman_aset
                 (jenis_aset, nama, ur_kondisi, kdsatker_keu, kd_brg, rph_aset)
              VALUES
                 -- SKR001 (KJT01): 2 baik + 1 rusak
-                ('Peralatan Mesin Non TIK', 'A1', 'Baik',        '006010199005016000KP', '3060201003', '1000'),
-                ('Peralatan Mesin Non TIK', 'A2', 'Baik',        '006010199005016000KP', '3060201003', '1000'),
-                ('Peralatan Mesin Non TIK', 'A3', 'Rusak Berat', '006010199005016000KP', '3060201003', '1000'),
+                ('Peralatan Mesin Non TIK', 'A1', 'Baik',        '006010107005016000KP', '3060201003', '1000'),
+                ('Peralatan Mesin Non TIK', 'A2', 'Baik',        '006010107005016000KP', '3060201003', '1000'),
+                ('Peralatan Mesin Non TIK', 'A3', 'Rusak Berat', '006010107005016000KP', '3060201003', '1000'),
                 -- SKR002 (KJT01, same wilayah, different satker): 2 baik
-                ('Alat Angkutan Bermotor',  'B1', 'Baik',        '006010199666405000KP', '3020104001', '1000'),
-                ('Alat Angkutan Bermotor',  'B2', 'Baik',        '006010199666405000KP', '3020104001', '1000'),
+                ('Alat Angkutan Bermotor',  'B1', 'Baik',        '006010107666405000KP', '3020104001', '1000'),
+                ('Alat Angkutan Bermotor',  'B2', 'Baik',        '006010107666405000KP', '3020104001', '1000'),
                 -- SKR003 (KJT02, another wilayah entirely): 4 baik
                 ('Tanah',                   'C1', 'Baik',        '006011100007102000KD', '2010101001', '1000'),
                 ('Tanah',                   'C2', 'Baik',        '006011100007102000KD', '2010101001', '1000'),
@@ -757,12 +769,12 @@ async fn a_satker_and_a_region_together_are_an_intersection() {
             }
         };
 
-    // Pusat: SKR001's assets sit in region 0199, so that region keeps all 3 and another keeps none.
+    // Pusat: SKR001's assets sit in region 0107, so that region keeps all 3 and another keeps none.
     let in_region = ask(
         "validator_pusat",
         PUSAT,
         "SKR001",
-        "satker=SKR001&wilayah=0199",
+        "satker=SKR001&wilayah=0107",
     )
     .await;
     assert_eq!(assets(&in_region), Some(3), "SKR001 in its own region");
@@ -784,7 +796,7 @@ async fn a_satker_and_a_region_together_are_an_intersection() {
         "operator_satker",
         OPERATOR,
         "SKR001",
-        "satker=SKR001&wilayah=0199",
+        "satker=SKR001&wilayah=0107",
     )
     .await;
     assert_eq!(assets(&own), Some(3));
@@ -792,7 +804,7 @@ async fn a_satker_and_a_region_together_are_an_intersection() {
         "operator_satker",
         OPERATOR,
         "SKR001",
-        "satker=SKR002&wilayah=0199",
+        "satker=SKR002&wilayah=0107",
     )
     .await;
     assert_eq!(assets(&other), Some(0), "another satker stays out");
@@ -802,7 +814,7 @@ async fn a_satker_and_a_region_together_are_an_intersection() {
         "validator_wilayah",
         WILAYAH,
         "SKR001",
-        "satker=SKR002&wilayah=0199",
+        "satker=SKR002&wilayah=0107",
     )
     .await;
     assert_eq!(assets(&mine), Some(2));
@@ -896,9 +908,9 @@ async fn a_regional_validator_whose_satker_maps_to_two_regions_gets_answers_not_
 
     // Both of SKR001's regions are the validator's own: each answers with its own assets.
     assert_eq!(
-        assets(&ask("satker=SKR001&wilayah=0199").await),
+        assets(&ask("satker=SKR001&wilayah=0107").await),
         Some(3),
-        "SKR001 in 0199"
+        "SKR001 in 0107"
     );
     assert_eq!(
         assets(&ask("satker=SKR001&wilayah=9999").await),
@@ -906,7 +918,7 @@ async fn a_regional_validator_whose_satker_maps_to_two_regions_gets_answers_not_
         "SKR001 in 9999: a region the satker maps to is the validator's too"
     );
     // The region alone (the same lookup, without a satker): SKR001's 3 + SKR002's 2.
-    assert_eq!(assets(&ask("wilayah=0199").await), Some(5), "region 0199");
+    assert_eq!(assets(&ask("wilayah=0107").await), Some(5), "region 0107");
     assert_eq!(assets(&ask("wilayah=9999").await), Some(4), "region 9999");
     // A region that is none of theirs stays empty, and is still an answer, not an error.
     assert_eq!(assets(&ask("satker=SKR001&wilayah=1100").await), Some(0));

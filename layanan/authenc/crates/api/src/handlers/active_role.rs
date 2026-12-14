@@ -283,6 +283,30 @@ pub async fn switch_active_role_handler(
     response
 }
 
+/// Revoke the access and refresh token a role switch replaces, each until its own `exp`, in ONE statement:
+/// both are written or neither is, so the old refresh token can never outlive an already-revoked access
+/// token. Returns the kinds that could NOT be revoked (empty = both done) so the caller can log them.
+pub async fn revoke_replaced_pair(
+    store: &authenc_storage::PostgresRevocationStore,
+    access: (&str, i64),
+    refresh: (&str, i64),
+) -> Vec<&'static str> {
+    let sampai = |exp: i64| {
+        chrono::DateTime::from_timestamp(exp, 0)
+            .unwrap_or_else(|| chrono::Utc::now() + chrono::Duration::days(30))
+    };
+    match store
+        .revoke_jtis(
+            &[(access.0, sampai(access.1)), (refresh.0, sampai(refresh.1))],
+            Some("active role switched"),
+        )
+        .await
+    {
+        Ok(()) => Vec::new(),
+        Err(_) => vec!["access", "refresh"],
+    }
+}
+
 async fn switch(
     state: &Arc<ApiState>,
     headers: &HeaderMap,
@@ -404,18 +428,19 @@ async fn switch(
             )
         })?;
 
-    // The token being replaced carries the OLD role and is still cryptographically
-    // valid for up to 15 minutes; revoke it so both roles are never usable at once
-    // — that co-existence is exactly what DSD forbids. Best-effort by necessity
-    // (the new tokens are already minted), but loud.
-    let expires_at = chrono::DateTime::from_timestamp(access.exp, 0)
-        .unwrap_or_else(|| chrono::Utc::now() + chrono::Duration::minutes(15));
-    if let Err(e) = state
-        .revocation_store
-        .revoke_jti(&access.jti, expires_at, Some("active role switched"))
-        .await
+    // The pair being replaced carries the OLD role and is still cryptographically valid: the access token
+    // for up to 15 minutes, the refresh token for its whole lifetime. `refresh_token_handler` re-issues the
+    // role a refresh token remembers, so a copy of the old refresh token would mint the role just left
+    // for as long as it lives. Revoke both so the two roles are never usable at once — that co-existence
+    // is exactly what DSD forbids. Best-effort by necessity (the new tokens are already minted), but loud.
+    for gagal in revoke_replaced_pair(
+        &state.revocation_store,
+        (&access.jti, access.exp),
+        (&refresh.jti, refresh.exp),
+    )
+    .await
     {
-        tracing::error!(error = %e, user_id = %user_uuid, "role switch: could not revoke the replaced access token");
+        tracing::error!(user_id = %user_uuid, "role switch: could not revoke the replaced {gagal} token");
     }
 
     tracing::info!(

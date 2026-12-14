@@ -72,6 +72,18 @@ pub enum AsetScope {
     Denied,
 }
 
+/// Wilayah SIMAN pusat: unit Kejaksaan Agung dan atase. Tak punya Kejati, jadi tak ada `validator_wilayah`
+/// di sana; jalurnya langsung dari operator satker ke `validator_pusat`.
+pub const WILAYAH_PUSAT: &str = "0199";
+
+/// Syarat sebuah baris `v_satker_code_map` (alias `m`) menjadi wilayah milik PENELEPON bertingkat wilayah:
+/// kodenya ada, bukan wilayah pusat, dan satkernya sendiri punya Kejati penaung. Syarat terakhir menutup
+/// satker yang kode keuangannya jatuh di wilayah biasa tetapi tak punya Kejati (Rumah Sakit Adhyaksa):
+/// sisi Perlengkapan (`SatkerScope`) sudah menolaknya, sisi SIMAN harus sama. Dipakai oleh kueri aset
+/// dan oleh penurunan wilayah penelepon, supaya keduanya tak pernah berbeda.
+pub const WILAYAH_SAH_PENELEPON: &str = "m.wilayah_kode IS NOT NULL AND m.wilayah_kode <> '0199' \
+     AND EXISTS (SELECT 1 FROM integrasi.v_satker_wilayah w WHERE w.kode_satker = m.kode_satker)";
+
 impl AsetScope {
     /// Derive the visibility scope from the authenticated caller's claims.
     pub fn from_claims(claims: &Claims) -> Self {
@@ -217,8 +229,8 @@ impl AsetScope {
                 let i = params.len();
                 Some(format!(
                     "substring(kdsatker_keu FROM 6 FOR 4) IN \
-                     (SELECT wilayah_kode FROM integrasi.v_satker_code_map \
-                      WHERE kode_satker = ${i} AND wilayah_kode IS NOT NULL)"
+                     (SELECT m.wilayah_kode FROM integrasi.v_satker_code_map m \
+                      WHERE m.kode_satker = ${i} AND {WILAYAH_SAH_PENELEPON})"
                 ))
             }
             Self::WilayahKode(wilayah) => {
@@ -253,6 +265,43 @@ mod tests {
                 "role {role} should be All"
             );
         }
+    }
+
+    #[test]
+    fn a_wilayah_validator_never_gets_the_central_region_or_a_satker_without_a_kejati() {
+        // Instansi pusat (wilayah 0199) tak punya validator wilayah: jalurnya operator satker -> validator
+        // pusat. Satker tanpa Kejati penaung (RS Adhyaksa) juga tak boleh menurunkan wilayah dari kode
+        // keuangannya. Kedua syarat ada di SATU konstanta yang dipakai kueri aset dan penurunan wilayah.
+        let mut params = Vec::new();
+        let sql = AsetScope::Wilayah("419344".to_string())
+            .push_condition(&mut params)
+            .expect("wilayah tier restricts");
+        assert!(
+            sql.contains("<> '0199'"),
+            "wilayah pusat dikecualikan: {sql}"
+        );
+        assert!(
+            sql.contains("v_satker_wilayah"),
+            "satker tanpa Kejati tak punya wilayah: {sql}"
+        );
+        assert_eq!(WILAYAH_PUSAT, "0199");
+        assert!(WILAYAH_SAH_PENELEPON.contains(WILAYAH_PUSAT));
+    }
+
+    #[test]
+    fn the_central_region_stays_available_as_a_filter_for_cross_satker_readers() {
+        // Yang dibatasi hanya wilayah MILIK penelepon bertingkat wilayah. Admin dan validator pusat tetap
+        // boleh memilih 0199 sebagai filter untuk melihat cakupan instansi pusat.
+        assert_eq!(
+            AsetScope::All.narrowed_to_wilayah(WILAYAH_PUSAT, &[]),
+            AsetScope::WilayahKode(WILAYAH_PUSAT.to_string())
+        );
+        // Penelepon bertingkat wilayah tak punya 0199 di daftarnya, jadi memilihnya ditolak.
+        assert_eq!(
+            AsetScope::Wilayah("02".to_string())
+                .narrowed_to_wilayah(WILAYAH_PUSAT, &["0107".to_string()]),
+            AsetScope::Denied
+        );
     }
 
     #[test]

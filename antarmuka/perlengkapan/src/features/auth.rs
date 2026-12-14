@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 
 pub const AUTH_TOKEN_KEY: &str = "auth_token";
 pub const REFRESH_TOKEN_KEY: &str = "refresh_token";
+/// Draf Helpdesk di `sessionStorage`; keluar menghapusnya supaya akun berikutnya di tab ini tak melihatnya.
+pub const HELPDESK_DRAF_KEY: &str = "simpel_helpdesk_draf";
 #[cfg(target_arch = "wasm32")]
 pub const LOGOUT_EVENT_KEY: &str = "logout_event";
 
@@ -342,6 +344,9 @@ impl AuthService {
             let _ = storage.remove_item("user_session");
             let _ = storage.remove_item("active_role");
             let _ = storage.remove_item("ui_active_role");
+        }
+        if let Some(sesi) = web_sys::window().and_then(|w| w.session_storage().ok().flatten()) {
+            let _ = sesi.remove_item(HELPDESK_DRAF_KEY);
         }
     }
 

@@ -39,6 +39,11 @@ Berdasarkan lokasi file yang sedang Anda kerjakan, baca `AGENTS.md` spesifik di 
 ## 🏛️ System Architecture & Contracts
 
 - **Frontend → Backend**: Wajib via REST API (JSON/HTTP). Frontend DILARANG mengakses infrastruktur core (Authenc/Secreton).
+  - **Satu-satunya pengecualian (diputuskan di tingkat akar, bukan di AGENTS.md domain):** konsol admin IAM
+    Portal memanggil proxy `/api/v1/iam/*` milik Authenc, dengan syarat tertulis di
+    [`layanan/authenc/AGENTS.md`](layanan/authenc/AGENTS.md) → "Pengecualian: IAM admin console" (semua rute di
+    balik `admin_auth_middleware`, lookup pegawai exact-NIP dan diaudit, hanya konsol admin Portal). Ini utang
+    yang diakui: pemindahan ke backend domain (BFF) dilacak di #1214. Microfrontend lain tetap dilarang.
 - **Backend → Backend/Core**: Wajib via gRPC (mTLS).
 
 ```mermaid
