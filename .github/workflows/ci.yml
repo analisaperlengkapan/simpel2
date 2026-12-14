@@ -1494,8 +1494,12 @@ jobs:
       # the server's DbHandle reconnects (a bare client stayed dead after an idle hour on staging).
       # That test REQUIRES DATABASE_URL and fails without it. Only perlengkapan clears TEST_ARGS:
       # integrasi's `--features grpc` must survive, or its whole gRPC suite compiles to nothing.
-      - name: Start Postgres (perlengkapan integration suite, integrasi reconnect test)
-        if: matrix.tier == 'layanan-perlengkapan' || matrix.tier == 'layanan-integrasi'
+      # layanan-authenc needs it for tests/kunci_akun_sandi_awal.rs, which runs the real authenc-migrate
+      # into a database of its own and exercises the account-locking function against it. Its other
+      # DATABASE_URL readers skip themselves when authenc.users is absent (the `postgres` database is
+      # empty) or are #[ignore]d, so they are unaffected.
+      - name: Start Postgres (perlengkapan integration suite, integrasi reconnect test, authenc account locking)
+        if: matrix.tier == 'layanan-perlengkapan' || matrix.tier == 'layanan-integrasi' || matrix.tier == 'layanan-authenc'
         shell: bash
         run: |
           docker rm -f ci-test-pg >/dev/null 2>&1 || true
