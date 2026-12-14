@@ -402,4 +402,3 @@ bila tarikan berikutnya membalikkan datanya. Tiap tindakan menulis `audit_logs`
 (`user.sinkron_mysimkari`). Membaca skema `integrasi` lintas-skema (pengguna DB yang sama); bila
 skemanya belum ada, tak melakukan apa pun. Pemisahan satker turunan di integrasi (RS, unit pusat,
 atase) mencapai akun lewat fungsi ini.
-
