@@ -275,15 +275,18 @@ pub async fn delete_user(db: &Database, user_id: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// Stamp a completed login: `last_login_at = now()` and `login_count + 1`.
+///
+/// Deliberately touches NOTHING else. An earlier version also cleared `account_locked` and
+/// `account_locked_until`: on the MFA and passkey paths a lock placed between the password step and the
+/// second factor (an admin, or the 7-day initial-password policy) would then be undone by the very login it
+/// should have prevented. Locking is decided before a login is allowed; recording one must not change it.
 pub async fn record_login(db: &Database, user_id: Uuid) -> Result<()> {
     let now = Utc::now();
     let query = r#"
         UPDATE users SET
             last_login_at = $2,
-            failed_login_attempts = 0,
-            account_locked = false,
-            account_locked_until = NULL,
-            updated_at = $2
+            login_count = COALESCE(login_count, 0) + 1
         WHERE id = $1
     "#;
     db.execute(query, &[&user_id, &now]).await?;

@@ -1291,3 +1291,32 @@ test.describe('Portal core — public MFA pages', () => {
     await expect(page.getByText('Halaman Tidak Ditemukan')).toHaveCount(0);
   });
 });
+
+test.describe('Portal core — login is recorded (last_login_at)', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupAllProxies(page);
+    await skipUnlessCaptchaDebug(page.request);
+  });
+
+  test('a completed login stamps last_login_at, visible to the admin', async ({ page }) => {
+    // `authenc.users.last_login_at` was never written for ANY login path, so "who has ever signed in" had
+    // to be guessed from the audit log. A real login must leave a recent timestamp on the user.
+    const startedAt = Date.now();
+    await loginViaApi(page, OPERATOR_B_USER);
+
+    const admin = await loginViaApi(page, ADMIN_USER);
+    const found = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${OPERATOR_B_USER.username}&page=1&per_page=10`,
+      { headers: { Authorization: `Bearer ${admin.access_token}` } },
+    );
+    expect(found.status()).toBe(200);
+    const user = ((await found.json()).data as Array<Record<string, unknown>>).find(
+      (u) => u.username === OPERATOR_B_USER.username,
+    );
+    expect(user, 'operator_b must be listed').toBeTruthy();
+    expect(user?.last_login_at, 'last_login_at must be set by the login').toBeTruthy();
+    const stamp = Date.parse(String(user?.last_login_at));
+    // Not older than this test (minus a little clock skew between the runner and the database).
+    expect(stamp).toBeGreaterThan(startedAt - 30_000);
+  });
+});

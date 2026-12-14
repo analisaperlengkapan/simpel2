@@ -131,6 +131,19 @@ pub(crate) async fn ensure_not_revoked(
     }
 }
 
+/// Record that `user_id` completed a login (`last_login_at`, `login_count`).
+///
+/// Call it from EVERY place that hands out a session token after proving who the caller is: the password
+/// login (when no second factor is pending), MFA verification, MFA recovery code, and passkey login.
+/// `infra/scripts/check-login-recorded.py` fails CI when one of them forgets. Best effort: a failed stamp
+/// is logged and never fails a login the user has already earned.
+pub async fn catat_login(state: &Arc<ApiState>, user_id: Uuid) {
+    if let Err(e) = authenc_storage::operations::users::record_login(&state.database, user_id).await
+    {
+        tracing::warn!(error = %e, user_id = %user_id, "could not record the login (last_login_at/login_count)");
+    }
+}
+
 /// Mint a short-lived (5 min) MFA-pending temp token after a correct password,
 /// when the account requires MFA. Carries `mfa_pending=true` so it cannot be used
 /// as an access token. The MFA verify handlers exchange it for full tokens.
