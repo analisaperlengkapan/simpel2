@@ -309,8 +309,15 @@ impl PakaianDinasRepository {
             .get()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
+        // REPEATABLE READ: satu potret MySIMKARI untuk seluruh pembuatan. Kampanye membaca pegawai dua kali
+        // (satker mana yang punya pegawai sasaran, lalu pembekuan daftarnya), dan pada Read Committed tiap
+        // pernyataan punya potret sendiri: sinkron yang memindahkan pegawai di antara keduanya membuat satker
+        // lama terbuka dengan daftar kosong, satker baru tak terbuka, dan pegawainya hilang dari daftar beku.
+        // Transaksi ini hanya menulis baris baru miliknya sendiri, jadi tak ada konflik serialisasi.
         let tx = client
-            .transaction()
+            .build_transaction()
+            .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+            .start()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
 

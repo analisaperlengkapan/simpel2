@@ -336,3 +336,97 @@ async fn a_bad_angkatan_or_one_nobody_belongs_to_is_refused_and_nothing_is_creat
 
     teardown_test_db(&db_name).await;
 }
+
+#[tokio::test]
+async fn a_transfer_during_creation_cannot_leave_the_units_and_the_roster_disagreeing() {
+    // Pembuatan kampanye membaca MySIMKARI dua kali dalam satu transaksi: pertama untuk memilih satker yang
+    // punya pegawai sasaran, lalu untuk membekukan daftar pegawainya. Pada Read Committed tiap pernyataan
+    // punya potret sendiri, jadi sinkron pegawai yang memindahkan pegawai di antara keduanya membuat satker
+    // lama dibuka dengan daftar kosong, satker baru tak dibuka, dan pegawainya hilang dari daftar beku.
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let sasaran = "199901012026011001"; // angkatan 202601, satu-satunya pegawai sasaran, di SKR001
+    {
+        let client = db.pool().get().await.unwrap();
+        client
+            .execute(
+                "INSERT INTO integrasi.mysimkari_pegawai (nip, nama, satker_id, nama_satker, jabatan, jk)
+                 VALUES ($1, 'Pegawai sasaran', 'api-skr001', 'SATKER UJI', 'Staf', 'L')",
+                &[&sasaran],
+            )
+            .await
+            .unwrap();
+        // Jeda di antara pembukaan satker dan pembekuan daftar, supaya pemindahan jatuh tepat di celah itu.
+        client
+            .batch_execute(
+                "CREATE FUNCTION perlengkapan.uji_tunda() RETURNS trigger LANGUAGE plpgsql AS
+                 $$ BEGIN PERFORM pg_sleep(2); RETURN NEW; END $$;
+                 CREATE TRIGGER uji_tunda BEFORE INSERT ON perlengkapan.pengajuan_pakaian_dinas_satker
+                 FOR EACH ROW EXECUTE FUNCTION perlengkapan.uji_tunda();",
+            )
+            .await
+            .unwrap();
+    }
+    let (jenis, spesifikasi) = siapkan_pakaian(&server).await;
+
+    let pindahkan = async {
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        let client = db.pool().get().await.unwrap();
+        client
+            .execute(
+                "UPDATE integrasi.mysimkari_pegawai SET satker_id = 'api-skr002' WHERE nip = $1",
+                &[&sasaran],
+            )
+            .await
+            .unwrap();
+    };
+    let (res, ()) = tokio::join!(
+        buat_kampanye(&server, &jenis, &spesifikasi, Some(json!(["202601"]))),
+        pindahkan
+    );
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let dibuka: Vec<String> = {
+        let client = db.pool().get().await.unwrap();
+        client
+            .query(
+                "SELECT satker_id FROM perlengkapan.pengajuan_pakaian_dinas_satker
+                  WHERE pengajuan_id::text = $1 ORDER BY satker_id",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get::<_, String>(0))
+            .collect()
+    };
+    let beku: Vec<String> = {
+        let client = db.pool().get().await.unwrap();
+        client
+            .query(
+                "SELECT DISTINCT satker_id FROM perlengkapan.pengajuan_pakaian_dinas_pegawai_snapshot
+                  WHERE pengajuan_id::text = $1 ORDER BY satker_id",
+                &[&id],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get::<_, String>(0))
+            .collect()
+    };
+    assert_eq!(
+        beku, dibuka,
+        "satker yang dibuka dan satker pemilik daftar beku harus sama: dibuka {dibuka:?}, beku {beku:?}"
+    );
+    assert_eq!(
+        nip_roster(&server, &id, SATKER_A).await,
+        vec![sasaran.to_string()],
+        "pegawai sasaran ada di daftar beku, di satker tempat ia berada saat kampanye dibuat"
+    );
+
+    teardown_test_db(&db_name).await;
+}
