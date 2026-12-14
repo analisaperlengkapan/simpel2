@@ -625,25 +625,6 @@ impl BankAsetRepository {
         })
     }
 
-    /// Whether `integrasi.siman_aset` has every column in `columns`.
-    async fn siman_has_columns(
-        &self,
-        client: &deadpool_postgres::Object,
-        columns: &[&str],
-    ) -> AppResult<bool> {
-        let cols: Vec<String> = columns.iter().map(|c| (*c).to_string()).collect();
-        let row = client
-            .query_one(
-                "SELECT COUNT(*)::BIGINT FROM information_schema.columns
-                  WHERE table_schema = 'integrasi' AND table_name = 'siman_aset'
-                    AND column_name = ANY($1)",
-                &[&cols],
-            )
-            .await
-            .map_err(|e| AppError::Database(e.to_string()))?;
-        Ok(row.get::<_, i64>(0) as usize == columns.len())
-    }
-
     pub async fn sebaran(&self, scope: &AsetScope) -> AppResult<BankAsetSebaran> {
         let client = self
             .pool
