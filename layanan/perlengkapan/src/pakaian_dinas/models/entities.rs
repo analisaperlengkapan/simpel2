@@ -253,6 +253,10 @@ pub struct PengajuanPakaianDinas {
     pub roster_snapshot_at: Option<DateTime<Utc>>,
     /// Angkatan (NIP digit 9-14, `YYYYMM`) yang wajib mengisi; kosong = semua pegawai.
     pub angkatan: Vec<String>,
+    /// Kejaksaan Tinggi yang dipilih sebagai cakupan (kode satker); kosong = bukan cakupan per wilayah.
+    pub wilayah_ids: Vec<String>,
+    /// Kejaksaan Agung dan unit pusat dikecualikan dari kampanye.
+    pub kecualikan_pusat: bool,
     /// Derived from `is_reguler` + `tgl_selesai`, not stored. Serialised so the
     /// period rule stays here: the campaign list renders an open/closed badge,
     /// and the rule was previously only reachable through `is_open()`, which no
@@ -296,6 +300,12 @@ impl PengajuanPakaianDinas {
                 .ok()
                 .flatten()
                 .unwrap_or_default(),
+            wilayah_ids: row
+                .try_get::<_, Option<Vec<String>>>("wilayah_ids")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            kecualikan_pusat: row.try_get("kecualikan_pusat").unwrap_or(false),
             is_open: Self::period_is_open(is_reguler, tgl_mulai, tgl_selesai),
             periode: Self::periode_label(is_reguler, tgl_mulai, tgl_selesai),
         }

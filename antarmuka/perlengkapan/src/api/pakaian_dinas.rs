@@ -148,6 +148,12 @@ pub struct PengajuanPakaianDinas {
     /// Angkatan (NIP digit 9-14, `YYYYMM`) yang wajib mengisi; kosong = semua pegawai.
     #[serde(default)]
     pub angkatan: Vec<String>,
+    /// Kejaksaan Tinggi yang dipilih sebagai cakupan (kode satker); kosong = bukan cakupan per wilayah.
+    #[serde(default)]
+    pub wilayah_ids: Vec<String>,
+    /// Kejaksaan Agung dan unit pusat dikecualikan dari kampanye.
+    #[serde(default)]
+    pub kecualikan_pusat: bool,
     /// Derived on the backend from `is_reguler` + `tgl_selesai`; see the entity.
     pub is_open: bool,
     /// `belum_dibuka` / `terbuka` / `ditutup`, from the backend (WIB). Empty from an
@@ -185,6 +191,12 @@ pub struct CreatePengajuanPakaianDinasRequest {
     /// Hanya pegawai berangkatan ini (NIP digit 9-14, `YYYYMM`) yang wajib mengisi. Kosong = semua.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub angkatan: Vec<String>,
+    /// Satu atau lebih Kejaksaan Tinggi (kode satker) bila `pilihan_satker = "wilayah"`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wilayah_ids: Vec<String>,
+    /// Kecualikan Kejaksaan Agung dan unit pusat (satker di luar semua Kejaksaan Tinggi).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kecualikan_pusat: bool,
 }
 
 /// Pengajuan Satker (Work unit submission). Mirrors the backend DTO
@@ -444,6 +456,41 @@ pub async fn fetch_jenis_pakaian_dinas(
 pub struct WilayahKejati {
     pub kode: String,
     pub nama: String,
+}
+
+/// Satu satker di pemilih "satuan kerja tertentu" (`GET /pakaian-dinas/satker-pilihan`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SatkerPilihan {
+    pub kode: String,
+    pub nama: String,
+    #[serde(default)]
+    pub wilayah_kode: Option<String>,
+    #[serde(default)]
+    pub wilayah_nama: Option<String>,
+    /// Kejaksaan Agung atau unit pusat (di luar semua Kejaksaan Tinggi).
+    #[serde(default)]
+    pub pusat: bool,
+}
+
+/// Satker untuk pemilih; `q` mencari pada nama dan kode. Dibatasi 100 baris dari server.
+#[cfg(target_arch = "wasm32")]
+pub async fn fetch_satker_pilihan(q: String) -> Result<Vec<SatkerPilihan>, crate::api::AppError> {
+    use crate::api::client::auth_get_json;
+    let mut url = "/api/v1/perlengkapan/pakaian-dinas/satker-pilihan?limit=100".to_string();
+    let q = q.trim();
+    if !q.is_empty() {
+        url.push_str(&format!(
+            "&q={}",
+            String::from(js_sys::encode_uri_component(q))
+        ));
+    }
+    let resp: ApiResponse<Vec<SatkerPilihan>> = auth_get_json(&url).await?;
+    Ok(resp.data)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn fetch_satker_pilihan(_q: String) -> Result<Vec<SatkerPilihan>, crate::api::AppError> {
+    Ok(vec![])
 }
 
 /// `GET /kebutuhan-bmn/wilayah` — daftar Kejaksaan Tinggi (#19).

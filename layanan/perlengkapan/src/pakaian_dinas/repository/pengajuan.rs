@@ -222,18 +222,70 @@ impl PakaianDinasRepository {
         //   (satker di bawah satu Kejaksaan Tinggi).
         // - "sebagian": pakai satker_ids dari operator.
         // - "all"/"semua": kosong (artinya seluruh satker).
-        let resolved_satker_codes: Vec<String> = if request.pilihan_satker == "wilayah" {
-            match request
-                .wilayah_id
-                .as_deref()
-                .filter(|w| !w.trim().is_empty())
-            {
-                Some(wid) => self.list_satker_codes_by_wilayah(wid).await?,
-                None => Vec::new(),
+        // Cakupan dijabarkan menjadi daftar satker eksplisit bila perlu, supaya siapa yang melihat
+        // kampanye tetap ditentukan oleh `scope_satker` + `satker_terpilih` (tak berubah):
+        //   * wilayah: gabungan satker semua wilayah yang dipilih (satu atau lebih);
+        //   * sebagian: satker yang dipilih;
+        //   * semua: kosong (seluruh satker), kecuali bila pusat dikecualikan.
+        let wilayah_pilihan: Vec<String> = {
+            let mut daftar: Vec<String> = request
+                .wilayah_ids
+                .iter()
+                .flatten()
+                .chain(request.wilayah_id.iter())
+                .map(|w| w.trim().to_string())
+                .filter(|w| !w.is_empty())
+                .collect();
+            daftar.sort();
+            daftar.dedup();
+            daftar
+        };
+        let mut resolved_satker_codes: Vec<String> = if request.pilihan_satker == "wilayah" {
+            let mut gabungan: Vec<String> = Vec::new();
+            for wid in &wilayah_pilihan {
+                let satker = self.list_satker_codes_by_wilayah(wid).await?;
+                if satker.is_empty() {
+                    return Err(bad_request(&format!(
+                        "Wilayah \"{wid}\" tidak dikenal atau tak memiliki satker."
+                    )));
+                }
+                gabungan.extend(satker);
             }
+            gabungan.sort();
+            gabungan.dedup();
+            gabungan
         } else {
             request.satker_ids.clone().unwrap_or_default()
         };
+        // Kejaksaan Agung dan unit pusat = satker yang tak berada di bawah Kejaksaan Tinggi mana pun
+        // (tak punya baris di `v_satker_wilayah`; wilayah SIMAN 0199). Satu aturan untuk semua
+        // lingkup: bagi "semua" daftarnya dibentuk dari satker yang berada di bawah Kejati.
+        if request.kecualikan_pusat {
+            let di_bawah_kejati: Vec<String> = self.list_satker_codes_di_bawah_kejati().await?;
+            if resolved_satker_codes.is_empty() {
+                resolved_satker_codes = di_bawah_kejati;
+            } else {
+                resolved_satker_codes.retain(|k| di_bawah_kejati.contains(k));
+            }
+            if resolved_satker_codes.is_empty() {
+                return Err(bad_request(
+                    "Tidak ada satker yang tersisa setelah Kejaksaan Agung dan unit pusat dikecualikan.",
+                ));
+            }
+        }
+        // Yang dibaca daftar kampanye dan pembatas akses: satu wilayah tetap `wilayah`; lebih dari satu
+        // wilayah, atau semua-tanpa-pusat, sudah menjadi daftar satker eksplisit.
+        let scope_efektif: String = match request.pilihan_satker.as_str() {
+            "wilayah" if wilayah_pilihan.len() == 1 => "wilayah".to_string(),
+            "wilayah" => "sebagian".to_string(),
+            "all" | "semua" if request.kecualikan_pusat => "sebagian".to_string(),
+            lain => lain.to_string(),
+        };
+        let wilayah_id_simpan: Option<String> = (scope_efektif == "wilayah")
+            .then(|| wilayah_pilihan.first().cloned())
+            .flatten();
+        let wilayah_ids_simpan: Option<Vec<String>> =
+            (request.pilihan_satker == "wilayah").then(|| wilayah_pilihan.clone());
 
         // Angkatan dirapikan dan diperiksa SEBELUM apa pun ditulis: nilai buruk menolak permintaan,
         // bukan diam-diam diabaikan sehingga kampanye "untuk angkatan 202505" memuat semua pegawai.
@@ -270,8 +322,8 @@ impl PakaianDinasRepository {
                     (id, nama, deskripsi, tgl_mulai, tgl_selesai, is_reguler, tahun,
                      pilihan_satker, dengan_unit_kerja, jenis_pakaian_dinas_id, aktivitas_id,
                      created_by, created_at, updated_at, scope_satker, wilayah_id,
-                     roster_snapshot_at, angkatan)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, $13, $16)
+                     roster_snapshot_at, angkatan, wilayah_ids, kecualikan_pusat)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, $13, $16, $17, $18)
                 "#,
             &[
                 &id,
@@ -287,10 +339,13 @@ impl PakaianDinasRepository {
                 &1000i32, // Initial status: Input
                 &user_id,
                 &now,
-                // V031: scope_satker mirror pilihan_satker; wilayah_id (#19)
-                &request.pilihan_satker,
-                &request.wilayah_id,
+                // `scope_satker` = lingkup yang dibaca pembatas akses (lihat `scope_efektif`);
+                // `pilihan_satker` di atas tetap yang dipilih pembuatnya.
+                &scope_efektif,
+                &wilayah_id_simpan,
                 &angkatan_param,
+                &wilayah_ids_simpan,
+                &request.kecualikan_pusat,
             ],
         )
         .await
@@ -500,6 +555,76 @@ impl PakaianDinasRepository {
         Ok(rows
             .iter()
             .map(|r| r.get::<_, String>("kode_satker"))
+            .collect())
+    }
+
+    /// Satker yang berada di bawah sebuah Kejaksaan Tinggi (punya baris di `v_satker_wilayah`).
+    /// Yang tak ada di sini adalah Kejaksaan Agung dan unit pusatnya (wilayah SIMAN 0199).
+    pub async fn list_satker_codes_di_bawah_kejati(&self) -> AppResult<Vec<String>> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let rows = client
+            .query(
+                "SELECT kode_satker FROM integrasi.v_satker_wilayah ORDER BY kode_satker",
+                &[],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        Ok(rows
+            .iter()
+            .map(|r| r.get::<_, String>("kode_satker"))
+            .collect())
+    }
+
+    /// Satker untuk pemilih "satuan kerja tertentu": kode, nama, dan Kejati penaungnya (NULL bila
+    /// satker pusat). `q` mencari pada nama dan kode, `wilayah` membatasi ke satu Kejati. Dibatasi
+    /// `batas` baris (terurut kode) supaya daftar 540-an satker tak dikirim sekaligus.
+    pub async fn list_satker_pilihan(
+        &self,
+        q: Option<&str>,
+        wilayah: Option<&str>,
+        batas: i64,
+    ) -> AppResult<Vec<SatkerPilihan>> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let cari: Option<String> = q
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| format!("%{}%", t.replace('%', "\\%").replace('_', "\\_")));
+        let wilayah: Option<String> = wilayah
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .map(str::to_string);
+        let rows = client
+            .query(
+                "SELECT s.kode_satker, COALESCE(s.nama_satker, s.kode_satker) AS nama_satker,
+                        w.wilayah_code, w.wilayah_nama
+                   FROM integrasi.mysimkari_satker s
+                   LEFT JOIN integrasi.v_satker_wilayah w ON w.kode_satker = s.kode_satker
+                  WHERE s.kode_satker IS NOT NULL AND btrim(s.kode_satker) <> ''
+                    AND ($1::text IS NULL OR s.nama_satker ILIKE $1 OR s.kode_satker ILIKE $1)
+                    AND ($2::text IS NULL OR w.wilayah_code = $2)
+                  ORDER BY s.kode_satker
+                  LIMIT $3",
+                &[&cari, &wilayah, &batas],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        Ok(rows
+            .iter()
+            .map(|r| SatkerPilihan {
+                kode: r.get("kode_satker"),
+                nama: r.get("nama_satker"),
+                wilayah_kode: r.get("wilayah_code"),
+                wilayah_nama: r.get("wilayah_nama"),
+                pusat: r.get::<_, Option<String>>("wilayah_code").is_none(),
+            })
             .collect())
     }
 
