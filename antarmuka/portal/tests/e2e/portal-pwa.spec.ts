@@ -86,4 +86,34 @@ test.describe('PWA Portal', () => {
     expect(kunciCache.length, 'cache terisi').toBeGreaterThan(0);
     expect(kunciCache.filter((p) => p.includes('/api/') || p.endsWith('config.json')), 'tak boleh ada API di cache').toEqual([]);
   });
+
+  test('WASM disajikan Brotli bila klien menerimanya, tanpa mengubah isinya', async ({ page, request }) => {
+    const wasm: string[] = [];
+    page.on('response', (r) => {
+      if (r.url().endsWith('_bg.wasm')) wasm.push(r.url());
+    });
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    expect(wasm.length, 'halaman harus memuat WASM-nya').toBeGreaterThan(0);
+
+    const br = await request.get(wasm[0], { headers: { 'Accept-Encoding': 'br' } });
+    expect(br.headers()['content-encoding'], 'Dockerfile harus membuat .wasm.br dan nginx menegosiasikannya').toBe('br');
+    expect(br.headers()['content-type']).toBe('application/wasm');
+    expect(br.headers()['vary']).toContain('Accept-Encoding');
+
+    // Klien yang menolak br tak boleh menerimanya, dan klien tanpa kompresi mendapat berkas asli.
+    const polos = await request.get(wasm[0], { headers: { 'Accept-Encoding': 'identity' } });
+    expect(polos.headers()['content-encoding']).toBeUndefined();
+    const tolak = await request.get(wasm[0], { headers: { 'Accept-Encoding': 'gzip;q=1.0, br;q=0' } });
+    expect(tolak.headers()['content-encoding']).not.toBe('br');
+
+    // Terdekode, isinya WASM yang sama persis dengan berkas asli, dan jauh lebih kecil di kabel.
+    const a = await br.body();
+    const b = await polos.body();
+    expect([...a.subarray(0, 4)], 'magic WASM').toEqual([0x00, 0x61, 0x73, 0x6d]);
+    expect(Buffer.compare(a, b), 'isi terdekode == berkas asli').toBe(0);
+    expect(Number(br.headers()['content-length'])).toBeLessThan(Number(polos.headers()['content-length']) * 0.5);
+
+    // `.wasm.br` hanya untuk dialihkan nginx, bukan untuk diminta langsung.
+    expect((await request.get(`${wasm[0]}.br`)).status()).toBe(404);
+  });
 });

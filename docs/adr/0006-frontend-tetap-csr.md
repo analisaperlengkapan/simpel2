@@ -46,14 +46,27 @@ Tetap CSR. Alasan, berurutan menurut bobotnya:
 4. **PWA bertabrakan.** Cangkang statis yang bisa di-cache dan dibuka luring adalah dasar PWA (lihat
    `antarmuka/AGENTS.md` "PWA"). HTML hasil SSR memuat data pengguna dan tidak boleh di-cache.
 
-Yang dikerjakan sebagai gantinya, lebih murah dan langsung mengenai biaya muat awal:
+Yang dikerjakan sebagai gantinya, lebih murah dan langsung mengenai biaya muat awal (diukur pada WASM
+rilis Perlengkapan dari staging, 14,999,866 B mentah):
+
+| Langkah | Transfer | Keputusan |
+|---|---|---|
+| gzip level 1 (bawaan nginx dinamis, keadaan sebelumnya) | 4,83 MB | baseline |
+| gzip -9 | 4,10 MB | dipakai sebagai cadangan (`gzip_static`) |
+| `wasm-opt -Oz` + gzip -9 | 3,99 MB (−3%); mentah 12,3 MB (−18%) | **tidak diadopsi**: transfer nyaris sama, membuat build lebih lama dan berisiko melambatkan runtime |
+| zstd -19 | 2,50 MB | peramban belum menerima `zstd` secara merata untuk WASM; tidak dipilih |
+| **Brotli q11 (pra-kompresi saat build)** | **2,29 MB (−53%)** | **diadopsi** |
 
 - **Pengunjung kembali:** service worker PWA menyajikan WASM ber-hash dari cache (cache-dulu), jadi
-  kunjungan kedua dan seterusnya tidak mengunduh 4–15 MB lagi.
-- **Pengunjung pertama:** kecilkan WASM (`opt-level = "z"` / `wasm-opt -Oz` di build rilis, pecah rute), dan
-  pertimbangkan Brotli di nginx (`ngx_brotli` tidak ada di image `nginx-unprivileged`; perlu image sendiri
-  atau pra-kompresi saat build).
-- Halaman masuk sebagai HTML statis hasil prarender saat build, bila pengukuran menunjukkan perlu.
+  kunjungan kedua dan seterusnya tidak mengunduh WASM lagi.
+- **Pengunjung pertama:** Dockerfile memampatkan `dist/*.wasm` menjadi `.br` (q11) dan `.gz` (-9); nginx
+  menegosiasikan `.br` sendiri (image `nginx-unprivileged` tak punya `ngx_brotli`), menghormati `br;q=0`, dan
+  hanya mengaku Brotli bila berkasnya ada. Penjaga: `infra/scripts/check-wasm-compression.py` dan e2e.
+  Brotli hanya dikirim peramban lewat HTTPS; perangkat depan di depan cluster belum diperiksa apakah
+  meneruskan `Content-Encoding: br` utuh (verifikasi di staging setelah rilis).
+- **Belum dikerjakan:** `opt-level = "z"` hanya untuk build WASM (lewat `CARGO_PROFILE_RELEASE_OPT_LEVEL`
+  agar biner backend tak ikut melambat), pemecahan rute, dan halaman masuk statis. Tiap langkah perlu build
+  rilis 15+ menit dan pengukuran waktu muat nyata sebelum diputuskan.
 
 ## Pemicu untuk meninjau ulang
 
