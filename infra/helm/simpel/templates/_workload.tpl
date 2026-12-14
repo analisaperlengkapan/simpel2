@@ -84,6 +84,13 @@ spec:
       annotations:
         {{- include "simpel.istioPodAnnotations" $values | nindent 8 }}
         {{- include "simpel.veleroExcludedVolumes" $values | nindent 8 }}
+        {{- /* Variabel lingkungan dari ConfigMap hanya dibaca saat proses mulai. Mengubah nilainya saja
+               (mis. config.activeRoleEnforcement) mengubah ConfigMap tetapi bukan templat pod, sehingga
+               `helm upgrade` selesai "berhasil" sementara authenc tetap memakai nilai lama sampai ada
+               yang memulai ulang. Hash ini membuat setiap perubahan ConfigMap menjadi rollout. */}}
+        {{- if contains "simpelv2-config" (toYaml (default (list) $values.env)) }}
+        checksum/simpelv2-config: {{ include (print $ctx.Template.BasePath "/configmaps/simpelv2-config.yaml") $ctx | sha256sum }}
+        {{- end }}
         {{- with $values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
