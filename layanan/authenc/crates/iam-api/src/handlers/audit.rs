@@ -123,7 +123,10 @@ fn build_filters(q: &ListAuditLogsQuery) -> (String, Vec<Box<dyn ToSql + Sync + 
         // Username: penulisan PERSIS menang. Username dibedakan huruf besar/kecilnya (indeks unik dan
         // `username_exists`), jadi `Budi` dan `budi` bisa menjadi dua akun; mencari `Budi` tak boleh membawa
         // riwayat `budi`. Hanya bila tak ada yang persis, pencarian tanpa beda huruf dipakai, dan hanya bila
-        // tepat satu akun yang cocok; bila ambigu tak ada yang cocok, dan pencari memakai ID akunnya.
+        // tepat satu akun yang cocok; bila ambigu tak ada yang cocok, dan pencari memakai ID akunnya. Semua langkah
+        // username (kandidat, deteksi yang persis, hitungan ambigu) hanya melihat akun yang BELUM dihapus: akun terhapus
+        // menyimpan barisnya dan username-nya boleh dipakai ulang, jadi ia tak boleh menghalangi akun yang aktif.
+        // Pencarian lewat ID tak bergantung pada ini, sehingga akun terhapus tetap bisa ditelusuri.
         // Predikat yang sama dipakai daftar, hitungan, dan ekspor.
         params.push(Box::new(Uuid::parse_str(akun).ok()));
         let id_n = params.len();
@@ -134,11 +137,14 @@ fn build_filters(q: &ListAuditLogsQuery) -> (String, Vec<Box<dyn ToSql + Sync + 
                AND (a.user_id = ${id_n}::uuid \
                     OR (a.resource_type = 'user' AND a.resource_id = ${id_n}::uuid))) \
               OR EXISTS (SELECT 1 FROM users su \
-                         WHERE (su.username = ${nama_n} \
-                                OR (NOT EXISTS (SELECT 1 FROM users ex WHERE ex.username = ${nama_n}) \
+                         WHERE su.deleted_at IS NULL \
+                           AND (su.username = ${nama_n} \
+                                OR (NOT EXISTS (SELECT 1 FROM users ex \
+                                                 WHERE ex.deleted_at IS NULL AND ex.username = ${nama_n}) \
                                     AND lower(su.username) = lower(${nama_n}) \
                                     AND (SELECT count(*) FROM users ci \
-                                          WHERE lower(ci.username) = lower(${nama_n})) = 1)) \
+                                          WHERE ci.deleted_at IS NULL \
+                                            AND lower(ci.username) = lower(${nama_n})) = 1)) \
                            AND (a.user_id = su.id OR (a.resource_type = 'user' AND a.resource_id = su.id))))"
         ));
     }

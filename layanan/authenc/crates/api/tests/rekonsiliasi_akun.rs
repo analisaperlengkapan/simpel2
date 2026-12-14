@@ -571,6 +571,8 @@ async fn an_exact_username_isolates_its_account_and_an_ambiguous_spelling_matche
         ("Budi", "budi1@uji.invalid"),
         ("budi", "budi2@uji.invalid"),
         ("Sari", "sari@uji.invalid"),
+        ("Rudi", "rudi1@uji.invalid"),
+        ("rudi", "rudi2@uji.invalid"),
     ] {
         u.sql(&format!(
             "INSERT INTO authenc.users (id, username, email, password_hash, email_verified, enabled, federated, \
@@ -582,6 +584,10 @@ async fn an_exact_username_isolates_its_account_and_an_ambiguous_spelling_matche
         ))
         .await;
     }
+    // `Rudi` dihapus (barisnya tetap, deleted_at terisi) lalu `rudi` dibuat: akun yang terhapus tak boleh
+    // menghalangi pencarian akun aktif, baik sebagai yang "persis" maupun dalam hitungan ambigu.
+    u.sql("UPDATE authenc.users SET deleted_at = now() WHERE username = 'Rudi'")
+        .await;
     let cari = |kata: &str| {
         let db = &u.db;
         let kata = kata.to_string();
@@ -619,6 +625,24 @@ async fn an_exact_username_isolates_its_account_and_an_ambiguous_spelling_matche
         cari("sari").await,
         vec!["Sari"],
         "tanpa beda huruf, bila tepat satu akun yang cocok"
+    );
+    assert_eq!(
+        cari("RUDI").await,
+        vec!["rudi"],
+        "akun terhapus tak ikut dihitung"
+    );
+    assert_eq!(
+        cari("Rudi").await,
+        vec!["rudi"],
+        "tak ada yang persis di antara akun aktif: satu-satunya yang cocok tanpa beda huruf"
+    );
+    let id_rudi_lama = u
+        .teks("SELECT id::text FROM authenc.users WHERE username = 'Rudi'")
+        .await;
+    assert_eq!(
+        cari(&id_rudi_lama).await,
+        vec!["Rudi"],
+        "akun terhapus tetap bisa ditelusuri lewat ID"
     );
     let id_budi = u
         .teks("SELECT id::text FROM authenc.users WHERE username = 'Budi'")
