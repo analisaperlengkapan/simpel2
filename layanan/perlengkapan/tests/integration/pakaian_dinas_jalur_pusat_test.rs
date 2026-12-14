@@ -17,7 +17,7 @@ const PUSAT: &str = "00000000-0000-0000-0000-000000000002";
 const OPERATOR: &str = "00000000-0000-0000-0000-000000000001";
 const ADMIN: &str = "00000000-0000-0000-0000-000000000003";
 
-fn dengan_auth<'a>(
+fn dengan_auth(
     mut req: axum_test::TestRequest,
     role: &str,
     user: &str,
