@@ -82,6 +82,7 @@ async fn satker_without_a_kejati_goes_straight_to_pusat_and_a_return_goes_back_t
              VALUES ('PST01', 'KEJAKSAAN AGUNG UJI', 'II', 'Kejaksaan Agung', 'api-pst01', NULL),
                     ('RS001', 'RS ADHYAKSA UJI', 'II', 'Rumah Sakit', 'api-rs001', 'api-pst01'),
                     ('UPS01', 'BIDANG PUSAT UJI', 'II', 'Kejaksaan Agung', 'api-ups01', 'api-pst01'),
+                    ('ATS01', 'ATASE KEJAKSAAN BANGKOK UJI', 'II', 'Perwakilan Luar Negeri', 'api-ats01', 'api-pst01'),
                     ('KJRRSK', 'KEJARI HIERARKI RUSAK', 'II', 'Kejaksaan Negeri', 'api-kjrrsk', NULL)
              ON CONFLICT (kode_satker) DO NOTHING",
             &[],
@@ -136,7 +137,7 @@ async fn satker_without_a_kejati_goes_straight_to_pusat_and_a_return_goes_back_t
     let mut baris = std::collections::HashMap::new();
     {
         let c = db.pool().get().await.unwrap();
-        for kode in ["SKR001", "RS001", "UPS01", "KJRRSK"] {
+        for kode in ["SKR001", "RS001", "UPS01", "ATS01", "KJRRSK"] {
             let id = Uuid::new_v4();
             c.execute(
                 "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker
@@ -168,7 +169,12 @@ async fn satker_without_a_kejati_goes_straight_to_pusat_and_a_return_goes_back_t
     }
 
     // Halaman pengisian diberi tahu, supaya tombolnya tak menyebut validator wilayah yang tak ada.
-    for (kode, harapan) in [("RS001", true), ("SKR001", false), ("KJRRSK", false)] {
+    for (kode, harapan) in [
+        ("RS001", true),
+        ("ATS01", true),
+        ("SKR001", false),
+        ("KJRRSK", false),
+    ] {
         let res = dengan_auth(
             server.get(&format!(
                 "/pakaian-dinas/pengajuan/{kampanye}/satker/{kode}/pegawai"
@@ -245,6 +251,45 @@ async fn satker_without_a_kejati_goes_straight_to_pusat_and_a_return_goes_back_t
     .await;
     assert_eq!(status(&res), 1004, "unit pusat: {:?}", res.text());
 
+    // Atase (tipe "Perwakilan Luar Negeri", mengandung "negeri") bukan kantor Kejaksaan regional: langsung ke
+    // pusat, kembali ke operator, lalu selesai. Tipenya dulu dikira Kejari dan pengajuannya berhenti di 1001.
+    let res = aksi(
+        &server,
+        baris["ATS01"],
+        "operator_satker",
+        "ATS01",
+        "submit",
+    )
+    .await;
+    assert_eq!(status(&res), 1004, "atase: {:?}", res.text());
+    let res = aksi(
+        &server,
+        baris["ATS01"],
+        "validator_pusat",
+        "ATS01",
+        "reject",
+    )
+    .await;
+    assert_eq!(status(&res), 1003, "atase dikembalikan: {:?}", res.text());
+    let res = aksi(
+        &server,
+        baris["ATS01"],
+        "operator_satker",
+        "ATS01",
+        "submit",
+    )
+    .await;
+    assert_eq!(status(&res), 1004, "{:?}", res.text());
+    let res = aksi(
+        &server,
+        baris["ATS01"],
+        "validator_pusat",
+        "ATS01",
+        "approve",
+    )
+    .await;
+    assert_eq!(status(&res), 1008, "atase selesai: {:?}", res.text());
+
     // Kejari BIASA tetap lewat wilayah.
     let res = aksi(
         &server,
@@ -281,6 +326,89 @@ async fn satker_without_a_kejati_goes_straight_to_pusat_and_a_return_goes_back_t
     // Pintasan bukan jalan memutar peran: admin tidak bisa mengajukan atas nama satker.
     let res = aksi(&server, baris["RS001"], "admin", "RS001", "submit").await;
     assert_ne!(res.status_code(), 200, "admin tak boleh mengajukan");
+
+    teardown_test_db(&db_name).await;
+}
+
+/// Membaca roster dan mengimpor Excel tak boleh meminta koneksi KEDUA dari kolam sementara memegang yang pertama:
+/// bila semua koneksi dipegang permintaan yang menunggu koneksi kedua, tak satu pun maju sampai waktu tunggu
+/// habis, dan impor yang kehabisan waktu membatalkan seluruh spreadsheet. Dengan kolam satu koneksi, kedua jalur
+/// harus tetap selesai.
+#[tokio::test]
+async fn roster_and_import_work_with_a_one_connection_pool() {
+    use layanan_perlengkapan::pakaian_dinas::PakaianDinasRepository;
+    use layanan_perlengkapan::shared::satker_scope::SatkerScope;
+
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let jenis = dengan_auth(
+        server
+            .post("/pakaian-dinas/jenis")
+            .json(&json!({"nama": "PDH", "is_active": true})),
+        "admin",
+        ADMIN,
+        "SKR001",
+    )
+    .await
+    .json::<serde_json::Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let spesifikasi = dengan_auth(
+        server.post("/pakaian-dinas/spesifikasi").json(&json!({
+            "jenis_pakaian_dinas_id": jenis, "nama": "Baju PDH", "gender": "SEMUA",
+            "ukuran_group": "BAJU", "is_active": true})),
+        "admin",
+        ADMIN,
+        "SKR001",
+    )
+    .await
+    .json::<serde_json::Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let kampanye: Uuid = dengan_auth(
+        server.post("/pakaian-dinas/pengajuan").json(&json!({
+            "nama": "PDH 2026", "tahun": 2026,
+            "tgl_mulai": periode_berjalan().0, "tgl_selesai": periode_berjalan().1,
+            "pilihan_satker": "sebagian", "spesifikasi_ids": [spesifikasi],
+            "satker_ids": ["SKR001"]})),
+        "validator_pusat",
+        PUSAT,
+        "SKR001",
+    )
+    .await
+    .json::<serde_json::Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    // Kolam SATU koneksi ke basis data uji yang sama, dengan waktu tunggu pendek: bila kode meminta koneksi
+    // kedua, ia gagal dalam 2 detik alih-alih menggantung.
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL wajib ada");
+    let (dasar, _) = url.rsplit_once('/').unwrap();
+    let kolam = lib_backend::db::create_postgres_pool(
+        lib_backend::db::DbConfig::new(format!("{dasar}/{db_name}"))
+            .with_max_size(1)
+            .with_connection_timeout(std::time::Duration::from_secs(2)),
+    )
+    .unwrap();
+    let repo = PakaianDinasRepository::new(kolam);
+    let lingkup = SatkerScope::All;
+
+    let roster = repo
+        .get_roster_pengisian(kampanye, "SKR001", &lingkup)
+        .await
+        .expect("roster dengan satu koneksi");
+    assert!(!roster.jalur_pusat);
+
+    let hasil = repo
+        .impor_ukuran(kampanye, "SKR001", &[], None, &lingkup)
+        .await
+        .expect("impor dengan satu koneksi");
+    let _ = hasil;
+    let _ = db;
 
     teardown_test_db(&db_name).await;
 }

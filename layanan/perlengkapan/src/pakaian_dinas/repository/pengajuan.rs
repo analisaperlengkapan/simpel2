@@ -467,14 +467,32 @@ impl PakaianDinasRepository {
             .get()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
+        Self::satker_jalur_pusat_dengan(&**client, satker_id).await
+    }
+
+    /// Sama dengan [`Self::satker_jalur_pusat`] tetapi memakai koneksi yang SUDAH dipegang pemanggil.
+    /// Pemanggil yang sedang memegang satu koneksi (muat roster, impor Excel di dalam transaksi) tak boleh
+    /// meminta koneksi kedua dari kolam yang sama: bila semua koneksi dipegang permintaan yang menunggu
+    /// koneksi kedua, tak satu pun maju sampai waktu tunggu habis, dan impor yang kehabisan waktu
+    /// membatalkan seluruh spreadsheet.
+    ///
+    /// Jalur pusat = satker bertipe BUKAN kantor Kejaksaan regional (Kejaksaan Tinggi/Negeri, termasuk
+    /// Cabang) dan tak punya Kejati di `v_satker_wilayah`. Pencocokan memakai "kejaksaan negeri/tinggi",
+    /// bukan sekadar "negeri": tipe "Perwakilan Luar Negeri" (atase) mengandung "negeri" dan salah dianggap
+    /// regional, sehingga pengajuannya berhenti di 1001 tanpa validator wilayah. Tipe tak dikenal (tak NULL,
+    /// bukan kantor regional, tanpa Kejati) ikut jalur pusat; Kejari dengan hierarki rusak tetap regional.
+    pub async fn satker_jalur_pusat_dengan(
+        client: &impl tokio_postgres::GenericClient,
+        satker_id: &str,
+    ) -> AppResult<bool> {
         let row = client
             .query_one(
                 "SELECT EXISTS ( \
                      SELECT 1 FROM integrasi.mysimkari_satker s \
                       WHERE s.kode_satker = $1 \
                         AND s.tipe_satker IS NOT NULL \
-                        AND lower(s.tipe_satker) NOT LIKE '%tinggi%' \
-                        AND lower(s.tipe_satker) NOT LIKE '%negeri%' \
+                        AND lower(s.tipe_satker) NOT LIKE '%kejaksaan tinggi%' \
+                        AND lower(s.tipe_satker) NOT LIKE '%kejaksaan negeri%' \
                         AND NOT EXISTS (SELECT 1 FROM integrasi.v_satker_wilayah w \
                                          WHERE w.kode_satker = s.kode_satker) \
                  ) AS jalur_pusat",
