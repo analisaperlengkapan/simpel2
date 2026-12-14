@@ -89,6 +89,9 @@ data:
                 add_header Content-Security-Policy $simpel_csp always;
             }
 
+            # PWA: sw.js, daftar-pwa.js dan manifest tidak boleh ikut aturan `immutable 1y` di bawah.
+            {{- include "simpel.nginx.lokasiPwa" (dict "awalan" "(?:/portal)?" "xss" "0") | nindent 12 }}
+
             location ~* \.(wasm|js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
                 expires 1y;
                 add_header Cache-Control "public, immutable";
@@ -207,6 +210,9 @@ data:
                 add_header Content-Security-Policy $simpel_csp always;
                 expires 0;
             }
+
+            # PWA: sw.js, daftar-pwa.js dan manifest tidak boleh ikut aturan `immutable 1y` di bawah.
+            {{- include "simpel.nginx.lokasiPwa" (dict "awalan" "/perlengkapan/simpel" "xss" "1; mode=block") | nindent 12 }}
 
             location ~* \.(wasm|js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
                 expires 1y;
