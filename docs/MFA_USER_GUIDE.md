@@ -253,9 +253,8 @@ Kode cadangan adalah 10 kode 8-digit yang bisa digunakan sebagai pengganti kode 
 
 ### Kontak Helpdesk
 
-- **Email**: helpdesk-simipelv2@kejaksaan.go.id
-- **Telepon**: (021) 123-4567 ext. 890
-- **Jam Kerja**: Senin-Jumat, 08:00-16:00 WIB
+- **WhatsApp (LAPAK)**: +62 898-0452-009 (Layanan Bantuan Analisis Kebutuhan, Biro Perlengkapan)
+- **Jam Layanan**: Senin-Jumat, 08.00-16.30 WIB (di luar jam itu pesan diproses pada hari kerja berikutnya)
 
 ### Informasi yang Perlu Disiapkan
 

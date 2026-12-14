@@ -190,7 +190,7 @@
 3. **Hubungi Admin untuk Unlock Manual**:
    - Jika urgent dan tidak bisa tunggu
    - Siapkan identitas untuk verifikasi
-   - Email: helpdesk-simipelv2@kejaksaan.go.id
+   - WhatsApp (LAPAK): +62 898-0452-009 (Senin-Jumat, 08.00-16.30 WIB)
 
 ---
 
@@ -312,7 +312,7 @@
    - Cari di dokumen/file komputer
 
 2. **Hubungi Admin untuk Reset**:
-   - Email: helpdesk-simipelv2@kejaksaan.go.id
+   - WhatsApp (LAPAK): +62 898-0452-009 (Senin-Jumat, 08.00-16.30 WIB)
    - Siapkan identitas untuk verifikasi
    - Jelaskan situasi kehilangan kode
 
@@ -400,8 +400,7 @@
    - Setup MFA di ponsel baru segera
 
 2. **Hubungi Admin Segera**:
-   - Email: helpdesk-simipelv2@kejaksaan.go.id
-   - Telepon: (021) 123-4567 ext. 890
+   - WhatsApp (LAPAK): +62 898-0452-009 (Senin-Jumat, 08.00-16.30 WIB)
    - Jelaskan situasi darurat
 
 3. **Verifikasi Identitas**:
@@ -459,8 +458,7 @@
 
 ### Helpdesk SIMPEL
 
-- **Email**: helpdesk-simipelv2@kejaksaan.go.id
-- **Telepon**: (021) 123-4567 ext. 890
+- **WhatsApp (LAPAK)**: +62 898-0452-009
 - **WhatsApp**: +62-812-3456-7890 (hanya darurat)
 - **Jam Kerja**: Senin-Jumat, 08:00-16:00 WIB
 
