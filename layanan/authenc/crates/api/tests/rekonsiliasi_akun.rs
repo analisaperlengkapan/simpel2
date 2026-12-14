@@ -559,6 +559,73 @@ async fn the_iam_audit_names_the_account_an_automatic_event_touched() {
     );
 }
 
+/// Username dibedakan huruf besar/kecilnya, jadi `Budi` dan `budi` bisa menjadi dua akun. Penulisan persis
+/// mengisolasi akunnya; tanpa yang persis, pencarian tanpa beda huruf hanya dipakai bila tepat satu akun cocok;
+/// bila ambigu tak ada yang cocok (pencari memakai ID akun).
+#[tokio::test]
+async fn an_exact_username_isolates_its_account_and_an_ambiguous_spelling_matches_nobody() {
+    use authenc_iam_api::handlers::audit::{ListAuditLogsQuery, query_entries};
+
+    let u = Uji::baru().await;
+    for (nama, email) in [
+        ("Budi", "budi1@uji.invalid"),
+        ("budi", "budi2@uji.invalid"),
+        ("Sari", "sari@uji.invalid"),
+    ] {
+        u.sql(&format!(
+            "INSERT INTO authenc.users (id, username, email, password_hash, email_verified, enabled, federated, \
+               require_password_change, password_changed_at, realm_id) \
+             VALUES (gen_random_uuid(), '{nama}', '{email}', 'x', true, true, false, false, now(), \
+               '00000000-0000-0000-0000-000000000000');
+             INSERT INTO authenc.audit_logs (event_type, resource_type, resource_id, action, status) \
+             SELECT 'user.diubah', 'user', id, 'update', 'success' FROM authenc.users WHERE username = '{nama}'"
+        ))
+        .await;
+    }
+    let cari = |kata: &str| {
+        let db = &u.db;
+        let kata = kata.to_string();
+        async move {
+            let q = ListAuditLogsQuery {
+                page: 1,
+                per_page: 50,
+                event_type: None,
+                user_id: None,
+                akun: Some(kata),
+                from_date: None,
+                to_date: None,
+            };
+            let mut nama: Vec<String> = query_entries(db, &q, 50, 0)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter_map(|e| e.target_username)
+                .collect();
+            nama.sort();
+            nama
+        }
+    };
+    assert_eq!(
+        cari("Budi").await,
+        vec!["Budi"],
+        "penulisan persis hanya akun itu"
+    );
+    assert_eq!(cari("budi").await, vec!["budi"], "bukan riwayat `Budi`");
+    assert!(
+        cari("BUDI").await.is_empty(),
+        "ejaan ambigu (dua akun cocok tanpa beda huruf) tak mencocokkan siapa pun"
+    );
+    assert_eq!(
+        cari("sari").await,
+        vec!["Sari"],
+        "tanpa beda huruf, bila tepat satu akun yang cocok"
+    );
+    let id_budi = u
+        .teks("SELECT id::text FROM authenc.users WHERE username = 'Budi'")
+        .await;
+    assert_eq!(cari(&id_budi).await, vec!["Budi"], "ID selalu tegas");
+}
+
 /// Konsol IAM menulis `enabled` hanya bila admin mengubahnya (formulir profil) atau menskors dengan tegas.
 /// Mengoreksi email akun yang dimatikan umpan TIDAK boleh menghapus penanda, sehingga akun pulih otomatis saat
 /// pegawainya kembali; skors tegas menghapusnya, sehingga akun tetap nonaktif.

@@ -117,11 +117,14 @@ fn build_filters(q: &ListAuditLogsQuery) -> (String, Vec<Box<dyn ToSql + Sync + 
         clauses.push(format!("a.user_id = ${}", params.len()));
     }
     if let Some(akun) = q.akun.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-        // Dua cara mencari, satu masukan: ID (huruf besar, tanpa tanda hubung, dan bentuk lain yang sah
-        // dibaca lebih dulu menjadi UUID bertipe, bukan dibandingkan sebagai teks dengan penulisan kanonik
-        // Postgres), dan username (tanpa membedakan huruf besar/kecil, termasuk username yang kebetulan
-        // berbentuk UUID). Akun yang sudah dihapus tetap ditemukan lewat ID-nya karena kolom pelaku dan akun
-        // terkena dibandingkan langsung. Predikat yang sama dipakai daftar, hitungan, dan ekspor.
+        // Dua cara mencari, satu masukan. ID: dibaca lebih dulu menjadi UUID bertipe (huruf besar dan tanpa
+        // tanda hubung sah), bukan dibandingkan sebagai teks dengan penulisan kanonik Postgres; kolom pelaku dan
+        // akun terkena dibandingkan langsung, jadi akun yang sudah dihapus tetap ditemukan lewat ID-nya.
+        // Username: penulisan PERSIS menang. Username dibedakan huruf besar/kecilnya (indeks unik dan
+        // `username_exists`), jadi `Budi` dan `budi` bisa menjadi dua akun; mencari `Budi` tak boleh membawa
+        // riwayat `budi`. Hanya bila tak ada yang persis, pencarian tanpa beda huruf dipakai, dan hanya bila
+        // tepat satu akun yang cocok; bila ambigu tak ada yang cocok, dan pencari memakai ID akunnya.
+        // Predikat yang sama dipakai daftar, hitungan, dan ekspor.
         params.push(Box::new(Uuid::parse_str(akun).ok()));
         let id_n = params.len();
         params.push(Box::new(akun.to_string()));
@@ -130,8 +133,13 @@ fn build_filters(q: &ListAuditLogsQuery) -> (String, Vec<Box<dyn ToSql + Sync + 
             "(((${id_n}::uuid IS NOT NULL) \
                AND (a.user_id = ${id_n}::uuid \
                     OR (a.resource_type = 'user' AND a.resource_id = ${id_n}::uuid))) \
-              OR EXISTS (SELECT 1 FROM users su WHERE lower(su.username) = lower(${nama_n}) \
-                         AND (a.user_id = su.id OR (a.resource_type = 'user' AND a.resource_id = su.id))))"
+              OR EXISTS (SELECT 1 FROM users su \
+                         WHERE (su.username = ${nama_n} \
+                                OR (NOT EXISTS (SELECT 1 FROM users ex WHERE ex.username = ${nama_n}) \
+                                    AND lower(su.username) = lower(${nama_n}) \
+                                    AND (SELECT count(*) FROM users ci \
+                                          WHERE lower(ci.username) = lower(${nama_n})) = 1)) \
+                           AND (a.user_id = su.id OR (a.resource_type = 'user' AND a.resource_id = su.id))))"
         ));
     }
     if let Some(from) = q.from_date {
