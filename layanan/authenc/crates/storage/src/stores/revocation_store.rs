@@ -39,6 +39,29 @@ impl PostgresRevocationStore {
         self.insert("jti", jti, expires_at, reason).await
     }
 
+    /// Revoke several tokens by `jti` in ONE statement: either every row is written or none is. A role
+    /// switch replaces an access and a refresh token together; two separate writes could leave the old
+    /// refresh token alive after the access token was already revoked.
+    pub async fn revoke_jtis(
+        &self,
+        tokens: &[(&str, DateTime<Utc>)],
+        reason: Option<&str>,
+    ) -> Result<()> {
+        if tokens.is_empty() {
+            return Ok(());
+        }
+        let nilai: Vec<&str> = tokens.iter().map(|(j, _)| *j).collect();
+        let berakhir: Vec<DateTime<Utc>> = tokens.iter().map(|(_, e)| *e).collect();
+        let sql = r#"
+            INSERT INTO authenc.token_revocations (kind, value, expires_at, reason)
+            SELECT 'jti', v, e, $3
+            FROM unnest($1::text[], $2::timestamptz[]) AS t(v, e)
+            ON CONFLICT (kind, value) DO NOTHING
+        "#;
+        self.db.execute(sql, &[&nilai, &berakhir, &reason]).await?;
+        Ok(())
+    }
+
     /// Revoke an entire session by its `sid` (logout). Every token carrying this
     /// `sid` is rejected until `expires_at`.
     pub async fn revoke_session(
@@ -112,7 +135,10 @@ impl PostgresRevocationStore {
         let sql = r#"
             SELECT EXISTS (
                 SELECT 1 FROM authenc.token_revocations r
-                WHERE r.expires_at > NOW() AND (
+                -- Tanpa margin, pencabutan berhenti berlaku tepat pada `exp` token, padahal validasi JWT
+                -- (`Claims::is_expired`: exp < sekarang, dalam detik) masih menerima token itu sepanjang detik
+                -- `exp` dan selisih jam antarpod: token yang dicabut hidup lagi sebentar. Margin ini menutupnya.
+                WHERE r.expires_at + INTERVAL '1 minute' > NOW() AND (
                        (r.kind = 'jti'  AND r.value = $1)
                     OR (r.kind = 'sid'  AND r.value = $2)
                     OR (r.kind = 'user' AND r.value = $3 AND r.revoked_at > to_timestamp($4))
@@ -132,7 +158,7 @@ impl PostgresRevocationStore {
         let n = self
             .db
             .execute(
-                "DELETE FROM authenc.token_revocations WHERE expires_at <= NOW()",
+                "DELETE FROM authenc.token_revocations WHERE expires_at + INTERVAL '1 minute' <= NOW()",
                 &[],
             )
             .await?;
