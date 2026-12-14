@@ -157,14 +157,9 @@ def periksa_pwa(nama, port, jalur):
         gagal(f"[{nama}] berkas ber-hash seharusnya immutable: {st} {h.get('cache-control')!r}")
 
 
-def tanya_baca(port, path, header):
+def tanya_baca(cid, path, header):
     """Seperti `tanya`, tetapi juga mengembalikan panjang isi yang diterima apa adanya (tanpa dekode)."""
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=header)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, {k.lower(): v for k, v in r.headers.items()}, len(r.read())
-    except urllib.error.HTTPError as e:
-        return e.code, {k.lower(): v for k, v in e.headers.items()}, 0
+    return pinta(cid, path, header)
 
 
 def periksa_wasm(nama, port, awalan):
