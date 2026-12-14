@@ -42,7 +42,7 @@ impl JenisPakaianDinas {
             created_at: row.get("created_at"),
             updated_at: row.get("updated_at"),
             gambar_versi: row.try_get("gambar_versi").ok().flatten(),
-            ada_pilihan_hijab: row.try_get("ada_pilihan_hijab").unwrap_or(true),
+            ada_pilihan_hijab: row.try_get("ada_pilihan_hijab").unwrap_or(false),
         }
     }
 }
@@ -251,6 +251,8 @@ pub struct PengajuanPakaianDinas {
     /// campaign created before the freeze existed, or one still reading the
     /// live MySIMKARI list. Every role displays it as "data pegawai per …".
     pub roster_snapshot_at: Option<DateTime<Utc>>,
+    /// Angkatan (NIP digit 9-14, `YYYYMM`) yang wajib mengisi; kosong = semua pegawai.
+    pub angkatan: Vec<String>,
     /// Derived from `is_reguler` + `tgl_selesai`, not stored. Serialised so the
     /// period rule stays here: the campaign list renders an open/closed badge,
     /// and the rule was previously only reachable through `is_open()`, which no
@@ -289,6 +291,11 @@ impl PengajuanPakaianDinas {
             satker_diajukan: row.try_get("satker_diajukan").ok(),
             progres: None,
             roster_snapshot_at: row.try_get("roster_snapshot_at").ok().flatten(),
+            angkatan: row
+                .try_get::<_, Option<Vec<String>>>("angkatan")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             is_open: Self::period_is_open(is_reguler, tgl_mulai, tgl_selesai),
             periode: Self::periode_label(is_reguler, tgl_mulai, tgl_selesai),
         }
@@ -733,7 +740,7 @@ impl PengajuanPakaianItem {
             subspesifikasi_nama: row.try_get("subspesifikasi_nama").ok().flatten(),
             subspesifikasi_gender: row.try_get("subspesifikasi_gender").ok().flatten(),
             gambar_versi: row.try_get("gambar_versi").ok().flatten(),
-            jenis_ada_pilihan_hijab: row.try_get("jenis_ada_pilihan_hijab").unwrap_or(true),
+            jenis_ada_pilihan_hijab: row.try_get("jenis_ada_pilihan_hijab").unwrap_or(false),
         }
     }
 }

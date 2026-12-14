@@ -58,16 +58,23 @@ fn MenuItemNode(item: PortalMenuItem, depth: usize) -> impl IntoView {
     let has_children = !item.children.is_empty();
     let children = item.children.clone();
     let depth_class = if depth == 0 { "pl-3" } else { "pl-6" };
-    let class = if current_path().starts_with(item.href) {
-        format!(
-            "group flex items-center rounded-lg pr-3 py-2 text-sm font-medium transition-colors {} bg-navy-50 text-navy-700 dark:bg-navy-900/30 dark:text-gold-300",
-            depth_class
-        )
-    } else {
-        format!(
-            "group flex items-center rounded-lg pr-3 py-2 text-sm transition-colors {} text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/70",
-            depth_class
-        )
+    // Dihitung ulang tiap rute berubah: dulu sekali saat render, jadi yang tampak aktif adalah
+    // butir dari halaman SEBELUMNYA (layout tetap terpasang antar-rute).
+    let pathname = leptos_router::hooks::use_location().pathname;
+    let href = item.href;
+    let class = move || {
+        let _ = pathname.get();
+        if current_path().starts_with(href) {
+            format!(
+                "group flex items-center rounded-lg pr-3 py-2 text-sm font-medium transition-colors {} bg-navy-50 text-navy-700 dark:bg-navy-900/30 dark:text-gold-300",
+                depth_class
+            )
+        } else {
+            format!(
+                "group flex items-center rounded-lg pr-3 py-2 text-sm transition-colors {} text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/70",
+                depth_class
+            )
+        }
     };
 
     view! {

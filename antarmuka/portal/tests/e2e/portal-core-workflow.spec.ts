@@ -1235,9 +1235,11 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     const roleRow = page.locator('[data-role-name="operator_satker"]');
     await expect(roleRow).toBeVisible({ timeout: 15000 });
     await roleRow.getByRole('button', { name: 'Tetapkan' }).click();
-    await expect(page.getByText('Peran berhasil ditetapkan')).toBeVisible({
+    await expect(page.getByText('Peran permanen berhasil ditetapkan')).toBeVisible({
       timeout: 15000,
     });
+    // The screen says the grant is permanent, not just that it exists.
+    await expect(roleRow.getByTestId('masa-peran')).toHaveText('Permanen', { timeout: 15000 });
 
     // BE: the assignment is persisted on the same relation login reads.
     const afterAssign = await page.request.get(
@@ -1246,6 +1248,29 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     );
     expect(afterAssign.status()).toBe(200);
     expect((await afterAssign.json()).roles).toContain('operator_satker');
+
+    // UI: turn it into a temporary grant ending on a chosen date (23.59 WIB); the screen shows it
+    // and the server holds exactly that end.
+    const akhir = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    await roleRow.getByTestId('jenis-peran').selectOption('sementara');
+    await roleRow.getByTestId('tanggal-peran').fill(akhir);
+    await roleRow.getByTestId('tetapkan-peran').click();
+    await expect(page.getByText('Peran sementara berhasil ditetapkan')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(roleRow.getByTestId('masa-peran')).toContainText('Sementara · sampai', {
+      timeout: 15000,
+    });
+    await expect(roleRow.getByTestId('masa-peran')).toContainText('23.59 WIB');
+    const grants = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users/${created.id}/role-grants`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    expect(grants.status()).toBe(200);
+    const grant = (await grants.json()).find((g: { role: string }) => g.role === 'operator_satker');
+    expect(grant.active).toBe(true);
+    // 23:59:59 WIB = 16:59:59 UTC on the chosen date.
+    expect(grant.valid_until).toMatch(new RegExp(`^${akhir}T16:59:59`));
 
     // UI: revoke it again; BE confirms the removal.
     await roleRow.getByRole('button', { name: 'Cabut' }).click();

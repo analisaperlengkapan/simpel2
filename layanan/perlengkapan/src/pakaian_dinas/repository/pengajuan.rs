@@ -235,6 +235,18 @@ impl PakaianDinasRepository {
             request.satker_ids.clone().unwrap_or_default()
         };
 
+        // Angkatan dirapikan dan diperiksa SEBELUM apa pun ditulis: nilai buruk menolak permintaan,
+        // bukan diam-diam diabaikan sehingga kampanye "untuk angkatan 202505" memuat semua pegawai.
+        let angkatan: Vec<String> = crate::pakaian_dinas::models::normalkan_angkatan(
+            request.angkatan.as_deref().unwrap_or(&[]),
+        )
+        .map_err(|pesan| bad_request(&pesan))?;
+        let angkatan_param: Option<Vec<String>> = if angkatan.is_empty() {
+            None
+        } else {
+            Some(angkatan.clone())
+        };
+
         // One transaction: the campaign header, its clothing columns, its
         // per-satker workflow rows, and the frozen employee roster land together
         // or not at all. Before the roster snapshot this ran statement by
@@ -258,8 +270,8 @@ impl PakaianDinasRepository {
                     (id, nama, deskripsi, tgl_mulai, tgl_selesai, is_reguler, tahun,
                      pilihan_satker, dengan_unit_kerja, jenis_pakaian_dinas_id, aktivitas_id,
                      created_by, created_at, updated_at, scope_satker, wilayah_id,
-                     roster_snapshot_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, $13)
+                     roster_snapshot_at, angkatan)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, $13, $16)
                 "#,
             &[
                 &id,
@@ -278,6 +290,7 @@ impl PakaianDinasRepository {
                 // V031: scope_satker mirror pilihan_satker; wilayah_id (#19)
                 &request.pilihan_satker,
                 &request.wilayah_id,
+                &angkatan_param,
             ],
         )
         .await
@@ -293,7 +306,7 @@ impl PakaianDinasRepository {
                          spesifikasi_id, spesifikasi_nama, spesifikasi_ukuran_group,
                          jenis_ada_pilihan_hijab)
                     SELECT $1, $2, s.jenis_pakaian_dinas_id, j.nama, s.id, s.nama, s.ukuran_group,
-                           COALESCE(j.ada_pilihan_hijab, true)
+                           COALESCE(j.ada_pilihan_hijab, false)
                     FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
                     LEFT JOIN perlengkapan.ms_jenis_pakaian_dinas j ON s.jenis_pakaian_dinas_id = j.id
                     WHERE s.id = $3
@@ -346,6 +359,40 @@ impl PakaianDinasRepository {
             resolved_satker_codes.clone()
         };
 
+        // Kampanye untuk angkatan tertentu hanya membuka satker yang punya pegawai angkatan itu:
+        // satker tanpa satu pun pegawai sasaran tak punya apa-apa untuk diisi dan hanya akan
+        // tampil sebagai "belum mulai" selamanya. Pegawainya dicari dengan gabungan yang sama dengan
+        // pembekuan daftar di bawah, supaya keduanya tak berbeda.
+        let satker_workflow: Vec<String> = match &angkatan_param {
+            None => satker_workflow,
+            Some(daftar) => {
+                let punya: Vec<String> = tx
+                    .query(
+                        "SELECT DISTINCT ms.kode_satker
+                           FROM integrasi.mysimkari_pegawai p
+                           JOIN integrasi.mysimkari_satker ms ON ms.api_id = p.satker_id
+                          WHERE ms.kode_satker = ANY($1)
+                            AND substring(p.nip FROM 9 FOR 6) = ANY($2)",
+                        &[&satker_workflow, daftar],
+                    )
+                    .await
+                    .map_err(|e| bad_request(&e.to_string()))?
+                    .iter()
+                    .map(|row| row.get::<_, String>(0))
+                    .collect();
+                if punya.is_empty() {
+                    return Err(bad_request(&format!(
+                        "Tidak ada pegawai berangkatan {} di satker yang dipilih.",
+                        daftar.join(", ")
+                    )));
+                }
+                satker_workflow
+                    .into_iter()
+                    .filter(|k| punya.contains(k))
+                    .collect()
+            }
+        };
+
         for satker_id in &satker_workflow {
             // Tak ada unique constraint pada (pengajuan_id, satker_id), jadi
             // penjagaannya di predikat — `ON CONFLICT` akan diam-diam tidak
@@ -396,9 +443,11 @@ impl PakaianDinasRepository {
                 FROM integrasi.mysimkari_pegawai p
                 JOIN integrasi.mysimkari_satker ms ON ms.api_id = p.satker_id
                 WHERE ms.kode_satker = ANY($3)
+                  -- Angkatan = NIP digit 9-14 (TMT CPNS, YYYYMM); NULL = semua pegawai.
+                  AND ($4::text[] IS NULL OR substring(p.nip FROM 9 FOR 6) = ANY($4))
                 ON CONFLICT (pengajuan_id, satker_id, nip) DO NOTHING
                 "#,
-            &[&id, &now, &satker_workflow],
+            &[&id, &now, &satker_workflow, &angkatan_param],
         )
         .await
         .map_err(|e| bad_request(&e.to_string()))?;

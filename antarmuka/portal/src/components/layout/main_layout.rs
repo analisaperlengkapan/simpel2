@@ -105,9 +105,35 @@ pub fn MainLayout(
         }))
     });
 
+    // Catatan sukses dari halaman sebelumnya (mis. kata sandi berhasil diubah), sekali tampil.
+    let (catatan, set_catatan) = signal(crate::utils::catatan_sekali::ambil());
+
     view! {
         <div class="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900">
             <Navbar user_session=session.clone() on_logout=on_logout />
+            {move || {
+                catatan
+                    .get()
+                    .map(|pesan| {
+                        view! {
+                            <div
+                                role="status"
+                                data-testid="catatan-sukses"
+                                class="flex items-start justify-between gap-3 border-b border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-900/30 dark:text-green-200"
+                            >
+                                <span>"✅ " {pesan}</span>
+                                <button
+                                    type="button"
+                                    aria-label="Tutup pemberitahuan"
+                                    class="font-semibold"
+                                    on:click=move |_| set_catatan.set(None)
+                                >
+                                    "×"
+                                </button>
+                            </div>
+                        }
+                    })
+            }}
 
             <div class="flex flex-1 min-h-0">
                 <SidebarNavigation user_session=session.clone() />

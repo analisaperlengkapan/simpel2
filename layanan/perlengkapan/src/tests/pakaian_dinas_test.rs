@@ -74,6 +74,7 @@ mod pengajuan_tests {
             satker_diajukan: None,
             progres: None,
             roster_snapshot_at: None,
+            angkatan: vec![],
             // Fixtures set this straight; `is_open()` recomputes from
             // `is_reguler`/`tgl_selesai`, which is what these tests assert.
             is_open: true,
@@ -162,6 +163,7 @@ mod validation_tests {
             spesifikasi_ids: vec![Uuid::new_v4()],
             satker_ids: None,
             wilayah_id: None,
+            angkatan: None,
         };
         assert!(request.validate().is_ok());
     }
@@ -181,6 +183,7 @@ mod validation_tests {
             spesifikasi_ids: vec![],
             satker_ids: None,
             wilayah_id: None,
+            angkatan: None,
         };
         assert!(request.validate().is_err());
     }

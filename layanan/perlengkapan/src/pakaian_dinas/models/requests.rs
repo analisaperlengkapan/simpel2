@@ -79,6 +79,75 @@ pub struct CreatePengajuanRequest {
     /// adalah `kode_satker` Kejaksaan Tinggi penaung.
     #[serde(default)]
     pub wilayah_id: Option<String>,
+    /// Hanya pegawai dengan angkatan ini yang wajib mengisi: NIP digit 9-14 (TMT CPNS, `YYYYMM`),
+    /// mis. `202505`. Kosong atau tidak diisi = semua pegawai.
+    #[serde(default)]
+    pub angkatan: Option<Vec<String>>,
+}
+
+/// Angkatan yang sah: persis enam digit `YYYYMM` dengan bulan 01-12. Mengembalikan daftar yang
+/// sudah dirapikan (spasi dibuang, tanpa duplikat, terurut), atau pesan galat untuk nilai pertama
+/// yang tak sah. Daftar kosong berarti tanpa penyaringan.
+pub fn normalkan_angkatan(angkatan: &[String]) -> Result<Vec<String>, String> {
+    let mut hasil: Vec<String> = Vec::new();
+    for a in angkatan {
+        let a = a.trim();
+        if a.is_empty() {
+            continue;
+        }
+        let sah = a.len() == 6
+            && a.bytes().all(|b| b.is_ascii_digit())
+            && (1..=12).contains(&a[4..6].parse::<u32>().unwrap_or(0))
+            && a[..4]
+                .parse::<u32>()
+                .is_ok_and(|t| (1900..=2100).contains(&t));
+        if !sah {
+            return Err(format!(
+                "Angkatan \"{a}\" tidak sah: tulis tahun dan bulan TMT CPNS dalam enam digit, mis. 202505."
+            ));
+        }
+        if !hasil.iter().any(|x| x == a) {
+            hasil.push(a.to_string());
+        }
+    }
+    hasil.sort();
+    Ok(hasil)
+}
+
+#[cfg(test)]
+mod angkatan_tests {
+    use super::normalkan_angkatan;
+
+    fn n(v: &[&str]) -> Result<Vec<String>, String> {
+        normalkan_angkatan(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn valid_values_are_trimmed_deduplicated_and_sorted() {
+        assert_eq!(
+            n(&[" 202505 ", "202412", "202505"]).unwrap(),
+            ["202412", "202505"]
+        );
+        assert_eq!(n(&[]).unwrap(), Vec::<String>::new());
+        assert_eq!(
+            n(&["", "  "]).unwrap(),
+            Vec::<String>::new(),
+            "kosong = tanpa penyaringan"
+        );
+    }
+
+    #[test]
+    fn anything_that_is_not_a_year_and_a_month_is_refused() {
+        for buruk in [
+            "20255", "2025051", "2025-05", "202513", "202500", "abcdef", "199912x", "180001",
+        ] {
+            assert!(n(&[buruk]).is_err(), "{buruk} harus ditolak");
+        }
+        assert!(
+            n(&["202505", "202513"]).is_err(),
+            "satu nilai buruk menolak semuanya"
+        );
+    }
 }
 /// Request DTO for editing a Pengajuan. Every field is optional: what is absent
 /// stays as it is. Mainly how a closed campaign is extended, since the dates are

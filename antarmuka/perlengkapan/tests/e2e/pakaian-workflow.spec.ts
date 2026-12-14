@@ -3741,7 +3741,7 @@ test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () 
     };
   }
 
-  const kepala = (judul: string) => ["NIP", "Nama", "Jenis Kelamin", "Berhijab (Y/T)", judul];
+  const kepala = (judul: string) => ["NIP", "Nama", "Jenis Kelamin", judul];
 
   test("the file comes down as a real spreadsheet named for the satker", async ({ page, request }) => {
     const { halaman } = await siapkan(request);

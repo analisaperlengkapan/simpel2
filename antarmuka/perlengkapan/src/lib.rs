@@ -137,6 +137,12 @@ pub fn App() -> impl IntoView {
             <Router base="/perlengkapan/simpel">
                 {
                     let location = leptos_router::hooks::use_location();
+                    // Drawer sidebar menutupi layar sempit dan tak pernah menutup sendiri: tutup tiap rute
+                    // berubah. Di layar lebar `lg:translate-x-0` membuatnya tak berpengaruh.
+                    Effect::new(move |_| {
+                        let _ = location.pathname.get();
+                        sidebar_open.set(false);
+                    });
                     let is_login_page = move || {
                         let path = location.pathname.get();
                         let normalized = path.trim_end_matches('/');

@@ -589,6 +589,15 @@ point any more, and should not be re-added as it was. The page lived under `/adm
 
 ### 3b. Pakaian Dinas: Gates, Readiness and "Keluarkan dari Pengajuan"
 
+> **Hijab (V030) dan angkatan (V031).** Pilihan hijab hanya lewat kolom referensi ukuran (Ya/Tidak,
+> berlaku menurut gender referensinya): kolom "Berhijab" bawaan (V023) dihapus dari layar pengisian,
+> tabel laporan, dan referensi jenis; V030 mematikan tanda `ada_pilihan_hijab` di jenis dan salinan
+> bekunya di kampanye, sehingga templat dan impor Excel tak memuat kolom itu pula. Kolom dan endpoint
+> `pilihan-hijab` dibiarkan (expand/contract: dihapus rilis berikutnya). Kampanye boleh dibatasi ke
+> **angkatan** (`pengajuan_pakaian_dinas.angkatan text[]`, NIP digit 9-14 = TMT CPNS `YYYYMM`): hanya
+> pegawai berangkatan itu yang dibekukan, hanya satker yang punya mereka dibuka, nilai tak sah atau
+> angkatan tanpa seorang pun ditolak 400.
+
 The campaign workflow has three gates — `satker` (operator → wilayah),
 `wilayah` (wilayah → pusat), `pusat` (pusat finishes the activity). Three
 contracts hold it together; changing one means changing all three:

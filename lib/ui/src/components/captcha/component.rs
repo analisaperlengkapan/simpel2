@@ -997,7 +997,7 @@ pub fn ChallengeInput(
                                         <div class="flex space-x-2">
                                             <input
                                                 type="text"
-                                                class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white font-mono text-lg tracking-widest"
+                                                class="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white font-mono text-lg tracking-widest"
                                                 placeholder="Masukkan teks..."
                                                 value=input_value
                                                 on:input=handle_input_change
@@ -1032,7 +1032,7 @@ pub fn ChallengeInput(
                                         <div class="flex space-x-2">
                                             <input
                                                 type="text"
-                                                class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
+                                                class="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
                                                 placeholder="Masukkan nomor gambar (cth: 1,3,5)..."
                                                 value=input_value
                                                 on:input=handle_input_change
@@ -1064,7 +1064,7 @@ pub fn ChallengeInput(
                                             <div class="flex space-x-2">
                                                 <input
                                                     type="text"
-                                                    class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
+                                                    class="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
                                                     placeholder="Masukkan jawaban Anda..."
                                                     value=input_value
                                                     on:input=handle_input_change
@@ -1125,7 +1125,7 @@ pub fn ChallengeInput(
                                 <div class="flex space-x-2">
                                     <input
                                         type="text"
-                                        class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
+                                        class="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
                                         placeholder="Masukkan jawaban Anda..."
                                         value=input_value
                                         on:input=handle_input_change

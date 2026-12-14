@@ -77,6 +77,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
     let form_spesifikasi_ids = RwSignal::new(Vec::<String>::new());
     let form_scope = RwSignal::new("semua".to_string());
     let form_wilayah = RwSignal::new(String::new());
+    let form_angkatan = RwSignal::new(String::new());
     let (form_keterangan, set_form_keterangan) = signal(String::new());
     let (is_loading, set_is_loading) = signal(false);
     let (error_message, set_error_message) = signal(Option::<String>::None);
@@ -108,6 +109,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
         let spesifikasi_ids = form_spesifikasi_ids.get();
         let scope = form_scope.get();
         let wilayah = form_wilayah.get();
+        let angkatan_teks = form_angkatan.get();
         let jenis_id = form_jenis_id.get();
         let keterangan = form_keterangan.get();
 
@@ -126,6 +128,14 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
             set_error_message.set(Some("Pilih wilayah Kejaksaan Tinggi".to_string()));
             return;
         }
+
+        let angkatan = match urai_angkatan(&angkatan_teks) {
+            Ok(daftar) => daftar,
+            Err(pesan) => {
+                set_error_message.set(Some(pesan));
+                return;
+            }
+        };
 
         let tahun = tgl_mulai.get(0..4).and_then(|y| y.parse::<i32>().ok());
 
@@ -156,6 +166,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                 } else {
                     None
                 },
+                angkatan,
             };
 
             match create_pengajuan_pakaian_dinas(request).await {
@@ -167,6 +178,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                     form_spesifikasi_ids.set(Vec::new());
                     form_scope.set("semua".to_string());
                     form_wilayah.set(String::new());
+                    form_angkatan.set(String::new());
                     set_form_keterangan.set(String::new());
                     set_show_form.set(false);
                     refresh_trigger.update(|v| *v += 1);
@@ -395,6 +407,22 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                         </Show>
 
                         <div class="mt-5">
+                            <FormField label="Angkatan (opsional)" full_width=true>
+                                <input
+                                    type="text"
+                                    data-testid="pengajuan-angkatan"
+                                    class=input_class
+                                    placeholder="Mis. 202505 (boleh lebih dari satu, pisahkan dengan koma)"
+                                    prop:value=move || form_angkatan.get()
+                                    on:input=move |ev| form_angkatan.set(event_target_value(&ev))
+                                />
+                                <p class="mt-1 text-xs text-slate-400">
+                                    "Hanya pegawai yang NIP-nya memuat angkatan ini pada digit ke-9 sampai ke-14 (tahun dan bulan TMT CPNS) yang wajib mengisi. Kosongkan untuk semua pegawai."
+                                </p>
+                            </FormField>
+                        </div>
+
+                        <div class="mt-5">
                             <FormField label="Keterangan" full_width=true>
                                 <textarea
                                     class=format!("min-h-[80px] resize-y {}", input_class)
@@ -598,6 +626,8 @@ fn render_pengajuan_cards(
                         .clone()
                         .map(|iso| format!("Data pegawai per {}", format_iso_wib(&iso)));
                     let has_snapshot = snapshot_line.is_some();
+                    let angkatan_line = (!item.angkatan.is_empty())
+                        .then(|| format!("Khusus angkatan {}", item.angkatan.join(", ")));
                     view! {
                         <div class="rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10">
                             <div class="flex items-start justify-between mb-3">
@@ -608,6 +638,17 @@ fn render_pengajuan_cards(
                                     <p class="text-xs text-slate-400">
                                         "Tahun: " {item.tahun.to_string()}
                                     </p>
+                                    {angkatan_line
+                                        .map(|teks| {
+                                            view! {
+                                                <p
+                                                    data-testid="pengajuan-angkatan-label"
+                                                    class="mt-0.5 text-xs font-medium text-gold-400"
+                                                >
+                                                    {teks}
+                                                </p>
+                                            }
+                                        })}
                                 </div>
                                 {status_badge(status_str, is_open, periode)}
                             </div>
@@ -760,4 +801,56 @@ fn render_pengajuan_cards(
             </div>
         </div>
     }.into_any()
+}
+
+/// Angkatan dari isian: nilai dipisah koma atau spasi, masing-masing `YYYYMM` (NIP digit 9-14,
+/// bulan 01-12). Kosong = tanpa penyaringan. Cermin aturan server (`normalkan_angkatan`), supaya
+/// salah ketik terlihat di form, bukan sebagai penolakan sesudah dikirim.
+fn urai_angkatan(isian: &str) -> Result<Vec<String>, String> {
+    let mut hasil: Vec<String> = Vec::new();
+    for a in isian
+        .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .filter(|a| !a.is_empty())
+    {
+        let sah = a.len() == 6
+            && a.bytes().all(|b| b.is_ascii_digit())
+            && (1..=12).contains(&a[4..6].parse::<u32>().unwrap_or(0))
+            && a[..4]
+                .parse::<u32>()
+                .is_ok_and(|t| (1900..=2100).contains(&t));
+        if !sah {
+            return Err(format!(
+                "Angkatan \"{a}\" tidak sah: tulis tahun dan bulan dalam enam digit, mis. 202505."
+            ));
+        }
+        if !hasil.iter().any(|x| x == a) {
+            hasil.push(a.to_string());
+        }
+    }
+    hasil.sort();
+    Ok(hasil)
+}
+
+#[cfg(test)]
+mod angkatan_tests {
+    use super::urai_angkatan;
+
+    #[test]
+    fn values_may_be_separated_by_commas_or_spaces_and_are_deduplicated() {
+        assert_eq!(urai_angkatan("202505").unwrap(), ["202505"]);
+        assert_eq!(
+            urai_angkatan("202505, 202412  202505;202501").unwrap(),
+            ["202412", "202501", "202505"]
+        );
+        assert!(urai_angkatan("").unwrap().is_empty());
+        assert!(urai_angkatan("  , ").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_typo_is_refused_in_the_form() {
+        for buruk in ["20255", "2025-05", "202513", "202500", "abc", "202505x"] {
+            assert!(urai_angkatan(buruk).is_err(), "{buruk}");
+        }
+        assert!(urai_angkatan("202505, 202513").is_err());
+    }
 }

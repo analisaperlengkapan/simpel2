@@ -29,6 +29,19 @@ pub enum AssignOutcome {
     Unchanged,
 }
 
+/// Satu peran milik pengguna beserta masa berlakunya (`GET /iam/users/{id}/role-grants`), termasuk
+/// yang sudah berakhir (`active: false`).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct RoleGrantInfo {
+    pub role_id: String,
+    pub role: String,
+    #[serde(default)]
+    pub valid_from: Option<String>,
+    #[serde(default)]
+    pub valid_until: Option<String>,
+    pub active: bool,
+}
+
 /// Login request body
 #[derive(Clone, Debug, Serialize)]
 pub struct LoginRequest {
@@ -882,17 +895,36 @@ impl AuthencApiClient {
         Self::check_ok(resp).await
     }
 
-    /// Assign role to user
+    /// Daftar peran satu pengguna beserta masa berlakunya (permanen, sementara, terjadwal, berakhir).
+    #[cfg(target_arch = "wasm32")]
+    pub async fn iam_list_role_grants(&self, user_id: &str) -> Result<Vec<RoleGrantInfo>, String> {
+        let resp = self
+            .get(&format!("/api/v1/iam/users/{}/role-grants", user_id))
+            .await?;
+        Self::parse_response(resp).await
+    }
+
+    /// Tetapkan peran. `valid_until` = batas peran sementara (RFC 3339); `None` = permanen.
+    /// `timpa = false` hanya membuat peran yang belum ada (yang sudah ada, termasuk yang terjadwal,
+    /// tak diubah); `timpa = true` menulis ulang masanya, dipakai untuk mengubah permanen menjadi
+    /// sementara atau sebaliknya.
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_assign_role(
         &self,
         user_id: &str,
         role_id: &str,
+        valid_until: Option<&str>,
+        timpa: bool,
     ) -> Result<AssignOutcome, String> {
+        let badan = match (valid_until, timpa) {
+            (Some(batas), _) => serde_json::json!({ "valid_until": batas }),
+            (None, true) => serde_json::json!({}),
+            (None, false) => serde_json::json!({ "mode": "add_only" }),
+        };
         let resp = self
             .post(
                 &format!("/api/v1/iam/users/{}/roles/{}", user_id, role_id),
-                &serde_json::json!({ "mode": "add_only" }),
+                &badan,
             )
             .await?;
         let outcome = match resp.headers().get("x-role-assignment").as_deref() {
@@ -1229,8 +1261,18 @@ impl AuthencApiClient {
         Ok(())
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pub async fn iam_assign_role(&self, _uid: &str, _rid: &str) -> Result<AssignOutcome, String> {
+    pub async fn iam_assign_role(
+        &self,
+        _uid: &str,
+        _rid: &str,
+        _valid_until: Option<&str>,
+        _timpa: bool,
+    ) -> Result<AssignOutcome, String> {
         Ok(AssignOutcome::Activated)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn iam_list_role_grants(&self, _uid: &str) -> Result<Vec<RoleGrantInfo>, String> {
+        Ok(vec![])
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn iam_remove_role(&self, _uid: &str, _rid: &str) -> Result<(), String> {
