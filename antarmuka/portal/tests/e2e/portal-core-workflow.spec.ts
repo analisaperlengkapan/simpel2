@@ -240,6 +240,10 @@ test.describe('Portal core — sessions self-service (operator_b)', () => {
   });
 
   test('logout clears the session locally and returns to the login page', async ({ page }) => {
+    // Draf Helpdesk Perlengkapan yang diketik akun ini tak boleh tertinggal untuk orang berikutnya di tab ini.
+    await page.evaluate(() =>
+      sessionStorage.setItem('simpel_helpdesk_draf', ['akun', 'normal', 'Subjek pribadi', 'Isi pribadi'].join('\u001f')),
+    );
     await page.getByRole('button', { name: 'Keluar' }).click();
 
     // Back at the (inline or routed) login screen with storage cleared.
@@ -249,6 +253,10 @@ test.describe('Portal core — sessions self-service (operator_b)', () => {
         timeout: 10000,
       })
       .toBeNull();
+    expect(
+      await page.evaluate(() => sessionStorage.getItem('simpel_helpdesk_draf')),
+      'draf Helpdesk tertinggal sesudah keluar dari Portal',
+    ).toBeNull();
   });
 
   test('cross-tab: logout in one tab signs the other tab out', async ({ page, context }) => {
@@ -1289,5 +1297,34 @@ test.describe('Portal core — public MFA pages', () => {
       page.getByRole('heading', { name: 'Backup Code Verification' }),
     ).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Halaman Tidak Ditemukan')).toHaveCount(0);
+  });
+});
+
+test.describe('Portal core — login is recorded (last_login_at)', () => {
+  test.beforeEach(async ({ page }) => {
+    await setupAllProxies(page);
+    await skipUnlessCaptchaDebug(page.request);
+  });
+
+  test('a completed login stamps last_login_at, visible to the admin', async ({ page }) => {
+    // `authenc.users.last_login_at` was never written for ANY login path, so "who has ever signed in" had
+    // to be guessed from the audit log. A real login must leave a recent timestamp on the user.
+    const startedAt = Date.now();
+    await loginViaApi(page, OPERATOR_B_USER);
+
+    const admin = await loginViaApi(page, ADMIN_USER);
+    const found = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${OPERATOR_B_USER.username}&page=1&per_page=10`,
+      { headers: { Authorization: `Bearer ${admin.access_token}` } },
+    );
+    expect(found.status()).toBe(200);
+    const user = ((await found.json()).data as Array<Record<string, unknown>>).find(
+      (u) => u.username === OPERATOR_B_USER.username,
+    );
+    expect(user, 'operator_b must be listed').toBeTruthy();
+    expect(user?.last_login_at, 'last_login_at must be set by the login').toBeTruthy();
+    const stamp = Date.parse(String(user?.last_login_at));
+    // Not older than this test (minus a little clock skew between the runner and the database).
+    expect(stamp).toBeGreaterThan(startedAt - 30_000);
   });
 });

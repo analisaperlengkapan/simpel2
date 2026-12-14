@@ -395,8 +395,11 @@ async fn pemanggil_wilayah(
         .map(|r| r.get::<_, String>("wilayah_code"));
     let siman = client
         .query(
-            "SELECT DISTINCT wilayah_kode FROM integrasi.v_satker_code_map
-              WHERE kode_satker = $1 AND wilayah_kode IS NOT NULL",
+            &format!(
+                "SELECT DISTINCT m.wilayah_kode FROM integrasi.v_satker_code_map m
+                  WHERE m.kode_satker = $1 AND {}",
+                crate::bank_aset::scope::WILAYAH_SAH_PENELEPON
+            ),
             &[code],
         )
         .await

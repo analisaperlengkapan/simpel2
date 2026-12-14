@@ -87,6 +87,7 @@ export default defineConfig({
         '**/portal-notification-bell.spec.ts',
         '**/portal-header.spec.ts',
         '**/portal-skors-tegas.spec.ts',
+        '**/portal-ganti-peran.spec.ts',
       ],
     },
     {

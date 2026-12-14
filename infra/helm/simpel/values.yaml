@@ -458,6 +458,10 @@ secreton:
   enabled: true
   kind: StatefulSet
   component: secrets
+  # Perubahan simpelv2-config (mis. config.rustLog) TIDAK menggulirkan Secreton: pod yang dimulai ulang
+  # tersegel sampai operator membukanya, dan `/ready` tetap hijau saat permintaan rahasia sudah 503.
+  # Konfigurasi vault diubah lewat operasi sendiri (mulai ulang + buka segel + periksa rahasia terbaca).
+  rolloutOnConfigChange: false
   # allowedClientCNs → GRPC_ALLOWED_CLIENT_CNS: hanya workload ini yang boleh memanggil,
   # bukan "siapa pun yang CA-nya tanda tangani".
   grpcTls:

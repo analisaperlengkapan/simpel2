@@ -538,6 +538,13 @@ jobs:
         run: |
           python3 ./infra/scripts/check-authz-guards.py
           python3 ./infra/scripts/check-authz-guards.py --self-test
+      # `authenc.users.last_login_at`/`login_count` had no writer for a long time (0 of 43,431 accounts in
+      # production): the function existed and nobody called it. Who signed in, and when, underlies the
+      # temporary-role report and the initial-password lock. Every handler that issues an access token must
+      # record the login; the scope is derived from the code, so a new login handler cannot slip past.
+      - name: Every token-issuing login handler records the login
+        shell: bash
+        run: python3 ./infra/scripts/check-login-recorded.py
       # Kodefikasi SIMAN adalah FUNGSI: 2.033 kode barang, 2.033 nama, nol kode
       # bermakna ganda di 624.533 baris. Fixture e2e melanggarnya tanpa
       # ketahuan — tiap kode yang dipakainya nyata, hanya namanya milik barang
