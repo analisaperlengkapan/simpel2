@@ -17,9 +17,12 @@ const BASE = '/perlengkapan/simpel';
 // Service worker hanya tersedia di konteks aman. Di CI aplikasi dijangkau lewat nama layanan compose
 // (http://portal:8080), bukan localhost, jadi `navigator.serviceWorker` tak ada tanpa tanda ini. Asal itu
 // DITURUNKAN dari baseURL yang sama dengan config (tak ditulis ulang), dan hanya berlaku untuk spek ini.
+// `channel: 'chromium'` memilih Chromium penuh (mode headless baru): chrome-headless-shell, bawaan
+// Playwright, mengabaikan tanda ini (terbukti: tetap tanpa serviceWorker di origin http non-localhost).
 const ASAL = new URL(process.env.FRONTEND_URL || process.env.BASE_URL || 'http://localhost:8080').origin;
 test.use({
   serviceWorkers: 'allow',
+  channel: 'chromium',
   storageState: { cookies: [], origins: [] },
   launchOptions: { args: [`--unsafely-treat-insecure-origin-as-secure=${ASAL}`] },
 });
