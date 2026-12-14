@@ -9,7 +9,10 @@ Setiap kegagalan di bawah ini pernah atau mudah terjadi dan TIDAK menggagalkan b
     memasang, tanpa pesan di aplikasi;
   * `index.html` lupa menautkan manifest atau menyalin berkasnya ke `dist/` (Trunk `copy-file`);
   * service worker menyimpan `/api/` (data pegawai/aset dan token masuk ke cache peramban);
-  * dua salinan `sw.js`/`daftar-pwa.js` (satu per aplikasi) menyimpang.
+  * dua salinan `sw.js`/`daftar-pwa.js` (satu per aplikasi) menyimpang;
+  * `id` manifest relatif ("./"): peramban membacanya terhadap ASAL start_url, jadi di domain bersama
+    kedua aplikasi mendapat identitas yang sama dan yang kedua dianggap sudah terpasang;
+  * service worker tak mengisi cache saat dipasang: peluncuran luring pertama menampilkan halaman galat.
 
 Berjalan tanpa dependensi di luar pustaka standar.
 """
@@ -21,8 +24,8 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 APLIKASI = {
-    "portal": {"awalan": r"(?:/portal)?/", "csp": "$portal_csp"},
-    "perlengkapan": {"awalan": "/perlengkapan/simpel/", "csp": "$perlengkapan_csp"},
+    "portal": {"awalan": r"(?:/portal)?/", "csp": "$portal_csp", "id": "/portal/"},
+    "perlengkapan": {"awalan": "/perlengkapan/simpel/", "csp": "$perlengkapan_csp", "id": "/perlengkapan/simpel/"},
 }
 WAJIB_MANIFEST = ["id", "name", "short_name", "start_url", "scope", "display", "icons", "theme_color", "background_color"]
 galat = []
@@ -69,6 +72,8 @@ def periksa(app, cfg):
             gagal(app, f"manifest tanpa kunci '{k}'")
     if m.get("display") not in ("standalone", "fullscreen", "minimal-ui"):
         gagal(app, f"manifest display={m.get('display')!r}: harus standalone/fullscreen/minimal-ui agar bisa dipasang")
+    if m.get("id") != cfg["id"]:
+        gagal(app, f"manifest id={m.get('id')!r}: harus {cfg['id']!r} (alamat mutlak khas aplikasi; id relatif jatuh ke akar situs)")
     ada = {(i.get("sizes"), i.get("purpose", "any")) for i in m.get("icons", [])}
     for butuh in (("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")):
         if butuh not in ada:
@@ -107,6 +112,8 @@ def periksa(app, cfg):
         gagal(app, "sw.js tak mengecualikan '/api/'")
     if "config.json" not in sw:
         gagal(app, "sw.js tak mengecualikan config.json")
+    if "async function prasimpan" not in sw or "prasimpan()" not in sw:
+        gagal(app, "sw.js tak mengisi cache saat install (prasimpan): peluncuran luring pertama gagal")
     if "req.method !== 'GET'" not in sw:
         gagal(app, "sw.js tak membatasi pada GET")
     if "url.origin !== self.location.origin" not in sw:

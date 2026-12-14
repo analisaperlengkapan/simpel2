@@ -18,6 +18,8 @@ const LINGKUP = new URL(self.registration.scope).pathname;
 const CACHE = 'simpel-' + LINGKUP.replace(/\W+/g, '-') + VERSI;
 const CANGKANG = new URL('index.html', self.registration.scope).href;
 const BERHASH = /-[0-9a-f]{16}(?:_bg)?\.(?:js|wasm|css)$/;
+// Rujukan berkas ber-hash di dalam cangkang (Trunk menulisnya di <link>, <script> dan skrip boot sebaris).
+const RUJUKAN_BERHASH = /[^"'\s()<>]+-[0-9a-f]{16}(?:_bg)?\.(?:js|wasm|css)/g;
 const STATIS = /\.(?:wasm|js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|webmanifest)$/i;
 
 const HALAMAN_LURING =
@@ -29,8 +31,42 @@ const HALAMAN_LURING =
   '<p>SIMPEL memerlukan jaringan untuk menampilkan data terbaru. Periksa sambungan Anda, lalu muat ulang halaman ini.</p>' +
   '</body></html>';
 
+// Saat dipasang, cangkang dan berkas ber-hash yang dirujuknya langsung disimpan. Tanpa ini cache baru terisi
+// oleh navigasi BERIKUTNYA yang dikendalikan service worker: halaman pertama sudah selesai dimuat sebelum
+// pendaftaran (event `load`), dan `clients.claim()` tak memutar ulang permintaan yang sudah selesai, jadi
+// pemasangan lalu membuka dari layar utama dalam keadaan luring menampilkan halaman "tidak ada sambungan".
+// Daftar berkas DITURUNKAN dari cangkang yang sedang disajikan (nama ber-hash berubah tiap build), bukan
+// ditulis tangan. Gagal menyimpan tidak membatalkan pemasangan: aplikasi tetap jalan, hanya luring pertama
+// yang belum siap sampai kunjungan daring berikutnya.
+async function prasimpan() {
+  const r = await fetch(CANGKANG, { cache: 'reload' });
+  const jenis = r.headers.get('content-type') || '';
+  if (!r.ok || r.redirected || !jenis.includes('text/html')) return;
+  const html = await r.clone().text();
+  await simpan(CANGKANG, r);
+  const aset = new Set((html.match(RUJUKAN_BERHASH) || []).map((u) => new URL(u, self.registration.scope).href));
+  await Promise.all(
+    [...aset].map(async (u) => {
+      try {
+        await simpan(u, await fetch(u));
+      } catch (_) {
+        /* satu berkas yang gagal tak membatalkan yang lain */
+      }
+    })
+  );
+}
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(self.skipWaiting());
+  e.waitUntil(
+    (async () => {
+      try {
+        await prasimpan();
+      } catch (_) {
+        /* lihat komentar di atas */
+      }
+      await self.skipWaiting();
+    })()
+  );
 });
 
 self.addEventListener('activate', (e) => {
