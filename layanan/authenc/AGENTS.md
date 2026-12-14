@@ -116,6 +116,10 @@ flowchart TD
 
 ## 🔐 Pengecualian: IAM admin console
 
+> Aturan akar `AGENTS.md` melarang frontend mengakses Authenc dan satu-satunya pengecualiannya tercatat di sana
+> (bagian "System Architecture & Contracts"). Bagian ini hanya merinci SYARAT pengecualian itu; ia tidak
+> mengizinkan apa pun di luar yang dicatat di akar.
+
 Portal admin memanggil endpoint IAM lewat proxy `/api/v1/iam/` untuk konsol administrasi IAM: pengguna (daftar,
 buat, ubah, hapus, reset sandi), peran (daftar, tetapkan, cabut, masa berlaku/`role-grants`, penetapan massal),
 klien OAuth (hanya baca), log audit (cari, ekspor), statistik, dan pencarian pegawai
