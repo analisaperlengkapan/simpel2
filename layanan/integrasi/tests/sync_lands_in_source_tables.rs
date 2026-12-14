@@ -1624,8 +1624,9 @@ async fn each_adhyaksa_hospital_becomes_its_own_satker_and_the_rest_stay_in_the_
     for k in [4, 5, 6] {
         assert_eq!(
             satker_of(&db, k).await,
-            "00",
-            "employee {k} cannot be placed in a hospital for certain, so it stays in the parent"
+            "005016",
+            "employee {k} cannot be placed in a hospital for certain, so it goes to the catch-all \
+             (Jaksa Agung Muda Bidang Pembinaan), never to a hospital"
         );
     }
     // The hospital is an ordinary satker row below the central one, so readers need no special case.
@@ -1662,7 +1663,7 @@ async fn each_adhyaksa_hospital_becomes_its_own_satker_and_the_rest_stay_in_the_
     let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
     assert!(ok, "the second sync failed:\n{log}");
     assert_eq!(satker_of(&db, 1).await, "626351");
-    assert_eq!(satker_of(&db, 4).await, "00");
+    assert_eq!(satker_of(&db, 4).await, "005016");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1693,7 +1694,7 @@ async fn an_employee_whose_post_no_longer_names_a_hospital_goes_back_to_the_pare
     assert!(ok, "the second sync failed:\n{log}");
     assert_eq!(
         satker_of(&db, 1).await,
-        "00",
+        "005016",
         "a mutation is applied straight away: nobody keeps a hospital they have left"
     );
 }
@@ -1743,7 +1744,9 @@ async fn the_split_works_on_a_database_whose_ids_were_loaded_ahead_of_the_sequen
     assert_eq!(
         db.count("SELECT count(*) FROM integrasi.mysimkari_satker WHERE api_id LIKE 'turunan-%'")
             .await,
-        3
+        db.count("SELECT count(*) FROM integrasi.satker_turunan")
+            .await,
+        "every rule becomes a satker, whatever the sequence said"
     );
 }
 
@@ -1877,5 +1880,156 @@ async fn the_hospital_split_is_not_recorded_as_a_move_on_every_pull() {
     assert_eq!(
         mutasi(&db, &nip(1, 1)).await.first().map(String::as_str),
         Some("pindah_satker:626351>626352")
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Unit pusat dan atase: each central unit is its own satker, by bidang; the rest go to Pembinaan.
+// ---------------------------------------------------------------------------------------------
+
+fn dengan(k: u32, jabatan: &str, bidang: Value) -> Value {
+    let mut p = pegawai(1, k);
+    p["jabatan"] = json!(jabatan);
+    p["bidang"] = bidang;
+    p
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_central_unit_gets_its_own_employees_and_the_unplaced_go_to_pembinaan() {
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+    let roster = || {
+        vec![
+            dengan(1, "Jaksa Ahli Muda", json!("PIDSUS")),
+            dengan(2, "Jaksa Ahli Pertama", json!("Intelijen")),
+            dengan(
+                3,
+                "Analis",
+                json!("PUSAT MANAJEMEN, PENELUSURAN, DAN PERAMPASAN ASET"),
+            ),
+            dengan(4, "Staf Ahli Jaksa Agung", json!("STAF AHLI")),
+            dengan(5, "Pengadministrasi", Value::Null),
+            dengan(6, "Pengadministrasi", json!("PEMBINAAN")),
+            // The hospital is named in the post and beats the bidang.
+            dengan(
+                7,
+                "Dokter Ahli Muda pada Rumah Sakit Adhyaksa Banten",
+                json!("PIDSUS"),
+            ),
+            // The four attaches have bidang PEMBINAAN: their post is the more specific fact.
+            dengan(
+                8,
+                "ATASE KEJAKSAAN KBRI BANGKOK PADA KEMENLU RI",
+                json!("PEMBINAAN"),
+            ),
+            dengan(
+                9,
+                "Jaksa Ahli Madya / Jaksa Utama Pratama pada Jaksa Agung Muda Bidang Pembinaan Kejaksaan Agung (ATASE HUKUM KEDUBES RI DI RIYADH PADA KEMENLU RI)",
+                json!("PEMBINAAN"),
+            ),
+            dengan(
+                10,
+                "Jaksa Ahli Madya pada Jaksa Agung Muda Bidang Pembinaan (Jaksa ditugaskan pada Kementerian Luar Negeri sebagai Atase Kejaksaan pada Kedutaan Besar Republik Indonesia di Singapura)",
+                json!("PEMBINAAN"),
+            ),
+            dengan(
+                11,
+                "STAFTEKNIS KEJAKSAAN DI HONGKONG PADA KEMENLU RI",
+                json!("PEMBINAAN"),
+            ),
+        ]
+    };
+    mount_mysimkari(&server, &vec![]).await;
+    mount_pusat(&server, roster()).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the sync failed:\n{log}");
+
+    let expected = [
+        (1, "419344", "PIDSUS goes to Jaksa Agung Muda Pidsus"),
+        (2, "419345", "the bidang is compared in upper case"),
+        (3, "691270", "the asset-recovery family is one unit"),
+        (4, "005016", "an unknown bidang goes to Pembinaan"),
+        (5, "005016", "no bidang at all goes to Pembinaan"),
+        (6, "005016", "PEMBINAAN is Pembinaan"),
+        (
+            7,
+            "626352",
+            "the hospital named in the post beats the bidang",
+        ),
+        (8, "009120", "attache Bangkok"),
+        (9, "419347", "attache Riyadh"),
+        (10, "417024", "attache Singapura"),
+        (11, "009137", "staff of the Hong Kong post"),
+    ];
+    for (k, kode, why) in expected {
+        assert_eq!(satker_of(&db, k).await, kode, "employee {k}: {why}");
+    }
+    // Their assets follow: every unit has its own finance code, and the central satker holds none.
+    assert_eq!(
+        db.text("SELECT kode_satker FROM integrasi.v_satker_code_map WHERE kdsatker_keu = '006010199419344000KP'")
+            .await
+            .as_deref(),
+        Some("419344")
+    );
+    assert_eq!(
+        db.count("SELECT count(*) FROM integrasi.v_satker_code_map WHERE kode_satker = '00'")
+            .await,
+        0
+    );
+
+    // A second pull (everybody back under the parent first) ends in the same place.
+    mount_pusat(&server, roster()).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the second sync failed:\n{log}");
+    for (k, kode, why) in expected {
+        assert_eq!(
+            satker_of(&db, k).await,
+            kode,
+            "after a second pull, employee {k}: {why}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_employee_who_changes_bidang_changes_unit_and_it_is_recorded() {
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+    mount_pusat(&server, vec![dengan(1, "Jaksa", json!("PIDSUS"))]).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the sync failed:\n{log}");
+    assert_eq!(satker_of(&db, 1).await, "419344");
+
+    mount_pusat(&server, vec![dengan(1, "Jaksa", json!("PIDUM"))]).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the second sync failed:\n{log}");
+    assert_eq!(satker_of(&db, 1).await, "418326");
+    assert_eq!(
+        mutasi(&db, &nip(1, 1)).await.first().map(String::as_str),
+        Some("pindah_satker:419344>418326")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_rule_applies_to_employees_already_in_a_unit_without_waiting_for_a_pull() {
+    // A migration that adds or edits a unit runs with no pull behind it, so the employees it must
+    // move are not under the parent but in another derived unit.
+    let db = Db::new().await;
+    let server = MockServer::start().await;
+    mount_pusat(&server, vec![dengan(1, "Jaksa", json!("PIDSUS"))]).await;
+    let (ok, log) = scheduler(&db, "mysimkari", mysimkari_env(&server)).await;
+    assert!(ok, "the sync failed:\n{log}");
+    assert_eq!(satker_of(&db, 1).await, "419344");
+
+    db.client
+        .batch_execute(
+            "UPDATE integrasi.satker_turunan SET bidang = ARRAY['TIDAK-ADA'] WHERE kode_satker = '419344'; \
+             SELECT * FROM integrasi.terapkan_satker_turunan()",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        satker_of(&db, 1).await,
+        "005016",
+        "the rule no longer matches, so the employee moves on at once"
     );
 }
