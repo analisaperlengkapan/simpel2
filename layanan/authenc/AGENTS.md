@@ -116,19 +116,28 @@ flowchart TD
 
 ## 🔐 Pengecualian: IAM admin console
 
-Portal admin boleh memanggil langsung endpoint IAM lewat proxy `/api/v1/iam/` untuk dua operasi provisioning:
+Portal admin memanggil endpoint IAM lewat proxy `/api/v1/iam/` untuk konsol administrasi IAM: pengguna (daftar,
+buat, ubah, hapus, reset sandi), peran (daftar, tetapkan, cabut, masa berlaku/`role-grants`, penetapan massal),
+klien OAuth (hanya baca), log audit (cari, ekspor), statistik, dan pencarian pegawai
+(`antarmuka/portal/src/utils/authenc_api.rs`, fungsi `iam_*`). Daftar ini dulu hanya menyebut dua operasi
+(`iam_create_user`, `iam_lookup_pegawai`) dan sudah tertinggal dari kenyataan; yang berlaku sekarang adalah
+seluruh permukaan konsol, dengan syarat yang sama:
 
-- `iam_create_user` — `POST /api/v1/iam/users`
-- `iam_lookup_pegawai` — `POST /api/v1/iam/pegawai/lookup` (`antarmuka/portal/src/utils/authenc_api.rs`)
-
-Ini **pengecualian terbatas**, bukan pola umum untuk microfrontend. Syaratnya:
-
-1. Endpoint dijaga `AdminUser` (role admin), bukan token pengguna biasa.
-2. Lookup hanya **exact-NIP**; tidak ada pencarian nama/free-text yang bisa menjelajahi roster nasional.
+1. SELURUH rute `/api/v1/iam/*` dilindungi `admin_auth_middleware` (`route_layer` di
+   `layanan/authenc/crates/iam-api/src/router.rs`), bukan token pengguna biasa. Rute baru di router itu otomatis
+   terlindungi; rute IAM di luar router itu tidak boleh dibuat.
+2. Lookup pegawai hanya **exact-NIP**; tidak ada pencarian nama/free-text yang bisa menjelajahi roster nasional.
 3. Setiap lookup diaudit sebagai `USER_LOOKUP` (NIP, nama, jabatan, dan foto adalah data pribadi).
-4. Portal **tidak pernah** memanggil integrasi langsung; data pegawai tetap diambil service Authenc lewat gRPC.
+4. Portal **tidak pernah** memanggil integrasi langsung; data pegawai tetap diambil service Authenc.
+5. Ini pengecualian untuk konsol admin, **bukan** pola untuk microfrontend lain.
 
-> **TODO(#1214)**: pindahkan provisioning ini ke backend domain (REST masuk ke backend domain, lalu gRPC ke Authenc) agar portal tidak memegang akses langsung ke IAM. Lihat issue #1214.
+> **TODO(#1214)**: memindahkan konsol ke backend domain (BFF) belum dikerjakan, dan bukan sekadar memindahkan
+> pemanggilan: `AuthencService` (gRPC) hanya punya RPC kasar untuk pengguna dan peran. Yang belum ada di gRPC:
+> pencarian pegawai, masa berlaku peran (`role-grants`) dan penetapan massal, reset sandi, klien OAuth, log
+> audit (cari/ekspor), dan statistik. BFF juga harus mengulang pemeriksaan admin dan pemetaan audit di sisinya
+> dan menambah satu lompatan jaringan pada konsol yang dipakai tiap hari, sedangkan pemeriksaan admin yang
+> sebenarnya tetap di server Authenc. Kerjakan bertahap (satu kelompok operasi per PR) bila kebijakan
+> mensyaratkannya; jangan memindahkan sebagian sehingga dua jalur hidup berdampingan.
 
 ---
 
