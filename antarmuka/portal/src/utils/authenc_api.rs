@@ -354,6 +354,65 @@ pub struct AuditLogEntry {
     pub success: bool,
 }
 
+/// Isi permintaan penetapan peran. Penetapan menulis ulang KEDUA tanggal di server, jadi mengubah masa
+/// berlaku tanpa mengirim awal yang sudah tersimpan membuat peran yang dijadwalkan langsung aktif.
+/// `valid_from` (awal tersimpan) ikut dikirim bila masa berlaku diubah atau ditimpa; mode tambah-saja
+/// tak menimpa apa pun, jadi tak membawanya.
+pub fn assign_role_body(
+    valid_until: Option<&str>,
+    valid_from: Option<&str>,
+    timpa: bool,
+) -> serde_json::Value {
+    let mut badan = match (valid_until, timpa) {
+        (Some(batas), _) => serde_json::json!({ "valid_until": batas }),
+        (None, true) => serde_json::json!({}),
+        (None, false) => serde_json::json!({ "mode": "add_only" }),
+    };
+    if let (Some(awal), true) = (valid_from, valid_until.is_some() || timpa) {
+        badan["valid_from"] = serde_json::json!(awal);
+    }
+    badan
+}
+
+#[cfg(test)]
+mod assign_role_body_tests {
+    use super::assign_role_body;
+    use serde_json::json;
+
+    #[test]
+    fn a_new_expiry_keeps_the_stored_start() {
+        assert_eq!(
+            assign_role_body(
+                Some("2027-01-10T00:00:00Z"),
+                Some("2026-12-20T00:00:00Z"),
+                true
+            ),
+            json!({"valid_until": "2027-01-10T00:00:00Z", "valid_from": "2026-12-20T00:00:00Z"})
+        );
+    }
+
+    #[test]
+    fn making_a_scheduled_grant_permanent_keeps_its_start() {
+        assert_eq!(
+            assign_role_body(None, Some("2026-12-20T00:00:00Z"), true),
+            json!({"valid_from": "2026-12-20T00:00:00Z"})
+        );
+    }
+
+    #[test]
+    fn without_a_stored_start_nothing_is_added_and_add_only_never_carries_one() {
+        assert_eq!(
+            assign_role_body(Some("2027-01-10T00:00:00Z"), None, true),
+            json!({"valid_until": "2027-01-10T00:00:00Z"})
+        );
+        assert_eq!(assign_role_body(None, None, true), json!({}));
+        assert_eq!(
+            assign_role_body(None, Some("2026-12-20T00:00:00Z"), false),
+            json!({"mode": "add_only"})
+        );
+    }
+}
+
 /// Audit log query params
 #[derive(Clone, Debug, Serialize)]
 pub struct AuditLogQuery {
@@ -914,13 +973,13 @@ impl AuthencApiClient {
         user_id: &str,
         role_id: &str,
         valid_until: Option<&str>,
+        valid_from: Option<&str>,
         timpa: bool,
     ) -> Result<AssignOutcome, String> {
-        let badan = match (valid_until, timpa) {
-            (Some(batas), _) => serde_json::json!({ "valid_until": batas }),
-            (None, true) => serde_json::json!({}),
-            (None, false) => serde_json::json!({ "mode": "add_only" }),
-        };
+        // Penetapan menulis ulang KEDUA tanggal. Mengubah masa berlaku tanpa mengirim awal yang sudah ada
+        // membuat peran yang dijadwalkan langsung aktif (awalnya jadi kosong); pemanggil meneruskan awal
+        // yang tersimpan lewat `valid_from`.
+        let badan = assign_role_body(valid_until, valid_from, timpa);
         let resp = self
             .post(
                 &format!("/api/v1/iam/users/{}/roles/{}", user_id, role_id),
@@ -1266,6 +1325,7 @@ impl AuthencApiClient {
         _uid: &str,
         _rid: &str,
         _valid_until: Option<&str>,
+        _valid_from: Option<&str>,
         _timpa: bool,
     ) -> Result<AssignOutcome, String> {
         Ok(AssignOutcome::Activated)

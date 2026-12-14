@@ -293,6 +293,13 @@ pub fn UserDetailPage() -> impl IntoView {
             let api = api.clone();
             let load = load.clone();
             let uid = user_id();
+            // Awal yang sudah tersimpan untuk peran ini: tetap dikirim, supaya mengubah masa berlaku
+            // peran terjadwal tidak mengaktifkannya lebih awal.
+            let valid_from = grants
+                .get_untracked()
+                .iter()
+                .find(|g| g.role_id == role_id)
+                .and_then(|g| g.valid_from.clone());
             set_role_busy.set(true);
             set_error.set(None);
             spawn_local(async move {
@@ -301,8 +308,14 @@ pub fn UserDetailPage() -> impl IntoView {
                         .await
                         .map(|_| AssignOutcome::Activated)
                 } else {
-                    api.iam_assign_role(&uid, &role_id, valid_until.as_deref(), timpa)
-                        .await
+                    api.iam_assign_role(
+                        &uid,
+                        &role_id,
+                        valid_until.as_deref(),
+                        valid_from.as_deref(),
+                        timpa,
+                    )
+                    .await
                 };
                 match result {
                     Ok(AssignOutcome::Scheduled) => {
