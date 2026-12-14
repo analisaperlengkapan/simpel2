@@ -22,7 +22,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -67,13 +66,33 @@ def tulis_docroot(akar, awalan_berkas):
     return d
 
 
-def tanya(port, path, header=None):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=header or {})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, {k.lower(): v for k, v in r.headers.items()}
-    except urllib.error.HTTPError as e:
-        return e.code, {k.lower(): v for k, v in e.headers.items()}
+def pinta(cid, path, header=None):
+    """Satu GET ke nginx DARI DALAM kontainernya (`docker exec wget`): (status, header huruf kecil, panjang isi).
+
+    Tanpa port yang dibuka dan tanpa bind mount, supaya jalan juga di runner CI yang memakai daemon Docker
+    jauh (dind): di sana port kontainer bukan `127.0.0.1` runner dan berkas runner tak terlihat daemon."""
+    perintah = ["docker", "exec", cid, "wget", "-S", "-q", "-O", "-", "-T", "10", "--tries=1"]
+    for k, v in (header or {}).items():
+        perintah += ["--header", f"{k}: {v}"]
+    perintah.append(f"http://127.0.0.1:8080{path}")
+    r = subprocess.run(perintah, capture_output=True, timeout=30)
+    status, headers = None, {}
+    for baris in r.stderr.decode("utf-8", "replace").splitlines():
+        baris = baris.strip()
+        m = re.match(r"HTTP/\d(?:\.\d)?\s+(\d{3})", baris)
+        if m:
+            status, headers = int(m.group(1)), {}  # redirect/ulang: yang terakhir yang berlaku
+        elif ":" in baris and status is not None:
+            k, _, v = baris.partition(":")
+            headers[k.strip().lower()] = v.strip()
+    if status is None:
+        raise RuntimeError(f"tak ada jawaban HTTP untuk {path}: {r.stderr.decode('utf-8', 'replace')[-200:]}")
+    return status, headers, len(r.stdout)
+
+
+def tanya(cid, path, header=None):
+    status, headers, _ = pinta(cid, path, header)
+    return status, headers
 
 
 def jalankan(nama, conf, awalan_berkas, pemeriksaan):
@@ -81,21 +100,29 @@ def jalankan(nama, conf, awalan_berkas, pemeriksaan):
         akar = Path(t)
         (akar / "nginx.conf").write_text(conf)
         tulis_docroot(akar, awalan_berkas)
-        for p in (akar, akar / "html"):
-            p.chmod(0o755)
-        for f in akar.rglob("*"):
+        for f in [akar, *akar.rglob("*")]:
             f.chmod(0o755 if f.is_dir() else 0o644)
-        cid = subprocess.run(
-            ["docker", "run", "-d", "--rm", "--tmpfs", "/run:mode=1777", "-p", "127.0.0.1::8080",
-             "-v", f"{akar}/nginx.conf:/etc/nginx/nginx.conf:ro", "-v", f"{akar}/html:/usr/share/nginx/html:ro", IMAGE],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()
+        # create + cp + start, bukan `run -v`: berkas dikirim lewat API daemon, jadi daemon jauh pun melihatnya.
+        dibuat = subprocess.run(
+            ["docker", "create", "--tmpfs", "/run:mode=1777", IMAGE], capture_output=True, text=True
+        )
+        if dibuat.returncode != 0:
+            gagal(f"[{nama}] docker create gagal: {(dibuat.stdout + dibuat.stderr).strip()[-300:]}")
+            return
+        cid = dibuat.stdout.strip()
         try:
-            # Port tuan rumah dipilih Docker (bebas), supaya tak bentrok dengan proses lain di mesin yang sama.
-            port = subprocess.run(["docker", "port", cid, "8080/tcp"], capture_output=True, text=True, check=True).stdout.split(":")[-1].strip()
+            for sumber, tujuan in ((f"{akar}/nginx.conf", "/etc/nginx/nginx.conf"), (f"{akar}/html/.", "/usr/share/nginx/html/")):
+                salin = subprocess.run(["docker", "cp", sumber, f"{cid}:{tujuan}"], capture_output=True, text=True)
+                if salin.returncode != 0:
+                    gagal(f"[{nama}] docker cp gagal: {salin.stderr.strip()[-300:]}")
+                    return
+            mulai = subprocess.run(["docker", "start", cid], capture_output=True, text=True)
+            if mulai.returncode != 0:
+                gagal(f"[{nama}] docker start gagal: {mulai.stderr.strip()[-300:]}")
+                return
             for _ in range(50):
                 try:
-                    tanya(port, "/health")
+                    tanya(cid, "/health")
                     break
                 except Exception:  # noqa: BLE001
                     time.sleep(0.2)
@@ -103,7 +130,7 @@ def jalankan(nama, conf, awalan_berkas, pemeriksaan):
                 logs = subprocess.run(["docker", "logs", cid], capture_output=True, text=True)
                 gagal(f"[{nama}] nginx tidak mau menyala: {(logs.stdout + logs.stderr).strip()[-300:]}")
                 return
-            pemeriksaan(nama, port)
+            pemeriksaan(nama, cid)
         finally:
             subprocess.run(["docker", "rm", "-f", cid], capture_output=True)
 
