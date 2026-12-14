@@ -273,6 +273,9 @@ pub fn AuditLogsPage() -> impl IntoView {
                                             "User"
                                         </th>
                                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                                            "Akun terkena"
+                                        </th>
+                                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                                             "IP"
                                         </th>
                                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
@@ -315,6 +318,15 @@ pub fn AuditLogsPage() -> impl IntoView {
                                                         {audit_actor(
                                                             log_entry.username.as_deref(),
                                                             log_entry.user_id.as_deref(),
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        class="px-4 py-2.5 text-gray-700"
+                                                        data-testid="audit-target"
+                                                    >
+                                                        {audit_actor(
+                                                            log_entry.target_username.as_deref(),
+                                                            log_entry.target_user_id.as_deref(),
                                                         )}
                                                     </td>
                                                     <td class="px-4 py-2.5 text-gray-500 font-mono text-xs">

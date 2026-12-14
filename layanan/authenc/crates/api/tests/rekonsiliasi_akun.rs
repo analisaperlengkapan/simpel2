@@ -411,3 +411,134 @@ async fn an_administrators_suspension_is_not_undone_when_the_employee_returns() 
     assert_eq!(u.keadaan(A).await, "S1|false|-", "skors admin tetap");
     assert_eq!(u.keadaan(B).await, "S1|true|-");
 }
+
+/// Admin menskors akun SELAGI putaran rekonsiliasi berjalan: kelayakan "aktifkan kembali" dihitung dari snapshot
+/// pernyataan (penanda masih terpasang), lalu UPDATE menunggu kunci baris admin. Sesudah admin commit penanda
+/// sudah dihapus trigger, tetapi UPDATE lama tetap menyalakan akun yang baru diskors.
+#[tokio::test]
+async fn a_suspension_committed_during_the_run_is_not_overwritten() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+
+    // Transaksi admin: menyimpan `enabled = false` lewat konsol, belum commit (baris terkunci).
+    let admin = u.db.get_connection().await.unwrap();
+    admin
+        .batch_execute(&format!(
+            "BEGIN; UPDATE authenc.users SET enabled = false WHERE username = '{A}'"
+        ))
+        .await
+        .unwrap();
+
+    // Putaran rekonsiliasi berjalan sekarang dan menunggu kunci itu.
+    let putaran = {
+        let db = u.db.clone();
+        tokio::spawn(async move {
+            let c = db.get_connection().await.unwrap();
+            c.query(
+                "SELECT user_id, tindakan FROM authenc.sesuaikan_akun_dari_pegawai()",
+                &[],
+            )
+            .await
+            .unwrap()
+            .len()
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert!(
+        !putaran.is_finished(),
+        "putaran seharusnya menunggu kunci baris admin"
+    );
+    admin.batch_execute("COMMIT").await.unwrap();
+
+    assert_eq!(
+        putaran.await.unwrap(),
+        0,
+        "akun yang baru diskors admin tak boleh diaktifkan kembali"
+    );
+    assert_eq!(u.keadaan(A).await, "S1|false|-", "skors admin tetap");
+}
+
+/// Penguncian dan penyesuaian otomatis dilakukan sistem (`user_id` kosong) dan hanya mencatat akun yang terkena
+/// di `resource_id`. Respons konsol IAM (dan ekspornya) harus menyebut akun itu tanpa mengubah siapa pelakunya.
+#[tokio::test]
+async fn the_iam_audit_names_the_account_an_automatic_event_touched() {
+    use authenc_iam_api::handlers::audit::{ListAuditLogsQuery, query_entries};
+
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.satker("S2").await;
+    u.pegawai(A, "S2", "aktif").await;
+    u.akun(A, "S1", true, None).await;
+    u.pegawai(B, "S2", "aktif").await;
+    u.akun(B, "S1", true, None).await;
+    assert_eq!(
+        u.jalankan().await,
+        format!("{A}:pindah_satker,{B}:pindah_satker")
+    );
+
+    let filter = ListAuditLogsQuery {
+        page: 1,
+        per_page: 50,
+        event_type: Some("user.sinkron_mysimkari".into()),
+        user_id: None,
+        from_date: None,
+        to_date: None,
+    };
+    let baris = query_entries(&u.db, &filter, 50, 0).await.unwrap();
+    assert_eq!(baris.len(), 2);
+    let mut nama: Vec<String> = baris
+        .iter()
+        .map(|e| {
+            assert!(
+                e.user_id.is_none(),
+                "pelakunya sistem, bukan akun yang terkena"
+            );
+            e.target_username
+                .clone()
+                .expect("akun yang terkena harus disebut")
+        })
+        .collect();
+    nama.sort();
+    assert_eq!(nama, vec![A.to_string(), B.to_string()]);
+    assert!(baris.iter().all(|e| e.target_user_id.is_some()));
+}
+
+/// Konsol IAM menulis `enabled` hanya bila admin mengubahnya (formulir profil) atau menskors dengan tegas.
+/// Mengoreksi email akun yang dimatikan umpan TIDAK boleh menghapus penanda, sehingga akun pulih otomatis saat
+/// pegawainya kembali; skors tegas menghapusnya, sehingga akun tetap nonaktif.
+#[tokio::test]
+async fn a_profile_edit_keeps_automatic_recovery_but_an_explicit_suspension_ends_it() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+    u.pegawai(B, "S1", "aktif").await;
+    u.akun(B, "S1", false, Some("pegawai_nonaktif_mysimkari"))
+        .await;
+
+    // A: hanya email yang disimpan (tanpa `enabled`). B: skors tegas (`enabled = false` pada akun nonaktif).
+    u.sql(&format!(
+        "UPDATE authenc.users SET email = 'baru@uji.invalid' WHERE username = '{A}'"
+    ))
+    .await;
+    u.sql(&format!(
+        "UPDATE authenc.users SET enabled = false WHERE username = '{B}'"
+    ))
+    .await;
+    assert_eq!(u.keadaan(A).await, "S1|false|pegawai_nonaktif_mysimkari");
+    assert_eq!(u.keadaan(B).await, "S1|false|-");
+
+    assert_eq!(
+        u.jalankan().await,
+        format!("{A}:aktifkan"),
+        "pemulihan otomatis tetap berlaku bagi akun yang hanya diedit profilnya"
+    );
+    assert_eq!(u.keadaan(B).await, "S1|false|-", "skors tegas tetap");
+}

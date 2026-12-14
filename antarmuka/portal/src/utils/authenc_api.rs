@@ -334,6 +334,11 @@ pub struct AuditLogEntry {
     pub event_type: String,
     pub user_id: Option<String>,
     pub username: Option<String>,
+    /// Akun yang terkena peristiwa (berbeda dari pelaku): peristiwa otomatis dicatat tanpa pelaku.
+    #[serde(default)]
+    pub target_user_id: Option<String>,
+    #[serde(default)]
+    pub target_username: Option<String>,
     pub ip_address: Option<String>,
     pub details: Option<String>,
     pub realm: Option<String>,

@@ -62,6 +62,11 @@ pub struct AuditLogEntry {
     pub event_type: String,
     pub user_id: Option<Uuid>,
     pub username: Option<String>,
+    /// Akun yang TERKENA peristiwa, terpisah dari pelaku (`user_id`). Penguncian dan penyesuaian otomatis
+    /// dilakukan sistem (`user_id` kosong) dan hanya mencatat akun yang terkena di `resource_id`; tanpa
+    /// kolom ini konsol dan ekspor tak bisa menyebut akun mana yang dikunci atau dipindah.
+    pub target_user_id: Option<Uuid>,
+    pub target_username: Option<String>,
     pub ip_address: Option<String>,
     pub details: Option<String>,
     pub realm: Option<String>,
@@ -133,6 +138,8 @@ fn row_to_entry(row: &tokio_postgres::Row) -> AuditLogEntry {
         event_type: row.get("event_type"),
         user_id: row.get("user_id"),
         username: row.get("username"),
+        target_user_id: row.get("target_user_id"),
+        target_username: row.get("target_username"),
         ip_address: ip.map(|i| i.to_string()),
         details: details.map(|d| d.to_string()),
         realm: None,
@@ -143,13 +150,16 @@ fn row_to_entry(row: &tokio_postgres::Row) -> AuditLogEntry {
 
 const ENTRY_SELECT: &str = r#"
     SELECT a.id, a.event_type, a.user_id, u.username, a.ip_address,
-           a.details, a."timestamp", a.status
+           a.details, a."timestamp", a.status,
+           CASE WHEN a.resource_type = 'user' THEN a.resource_id END AS target_user_id,
+           tu.username AS target_username
     FROM audit_logs a
     LEFT JOIN users u ON u.id = a.user_id
+    LEFT JOIN users tu ON a.resource_type = 'user' AND tu.id = a.resource_id
 "#;
 
-async fn query_entries(
-    state: &IamApiState,
+pub async fn query_entries(
+    database: &authenc_storage::Database,
     filters: &ListAuditLogsQuery,
     limit: i64,
     offset: i64,
@@ -167,7 +177,7 @@ async fn query_entries(
     refs.push(&limit);
     refs.push(&offset);
 
-    let rows = state.database.query(&sql, &refs).await?;
+    let rows = database.query(&sql, &refs).await?;
     Ok(rows.iter().map(row_to_entry).collect())
 }
 
@@ -193,7 +203,7 @@ pub async fn list_audit_logs(
         .get(0);
 
     let data = query_entries(
-        &state,
+        &state.database,
         &params,
         per_page as i64,
         ((page - 1) * per_page) as i64,
@@ -215,18 +225,19 @@ pub async fn export_audit_logs(
     State(state): State<Arc<IamApiState>>,
     Query(params): Query<ExportQuery>,
 ) -> ApiResult<Response> {
-    let entries = query_entries(&state, &params.filters, EXPORT_ROW_LIMIT, 0)
+    let entries = query_entries(&state.database, &params.filters, EXPORT_ROW_LIMIT, 0)
         .await
         .map_err(crate::error::ApiError)?;
 
     match params.format.as_str() {
         "csv" => {
-            let mut csv =
-                String::from("timestamp,event_type,user_id,username,ip_address,success,details\n");
+            let mut csv = String::from(
+                "timestamp,event_type,user_id,username,ip_address,success,details,target_user_id,target_username\n",
+            );
             for e in &entries {
                 // Quote free-text fields; details JSON may contain commas.
                 csv.push_str(&format!(
-                    "{},{},{},{},{},{},\"{}\"\n",
+                    "{},{},{},{},{},{},\"{}\",{},{}\n",
                     e.timestamp.to_rfc3339(),
                     e.event_type,
                     e.user_id.map(|u| u.to_string()).unwrap_or_default(),
@@ -234,6 +245,8 @@ pub async fn export_audit_logs(
                     e.ip_address.clone().unwrap_or_default(),
                     e.success,
                     e.details.clone().unwrap_or_default().replace('"', "\"\""),
+                    e.target_user_id.map(|u| u.to_string()).unwrap_or_default(),
+                    e.target_username.clone().unwrap_or_default(),
                 ));
             }
             Ok((StatusCode::OK, [(header::CONTENT_TYPE, "text/csv")], csv).into_response())

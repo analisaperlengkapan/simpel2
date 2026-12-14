@@ -165,6 +165,17 @@ BEGIN
           FROM authenc.users u
           JOIN pegawai p ON p.nip = u.nip
          WHERE u.deleted_at IS NULL
+           AND ((NOT u.enabled
+                 AND u.dinonaktifkan_otomatis_karena = 'pegawai_nonaktif_mysimkari'
+                 AND p.status_pegawai = 'aktif')
+                OR (p.status_pegawai = 'aktif' AND p.kode IS NOT NULL
+                    AND u.satker_code IS DISTINCT FROM p.kode))
+           -- Baris dikunci SEBELUM kelayakannya dihitung. Tanpa ini kelayakan dihitung dari snapshot
+           -- pernyataan, lalu UPDATE menunggu kunci admin yang sedang menskors akun itu, dan setelah
+           -- admin commit (penanda dihapus trigger) UPDATE tetap menyalakan akun dengan kelayakan yang
+           -- sudah basi. FOR UPDATE membaca ulang baris terbaru dan menilai ulang syaratnya: akun yang
+           -- baru diskors admin gugur dari daftar.
+           FOR UPDATE OF u
     ),
     ubah AS (
         UPDATE authenc.users u
