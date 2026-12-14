@@ -1624,6 +1624,9 @@ pub struct RosterPengisian {
     pub satker_nama: Option<String>,
     pub aktivitas_id: i32,
     pub dapat_diubah: bool,
+    /// No Kejati above this satker: its submission goes straight to the pusat validator.
+    #[serde(default)]
+    pub jalur_pusat: bool,
     /// When the campaign's employee list was frozen (V018, RFC3339). `None`
     /// when the roster is read live (a campaign from before the freeze).
     #[serde(default)]

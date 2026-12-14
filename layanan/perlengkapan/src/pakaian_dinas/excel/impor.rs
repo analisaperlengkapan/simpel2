@@ -618,6 +618,7 @@ mod tests {
             satker_nama: None,
             aktivitas_id: 1000,
             dapat_diubah: true,
+            jalur_pusat: false,
             roster_snapshot_at: None,
             pakaian: vec![baju.clone(), muslimah.clone(), nama_dada.clone()],
             pegawai: vec![

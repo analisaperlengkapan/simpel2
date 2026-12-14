@@ -167,6 +167,25 @@ async fn satker_without_a_kejati_goes_straight_to_pusat_and_a_return_goes_back_t
         }
     }
 
+    // Halaman pengisian diberi tahu, supaya tombolnya tak menyebut validator wilayah yang tak ada.
+    for (kode, harapan) in [("RS001", true), ("SKR001", false), ("KJRRSK", false)] {
+        let res = dengan_auth(
+            server.get(&format!(
+                "/pakaian-dinas/pengajuan/{kampanye}/satker/{kode}/pegawai"
+            )),
+            "operator_satker",
+            OPERATOR,
+            kode,
+        )
+        .await;
+        assert_eq!(res.status_code(), 200, "roster {kode}: {:?}", res.text());
+        assert_eq!(
+            res.json::<serde_json::Value>()["data"]["jalur_pusat"],
+            json!(harapan),
+            "jalur_pusat untuk {kode}"
+        );
+    }
+
     // Rumah Sakit: tanpa Kejati ⇒ 1000 → 1004, bukan 1001.
     let res = aksi(
         &server,
