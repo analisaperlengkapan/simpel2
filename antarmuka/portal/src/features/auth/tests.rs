@@ -219,12 +219,13 @@ mod tests {
         }
 
         #[test]
-        fn a_newer_token_of_the_same_person_replaces_the_saved_roles_and_expiry() {
+        fn the_shared_token_of_the_same_person_replaces_the_saved_roles_and_expiry() {
             let sekarang = chrono::Utc::now().timestamp();
-            let hasil = AuthService::adopt_newer_token(
+            let hasil = AuthService::adopt_shared_token(
                 tersimpan(sekarang + 600),
                 "token-admin",
                 dari_token(sekarang + 3600, "admin"),
+                sekarang,
             );
             assert_eq!(hasil.roles, vec!["admin".to_string()]);
             assert_eq!(hasil.active_role.as_deref(), Some("admin"));
@@ -232,13 +233,32 @@ mod tests {
             assert_eq!(hasil.access_token.as_deref(), Some("token-admin"));
         }
 
+        /// The saved expiry is the browser's clock plus `expires_in`; the token carries the issuer's own.
+        /// A browser running ahead can hold an estimate PAST the expiry of a token issued later, and that
+        /// token must still be adopted.
         #[test]
-        fn an_older_token_never_replaces_the_saved_session() {
+        fn a_token_expiring_before_the_saved_estimate_is_still_adopted() {
             let sekarang = chrono::Utc::now().timestamp();
-            let hasil = AuthService::adopt_newer_token(
-                tersimpan(sekarang + 3600),
-                "token-lama",
-                dari_token(sekarang + 60, "admin"),
+            for exp_token in [sekarang + 840, sekarang + 900] {
+                let hasil = AuthService::adopt_shared_token(
+                    tersimpan(sekarang + 900),
+                    "token-admin",
+                    dari_token(exp_token, "admin"),
+                    sekarang,
+                );
+                assert_eq!(hasil.roles, vec!["admin".to_string()], "exp {exp_token}");
+                assert_eq!(hasil.expires_at, Some(exp_token));
+            }
+        }
+
+        #[test]
+        fn an_expired_shared_token_is_ignored() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-mati",
+                dari_token(sekarang - 5, "admin"),
+                sekarang,
             );
             assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
             assert_eq!(hasil.access_token.as_deref(), Some("t"));
@@ -249,18 +269,23 @@ mod tests {
             let sekarang = chrono::Utc::now().timestamp();
             let mut orang_lain = dari_token(sekarang + 3600, "admin");
             orang_lain.email = "lain@kejaksaan.go.id".into();
-            let hasil =
-                AuthService::adopt_newer_token(tersimpan(sekarang + 600), "token-lain", orang_lain);
+            let hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-lain",
+                orang_lain,
+                sekarang,
+            );
             assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
         }
 
         #[test]
         fn an_expired_saved_session_is_revived_by_a_valid_shared_token() {
             let sekarang = chrono::Utc::now().timestamp();
-            let hasil = AuthService::adopt_newer_token(
+            let hasil = AuthService::adopt_shared_token(
                 tersimpan(sekarang - 10),
                 "token-baru",
                 dari_token(sekarang + 3600, "admin"),
+                sekarang,
             );
             assert!(AuthService::is_session_valid(&hasil));
         }

@@ -905,17 +905,30 @@ impl AuthService {
             return saved;
         }
         match Self::decode_jwt_claims(token) {
-            Ok(decoded) => Self::adopt_newer_token(saved, token, decoded),
+            Ok(decoded) => {
+                Self::adopt_shared_token(saved, token, decoded, chrono::Utc::now().timestamp())
+            }
             Err(_) => saved,
         }
     }
 
-    /// The decision, split from the storage read so it can be tested: adopt the shared token only
-    /// when it belongs to the same person and expires later than what is saved. An older or
-    /// foreign token never replaces the saved claims.
-    fn adopt_newer_token(mut saved: UserSession, token: &str, decoded: UserSession) -> UserSession {
+    /// The decision, split from the storage read so it can be tested.
+    ///
+    /// The shared `auth_token` is the canonical token: both apps write it whenever they renew or
+    /// switch, so it is never older than the saved copy. It is adopted when it belongs to the same
+    /// person and has not expired. The saved `expires_at` is deliberately NOT compared with it:
+    /// that value is the browser's clock plus `expires_in` (see `update_session_token`), while the
+    /// token carries the issuer's own expiry, so on a browser whose clock runs ahead a genuinely
+    /// newer token can expire "earlier" than the estimate and would be refused on every reload.
+    fn adopt_shared_token(
+        mut saved: UserSession,
+        token: &str,
+        decoded: UserSession,
+        now: i64,
+    ) -> UserSession {
         let same_person = saved.email == decoded.email && saved.nip == decoded.nip;
-        if !same_person || decoded.expires_at <= saved.expires_at {
+        let alive = decoded.expires_at.is_some_and(|exp| exp > now);
+        if !same_person || !alive {
             return saved;
         }
         saved.access_token = Some(token.to_string());
