@@ -17,11 +17,29 @@ repo="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY}"
 min="${MIN_IMAGES:-6}"
 chart="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../helm/simpel" && pwd)"
 
-images="$(helm template simpel "$chart" -f "$values" \
-  | grep -oE "ghcr\.io/[A-Za-z0-9._/-]+/simpelv2-[A-Za-z0-9._-]+:${tag}" | sort -u || true)"
+# The chart is rendered the way the deploy renders it: the environment values, then the release pins
+# (infra/helm/simpel/values-release-pins.yaml, shared by both environments). An image the release did not
+# rebuild is pinned to the final tag it already runs; every other image must be at <tag>. A tag that is
+# neither is a composition nobody planned, so it is refused here, before the signature check.
+pins="${chart}/values-release-pins.yaml"
+render=(-f "$values")
+pinned_tags=""
+if [ -f "$pins" ]; then
+  render+=(-f "$pins")
+  pinned_tags="$(grep -oE '^[[:space:]]+tag:[[:space:]]*[^[:space:]#]+' "$pins" | sed -E 's/.*tag:[[:space:]]*//; s/["'\'']//g' | sort -u || true)"
+fi
+images="$(helm template simpel "$chart" "${render[@]}" \
+  | grep -oE "ghcr\.io/[A-Za-z0-9._/-]+/simpelv2-[A-Za-z0-9._-]+:[A-Za-z0-9._-]+" | sort -u || true)"
+for img in $images; do
+  have="${img##*:}"
+  if [ "$have" != "$tag" ] && ! grep -qxF "$have" <<< "$pinned_tags"; then
+    echo "::error::${img} is neither at ${tag} nor pinned in values-release-pins.yaml; refusing to deploy an unplanned composition"
+    exit 1
+  fi
+done
 count="$(grep -c . <<< "$images" || true)"
 if [ "$count" -lt "$min" ]; then
-  echo "::error::the chart renders $count simpelv2 image(s) at ${tag}, expected at least ${min}; refusing to deploy on a partial list"
+  echo "::error::the chart renders $count simpelv2 image(s), expected at least ${min}; refusing to deploy on a partial list"
   exit 1
 fi
 for img in $images; do
@@ -32,4 +50,4 @@ for img in $images; do
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     "$img" > /dev/null
 done
-echo "all ${count} images verified (${workflow}.yml, ${tag})"
+echo "all ${count} images verified (${workflow}.yml, ${tag}, pins: ${pinned_tags:-none})"

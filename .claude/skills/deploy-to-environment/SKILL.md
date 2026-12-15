@@ -30,7 +30,12 @@ guardrails; the values/specifics live there.
 > ones done by hand; use them when the pipeline itself is broken, and read `infra/scripts/deploy/pipeline.py`
 > for what is verified.
 
-1. **Build & push** — push git tag `vX.Y.Z-rcN` → `release.yml` builds+pushes all
+0. **Bump PR first** — set `global.imageTag` in `values-staging.yaml` (rc) and `values-production.yaml`
+   (final) in one PR, then run `python3 infra/scripts/release-plan.py pins --write` and commit the result:
+   the release builds only the images a change can alter and pins the rest in
+   `infra/helm/simpel/values-release-pins.yaml` (shared by both environments). The `plan` job of `release.yml`
+   refuses a tag whose committed pins differ from the plan. See `infra/AGENTS.md` → "Rilis selektif".
+1. **Build & push** — push git tag `vX.Y.Z-rcN` → `release.yml` builds+pushes the changed
    images (immutable digest) + cosign + SBOM/provenance + Trivy.
 2. **Deploy STAGING** — `helm upgrade --install simpel infra/helm/simpel -f
    infra/helm/simpel/values-staging.yaml -f <secrets-carry> -n simpelv2-staging

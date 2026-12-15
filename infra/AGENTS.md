@@ -218,6 +218,33 @@ SATU tempat = "conductor" terjadwal, bukan tersebar di logika deploy):
 | **Beta (RC)** | `schedule:` ~2 minggu (conductor cut `vX.Y.Z-rcN` dari `main`) | `release.yml` build digest **D** sekali (cosign+SBOM+Trivy) → Velero backup → `helm upgrade` staging by-digest → uji komprehensif **+ destruktif** | `simpelv2-staging` | `vX.Y.Z-rcN` | **auto `helm rollback` staging** + TIDAK ada RC baru + notifikasi; retry manual dlm masa toleransi ≤1 minggu; tak sukses → tertunda ke periode berikut (alami: tak ada cut sukses = tak ada rilis) |
 | **Stable** | `schedule:` ~triwulan (conductor buka issue/dispatch promote) | `promote.yml` promote **digest D yang SAMA** (tanpa rebuild) → `helm upgrade` prod → uji komprehensif **non-destruktif** | `simpelv2-production` | `vX.Y.Z` (final, dibuat **TERAKHIR**) | **IMMEDIATE auto `helm rollback` prod** (DB restore = last-resort; expand/contract membuat rollback app tanpa restore) + TIDAK buat tag stable + toleransi ≤1 minggu → tak sukses → tunda triwulan berikut |
 
+#### Rilis selektif: hanya image yang berubah yang dibangun dan di-deploy
+
+Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
+
+- **Perencana** `infra/scripts/release-plan.py` menurunkan, dari graf crate dan `.github/ci-scope.json`
+  (derivasi yang sama dengan CI PR), image mana yang BISA berubah sejak rilis yang sedang berjalan, ditambah
+  path repositori yang disebut Dockerfile dan segelintir berkas yang memengaruhi semua image
+  (`Cargo.toml`/`Cargo.lock`, toolchain, `.dockerignore`, `release.yml`). Tiap keraguan = bangun image itu.
+  Baseline = tag final terakhir yang menjadi nenek moyang komit sasaran; tiap image diukur dari tag yang
+  benar-benar dijalankannya (pin, atau `global.imageTag` produksi di tag itu).
+- **Job `plan` di `release.yml`** menjalankan perencana, MENOLAK rilis bila `values-release-pins.yaml` di
+  komit tag tidak sama dengan rencana, lalu menyaring matriks build. Katalog image (satu-satunya daftar) ada di
+  job itu. `build-backend`/`build-frontend` (tarball lampiran rilis) hanya jalan bila ada image terkait yang
+  dibangun.
+- **Berkas pin** `infra/helm/simpel/values-release-pins.yaml` dipakai BERSAMA oleh staging dan produksi
+  (`pipeline.py` dan `verify-images.sh` menambahkannya setelah values lingkungan), jadi keduanya menyusun
+  image yang sama. Image yang tak dibangun dipin ke tag final yang sudah ada, dengan digest yang sama;
+  Helm hanya me-restart layanan yang tag-nya berubah. Kosong (`{}`) = rilis penuh, seperti dulu.
+- **Promote** (`promote.yml`) hanya me-retag image yang TIDAK dipin (`release-plan.py promoted`).
+- **PR bump**: setelah mengubah `imageTag` staging (rc) dan produksi (final), jalankan
+  `python3 infra/scripts/release-plan.py pins --write` dan komit hasilnya di PR yang sama. Penjaga
+  `check-release-manifest.py` (job `enforce-versioning`, dan `--render` di job Helm) menuntut pin hanya ke
+  tag final yang LEBIH LAMA dari tag produksi, rc staging dan tag produksi satu versi, dan render Helm yang
+  hanya berubah di image yang dipin.
+- Belum dikerjakan: verifikasi staging terskala (suite e2e yang terdampak saja). Staging tetap menjalankan
+  suite penuh.
+
 Prinsip yang ditegakkan (selain "Alur deploy WAJIB" di atas):
 
 - **Build-once / promote-digest:** RC build digest D; prod pakai D identik, tanpa rebuild.
