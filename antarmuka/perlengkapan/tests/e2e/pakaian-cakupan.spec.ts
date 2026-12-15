@@ -62,11 +62,17 @@ test.describe("form kampanye pakaian dinas: lingkup", () => {
 
     // Choose the first one, then narrow the list: the choice must survive the search.
     const pertama = daftar.locator("label").first();
-    const teksPertama = (await pertama.locator("span").first().innerText()).split("·")[0].trim();
+    // The label reads "<kode> · <nama>". Search by the code, but do not assume it matches ONE row: a central
+    // unit's code is the prefix of its sub-units' codes (#1235), so on the real roster the first code matched
+    // 10 rows and the old "exactly one" assertion failed. The intent is that the list narrows and the choice stays.
+    const bagian = (await pertama.locator("span").first().innerText()).split("·").map((t) => t.trim());
+    const kataCari = bagian[0];
     await pertama.locator('input[type="checkbox"]').check();
     await expect(page.getByText(/1 satker dipilih/)).toBeVisible();
-    await page.getByTestId("cari-satker").fill(teksPertama);
-    await expect(daftar.locator("label")).toHaveCount(1, { timeout: 15000 });
+    await page.getByTestId("cari-satker").fill(kataCari);
+    // The list narrows (it must not still show everything) and still holds the ticked satker.
+    await expect.poll(() => daftar.locator("label").count(), { timeout: 15000 }).toBeLessThan(awal);
+    await expect(daftar.locator('input[type="checkbox"]:checked')).toHaveCount(1);
     await expect(page.getByText(/1 satker dipilih/)).toBeVisible();
     await page.getByTestId("cari-satker").fill("");
     await expect(daftar.locator("label")).toHaveCount(awal, { timeout: 15000 });

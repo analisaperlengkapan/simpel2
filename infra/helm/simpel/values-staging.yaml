@@ -763,7 +763,31 @@ global:
   # Migrations (all additive): authenc 010-012, integrasi 010-014, perlengkapan V030-V033. Chart: only the nginx ConfigMap and
   # one value. To check on staging: login, PWA install prompt, Pakaian Dinas campaign flow, account reconciliation after the
   # first MySIMKARI pull.
-  imageTag: v0.1.6-rc1
+  #
+  # v0.1.6-rc1 failed staging twice, neither time because of the application. First run: the e2e fixture users
+  # `operator_a` and `operator_b` were disabled by the new roster reconciliation (their roster rows were left as
+  # `nonaktif`), 40 failed and 292 did not run. Second run, after repairing that data: 352 passed and 1 failed,
+  # `pakaian-cakupan.spec.ts` "the satker picker searches ...", which searched a satker CODE and expected exactly one
+  # match while the real roster holds 10 codes that start with it (a central unit and its sub-units, #1235).
+  #
+  # v0.1.6-rc2 REPLACES rc1 as the candidate (rc1 failed staging twice, see above) and is the one release that goes to
+  # PRODUCTION as `v0.1.6`. It holds everything rc1 held plus what was merged after it:
+  #   * Perlengkapan: the Dashboard home is a menu entry the matrix can grant (Feature::Dashboard, migration V034 with an
+  #     advisory lock and a trigger that keeps the grant against older writers); a role with nothing granted lands on
+  #     "Aktivitas Saya"; the service worker precaches files whose build hash has 15 digits (#1265, it hit ~6% of builds).
+  #   * Portal: no "Bertindak sebagai" switcher (switching stays in Perlengkapan); the saved Portal session follows the shared
+  #     access token after a switch there, with a fixed refresh deadline and a renewal that survives an expired access token.
+  #   * Test seed: `status_pegawai` is reset on conflict (#1261), so the roster reconciliation no longer disables the e2e users.
+  #   * CI/CD, none of it in the images: every CI compilation uses opt-level 0 and the nightly run is gone (#1267); a push to
+  #     main cancels the older main run and is diffed against the last green main commit, 22 runners (#1266, applied to
+  #     the cluster, helm arc-simpel revision 6); the Playwright base image comes from an in-cluster mirror pinned by
+  #     layers, config and manifest; staging runs the suite in two phases (parallel with E2E_WORKERS, then one worker for
+  #     the specs that share state); the release plan builds only what a change can affect and pins the rest (#1263).
+  #     The first release through the plan is FULL: the baseline is v0.1.5 and every unit changed since (pins stay `{}`).
+  # What staging must show for this candidate: 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3 (the CI run of
+  # #1267 took 8 minutes for both phases), no account of the fixture users disabled, and the first MySIMKARI pull
+  # reconciling accounts (production impact measured read-only: 1 account disabled, 17 moved, 0 without a roster row).
+  imageTag: v0.1.6-rc2
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
