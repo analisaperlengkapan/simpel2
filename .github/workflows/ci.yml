@@ -1035,12 +1035,13 @@ jobs:
       - name: Pre-seed trunk tool cache
         shell: bash
         run: ./infra/scripts/preseed-trunk-tools.sh antarmuka/portal
-      # Pull requests build with the cheap `e2e` profile (see build-backend);
-      # every other trigger keeps the full `--release` build with wasm-opt.
-      - name: trunk build (e2e profile on pull requests, release otherwise)
+      # The cheap `e2e` profile on every trigger but the nightly schedule (see
+      # build-backend): CI never ships this wasm, so wasm-opt and fat LTO buy it
+      # nothing. The schedule keeps the full `--release` build.
+      - name: trunk build (e2e profile; release on the nightly schedule)
         working-directory: antarmuka/portal
         env:
-          BUILD_PROFILE: ${{ github.event_name == 'pull_request' && 'e2e' || 'release' }}
+          BUILD_PROFILE: ${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
         run: |
           if [ "$BUILD_PROFILE" = "release" ]; then
             trunk build --release
@@ -1082,12 +1083,13 @@ jobs:
       - name: Pre-seed trunk tool cache
         shell: bash
         run: ./infra/scripts/preseed-trunk-tools.sh antarmuka/perlengkapan
-      # Pull requests build with the cheap `e2e` profile (see build-backend);
-      # every other trigger keeps the full `--release` build with wasm-opt.
-      - name: trunk build (e2e profile on pull requests, release otherwise)
+      # The cheap `e2e` profile on every trigger but the nightly schedule (see
+      # build-backend): CI never ships this wasm, so wasm-opt and fat LTO buy it
+      # nothing. The schedule keeps the full `--release` build.
+      - name: trunk build (e2e profile; release on the nightly schedule)
         working-directory: antarmuka/perlengkapan
         env:
-          BUILD_PROFILE: ${{ github.event_name == 'pull_request' && 'e2e' || 'release' }}
+          BUILD_PROFILE: ${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
         run: |
           if [ "$BUILD_PROFILE" = "release" ]; then
             trunk build --release
@@ -1129,14 +1131,16 @@ jobs:
         # but previous job's stale target/ stays. Wipe explicitly to
         # avoid 'could not parse/generate dep info' from stale .d files.
         run: rm -rf target
-      # A pull request gets the cheap `e2e` profile (root Cargo.toml: release's
-      # panic/overflow behaviour at opt-level 0; measured 750 s -> 181 s for
-      # layanan-perlengkapan, clean build). Every other trigger — the push to main,
-      # a schedule, a manual run — keeps the full `--release` build, so main still
-      # gates on exactly what release.yml will ship.
-      - name: cargo build -p ${{ matrix.package }} (e2e profile on pull requests, release otherwise)
+      # The cheap `e2e` profile (root Cargo.toml: release's panic/overflow
+      # behaviour at opt-level 0; measured 750 s -> 181 s for layanan-perlengkapan,
+      # clean build) on EVERY trigger but the nightly schedule. CI never ships what
+      # this job builds: release.yml rebuilds `--release` from source, from the tag,
+      # before anything is promoted. The schedule keeps the full `--release` build as
+      # an early net for release-only breakage (LTO, wasm-opt) so that a real release
+      # is not the first to find it.
+      - name: cargo build -p ${{ matrix.package }} (e2e profile; release on the nightly schedule)
         env:
-          BUILD_PROFILE: ${{ github.event_name == 'pull_request' && 'e2e' || 'release' }}
+          BUILD_PROFILE: ${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
         # shellcheck disable=SC2086  # matrix.extra_args is several cargo flags
         run: cargo build --profile "$BUILD_PROFILE" -p ${{ matrix.package }} ${{ matrix.extra_args }}
       - uses: ./.github/actions/sccache-stats
@@ -1197,22 +1201,15 @@ jobs:
           push: "false"
           load: "true"
           scan: "false"
-          cache-registry: ${{ env.E2E_REGISTRY }}
-          # The release-profile cache (`cache/<image>:main`) has its OWN writer, here:
-          # e2e-build-images now builds with the `e2e` profile and writes
-          # `cache/<image>-e2e:main`, so nothing else would refresh the layers this
-          # job imports and every push to main would cook the dependencies again.
-          # Same policy as E2E_CACHE_WRITE: trusted main only (a PR or fork must never
-          # write what main imports), and only when what the cache is keyed on may have
-          # changed, because `mode=max` exports the per-commit build layer too and the
-          # registry has no garbage collector.
-          cache-write: >-
-            ${{ github.ref == 'refs/heads/main' &&
-            ((github.event_name == 'push' &&
-              (needs.detect.outputs.cargo-manifests == 'true' ||
-               needs.detect.outputs.docker == 'true' ||
-               needs.detect.outputs.workflows == 'true')) ||
-             github.event.inputs.refresh_cache == 'true') }}
+          # The same cheap `e2e` profile the e2e images use, on every trigger but the
+          # nightly schedule (see build-backend). Release.yml rebuilds `--release`
+          # from source before anything is deployed; this image is only checked.
+          build-args: |
+            CARGO_PROFILE=${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
+          # Read-only: e2e-build-images is the only writer of `cache/<image>-e2e:main`.
+          # The nightly release-profile build imports nothing: its layers are not there,
+          # and like release.yml it builds from source.
+          cache-registry: ${{ github.event_name == 'schedule' && '' || env.E2E_REGISTRY }}
 
   # ─────────────────────────────────────────────────────
   # Phase 4 — Test (KONSERVATIF — selalu jalan)
@@ -1397,7 +1394,7 @@ jobs:
       - name: cargo build (host) — sanity check syntax
         env:
           RUST_BACKTRACE: 1
-        run: cargo build -p lib-ui --features ssr
+        run: cargo build --profile ci -p lib-ui --features ssr
       # Doctests DO run here: they compile for the host, which this job already
       # does. Worth having — lib-ui's `code_splitting` module shipped a
       # `#[component]` example missing `use leptos::prelude::*;`, uncatchable by
@@ -1709,6 +1706,9 @@ jobs:
           # Build only what the suites that will run actually consume (derived by
           # infra/scripts/ci-scope.py from each suite's own `docker pull` loop).
           E2E_SERVICES: ${{ needs.detect.outputs.e2e-services }}
+          # `e2e` (cheap) everywhere except the nightly schedule, which builds the images
+          # fully optimised so a release-only breakage shows up before a real release.
+          E2E_CARGO_PROFILE: ${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
           # Only main writes the cache, and only when something it is keyed on
           # may have changed. See infra/scripts/ci-build-e2e-images.sh.
           E2E_CACHE_WRITE: >-
@@ -1844,6 +1844,7 @@ jobs:
             -e BASE_URL=http://portal:8080 \
             -e PORTAL_URL=http://portal:8080 \
             -e AUTHENC_URL=http://authenc:8088 \
+            -e E2E_WORKERS="${{ vars.E2E_WORKERS || '1' }}" \
             simpel-e2e-portal
       # `--tail=200` was useless for diagnosis: the backend logs at DEBUG with
       # every h2 frame and every SQL statement, so 200 lines covered 1.2 seconds
@@ -2009,10 +2010,35 @@ jobs:
               -v ON_ERROR_STOP=1 -h postgres -U postgres -d dbsimpelv2 -f - \
               < "$f" || { echo "::error::seed $f failed"; exit 1; }
           done
-      # Build the smoke image (context shipped to dind — a bind-mount would
-      # resolve against the dind daemon, not the runner checkout, so the tests
-      # wouldn't be present), then run it on the compose network.
-      - name: Run Playwright SMOKE (perlengkapan-smoke)
+      # ONE Playwright run for every perlengkapan project, not one `docker run` per
+      # project. Eleven separate runs could not use E2E_WORKERS: six of the eleven
+      # projects own a single spec file (Playwright schedules whole files onto
+      # workers), so a worker count above one bought nothing while the other workers
+      # idled. One run lets all 22 spec files share the workers; the config
+      # (playwright.config.ts) keeps `perlengkapan-admin-bantuan` last when workers > 1,
+      # because its otorisasi spec rewrites the features the other projects log in with.
+      # `setup` (the per-role storageState) now runs once instead of eleven times.
+      #
+      # What the projects cover, one line each (the failing test's title carries its
+      # `[project]`, and a failure fails the step exactly as before):
+      #   smoke            AuthGate smoke + tema/PWA/helpdesk draft (real-auth merge gate)
+      #   guards-rbac      per-role RoleGate regression (#482)
+      #   rbac             server-side data scoping, pure API (#66/#565/#566)
+      #   ui-rbac          the FE renders only in-scope rows; dashboard drill-down; feature gate
+      #   nav              route coverage per role
+      #   kebutuhan        Kebutuhan BMN workflow (operator -> wilayah -> pusat)
+      #   pakaian          Pakaian Dinas workflow + cakupan
+      #   pengelolaan      Penghapusan workflow + Pemakaian scoping
+      #   bankaset         Bank Aset + dashboard/search + Analitik + Notifikasi
+      #   pemakaian-monitoring  per-role scoping on the six monitoring endpoints
+      #   admin-bantuan    helpdesk lifecycle, admin workflow config, negative/RBAC edges
+      #
+      # The runner image is built from the e2e directory (context shipped to dind: a
+      # bind-mount would resolve against the dind daemon, not the checkout).
+      # PERLENGKAPAN_API_URL is needed by the browser-driven projects too: the specs
+      # derive what to expect from the backend for the same token (see ui-rbac).
+      # E2E_WORKERS is the repository variable the staging run reads, default 1.
+      - name: Run Playwright (all perlengkapan projects)
         run: |
           NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
           echo "stack network: ${NET:?simpel-network not found}"
@@ -2024,155 +2050,21 @@ jobs:
             -e BASE_URL=http://perlengkapan:8080 \
             -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
             -e AUTHENC_URL=http://authenc:8088 \
-            simpel-e2e-smoke
-      # F5-C per-role RoleGate regression (#482): the four single-role seed users
-      # are denied /admin/*, the all-role user is allowed. Browser-driven, reuses
-      # the smoke image; the `setup` project (dependency) writes the per-role
-      # storageState from real authenc logins.
-      - name: Run Playwright RoleGate regression (perlengkapan-guards-rbac)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-guards-rbac
-      # F5-C RBAC data-scoping: server-side enforcement on the perlengkapan
-      # BACKEND (#66/#565/#566). Pure-API — reuses the smoke image, overriding
-      # the project. Talks to authenc (login) + layanan-perlengkapan (bank-aset)
-      # by compose service name; the multi-satker fixture seeded above supplies
-      # the deterministic per-role row counts it asserts.
-      - name: Run Playwright RBAC scoping (perlengkapan-rbac)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e AUTHENC_URL=http://authenc:8088 \
             -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
+            -e E2E_WORKERS="${{ vars.E2E_WORKERS || '1' }}" \
             simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-rbac
-      # F5-C UI-layer data-scoping (Layer-3): the FE bank-aset list renders only
-      # in-scope rows. Browser-driven against the FE (perlengkapan:8080), whose
-      # nginx now proxies origin-relative /api to the compose backend (the
-      # FE→BE upstream fix in this PR). Reuses per-role storageState from `setup`.
-      #
-      # PERLENGKAPAN_API_URL is required even though this project drives a
-      # BROWSER: the spec no longer hard-codes seed markers (which only held on a
-      # small, fresh CI database and passed vacuously against a real snapshot).
-      # It now DERIVES what to expect — the row total and the exact in-scope
-      # satker set — from the backend for the same token, then asserts the page
-      # renders that. Without this variable the helper falls back to
-      # http://localhost:3020, which inside the runner container is nothing.
-      - name: Run Playwright UI scoping (perlengkapan-ui-rbac)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-ui-rbac
-      # F5-C route-coverage: every feature-module route mounts the authenticated
-      # app shell per role (replaces the deleted legacy MOCK ui-*.spec.ts).
-      - name: Run Playwright route-coverage (perlengkapan-nav)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-nav
-      # F-E2E E-1: full Kebutuhan BMN workflow (operator submit → wilayah forward
-      # → pusat approve + cross-satker isolation). Needs the backend too
-      # (PERLENGKAPAN_API_URL) — it asserts status_kode transitions against the
-      # API, not just the UI. Preconditions in seed-multisatker.sql.
-      - name: Run Playwright Kebutuhan BMN workflow (perlengkapan-kebutuhan)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-kebutuhan
-      # F-E2E E-2: Pakaian Dinas workflow (validator forwards a satker via the
-      # action panel + master/campaign/report reachability + role-gating).
-      - name: Run Playwright Pakaian Dinas workflow (perlengkapan-pakaian)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-pakaian
-      # F-E2E E-3: Pengelolaan BMN — Penghapusan full workflow (submit → forward
-      # → verify → Generate Konsep SK + PDF) + Pemakaian scoping/revoke-policy.
-      - name: Run Playwright Pengelolaan BMN workflow (perlengkapan-pengelolaan)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-pengelolaan
-      # F-E2E E-4: Bank Aset (filters/search/sort/detail/sebaran/QR) + Dashboard
-      # & global search + Analitik (roadmap create→list, kodefikasi) + Notifikasi
-      # (per-user inbox read lifecycle + cross-user isolation).
-      - name: Run Playwright Bank Aset + Analitik workflow (perlengkapan-bankaset)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-bankaset
-      # F-E2E E-5 — Bantuan (helpdesk ticket lifecycle incl. staff flow),
-      # admin workflow config/monitoring/delegation, kebutuhan buat + laporan
-      # exports, pakaian ukuran, negative/RBAC edges. Click-driven navigation.
-      - name: Run Playwright Admin + Bantuan workflow (perlengkapan-admin-bantuan)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-admin-bantuan
-      # Pemakaian BMN monitoring — per-role scoping on the six monitoring read
-      # endpoints (API tiers nest satker ⊂ wilayah ⊆ nasional; the rendered
-      # table columns). The spec file predates this step: it sat on disk matched
-      # by no project, so it was never collected and its 8 assertions never ran.
-      # `check-playwright-projects-cover-specs.py` now fails CI if that recurs.
-      - name: Run Playwright Pemakaian monitoring (perlengkapan-pemakaian-monitoring)
-        run: |
-          NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
-          echo "stack network: ${NET:?simpel-network not found}"
-          docker run --rm --network "$NET" \
-            -e BASE_URL=http://perlengkapan:8080 \
-            -e PERLENGKAPAN_URL=http://perlengkapan:8080 \
-            -e AUTHENC_URL=http://authenc:8088 \
-            -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
-            simpel-e2e-smoke \
-            npx playwright test --project=perlengkapan-pemakaian-monitoring
+            npx playwright test \
+              --project=perlengkapan-smoke \
+              --project=perlengkapan-guards-rbac \
+              --project=perlengkapan-rbac \
+              --project=perlengkapan-ui-rbac \
+              --project=perlengkapan-nav \
+              --project=perlengkapan-kebutuhan \
+              --project=perlengkapan-pakaian \
+              --project=perlengkapan-pengelolaan \
+              --project=perlengkapan-bankaset \
+              --project=perlengkapan-pemakaian-monitoring \
+              --project=perlengkapan-admin-bantuan
       # Pin the static model to Playwright's own answer. The invariants job can
       # only run the static parse (no Node there), so parser drift — the guard
       # deciding a spec is collected when Playwright disagrees — would otherwise
@@ -2338,6 +2230,7 @@ jobs:
           # /perlengkapan and /api paths so the SSO handoff stays same-origin.
           docker run --rm --network "$NET" \
             -e BASE_URL=http://cross-app-ingress:8080 \
+            -e E2E_WORKERS="${{ vars.E2E_WORKERS || '1' }}" \
             simpel-e2e-portal \
             npx playwright test --project=portal-cross-app
       - name: Stack logs (on failure)
@@ -2448,6 +2341,7 @@ jobs:
             -e AUTHENC_URL=http://authenc:8088 \
             -e INTEGRASI_GRPC_URL=layanan-integrasi:50052 \
             -e INTEGRASI_PROTO_PATH=/e2e/integrasi.proto \
+            -e E2E_WORKERS="${{ vars.E2E_WORKERS || '1' }}" \
             simpel-e2e-portal \
             npx playwright test --project=portal-integration
       # `--tail=200` was useless for diagnosis: the backend logs at DEBUG with

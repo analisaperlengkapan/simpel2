@@ -24,6 +24,13 @@ stay true, and none of them fails a build when it breaks:
      behave like the ones that ship — and nothing deployed uses either profile:
      every Dockerfile defaults to `release`, and release.yml never mentions them.
 
+  4. CI is cheap on EVERY trigger but the nightly schedule. A profile choice that
+     keys on `pull_request` alone leaves the push to main, which runs far more often
+     than the schedule, paying full release prices; and a `cargo test` or `cargo build`
+     written without `--profile` quietly uses the dev profile (opt-level 1, dependencies
+     at opt-level 2) or release. Only release.yml and promote.yml, which build what is
+     deployed, are exempt.
+
 Stdlib only on purpose: the ARC runner image ships no PyYAML.
 """
 
@@ -47,8 +54,45 @@ def hot_crates(profile: dict) -> set[str]:
     }
 
 
-def check(manifest: dict, lock_text: str, dockerfiles: dict[str, str], release_yml: str) -> list[str]:
+CANONICAL_PROFILE = "${{ github.event_name == 'schedule' && 'release' || 'e2e' }}"
+PROFILE_KEY_RE = re.compile(r"^\s*(?:BUILD_PROFILE|E2E_CARGO_PROFILE):\s*(.+?)\s*$")
+BUILD_ARG_RE = re.compile(r"^\s*CARGO_PROFILE=(.+?)\s*$")
+
+
+def ci_trigger_problems(ci_yml: str) -> list[str]:
+    """Promise 4: ci.yml picks the cheap profile on every trigger but the schedule."""
     problems: list[str] = []
+    lines = [ln for ln in ci_yml.splitlines() if not ln.lstrip().startswith("#")]
+    seen = 0
+    for ln in lines:
+        m = PROFILE_KEY_RE.match(ln) or BUILD_ARG_RE.match(ln)
+        if not m:
+            continue
+        seen += 1
+        if m.group(1) != CANONICAL_PROFILE:
+            problems.append(
+                f"ci.yml: profile choice `{m.group(1)}` must be exactly `{CANONICAL_PROFILE}` "
+                "(cheap on every trigger, release only on the nightly schedule)"
+            )
+    if not seen:
+        problems.append("ci.yml: no BUILD_PROFILE / E2E_CARGO_PROFILE / CARGO_PROFILE selection found")
+    for i, ln in enumerate(lines):
+        stripped = ln.strip()
+        if stripped.startswith("- name:") or stripped.startswith("name:"):
+            continue
+        if re.search(r"\bcargo (test|build)\b", ln) and "--profile" not in ln and "--release" not in ln:
+            problems.append(f"ci.yml: `{stripped[:90]}` has no --profile: it would use the default dev profile")
+        if re.search(r"\bcargo (test|build)\b[^\n]*--release", ln):
+            problems.append(f"ci.yml: `{stripped[:90]}` hard-codes --release")
+        if re.search(r"\btrunk build --release\b(?!=)", ln):
+            guard = "\n".join(lines[max(0, i - 2):i])
+            if 'BUILD_PROFILE" = "release"' not in guard:
+                problems.append(f"ci.yml: `{stripped[:90]}` is not behind the release-only branch")
+    return problems
+
+
+def check(manifest: dict, lock_text: str, dockerfiles: dict[str, str], release_yml: str, ci_yml: str = "") -> list[str]:
+    problems: list[str] = ci_trigger_problems(ci_yml) if ci_yml else []
     profiles = manifest.get("profile", {})
 
     for name in CHEAP:
@@ -123,8 +167,9 @@ def main() -> int:
         if re.search(r"cargo (build|chef cook)|trunk build", p.read_text())
     }
     release_yml = (ROOT / ".github/workflows/release.yml").read_text()
+    ci_yml = (ROOT / ".github/workflows/ci.yml").read_text()
 
-    problems = check(manifest, lock_text, dockerfiles, release_yml)
+    problems = check(manifest, lock_text, dockerfiles, release_yml, ci_yml)
 
     # Self-test: the guard must catch the regressions it exists for.
     good_lock = lock_text
@@ -142,6 +187,26 @@ def main() -> int:
         "a Dockerfile without the release default": (base, {"x/Dockerfile": "RUN cargo build --profile ${CARGO_PROFILE}\n"}, "", True),
         "release.yml building the cheap profile": (base, docker_ok, "run: cargo build --profile e2e", True),
     }
+    ci_ok = (
+        "          BUILD_PROFILE: " + CANONICAL_PROFILE + "\n"
+        '        run: cargo build --profile "$BUILD_PROFILE" -p x\n'
+        "        run: cargo test --profile ci -p x\n"
+        '          if [ "$BUILD_PROFILE" = "release" ]; then\n'
+        "            trunk build --release\n"
+    )
+    ci_cases = {
+        "ci.yml with every command on a profile": (ci_ok, False),
+        "a profile choice keyed on pull_request alone": (ci_ok.replace(CANONICAL_PROFILE, "${{ github.event_name == 'pull_request' && 'e2e' || 'release' }}"), True),
+        "a cargo test without --profile": (ci_ok + "        run: cargo test -p y --lib\n", True),
+        "a cargo build with --release hard-coded": (ci_ok + "        run: cargo build --release -p y\n", True),
+        "a trunk build --release outside the release branch": (ci_ok + "        run: echo a\n        run: echo b\n        run: trunk build --release\n", True),
+    }
+    for label, (text, should_fail) in ci_cases.items():
+        got = bool(ci_trigger_problems(text))
+        if got != should_fail:
+            print(f"::error::check-ci-profiles self-test FAILED: {label} (expected {'a problem' if should_fail else 'no problem'})")
+            return 1
+        print(f"  ok   {label}")
     for label, (m, d, r, should_fail) in cases.items():
         got = bool(check(m, good_lock, d, r))
         if got != should_fail:

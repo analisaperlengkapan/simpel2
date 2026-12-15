@@ -136,8 +136,10 @@ when it finds none.
   the `e2e` filter, and `infra/scripts/check-image-build-scope.py` derives that list from
   the Dockerfiles and fails when one is missing.
 - **Cache:** BuildKit's registry cache in the in-cluster registry
-  (`172.15.10.252:32000`, `cache/<image>:main`; builders trust it through
-  `.github/buildkitd.toml`). `ci.yml`'s builds read it; a miss only means a cold build.
+  (`172.15.10.252:32000`, `cache/<image>-e2e:main`; builders trust it through
+  `.github/buildkitd.toml`). The images CI builds use the cheap `e2e` Cargo profile
+  (root `Cargo.toml`), and those layers are what the ref holds; the nightly `schedule`
+  builds `release` and imports nothing. `ci.yml`'s builds read it; a miss only means a cold build.
   **`release.yml` never uses it**: the registry is plain HTTP without authentication, so
   anyone on the runner network could replace a cached layer and have it end up in an image
   that gets promoted. Release images are built from source only; the same guard fails if

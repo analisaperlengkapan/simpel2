@@ -373,23 +373,33 @@ sesuatu yang dideploy.
 
 | Profil | Dipakai oleh | Isi |
 |---|---|---|
-| `ci` | semua `cargo test` di CI | turunan `dev`, opt-level 0, debuginfo `line-tables-only` |
-| `e2e` | job build PR (`build-backend`, `trunk build`) dan image e2e | turunan **release** (panic abort, overflow-checks off) dengan opt-level 0, tanpa LTO |
-| `release` | `release.yml`, build `main`, semua image yang di-promote | tidak berubah: opt-level 3, LTO penuh |
+| `ci` | semua `cargo test` dan build sanity di CI | turunan `dev`, opt-level 0, debuginfo `line-tables-only` |
+| `e2e` | job build (`build-backend`, `trunk build`), image `build-docker` dan image e2e, di SEMUA pemicu `ci.yml` kecuali `schedule` | turunan **release** (panic abort, overflow-checks off) dengan opt-level 0, tanpa LTO |
+| `release` | `release.yml`, `promote.yml`, dan run `schedule` (malam) di `ci.yml` | tidak berubah: opt-level 3, LTO penuh |
 
+- **Satu-satunya yang tetap release penuh** adalah kompilasi yang menghasilkan image/artefak yang dideploy ke
+  staging dan produksi (`release.yml`, `promote.yml`) plus run malam (`schedule`), yang berfungsi sebagai jaring
+  pengaman dini bagi kerusakan khusus-release (LTO, wasm-opt) agar rilis nyata bukan yang pertama menemukannya.
+  Push ke `main`, pull request, dan `workflow_dispatch` memakai profil hemat.
 - Terukur pada build bersih `layanan-perlengkapan` (4 job, tanpa cache): build backend 750 detik menjadi 181 detik,
   kompilasi tes 740 detik menjadi 242 detik, WASM 696 detik menjadi 298 detik. Memori puncak tetap 2,5-4,8 GB.
 - Crate kripto dan codec (argon2, bcrypt, blake2, sha2, ed25519, aws-lc, zip, image, ...) tetap teroptimasi di
   kedua profil: pada opt-level 0, hashing sandi puluhan kali lebih lambat dan login e2e kena batas waktu.
-  `infra/scripts/check-ci-profiles.py` menjaga daftar itu sama, nyata di `Cargo.lock`, dan memastikan semua
-  Dockerfile berbawaan `ARG CARGO_PROFILE=release` serta `release.yml` tidak menyebut profil hemat.
+  `infra/scripts/check-ci-profiles.py` menjaga daftar itu sama, nyata di `Cargo.lock`, memastikan setiap pemilihan
+  profil di `ci.yml` persis `schedule` → release, selain itu e2e, setiap `cargo test`/`cargo build` memakai
+  `--profile`, semua Dockerfile berbawaan `ARG CARGO_PROFILE=release`, dan `release.yml` tidak menyebut profil hemat.
+- Yang sengaja tidak diubah: `cargo check`/`clippy`/`cargo fix` (tak menghasilkan kode mesin, jadi opt-level tak
+  berpengaruh), `cargo install` alat (trunk, cargo-audit, cargo-outdated: dikompilasi sekali dan di-cache),
+  `docker-compose.build.yml` (pembantu manual untuk mendorong image, bukan CI).
 - Image e2e tak pernah dideploy, jadi prinsip "build once, promote the same digest" hanya berlaku untuk image rilis.
-  Image e2e memakai cache registri sendiri (`cache/<nama>-e2e:main`, ditulis job `e2e-build-images`); layer profil
-  release (`cache/<nama>:main`, diimpor `build-docker`) punya penulis terpisah di `build-docker` itu sendiri, hanya pada
-  push ke `main` yang mengubah manifest Cargo/Dockerfile/workflow (atau `refresh_cache`). `release.yml` tetap tanpa cache
-  bersama. `check-image-build-scope.py` memastikan setiap cache yang diimpor CI punya penulis khusus `main`.
-- Build `main` dan semua pemicu selain `pull_request` tetap `--release` penuh, jadi `main` tetap gerbang atas apa
-  yang akan dikirim `release.yml`.
+  Layer profil `e2e` ada di cache registri `cache/<nama>-e2e:main`: ditulis HANYA oleh `ci-build-e2e-images.sh` pada
+  push ke `main` yang mengubah manifest Cargo/Dockerfile/workflow (atau `refresh_cache`), diimpor oleh skrip itu dan oleh
+  `build-docker`. Build profil `release` (run malam) tidak mengimpor dan tidak menulis cache apa pun, seperti
+  `release.yml`. `check-image-build-scope.py` menjaga hal itu.
+- Worker e2e: semua `docker run` Playwright di `ci.yml` menerima `E2E_WORKERS` dari variabel repositori yang sama
+  dengan staging (`vars.E2E_WORKERS`, bawaan 1). Job e2e-perlengkapan menjalankan SEMUA proyeknya dalam satu
+  pemanggilan Playwright (enam dari sebelas proyek hanya berisi satu berkas spek, jadi worker tak berguna bila tiap
+  proyek dijalankan terpisah); `perlengkapan-admin-bantuan` otomatis menunggu proyek lain bila worker lebih dari 1.
 
 ## 🔐 Secret Management Zero-Trust (Secreton + Kubernetes Auth)
 
