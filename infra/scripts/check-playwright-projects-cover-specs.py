@@ -163,7 +163,10 @@ def _match_bracket(src: str, open_idx: int) -> int:
 
 def _projects_array_span(structural: str) -> tuple[int, int] | None:
     """Span of the `[...]` array assigned to `projects:`."""
-    m = re.search(r"\bprojects\s*:\s*\[", structural)
+    # The array may be wrapped in ONE call that picks the projects of a phase (`projects: projectsOfPhase([...])`
+    # in perlengkapan's config). The wrapper only filters, so every element of the array is still a project that
+    # can be collected; a config whose `projects:` is not an array literal at all stays unreadable (and red).
+    m = re.search(r"\bprojects\s*:\s*(?:[A-Za-z_]\w*\s*\(\s*)?\[", structural)
     if not m:
         return None
     arr_start = structural.index("[", m.start())
@@ -593,6 +596,26 @@ def self_test() -> bool:
             ["a.spec.ts", "b.spec.ts"],
         ),
         [],
+    )
+
+    # 8b. The projects array wrapped in a phase-selecting call is still read (a computed `projects` stays red).
+    expect(
+        "projects wrapped in one selecting call",
+        uncovered_specs(
+            "export default defineConfig({ projects: projectsOfPhase(["
+            "{ name: 'p1', testMatch: ['**/a.spec.ts'] },"
+            "]) });",
+            ["a.spec.ts", "b.spec.ts"],
+        ),
+        ["b.spec.ts"],
+    )
+    expect(
+        "projects that is not an array literal",
+        uncovered_specs(
+            "export default defineConfig({ projects: buildProjects() });",
+            ["a.spec.ts"],
+        ),
+        ["a.spec.ts"],
     )
 
     # 9. A project-level `testIgnore: []` overrides the inherited top-level one.
