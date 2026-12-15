@@ -332,6 +332,30 @@ class CannotVerifyIsAnError(unittest.TestCase):
                 self.fail("pins --write overwrote the pins file although it could not verify the baseline")
         self.assertEqual(code, 1)
 
+    def test_check_runs_to_the_end_with_matching_pins_and_fails_with_different_ones(self):
+        """The `check` branch of main: it names the baseline in both of its messages (a name left undefined
+        there raised NameError and blocked every release build, whether or not the pins matched)."""
+        import contextlib
+        import io
+        from unittest import mock
+
+        have = rp.committed_pins(ROOT)
+        plan = {"baseline": "v0.1.5", "reuse": dict(have), "affected": ["antarmuka-portal"]}
+        out = io.StringIO()
+        with mock.patch.object(rp, "build_plan", return_value=plan), contextlib.redirect_stdout(out):
+            code = rp.main(["check"], run=no_tools)
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("against v0.1.5", out.getvalue())
+
+        other = {"baseline": "v0.1.5", "reuse": {"antarmuka-portal": "v0.1.5"}, "affected": []}
+        out = io.StringIO()
+        with mock.patch.object(rp, "build_plan", return_value=other), contextlib.redirect_stdout(out):
+            code = rp.main(["check"], run=no_tools)
+        if have == other["reuse"]:
+            self.skipTest("the committed pins happen to equal the canned plan")
+        self.assertEqual(code, 1)
+        self.assertIn("against v0.1.5", out.getvalue())
+
     def test_the_repository_is_found_from_the_flag_then_the_environment_then_origin_then_gh(self):
         self.assertEqual(rp.discover_repo("a/b", {"GITHUB_REPOSITORY": "c/d"}, no_tools), "a/b")
         self.assertEqual(rp.discover_repo(None, {"GITHUB_REPOSITORY": "c/d"}, no_tools), "c/d")

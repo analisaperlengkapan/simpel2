@@ -638,6 +638,7 @@ def main(argv: list[str] | None = None, run=subprocess.run) -> int:
         # pins and check are verified end to end, here and in the release workflow alike: the deployment
         # record AND the registry. Only `plan` may be asked to skip either, for exploration.
         plan = build_plan(a, run=run)
+        baseline = plan["baseline"]
         keys = chart_keys(ROOT)
         if a.cmd == "plan":
             if a.github:
