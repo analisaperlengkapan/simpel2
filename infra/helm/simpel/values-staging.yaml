@@ -762,7 +762,17 @@ global:
   # Migrations (all additive): authenc 010-012, integrasi 010-014, perlengkapan V030-V033. Chart: only the nginx ConfigMap and
   # one value. To check on staging: login, PWA install prompt, Pakaian Dinas campaign flow, account reconciliation after the
   # first MySIMKARI pull.
-  imageTag: v0.1.6-rc1
+  #
+  # v0.1.6-rc1 failed staging twice, neither time because of the application. First run: the e2e fixture users
+  # `operator_a` and `operator_b` were disabled by the new roster reconciliation (their roster rows were left as
+  # `nonaktif`), 40 failed and 292 did not run. Second run, after repairing that data: 352 passed and 1 failed,
+  # `pakaian-cakupan.spec.ts` "the satker picker searches ...", which searched a satker CODE and expected exactly one
+  # match while the real roster holds 10 codes that start with it (a central unit and its sub-units, #1235).
+  #
+  # v0.1.6-rc2 = v0.1.6-rc1 + the seed resetting `status_pegawai` (#1261) + the picker spec no longer assuming a code matches one row.
+  # No change to application code, migrations or chart; the candidate that goes on to PRODUCTION as `v0.1.6`
+  # (what it contains: see rc1 above).
+  imageTag: v0.1.6-rc2
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
