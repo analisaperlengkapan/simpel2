@@ -1,6 +1,10 @@
 /**
  * Notifikasi — the bell in the header.
  *
+ * This file marks the seeded rows read (the link tests PATCH /read), so it must run AFTER notifikasi-inbox.spec.ts,
+ * which expects them unread: both are in the exclusive project, whose files run alphabetically on one worker.
+ * The name sorts after "inbox" on purpose (see infra/scripts/check-e2e-shared-state.py).
+ *
  * Real-auth, per-role storageState; asserts the real UI AND the backend behind it.
  * Preconditions: seed-perlengkapan-workflow.sql section 9 (operator_a's inbox):
  *   N1 "E2E Notifikasi Satu"    unread, action_url '/perlengkapan/simpel/pengelolaan/penghapusan' (full form)

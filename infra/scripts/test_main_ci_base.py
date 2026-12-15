@@ -75,12 +75,13 @@ class WorkflowWiring(unittest.TestCase):
         self.assertEqual(self.ci.count('echo "fallback=true" >> "$GITHUB_OUTPUT"'), 3)
 
     def test_the_cache_write_gates_read_the_raw_path_result_not_the_fallback(self):
-        self.assertEqual(self.ci.count("needs.detect.outputs.cache-inputs-changed == 'true'"), 2)
+        # one writer of the shared cache left (the e2e image script); it must read the raw path result
+        self.assertGreaterEqual(self.ci.count("needs.detect.outputs.cache-inputs-changed == 'true'"), 1)
         self.assertNotIn("(needs.detect.outputs.cargo-manifests == 'true' ||\n               needs.detect.outputs.docker", self.ci)
 
-    def test_the_nightly_and_dispatch_runs_keep_their_own_concurrency_group(self):
-        self.assertIn("github.event_name == 'schedule' && '-schedule'", self.ci)
+    def test_a_manual_dispatch_keeps_its_own_concurrency_group(self):
         self.assertIn("github.event_name == 'workflow_dispatch' && '-dispatch'", self.ci)
+        self.assertNotIn("'schedule'", self.ci.split("concurrency:", 1)[1].split("env:", 1)[0])
 
 
 class ConsecutivePushes(unittest.TestCase):

@@ -88,9 +88,10 @@ affect, and nothing else. The decision is made once, in the `detect` job, by
   everything, and so does a diff that could not be computed or that is long enough to
   have been truncated. Only the `no_effect` globs may skip work, and they are matched
   before ownership.
-- **Safety nets:** the nightly `schedule` run and `workflow_dispatch` are always full.
-  Run a full CI (`gh workflow run ci.yml --ref main -f run_e2e=true`) on the commit you
-  are about to tag as a release candidate.
+- **Safety net:** `workflow_dispatch` is always full. There is no nightly run of `ci.yml`
+  (removed on the owner's decision), so nothing re-runs everything by itself behind a
+  classification mistake: run a full CI by hand (`gh workflow run ci.yml --ref main -f
+  run_e2e=true`) on the commit you are about to tag as a release candidate.
 - **Guards:** `check-ci-scope.py` fails if a per-unit job or an e2e suite is not wired
   to the decision (it would run on every PR again) or if `ci-scope.json` stops matching
   the workspace; `test_ci_scope.py` proves the derivation. A new crate must be added to
@@ -136,8 +137,10 @@ when it finds none.
   the `e2e` filter, and `infra/scripts/check-image-build-scope.py` derives that list from
   the Dockerfiles and fails when one is missing.
 - **Cache:** BuildKit's registry cache in the in-cluster registry
-  (`172.15.10.252:32000`, `cache/<image>:main`; builders trust it through
-  `.github/buildkitd.toml`). `ci.yml`'s builds read it; a miss only means a cold build.
+  (`172.15.10.252:32000`, `cache/<image>-e2e:main`; builders trust it through
+  `.github/buildkitd.toml`). The images CI builds use the cheap `e2e` Cargo profile
+  (root `Cargo.toml`), and those layers are what the ref holds.
+  `ci.yml`'s builds read it; a miss only means a cold build.
   **`release.yml` never uses it**: the registry is plain HTTP without authentication, so
   anyone on the runner network could replace a cached layer and have it end up in an image
   that gets promoted. Release images are built from source only; the same guard fails if

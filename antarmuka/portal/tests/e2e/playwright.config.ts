@@ -24,8 +24,12 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* One worker on CI until a parallel run is proven; E2E_WORKERS=N raises it. */
-  workers: Number(process.env.E2E_WORKERS || 0) || (process.env.CI ? 1 : undefined),
+  /* One worker on CI. E2E_WORKERS (the perlengkapan setting) is NOT read here: the portal specs share state that a
+     parallel run would break. portal-auth-e2e.spec.ts makes deliberate failed logins, and authenc answers
+     `captcha_required` after several failures, so every other spec that logs in from the same address would be
+     refused (the first staging run of v0.1.6-rc1 died of exactly that); portal-core-workflow.spec.ts creates
+     users and changes passwords. Raise it only with E2E_PORTAL_WORKERS after isolating those. */
+  workers: Number(process.env.E2E_PORTAL_WORKERS || 0) || (process.env.CI ? 1 : undefined),
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: [
     ['html', { outputFolder: 'playwright-report' }],

@@ -7,14 +7,26 @@ import { defineConfig, devices } from '@playwright/test';
 // require('dotenv').config();
 
 /**
- * E2E_WORKERS: how many specs run at once. Unset keeps today's behaviour (1 on CI, Playwright's default
- * locally). Above 1, `perlengkapan-admin-bantuan` runs AFTER every other project: its otorisasi-audit spec
- * rewrites the feature list of `approver_satker`, which the other projects log in as, so the two must never
- * overlap. (Playwright skips a project whose dependency failed; that is acceptable for a trial run.)
+ * E2E_WORKERS: how many specs run at once. Unset keeps today's behaviour (1 on CI, Playwright's default locally).
+ *
+ * Specs that read or change STATE SHARED ACROSS SPECS (a user's notification inbox and its unread count, the feature
+ * list of a role, counted audit rows, the helpdesk queue, the integrasi sync records) must not overlap with anything
+ * else, because other specs produce or change the same rows. They are all collected by ONE project,
+ * `perlengkapan-admin-bantuan`, and with E2E_WORKERS above 1 it runs on its own, in a phase after the others:
+ *
+ *   E2E_PHASE=parallel   every project except `perlengkapan-admin-bantuan`, E2E_WORKERS at once
+ *   E2E_PHASE=exclusive  only `perlengkapan-admin-bantuan` (and `setup`), one worker
+ *
+ * tests/e2e/run-phases.sh runs both, always both, so a failure in the first phase never hides the second (a project
+ * `dependencies` entry would skip it). Without E2E_PHASE a run keeps the old guard: the exclusive project depends on
+ * every other one. infra/scripts/check-e2e-shared-state.py fails the build when a spec that touches shared state is
+ * collected anywhere else.
  */
 const E2E_WORKERS = Number(process.env.E2E_WORKERS || 0) || undefined;
 const RUN_IN_PARALLEL = (E2E_WORKERS ?? 1) > 1;
 const WORKER_COUNT = E2E_WORKERS ?? (process.env.CI ? 1 : undefined);
+const PHASE = process.env.E2E_PHASE;
+const EXCLUSIVE_PROJECT = 'perlengkapan-admin-bantuan';
 const PROJECTS_BEFORE_ADMIN = [
   'perlengkapan-smoke',
   'perlengkapan-guards-rbac',
@@ -27,6 +39,13 @@ const PROJECTS_BEFORE_ADMIN = [
   'perlengkapan-bankaset',
   'perlengkapan-pemakaian-monitoring',
 ];
+
+/** The projects of this phase (all of them when no phase is named). `setup` belongs to both. */
+function projectsOfPhase<T extends { name?: string }>(all: T[]): T[] {
+  if (PHASE === 'exclusive') return all.filter((p) => p.name === 'setup' || p.name === EXCLUSIVE_PROJECT);
+  if (PHASE === 'parallel') return all.filter((p) => p.name !== EXCLUSIVE_PROJECT);
+  return all;
+}
 
 /** storageState produced by auth.setup.ts (real authenc login → JWT in localStorage). */
 const STORAGE_STATE = 'results/.auth/perlengkapan.json';
@@ -79,14 +98,16 @@ export default defineConfig({
     video: 'retain-on-failure',
 
     /* Maximum time each action can take */
-    actionTimeout: 10000,
+    // API calls made through `request` share this timeout. Three browsers and the backend on one runner stretch the
+    // tail of a response, so a parallel run gets twice the time; a single worker keeps 10 s.
+    actionTimeout: RUN_IN_PARALLEL ? 20000 : 10000,
 
     /* Maximum time for navigation */
     navigationTimeout: 30000,
   },
 
   /* Configure projects by test category */
-  projects: [
+  projects: projectsOfPhase([
     // Real-auth setup: logs the seeded user in against authenc and writes the
     // JWT into Perlengkapan localStorage, saved as storageState for reuse.
     {
@@ -189,7 +210,7 @@ export default defineConfig({
       name: 'perlengkapan-bankaset',
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
-      testMatch: ['**/bankaset-analitik-workflow.spec.ts', '**/notifikasi-bell.spec.ts'],
+      testMatch: ['**/bankaset-analitik-workflow.spec.ts'],
     },
     // Pemakaian BMN monitoring — per-role data scoping on the six monitoring
     // read endpoints (API tiers + the rendered table columns the stakeholder
@@ -226,15 +247,18 @@ export default defineConfig({
     {
       name: 'perlengkapan-admin-bantuan',
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['setup', ...(RUN_IN_PARALLEL ? PROJECTS_BEFORE_ADMIN : [])],
+      dependencies: ['setup', ...(RUN_IN_PARALLEL && !PHASE ? PROJECTS_BEFORE_ADMIN : [])],
       testMatch: [
         '**/admin-bantuan-workflow.spec.ts',
         '**/admin-audit-log.spec.ts',
         '**/admin-sync-status.spec.ts',
         '**/otorisasi-audit.spec.ts',
+        // The notification inbox: read flags and the unread count of the seeded users (see the header).
+        '**/notifikasi-inbox.spec.ts',
+        '**/notifikasi-lonceng.spec.ts',
       ],
     },
-  ],
+  ]),
 
   /* Run your local dev server before starting the tests */
   // webServer: {

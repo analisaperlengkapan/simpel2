@@ -37,6 +37,8 @@ check "a failure reported despite exit 0" 1 FAKE_RUN_OUTPUT=$'  1 failed\n  4 pa
 check "nothing listed" 1 FAKE_LIST_OUTPUT='Total: 0 tests in 0 files'
 check "no list line" 1 FAKE_LIST_OUTPUT='error: no config'
 check "the suite's own failure code is kept" 3 FAKE_RUN_EXIT=3 FAKE_RUN_OUTPUT=$'  1 failed\n  4 passed (1m)'
+check "two phases: their summaries add up" 0 FAKE_RUN_OUTPUT=$'  3 passed (1m)\n--- phase 2\n  2 passed (30s)'
+check "two phases with one failure" 1 FAKE_RUN_OUTPUT=$'  3 passed (1m)\n--- phase 2\n  1 failed\n  1 passed (30s)'
 check "colored output is read" 0 FAKE_RUN_OUTPUT=$'\x1b[32m  5 passed\x1b[39m (1m)'
 
 if [ "$failures" -ne 0 ]; then echo "test_run_e2e_checked: $failures failure(s)"; exit 1; fi
