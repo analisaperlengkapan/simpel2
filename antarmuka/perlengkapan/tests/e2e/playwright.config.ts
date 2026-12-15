@@ -255,7 +255,7 @@ export default defineConfig({
         '**/otorisasi-audit.spec.ts',
         // The notification inbox: read flags and the unread count of the seeded users (see the header).
         '**/notifikasi-inbox.spec.ts',
-        '**/notifikasi-bell.spec.ts',
+        '**/notifikasi-lonceng.spec.ts',
       ],
     },
   ]),

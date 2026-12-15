@@ -20,7 +20,7 @@ if [ $((par + exc - setup)) -ne "$all" ]; then
   echo "::error::the phases do not add up to the suite: parallel $par + exclusive $exc - setup $setup != $all"
   fail=1
 fi
-for spec in notifikasi-inbox.spec.ts notifikasi-bell.spec.ts otorisasi-audit.spec.ts admin-audit-log.spec.ts; do
+for spec in notifikasi-inbox.spec.ts notifikasi-lonceng.spec.ts otorisasi-audit.spec.ts admin-audit-log.spec.ts; do
   printf '%s\n' "$exc_out" | grep -q "$spec" || { echo "::error::$spec is not in the exclusive phase"; fail=1; }
   if printf '%s\n' "$par_out" | grep -q "$spec"; then echo "::error::$spec is in the parallel phase"; fail=1; fi
 done

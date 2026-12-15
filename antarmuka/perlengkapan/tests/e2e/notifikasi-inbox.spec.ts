@@ -3,10 +3,15 @@
  *
  * Moved out of bankaset-analitik-workflow.spec.ts: these tests read and change STATE SHARED ACROSS SPECS (the
  * unread/read flags and the unread count of operator_a's inbox, "Tandai semua dibaca" marks every row read) and
- * count on the seeded rows being unread when they start. notifikasi-bell.spec.ts marks the same rows read and
+ * count on the seeded rows being unread when they start. notifikasi-lonceng.spec.ts (the bell) marks the same rows read and
  * every workflow spec produces notifications for these users, so with E2E_WORKERS above 1 this file must run
  * while nothing else does. It is collected by `perlengkapan-admin-bantuan`, the project that runs alone in its own
  * phase (see playwright.config.ts and infra/scripts/check-e2e-shared-state.py).
+ *
+ * ORDER MATTERS inside that project: it runs on ONE worker and Playwright runs the files of a project in
+ * alphabetical order, so this file must sort BEFORE notifikasi-lonceng.spec.ts. The bell file used to be called
+ * notifikasi-bell ("bell" sorts before "inbox"), so it ran first, marked N1/N2 read, and the first test below failed in the exclusive phase.
+ * infra/scripts/check-e2e-shared-state.py holds the order.
  */
 import { test, expect, type Page } from "@playwright/test";
 import { storageStatePath, tokenFor, PERLENGKAPAN_API_URL } from "./helpers/real-auth";

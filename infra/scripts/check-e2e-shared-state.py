@@ -5,7 +5,7 @@ With E2E_WORKERS above 1 the perlengkapan suite runs its specs on several worker
 `perlengkapan-admin-bantuan`, which runs by itself in a later phase (tests/e2e/playwright.config.ts). A spec that
 reads or changes something other specs also produce or change (the unread flags and count of a user's notification
 inbox, the feature list of a role, counted audit rows) fails at random when it runs next to them: that is how
-`inbox lists this user rows only` failed in the first parallel CI run, because notifikasi-bell.spec.ts marked the
+`inbox lists this user rows only` failed in the first parallel CI run, because the bell spec marked the
 same seeded rows read on another worker.
 
 This guard reads the specs and the config and fails when a spec matching one of the PATTERNS below is collected by
@@ -27,6 +27,11 @@ CONFIG = E2E / "playwright.config.ts"
 EXCLUSIVE = "perlengkapan-admin-bantuan"
 
 # What marks a spec as touching shared state. Each is a thing a second spec would also produce or change.
+# Files of the exclusive project run on ONE worker, alphabetically. A file that marks shared rows read must sort AFTER
+# the file that expects them unread: (must run first, must run later). The bell file failed the inbox file when it
+# was still called notifikasi-bell.spec.ts ("bell" sorts before "inbox").
+ORDER = [("notifikasi-inbox.spec.ts", "notifikasi-lonceng.spec.ts")]
+
 PATTERNS = {
     r"Tandai semua dibaca": "marks every notification of a user read",
     r"unread-count": "counts a user's unread notifications, which every workflow spec raises",
@@ -69,6 +74,14 @@ def check(specs: dict[str, str], config_text: str) -> list[str]:
                 f"{owners or 'no project'}; it must be collected only by `{EXCLUSIVE}`, the project that runs alone "
                 "(playwright.config.ts)."
             )
+    for first, later in ORDER:
+        if first in specs and later in specs and not first < later:
+            problems.append(
+                f"::error file=antarmuka/perlengkapan/tests/e2e/{later}::{later} must run AFTER {first} (the exclusive "
+                "project runs its files alphabetically on one worker) but sorts before it"
+            )
+        elif (first in specs) != (later in specs):
+            problems.append(f"::error::the ordered pair {first} / {later} is incomplete: one of the two files is missing")
     return problems
 
 
@@ -104,6 +117,14 @@ def selftest(config_text: str) -> int:
     expect("a role-rewriting spec outside the exclusive project", {**ok, "other.spec.ts": "request.put(`${API}/admin/rbac/x`"}, cfg, "other.spec.ts")
     expect("a shared-state spec no project collects", {**ok, "lost.spec.ts": "E2E Notifikasi Satu"}, cfg, "no project")
     expect("a config without the exclusive project", ok, cfg.replace(EXCLUSIVE, "renamed"), "exclusive project")
+    pair = {"notifikasi-inbox.spec.ts": "plain", "notifikasi-lonceng.spec.ts": "plain"}
+    if check({**ok, **pair}, cfg.replace("'**/alone.spec.ts',", "'**/alone.spec.ts', '**/notifikasi-inbox.spec.ts', '**/notifikasi-lonceng.spec.ts',")):
+        print("  FAIL the ordered pair in the right order is flagged")
+        failures += 1
+    else:
+        print("  ok   accepts the inbox file sorting before the bell file")
+    expect("the bell file sorting before the inbox file", {**ok, "notifikasi-bell.spec.ts": "plain", "notifikasi-inbox.spec.ts": "plain"}, cfg, "ordered pair")
+    expect("one file of the ordered pair missing", {**ok, "notifikasi-inbox.spec.ts": "plain"}, cfg, "ordered pair")
     return failures
 
 
