@@ -350,6 +350,21 @@ mod tests {
             assert!(AuthService::is_session_valid(&hasil));
         }
 
+        /// A renewal answered after the access token expired is still written (the stored record is used),
+        /// but only for the account it was made for: a delayed response must not restore a replaced session.
+        #[test]
+        fn a_renewal_response_is_applied_only_to_the_same_account() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let tersimpan = tersimpan(sekarang - 5);
+            let sama = dari_token(sekarang + 900, "admin");
+            assert!(AuthService::same_account(&tersimpan, &sama));
+            let mut lain = dari_token(sekarang + 900, "admin");
+            lain.id = "akun-lain".into();
+            assert!(!AuthService::same_account(&tersimpan, &lain));
+            // The record itself is expired for the normal loader; the renewal does not depend on that.
+            assert!(!AuthService::is_session_valid(&tersimpan));
+        }
+
         #[test]
         fn no_shared_token_leaves_the_saved_session_alone() {
             let sekarang = chrono::Utc::now().timestamp();

@@ -979,38 +979,73 @@ impl AuthService {
     /// route guards and UI components see up-to-date values after an
     /// automatic token refresh.
     pub fn update_session_token(token_response: &TokenResponse) {
-        if let Some(mut session) = Self::load_session() {
-            session.access_token = Some(token_response.access_token.clone());
-            // A response without a refresh token keeps the current one; a response with one replaces it in
-            // the shared key too, so the other app renews with the new token instead of a revoked one.
-            if let Some(baru) = &token_response.refresh_token {
-                session.refresh_token = Some(baru.clone());
-                Self::save_refresh_token(baru);
-            }
-
-            // Calculate new expiration time
-            let now = chrono::Utc::now();
-            let expires_at = now + chrono::Duration::seconds(token_response.expires_in as i64);
-            Self::mark_renewed(&mut session, expires_at.timestamp());
-
-            // Re-decode JWT claims so that claim-derived fields (name,
-            // nip, jabatan, satker_code, require_password_change, roles,
-            // mfa_enabled, etc.) are refreshed from the new token.
-            // Without this, a stale `require_password_change: true` would
-            // keep redirecting the user to the password-change page even
-            // after the flag was cleared in the DB and the new JWT.
-            if let Ok(decoded) = Self::decode_jwt_claims(&token_response.access_token) {
-                // `expires_at` stays the deadline on THIS device's clock (set above from
-                // `expires_in`): the refresh window is measured against that clock, and the token's
-                // signed expiry would put a fast clock permanently inside it (refresh, refresh, 429).
-                Self::adopt_claims(&mut session, decoded);
-            }
-
-            Self::save_session(&session);
-
-            #[cfg(target_arch = "wasm32")]
-            Self::save_token(&token_response.access_token);
+        // The STORED record, not `load_session()`: that loader drops a session whose access token has
+        // expired, and a renewal started while the token was still valid can well be answered after it
+        // expired. The response is good (the refresh token is a separate credential), so it must be
+        // written, or the monitor publishes an empty session and signs the user out. Expiry stays
+        // judged by the normal loader; this only needs the record to still exist.
+        let Some(mut session) = Self::load_stored_session() else {
+            // Signed out while the request was in flight: a delayed response must not bring it back.
+            return;
+        };
+        let decoded = Self::decode_jwt_claims(&token_response.access_token).ok();
+        if let Some(decoded) = &decoded
+            && !Self::same_account(&session, decoded)
+        {
+            // Another account signed in meanwhile: this response belongs to the replaced session.
+            return;
         }
+
+        session.access_token = Some(token_response.access_token.clone());
+        // A response without a refresh token keeps the current one; a response with one replaces it in
+        // the shared key too, so the other app renews with the new token instead of a revoked one.
+        if let Some(baru) = &token_response.refresh_token {
+            session.refresh_token = Some(baru.clone());
+            Self::save_refresh_token(baru);
+        }
+
+        // Calculate new expiration time
+        let now = chrono::Utc::now();
+        let expires_at = now + chrono::Duration::seconds(token_response.expires_in as i64);
+        Self::mark_renewed(&mut session, expires_at.timestamp());
+
+        // Re-decode JWT claims so that claim-derived fields (name,
+        // nip, jabatan, satker_code, require_password_change, roles,
+        // mfa_enabled, etc.) are refreshed from the new token.
+        // Without this, a stale `require_password_change: true` would
+        // keep redirecting the user to the password-change page even
+        // after the flag was cleared in the DB and the new JWT.
+        if let Some(decoded) = decoded {
+            // `expires_at` stays the deadline on THIS device's clock (set above from
+            // `expires_in`): the refresh window is measured against that clock, and the token's
+            // signed expiry would put a fast clock permanently inside it (refresh, refresh, 429).
+            Self::adopt_claims(&mut session, decoded);
+        }
+
+        Self::save_session(&session);
+
+        #[cfg(target_arch = "wasm32")]
+        Self::save_token(&token_response.access_token);
+    }
+
+    /// The saved session exactly as stored: no expiry filter, no reconciliation. For code that must
+    /// write over the record whatever its access deadline says (a renewal answered after the token
+    /// expired); everything that decides whether a user is signed in goes through [`Self::load_session`].
+    fn load_stored_session() -> Option<UserSession> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            use lib_ui::utils::storage::load_from_storage;
+            load_from_storage("user_session")
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            None
+        }
+    }
+
+    /// Does a decoded token belong to the account the saved session is for?
+    fn same_account(saved: &UserSession, decoded: &UserSession) -> bool {
+        saved.id == decoded.id
     }
 
     /// Validate JWT token structure (basic validation)
