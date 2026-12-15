@@ -114,6 +114,18 @@ def periksa(app, cfg):
         gagal(app, "sw.js tak mengecualikan config.json")
     if "async function prasimpan" not in sw or "prasimpan()" not in sw:
         gagal(app, "sw.js tak mengisi cache saat install (prasimpan): peluncuran luring pertama gagal")
+    # Hash berkas Trunk = bilangan 64-bit heksadesimal tanpa nol di depan, jadi panjangnya 1..16 digit
+    # (15 digit pada 1 dari 16 build). Pola `{16}` pernah membuat WASM satu build tak diprasimpan.
+    pola_hash = re.search(r"const BERHASH = /(.+)/;", sw)
+    if not pola_hash:
+        gagal(app, "sw.js tanpa BERHASH: berkas ber-hash tak dikenali")
+    else:
+        berhash = re.compile(pola_hash.group(1))
+        for nama in ("app-0123456789abcdef_bg.wasm", "app-a0658f1c1623e83_bg.wasm", "app-a0658f1c1623e83.js", "t-4d2c295199686ce6.css"):
+            if not berhash.search(nama):
+                gagal(app, f"sw.js BERHASH tak mengenali {nama}: berkas dari build dengan hash lebih pendek dari 16 digit tak diprasimpan")
+        if berhash.search("main.js") or berhash.search("sw.js"):
+            gagal(app, "sw.js BERHASH mengenali berkas tanpa hash: ia akan disimpan abadi")
     if "req.method !== 'GET'" not in sw:
         gagal(app, "sw.js tak membatasi pada GET")
     if "url.origin !== self.location.origin" not in sw:

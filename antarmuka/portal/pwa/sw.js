@@ -17,9 +17,12 @@ const VERSI = 'v1';
 const LINGKUP = new URL(self.registration.scope).pathname;
 const CACHE = 'simpel-' + LINGKUP.replace(/\W+/g, '-') + VERSI;
 const CANGKANG = new URL('index.html', self.registration.scope).href;
-const BERHASH = /-[0-9a-f]{16}(?:_bg)?\.(?:js|wasm|css)$/;
+// Trunk menulis hash sebagai bilangan 64-bit heksadesimal TANPA nol di depan: 16 digit pada 15 dari 16 build, 15 digit
+// pada 1 dari 16 (dan seterusnya). `{16}` persis melewatkan berkas dari build yang hash-nya lebih pendek, dan WASM-nya
+// tak ikut diprasimpan sehingga peluncuran luring pertama gagal.
+const BERHASH = /-[0-9a-f]{8,16}(?:_bg)?\.(?:js|wasm|css)$/;
 // Rujukan berkas ber-hash di dalam cangkang (Trunk menulisnya di <link>, <script> dan skrip boot sebaris).
-const RUJUKAN_BERHASH = /[^"'\s()<>]+-[0-9a-f]{16}(?:_bg)?\.(?:js|wasm|css)/g;
+const RUJUKAN_BERHASH = /[^"'\s()<>]+-[0-9a-f]{8,16}(?:_bg)?\.(?:js|wasm|css)/g;
 const STATIS = /\.(?:wasm|js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|webmanifest)$/i;
 
 const HALAMAN_LURING =
