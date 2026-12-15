@@ -56,6 +56,22 @@ if ! command -v helm >/dev/null 2>&1; then
   exit 127
 fi
 
+# The values every Helm call below receives, built ONCE: the environment profile, then the release pins
+# (values-release-pins.yaml). A release rebuilds only the images a change can alter and pins the rest to the
+# tag they already run; staging and production share that file so both compose the same images. Without it
+# Helm asks for the new tag of a service the release skipped (the migration hooks run the component image
+# too). It goes right after the profile and before secrets or any explicit override in EXTRA_ARGS. A
+# review environment is not a release and keeps no pins.
+VALUES_ARGS=(-f "$VALUES_FILE")
+PINS_FILE="${CHART_DIR}/values-release-pins.yaml"
+case "$ENV" in
+  staging|production)
+    if [ -f "$PINS_FILE" ]; then
+      VALUES_ARGS+=(-f "$PINS_FILE")
+    fi
+    ;;
+esac
+
 case "$ACTION" in
   install|upgrade)
     # --create-namespace is decided by ASKING THE CHART, not by a rule kept here.
@@ -73,7 +89,7 @@ case "$ACTION" in
     # script runs under `pipefail`, and `grep -q` exits at the first match, which
     # SIGPIPEs helm and makes the PIPELINE fail exactly when the pattern IS found.
     # Piped that way the test reports the opposite of the truth.
-    rendered="$(helm template "$RELEASE" "$CHART_DIR" -f "$VALUES_FILE" \
+    rendered="$(helm template "$RELEASE" "$CHART_DIR" "${VALUES_ARGS[@]}" \
                   --namespace "$NAMESPACE" "${EXTRA_ARGS[@]}" 2>/dev/null || true)"
     ns_flag=()
     grep -q '^kind: Namespace$' <<<"$rendered" || ns_flag=(--create-namespace)
@@ -93,7 +109,7 @@ case "$ACTION" in
     fi
 
     helm upgrade --install "$RELEASE" "$CHART_DIR" \
-      -f "$VALUES_FILE" \
+      "${VALUES_ARGS[@]}" \
       --namespace "$NAMESPACE" \
       "${ns_flag[@]+"${ns_flag[@]}"}" \
       "${wait_flag[@]+"${wait_flag[@]}"}" \
@@ -110,19 +126,19 @@ case "$ACTION" in
     ;;
   template)
     helm template "$RELEASE" "$CHART_DIR" \
-      -f "$VALUES_FILE" \
+      "${VALUES_ARGS[@]}" \
       --namespace "$NAMESPACE" \
       "${EXTRA_ARGS[@]}"
     ;;
   diff)
     if helm plugin list 2>/dev/null | grep -q '^diff'; then
       helm diff upgrade "$RELEASE" "$CHART_DIR" \
-        -f "$VALUES_FILE" \
+        "${VALUES_ARGS[@]}" \
         --namespace "$NAMESPACE" \
         "${EXTRA_ARGS[@]}"
     else
       helm template "$RELEASE" "$CHART_DIR" \
-        -f "$VALUES_FILE" \
+        "${VALUES_ARGS[@]}" \
         --namespace "$NAMESPACE" \
         "${EXTRA_ARGS[@]}" |
         kubectl diff -f -

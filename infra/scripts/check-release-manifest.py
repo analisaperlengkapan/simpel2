@@ -21,8 +21,13 @@ CHECKS (all offline; `--render` also needs `helm`)
   2. every pinned tag is a final `vX.Y.Z`, and it exists as a git tag when tags are available;
   3. every pinned tag is OLDER than global.imageTag of production (a pin is "what already runs");
   4. staging's rc and production's final tag are the same version (`vX.Y.Z-rcN` / `vX.Y.Z`);
-  5. --render: `helm template` with the pins renders the pinned images at their pins and every other image
-     at global.imageTag, and differs from the render without pins in nothing else.
+  5. every `helm upgrade|install|template|lint|diff` of the release chart with an environment profile
+     (values-staging/production) passes the pins file RIGHT AFTER the profile and before any secrets or
+     override (workflows, deploy.sh, the RUNBOOK, the README and the skills): a manual deploy that skips
+     it asks Helm for a new tag of an image the release did not build;
+  6. --render: `helm template` with the pins renders the pinned images at their pins and every other image
+     at global.imageTag, and differs from the render without pins in nothing else; the same render through
+     `infra/helm/deploy.sh` uses the overlay.
 
 STDLIB ONLY: the ARC runner image ships neither PyYAML nor yq.
 """
@@ -106,6 +111,99 @@ def check(
     return problems
 
 
+# ── every Helm call of the release chart carries the pins ───────────────────
+PINS_NAME = "values-release-pins.yaml"
+HELM_VERB = re.compile(r"\bhelm\s+(?:upgrade|install|template|lint|diff)\b")
+PROFILE_PATH = re.compile(r"values-(?:staging|production|<\w+>|\$\{?\w+\}?)\.yaml")
+VALUES_ARG = re.compile(r"(?:^|\s)(?:-f|--values)(?:\s+|=)(\"[^\"]*\"|'[^']*'|\S+)")
+RELEASE_CHART = re.compile(r"infra/helm/simpel\b|<chart>/simpel\b|\$CHART_DIR|\$\{?chart\}?\b|\"?\$c\"?\s")
+
+
+def logical_lines(text: str, window: bool = False) -> list[tuple[int, str]]:
+    """Physical lines joined across a trailing backslash: (first line number, the whole command).
+
+    `window=True` (Markdown) also joins the next few lines of the same paragraph: a command quoted in prose
+    wraps without a backslash.
+    """
+    if window:
+        lines = text.splitlines()
+        res: list[tuple[int, str]] = []
+        for i, raw in enumerate(lines):
+            if not HELM_VERB.search(raw):
+                continue
+            parts = [raw.rstrip().rstrip("\\")]
+            for nxt in lines[i + 1 : i + 5]:
+                if not nxt.strip() or HELM_VERB.search(nxt) or nxt.lstrip().startswith("```"):
+                    break
+                parts.append(nxt.strip().rstrip("\\"))
+            res.append((i + 1, " ".join(parts)))
+        return res
+    out: list[tuple[int, str]] = []
+    buf, start = "", 0
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.rstrip()
+        if not buf:
+            start = n
+        if line.endswith("\\"):
+            buf += line[:-1] + " "
+            continue
+        out.append((start, buf + line))
+        buf = ""
+    if buf:
+        out.append((start, buf))
+    return out
+
+
+def helm_call_problems(text: str, where: str) -> list[str]:
+    """Calls of the release chart with an environment profile whose NEXT values file is not the pins file."""
+    problems = []
+    for n, cmd in logical_lines(text, window=where.endswith(".md")):
+        if not HELM_VERB.search(cmd) or not RELEASE_CHART.search(cmd + " "):
+            continue
+        files = [m.group(1).strip("\"'`,;") for m in VALUES_ARG.finditer(cmd)]
+        profile = next((i for i, f in enumerate(files) if PROFILE_PATH.search(f)), None)
+        if profile is None:
+            continue
+        nxt = files[profile + 1] if profile + 1 < len(files) else ""
+        if not nxt.endswith(PINS_NAME):
+            problems.append(
+                f"{where}:{n}: a helm call with {files[profile]} must pass `-f .../{PINS_NAME}` right after it "
+                f"(before any secrets or override); the next values file is {nxt or 'none'}"
+            )
+    return problems
+
+
+def deploy_script_problems(text: str, where: str = "infra/helm/deploy.sh") -> list[str]:
+    """deploy.sh builds its values arguments once: the pins follow the profile for staging and production
+    (a review environment is not a release and keeps no pins), and no helm call may bypass that array."""
+    problems = []
+    if not re.search(r"VALUES_ARGS\+=\(-f \"\$PINS_FILE\"\)", text) or PINS_NAME not in text:
+        problems.append(f"{where}: no VALUES_ARGS entry adds {PINS_NAME} after the environment profile")
+    for n, cmd in logical_lines(text):
+        if re.search(r"\bhelm\s+(?:upgrade|template|diff)\b", cmd) and not cmd.lstrip().startswith("#"):
+            if "VALUES_ARGS[@]" not in cmd and "$VALUES_FILE" in cmd:
+                problems.append(f"{where}:{n}: a helm call uses -f \"$VALUES_FILE\" directly and skips the pins; use \"${{VALUES_ARGS[@]}}\"")
+    return problems
+
+
+def helm_files() -> list[Path]:
+    out: list[Path] = []
+    out += sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+    out += sorted((ROOT / ".claude" / "skills").glob("**/*.md"))
+    out += [ROOT / "infra" / "helm" / "RUNBOOK.md", ROOT / "infra" / "helm" / "README.md"]
+    out += sorted((ROOT / "infra" / "scripts").glob("**/*.sh"))
+    return [p for p in out if p.exists()]
+
+
+def all_helm_call_problems() -> list[str]:
+    problems: list[str] = []
+    for path in helm_files():
+        problems += helm_call_problems(path.read_text(encoding="utf-8"), str(path.relative_to(ROOT)))
+    deploy = ROOT / "infra" / "helm" / "deploy.sh"
+    problems += deploy_script_problems(deploy.read_text(encoding="utf-8"))
+    return problems
+
+
 def git_tag_exists(tag: str) -> bool | None:
     """None when this clone has no tags at all (a shallow checkout): the existence check then says nothing."""
     listing = subprocess.run(["git", "tag", "--list"], cwd=ROOT, capture_output=True, text=True)
@@ -165,6 +263,15 @@ def check_render(env: str, names: list[str]) -> list[str]:
             problems.append(f"{env}: {name} is not pinned yet its image changed ({before.rsplit('/', 1)[-1]} -> {after.rsplit('/', 1)[-1]})")
         elif was != tag and name.removeprefix("simpelv2-") in names:
             problems.append(f"{env}: {name} renders at {was}, not global.imageTag {tag}")
+    # The manual wrapper must compose the same thing: deploy.sh renders with the pins too.
+    via = subprocess.run(
+        ["bash", str(ROOT / "infra" / "helm" / "deploy.sh"), env, "template"],
+        capture_output=True, text=True,
+    )
+    if via.returncode != 0:
+        problems.append(f"{env}: deploy.sh template failed: {via.stderr.strip()[-300:]}")
+    elif image_refs(via.stdout) != b:
+        problems.append(f"{env}: deploy.sh renders different images than helm with the pins (the wrapper skips the overlay)")
     # Nothing else may differ: strip the image lines and what the chart makes up on every render (a
     # generated key or certificate in a Secret, the checksum annotations that follow them) and compare.
     strip = lambda t: RANDOM_LINE.sub("<random>", IMAGE_LINE.sub("image: <image>", t))  # noqa: E731
@@ -212,6 +319,36 @@ def selftest() -> int:
            check(good, stag, "global:\n  imageTag: v0.1.7-rc1\n", names, keys, exists), "final")
     expect("a stray line in the pins file is refused",
            check(pins("portal:\n  image:\n    tag: v0.1.6\n  replicas: 2\n"), stag, prod, names, keys, exists), "unexpected line")
+    chart = "infra/helm/simpel"
+    good_call = (
+        f"helm upgrade --install simpel {chart} \\\n  -f {chart}/values-staging.yaml \\\n"
+        f"  -f {chart}/{PINS_NAME} \\\n  -f ~/values-secrets.yaml --namespace simpelv2-staging\n"
+    )
+    expect("a helm call with the pins right after the profile passes", helm_call_problems(good_call, "x.md"), None)
+    expect("a helm call without the pins is refused",
+           helm_call_problems(good_call.replace(f"  -f {chart}/{PINS_NAME} \\\n", ""), "x.md"), "must pass")
+    expect("the pins AFTER the secrets are refused",
+           helm_call_problems(
+               f"helm upgrade simpel {chart} -f {chart}/values-production.yaml -f ~/secrets.yaml -f {chart}/{PINS_NAME}\n", "x.sh"),
+           "must pass")
+    expect("the pins BEFORE the profile are refused",
+           helm_call_problems(f"helm template simpel {chart} -f {chart}/{PINS_NAME} -f {chart}/values-staging.yaml\n", "x.sh"),
+           "must pass")
+    expect("helm lint without the pins is refused",
+           helm_call_problems(f"helm lint {chart} -f {chart}/values-<env>.yaml\n", "x.md"), "must pass")
+    expect("a command wrapped without a backslash in Markdown is still read",
+           helm_call_problems(f"Run `helm upgrade simpel {chart} -f\n{chart}/values-staging.yaml -n ns`.\n", "x.md"), "must pass")
+    expect("another chart with an environment profile is not this guard's business",
+           helm_call_problems("helm lint infra/helm/metallb -f infra/helm/metallb/values-staging.yaml\n", "x.sh"), None)
+    real_deploy = (ROOT / "infra" / "helm" / "deploy.sh").read_text(encoding="utf-8")
+    expect("the real deploy.sh passes", deploy_script_problems(real_deploy), None)
+    bypass_old = 'helm template "$RELEASE" "$CHART_DIR" ' + chr(92) + '\n      "${VALUES_ARGS[@]}"'
+    bypass_new = 'helm template "$RELEASE" "$CHART_DIR" ' + chr(92) + '\n      -f "$VALUES_FILE"'
+    expect("a helm call that bypasses VALUES_ARGS in deploy.sh is refused",
+           deploy_script_problems(real_deploy.replace(bypass_old, bypass_new, 1)) if bypass_old in real_deploy else ["(mutation did not apply)"],
+           "skips the pins")
+    expect("deploy.sh without the pins entry is refused",
+           deploy_script_problems(real_deploy.replace('VALUES_ARGS+=(-f "$PINS_FILE")', ':')), "no VALUES_ARGS entry")
     print("selftest:", "all detections hold" if not failures else f"{failures} FAILED")
     return 1 if failures else 0
 
@@ -230,6 +367,7 @@ def main(argv: list[str]) -> int:
             (CHART / "values-production.yaml").read_text(encoding="utf-8"),
             names, keys, exists,
         )
+        problems += all_helm_call_problems()
         if "--render" in argv:
             for env in ("staging", "production"):
                 problems += check_render(env, names)

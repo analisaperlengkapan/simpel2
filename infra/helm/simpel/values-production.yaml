@@ -3,6 +3,7 @@
 # Pakai bersama values.yaml:
 #   helm upgrade --install simpel infra/helm/simpel \
 #     -f infra/helm/simpel/values-production.yaml \
+#     -f infra/helm/simpel/values-release-pins.yaml \
 #     --namespace simpelv2-production --create-namespace
 
 global:

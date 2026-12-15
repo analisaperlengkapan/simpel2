@@ -38,7 +38,7 @@ guardrails; the values/specifics live there.
 1. **Build & push** — push git tag `vX.Y.Z-rcN` → `release.yml` builds+pushes the changed
    images (immutable digest) + cosign + SBOM/provenance + Trivy.
 2. **Deploy STAGING** — `helm upgrade --install simpel infra/helm/simpel -f
-   infra/helm/simpel/values-staging.yaml -f <secrets-carry> -n simpelv2-staging
+   infra/helm/simpel/values-staging.yaml -f infra/helm/simpel/values-release-pins.yaml -f <secrets-carry> -n simpelv2-staging
    --timeout 20m`. The tag lives in `values-staging.yaml`, not in a `--set`.
    `<secrets-carry>` is derived, never hand-written, and never committed:
    `helm get values simpel -n simpelv2-<env> -o json | jq '{secrets: .secrets}'`.
@@ -53,12 +53,12 @@ guardrails; the values/specifics live there.
 4. **Promote** — `gh workflow run promote.yml` (re-tag `vX.Y.Z-rcN` → `vX.Y.Z`,
    same digest, no rebuild). Verify source↔target digest identik per image.
 5. **Deploy PRODUCTION** — `helm upgrade --install simpel infra/helm/simpel -f
-   infra/helm/simpel/values-production.yaml -n simpelv2-production` with the final
+   infra/helm/simpel/values-production.yaml -f infra/helm/simpel/values-release-pins.yaml -n simpelv2-production` with the final
    tag (`infra/helm/deploy.sh production`). RC retag to final = the "lulus termasuk
    di prod" certification — only after staging AND prod tests pass.
 6. **Test PRODUCTION** — smoke + non-destructive e2e. Regression → rollback (below).
 
-Pre-flight: `helm lint infra/helm/simpel -f infra/helm/simpel/values-<env>.yaml`
+Pre-flight: `helm lint infra/helm/simpel -f infra/helm/simpel/values-<env>.yaml -f infra/helm/simpel/values-release-pins.yaml`
 and render-diff (`infra/helm/deploy.sh <env> template`) before upgrading. Render
 BOTH ways — with and without the secrets overlay — and diff the objects: the
 answer should be "0 objects differ", and if it is not, the overlay is load-bearing
@@ -108,8 +108,9 @@ cert (or `GRPC_ALLOW_INSECURE=true`), Secreton DB role for dynamic creds. See
    **MOCK** integration (`.invalid` URLs, sync off — real gov-API tokens are prod-only,
    see `layanan/integrasi/AGENTS.md`). Use a **URL-safe** pg password (`openssl rand -hex 24`).
 4. **Install (no `--wait`):** `helm upgrade --install simpel infra/helm/simpel -f
-   values-<env>.yaml -f values-secrets.yaml -n simpelv2-<env> --timeout 20m`.
-   **No `--set`** — `global.imageTag` and `namespace.create` are recorded in
+   values-<env>.yaml -f values-release-pins.yaml -f values-secrets.yaml -n simpelv2-<env> --timeout 20m`.
+   The pins file (`values-release-pins.yaml`) always follows the profile, before the secrets: images a release
+   did not rebuild are pinned there (see `infra/AGENTS.md` → "Rilis selektif"). **No `--set`** — `global.imageTag` and `namespace.create` are recorded in
    `values-<env>.yaml`; passing them here is how the repo and the cluster came
    to describe different systems twice (rc24's tag, and `namespace.create`
    since revision 8). Bump the values file in the same commit you tag.
