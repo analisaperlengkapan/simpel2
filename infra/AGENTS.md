@@ -397,7 +397,7 @@ apa adanya ⇒ `16-alpine` tetap sah).
   server-nya `16-alpine`; skew itu belum menggigit (keduanya hanya `psql`/`pg_isready`) tapi akan
   FATAL begitu ada job ber-`pg_dump`, yang menolak jalan bila server lebih baru daripada dirinya.
 - **Build**: Tag git `v*.*.*` → `release.yml` GitHub Actions matrix build & push 6 image (portal, perlengkapan, authenc, layanan-integrasi, layanan-perlengkapan, secreton) dengan SBOM + provenance.
-- **Image runner ARC** (`simpel2-arc-runner`) di luar matrix itu — ia bukan bagian rilis produk, tapi tetap dibangun CI (`arc-runner-image.yml`), **bukan tangan**. Tag diturunkan dari `infra/helm/arc/values-runner-set.yaml`; workflow menolak PR yang mengubah `runner-image/` tanpa menaikkan tag. Prosedur bump + alasan versinya kritis: `infra/helm/arc/README.md`.
+- **Image runner ARC** (`simpel2-arc-runner`) di luar matrix itu — ia bukan bagian rilis produk, tapi tetap dibangun CI (`arc-runner-image.yml`), **bukan tangan**. Tag diturunkan dari `infra/helm/arc/values-runner-set.yaml`; workflow menolak PR yang mengubah `runner-image/` tanpa menaikkan tag. Prosedur bump + alasan versinya kritis: `infra/helm/arc/README.md`. Image juga memanggang **toolchain Rust yang dipatok** (`/opt/rust-toolchain`) yang disalin `.github/actions/setup-rust` ke home pribadi tiap job (jalan mundur = memasang seperti dulu; `release.yml` memakai `baked-toolchain: 'false'`); versi/komponen/target dijaga `infra/scripts/check-rust-toolchain-pin.py`.
 
 ### 5. Profil Cargo untuk CI (hemat) vs rilis (penuh)
 

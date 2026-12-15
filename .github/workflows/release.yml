@@ -191,6 +191,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           targets: x86_64-unknown-linux-gnu
+          # What ships is built with a toolchain THIS job installs, never one that came
+          # from the runner image (infra/helm/arc/runner-image bakes one for CI).
+          baked-toolchain: 'false'
           cache-key: release-backend-${{ needs.validate.outputs.version }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: cargo build --release (workspace)
@@ -238,6 +241,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           targets: wasm32-unknown-unknown
+          # What ships is built with a toolchain THIS job installs, never one that came
+          # from the runner image (infra/helm/arc/runner-image bakes one for CI).
+          baked-toolchain: 'false'
           cache-key: release-frontend-${{ needs.validate.outputs.version }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Install Trunk
