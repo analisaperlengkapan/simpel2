@@ -39,18 +39,24 @@ COPY layanan/authenc ./layanan/authenc
 # Build authenc binary (defined in crates/api/src/main.rs)
 # captcha-debug: use --build-arg CAPTCHA_DEBUG=1 for E2E test images only
 ARG CAPTCHA_DEBUG=0
+# Cargo profile. `release` (the default) is what every deployed image uses:
+# release.yml builds it from source and never passes this argument. CI's e2e
+# images pass `e2e` (root Cargo.toml): the same panic/overflow behaviour as
+# release at a fraction of the compile time, never deployed.
+ARG CARGO_PROFILE=release
 ENV RUSTFLAGS="-C target-feature=-crt-static"
 # Build both the server (`authenc`) and the one-shot migration runner
 # (`authenc-migrate`). Migrations are applied out-of-band (compose service /
 # Helm hook Job), never on app startup.
 RUN if [ "$CAPTCHA_DEBUG" = "1" ]; then \
-        cargo build --release --bin authenc --bin authenc-migrate --bin authenc-bootstrap-admin --features authenc-api/captcha-debug; \
+        cargo build --profile ${CARGO_PROFILE} --bin authenc --bin authenc-migrate --bin authenc-bootstrap-admin --features authenc-api/captcha-debug; \
     else \
-        cargo build --release --bin authenc --bin authenc-migrate --bin authenc-bootstrap-admin; \
+        cargo build --profile ${CARGO_PROFILE} --bin authenc --bin authenc-migrate --bin authenc-bootstrap-admin; \
     fi
 
 # Stage 2: Runtime - Use Ubuntu 24.04 for GLIBC compatibility (aligns with dev environment)
 FROM ubuntu:26.04
+ARG CARGO_PROFILE=release
 
 # Install runtime dependencies only (including curl for healthcheck)
 RUN apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && \
@@ -68,9 +74,9 @@ RUN useradd -m -u 1001 authenc
 WORKDIR /app
 
 # Copy binaries from builder (server + out-of-band migration runner)
-COPY --from=builder /workspace/target/release/authenc /app/authenc
-COPY --from=builder /workspace/target/release/authenc-migrate /app/authenc-migrate
-COPY --from=builder /workspace/target/release/authenc-bootstrap-admin /app/authenc-bootstrap-admin
+COPY --from=builder /workspace/target/${CARGO_PROFILE}/authenc /app/authenc
+COPY --from=builder /workspace/target/${CARGO_PROFILE}/authenc-migrate /app/authenc-migrate
+COPY --from=builder /workspace/target/${CARGO_PROFILE}/authenc-bootstrap-admin /app/authenc-bootstrap-admin
 
 # Copy configuration files
 COPY layanan/authenc/authenc.toml /app/authenc.toml

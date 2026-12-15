@@ -13,7 +13,12 @@ COPY --from=planner /usr/src/app/recipe.json recipe.json
 # Install build dependencies
 RUN apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y pkg-config libssl-dev protobuf-compiler && rm -rf /var/lib/apt/lists/*
 # Cook dependencies
-RUN cargo chef cook --release --recipe-path recipe.json
+# Cargo profile. `release` (the default) is what every deployed image uses:
+# release.yml builds it from source and never passes this argument. CI's e2e
+# images pass `e2e` (root Cargo.toml): the same panic/overflow behaviour as
+# release at a fraction of the compile time, never deployed.
+ARG CARGO_PROFILE=release
+RUN cargo chef cook --profile ${CARGO_PROFILE} --recipe-path recipe.json
 
 # Copy source and build
 COPY . .
@@ -32,21 +37,22 @@ RUN sed -i '/^members = \[/,/^\]/c\members = [\n    "lib/core", "lib/backend", "
 # suspends all three CronJobs by design and runs on mock data
 # (project_staging_mock_external_data), so the first execution would have been in
 # production. Keep this list in sync with the COPY lines below.
-RUN cargo build --release -p layanan-integrasi --features grpc \
+RUN cargo build --profile ${CARGO_PROFILE} -p layanan-integrasi --features grpc \
     --bin layanan-integrasi-server --bin integrasi-migrate --bin scheduler
 
 # ============================================
 # Runtime stage
 # ============================================
 FROM debian:bookworm-slim
+ARG CARGO_PROFILE=release
 
 WORKDIR /usr/app
 
 RUN apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update && apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends libssl3 ca-certificates curl && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /usr/src/app/target/release/layanan-integrasi-server /usr/app/layanan-integrasi
-COPY --from=builder /usr/src/app/target/release/integrasi-migrate /usr/app/integrasi-migrate
-COPY --from=builder /usr/src/app/target/release/scheduler /usr/app/scheduler
+COPY --from=builder /usr/src/app/target/${CARGO_PROFILE}/layanan-integrasi-server /usr/app/layanan-integrasi
+COPY --from=builder /usr/src/app/target/${CARGO_PROFILE}/integrasi-migrate /usr/app/integrasi-migrate
+COPY --from=builder /usr/src/app/target/${CARGO_PROFILE}/scheduler /usr/app/scheduler
 
 # Run as a non-root system user (Trivy DS-0002). The server binds 8080/50051
 # (>1024, no privilege needed) and only writes under /usr/app/output.
