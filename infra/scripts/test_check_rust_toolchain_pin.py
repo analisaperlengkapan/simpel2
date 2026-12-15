@@ -68,14 +68,25 @@ class GuardCatchesMistakes(unittest.TestCase):
     def test_target_used_by_ci_missing_from_image(self):
         self.assertCaught("wasm32-unknown-unknown", dockerfile=DOCKERFILE.replace('ARG RUST_TARGETS="wasm32-unknown-unknown"', 'ARG RUST_TARGETS=""', 1))
 
+    # release.yml compiles inside the Dockerfiles and has no setup-rust job today, so these cases add one
+    # (the way a future job would) instead of mutating a call site that no longer exists.
+    RELEASE_JOB = (
+        "jobs:\n  x:\n    steps:\n      - uses: ./.github/actions/setup-rust\n        with:\n"
+        "          targets: wasm32-unknown-unknown\n{flag}"
+    )
+
     def test_release_workflow_takes_the_toolchain_from_the_image(self):
-        text = WORKFLOWS["release.yml"].replace("          baked-toolchain: 'false'\n", "", 1)
-        self.assertNotEqual(text, WORKFLOWS["release.yml"], "release.yml must carry baked-toolchain: 'false'")
+        text = self.RELEASE_JOB.format(flag="")
         self.assertCaught("must install its own toolchain", workflows={**WORKFLOWS, "release.yml": text})
 
     def test_release_workflow_flag_set_to_true(self):
-        text = WORKFLOWS["release.yml"].replace("baked-toolchain: 'false'", "baked-toolchain: 'true'", 1)
+        text = self.RELEASE_JOB.format(flag="          baked-toolchain: 'true'\n")
         self.assertCaught("must install its own toolchain", workflows={**WORKFLOWS, "release.yml": text})
+
+    def test_release_workflow_flag_set_to_false_is_accepted(self):
+        text = self.RELEASE_JOB.format(flag="          baked-toolchain: 'false'\n")
+        problems, _ = run_guard(workflows={**WORKFLOWS, "release.yml": text})
+        self.assertEqual(problems, [])
 
     def test_promote_workflow_would_be_covered_too(self):
         added = "jobs:\n  x:\n    steps:\n      - uses: ./.github/actions/setup-rust\n        with:\n          targets: wasm32-unknown-unknown\n"
