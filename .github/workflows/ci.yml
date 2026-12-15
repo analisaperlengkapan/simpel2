@@ -277,6 +277,9 @@ jobs:
       - name: The e2e runner image script trusts the mirror only when the layers match the pin
         shell: bash
         run: bash ./infra/scripts/test_e2e_runner_image.sh
+      - name: The staging suite runner trusts an exit code only when the run reports every listed test
+        shell: bash
+        run: bash ./infra/scripts/deploy/test_run_e2e_checked.sh
       # ```ignore is the hole in the doctest gate #115 built: rustdoc never
       # compiles those fences, so they keep documenting types that were renamed
       # or deleted. Demonstrated, not assumed — reintroducing

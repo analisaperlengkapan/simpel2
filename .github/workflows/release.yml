@@ -758,8 +758,8 @@ jobs:
           E2E_WORKERS: ${{ vars.E2E_WORKERS || '1' }}
         run: |
           set -euo pipefail
-          e2e="docker run --rm -e FRONTEND_URL=${BASE_URL} -e AUTHENC_URL=${BASE_URL} \
-            -e PERLENGKAPAN_URL=${BASE_URL} -e PERLENGKAPAN_API_URL=${BASE_URL} -e E2E_WORKERS=${E2E_WORKERS} \
-            ${E2E_IMAGE} npx playwright test --workers=${E2E_WORKERS} --retries=0 --reporter=line"
+          # run-e2e-checked.sh runs the suite in the runner image AND compares the tests it lists with the tests
+          # the run reports, so an exit code of 0 from a runner that ran nothing cannot pass the deploy.
+          e2e="bash infra/scripts/deploy/run-e2e-checked.sh"
           python3 -I infra/scripts/deploy/pipeline.py run --env staging --tag "$TAG" \
             --base-url "$BASE_URL" --reseed --e2e-cmd "$e2e"

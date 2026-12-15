@@ -15,6 +15,7 @@ WANT="$(printf '%s' "$GOOD" | sha256sum | cut -d' ' -f1)"
 cat > "$WORK/Dockerfile.e2e" <<DOCKERFILE
 ARG PLAYWRIGHT_IMAGE=mcr.example/playwright:v9.9.9-jammy@sha256:0000
 ARG PLAYWRIGHT_LAYERS_SHA256=$WANT
+ARG PLAYWRIGHT_CONFIG_ID=sha256:cfg
 FROM \${PLAYWRIGHT_IMAGE}
 DOCKERFILE
 
@@ -31,10 +32,14 @@ case "$1" in
     esac ;;
   push) [ "${FAKE_PUSH:-ok}" = ok ] ;;
   image)
-    # docker image inspect -f <fmt> <ref>
+    # docker image inspect -f <fmt> <ref>: the format asks for the layer list or for the image id
     case "$5" in
-      */mirror/*) printf '%s\n' "${FAKE_MIRROR_LAYERS}" ;;
-      *)          printf '%s\n' "${FAKE_MCR_LAYERS}" ;;
+      */mirror/*) layers="${FAKE_MIRROR_LAYERS}"; id="${FAKE_MIRROR_ID}" ;;
+      *)          layers="${FAKE_MCR_LAYERS}";    id="${FAKE_MCR_ID}" ;;
+    esac
+    case "$4" in
+      *Id*) printf '%s\n' "$id" ;;
+      *)    printf '%s\n' "$layers" ;;
     esac ;;
   *) exit 0 ;;
 esac
@@ -47,7 +52,7 @@ run_case() { # name expected_exit [VAR=value ...]
   shift 2
   : > "$WORK/log"
   env PATH="$WORK/bin:$PATH" FAKE_LOG="$WORK/log" RETRY_BASE_DELAY=0 \
-    FAKE_MIRROR_LAYERS="$GOOD" FAKE_MCR_LAYERS="$GOOD" "$@" \
+    FAKE_MIRROR_LAYERS="$GOOD" FAKE_MCR_LAYERS="$GOOD" FAKE_MIRROR_ID=sha256:cfg FAKE_MCR_ID=sha256:cfg "$@" \
     bash "$SCRIPT" runner:test "$WORK/Dockerfile.e2e" "$WORK" > "$WORK/out" 2>&1
   local got=$?
   if [ "$got" -ne "$want_exit" ]; then
@@ -81,6 +86,19 @@ if run_case "mirror tampered" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_LAYERS="$BAD";
   expect_log "mirror tampered" "docker build --build-arg PLAYWRIGHT_IMAGE=playwright-e2e-base:local"
 fi
 
+# 2b. Same file system, different config (ENTRYPOINT/CMD/ENV could differ): ignored like a tampered copy.
+if run_case "mirror other config" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_ID=sha256:other; then
+  expect_log "mirror other config" "docker rmi reg:5000/mirror/playwright"
+  expect_log "mirror other config" "docker pull mcr.example/playwright:v9.9.9-jammy@sha256:0000"
+  expect_log "mirror other config" "docker push reg:5000/mirror/playwright:v9.9.9-jammy"
+fi
+
+# 2c. Under the containerd image store the id of the image is the pinned index digest: accepted.
+if run_case "mirror index id" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_ID=sha256:0000; then
+  reject_log "mirror index id" "docker pull mcr.example"
+  expect_log "mirror index id" "docker build --build-arg PLAYWRIGHT_IMAGE=playwright-e2e-base:local"
+fi
+
 # 3. An empty mirror: MCR, then the mirror is fed for the next job.
 if run_case "mirror empty" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_PULL=fail; then
   expect_log "mirror empty" "docker pull mcr.example"
@@ -93,6 +111,11 @@ if run_case "mcr mismatch" 1 E2E_REGISTRY=reg:5000 FAKE_MIRROR_PULL=fail FAKE_MC
   reject_log "mcr mismatch" "docker push"
 fi
 
+# 4b. Right file system from MCR but another config: refused as well.
+if run_case "mcr other config" 1 E2E_REGISTRY=reg:5000 FAKE_MIRROR_PULL=fail FAKE_MCR_ID=sha256:other; then
+  reject_log "mcr other config" "docker build"
+fi
+
 # 5. No mirror configured: MCR only, no mirror calls.
 if run_case "no mirror" 0 E2E_REGISTRY=; then
   expect_log "no mirror" "docker pull mcr.example"
@@ -102,6 +125,12 @@ fi
 # 6. A failing push never fails the build.
 if run_case "push fails" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_PULL=fail FAKE_PUSH=fail; then
   expect_log "push fails" "docker build"
+fi
+
+# 7a. A Dockerfile that pins layers but not the config id is an error as well.
+sed '/PLAYWRIGHT_CONFIG_ID/d' "$WORK/Dockerfile.e2e" > "$WORK/Dockerfile.noid"
+if env PATH="$WORK/bin:$PATH" FAKE_LOG="$WORK/log" bash "$SCRIPT" t "$WORK/Dockerfile.noid" "$WORK" > "$WORK/out" 2>&1; then
+  echo "FAIL missing config id: expected a failure"; failures=$((failures + 1))
 fi
 
 # 7. A Dockerfile without the pins is an error, not a silent unpinned build.

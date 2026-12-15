@@ -7,10 +7,16 @@
 # take seconds.
 #
 # TRUST: the in-cluster registry is plain HTTP without authentication, so nothing read from it is
-# trusted on its own. The base is accepted only when the hash of its RootFS layer list equals
-# PLAYWRIGHT_LAYERS_SHA256 from the Dockerfile (the layer diff IDs are content hashes, so a different
-# image cannot produce the same list). A mirror copy that fails the check is ignored and the base is
-# pulled from MCR, which must pass the same check or the script fails. This is an e2e runner, not a
+# trusted on its own. The base is accepted only when BOTH hold, read from the image the local daemon
+# holds after the pull (not from anything the registry claims):
+#   - the hash of its RootFS layer list equals PLAYWRIGHT_LAYERS_SHA256 from the Dockerfile (the file
+#     system: layer diff IDs are content hashes);
+#   - its image id is PLAYWRIGHT_CONFIG_ID (classic image store: the digest of the config JSON, so
+#     ENTRYPOINT, CMD, ENV and user are covered) or the pinned digest of PLAYWRIGHT_IMAGE (containerd
+#     image store: the digest of the index, which hashes the manifests, which hash the config).
+# Layers alone are not enough: a copy with the right file system and a different config could make the
+# runner exit 0 without running the suite. A mirror copy that fails is ignored and the base is pulled
+# from MCR, which must pass the same checks or the script fails. This is an e2e runner, not a
 # release artifact: release images are still built from source with no shared store
 # (check-image-build-scope.py), and this script is never run for them.
 #
@@ -30,15 +36,21 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 arg_default() { sed -nE "s/^ARG $1=(.*)\$/\\1/p" "$DOCKERFILE" | head -n1; }
 BASE_REF="$(arg_default PLAYWRIGHT_IMAGE)"
 WANT_LAYERS="$(arg_default PLAYWRIGHT_LAYERS_SHA256)"
-if [ -z "$BASE_REF" ] || [ -z "$WANT_LAYERS" ]; then
-  echo "::error::$DOCKERFILE must declare ARG PLAYWRIGHT_IMAGE and ARG PLAYWRIGHT_LAYERS_SHA256"
+WANT_CONFIG_ID="$(arg_default PLAYWRIGHT_CONFIG_ID)"
+WANT_INDEX_ID=""
+case "$BASE_REF" in *@sha256:*) WANT_INDEX_ID="sha256:${BASE_REF##*@sha256:}" ;; esac
+if [ -z "$BASE_REF" ] || [ -z "$WANT_LAYERS" ] || [ -z "$WANT_CONFIG_ID" ] || [ -z "$WANT_INDEX_ID" ]; then
+  echo "::error::$DOCKERFILE must declare ARG PLAYWRIGHT_IMAGE (pinned by digest), PLAYWRIGHT_LAYERS_SHA256 and PLAYWRIGHT_CONFIG_ID"
   exit 1
 fi
 
-layers_match() {
-  local got
+# Both the file system and the config must match what the Dockerfile pins.
+base_matches() {
+  local got id
   got="$("$DOCKER" image inspect -f '{{json .RootFS.Layers}}' "$1" 2>/dev/null | tr -d '\n' | sha256sum | cut -d' ' -f1)"
-  [ "$got" = "$WANT_LAYERS" ]
+  [ "$got" = "$WANT_LAYERS" ] || return 1
+  id="$("$DOCKER" image inspect -f '{{.Id}}' "$1" 2>/dev/null | tr -d '\n')"
+  [ "$id" = "$WANT_CONFIG_ID" ] || [ "$id" = "$WANT_INDEX_ID" ]
 }
 
 # `mcr.microsoft.com/playwright:v1.60.0-jammy@sha256:...` -> `v1.60.0-jammy`
@@ -49,11 +61,11 @@ MIRROR=""
 
 have_base=0
 if [ -n "$MIRROR" ] && "$DOCKER" pull "$MIRROR" >/dev/null 2>&1; then
-  if layers_match "$MIRROR"; then
+  if base_matches "$MIRROR"; then
     "$DOCKER" tag "$MIRROR" "$LOCAL_BASE" && have_base=1
     echo "e2e base: taken from the in-cluster mirror ($MIRROR)"
   else
-    echo "::warning::mirror copy of $BASE_TAG does not match the pinned layers; ignored"
+    echo "::warning::mirror copy of $BASE_TAG does not match the pinned layers and config; ignored"
     "$DOCKER" rmi "$MIRROR" >/dev/null 2>&1 || true
   fi
 fi
@@ -72,8 +84,8 @@ if [ "$have_base" -eq 0 ]; then
     attempt=$((attempt + 1))
     delay=$((delay * 2))
   done
-  if ! layers_match "$BASE_REF"; then
-    echo "::error::$BASE_REF does not match the pinned layers (PLAYWRIGHT_LAYERS_SHA256): refusing to build the runner"
+  if ! base_matches "$BASE_REF"; then
+    echo "::error::$BASE_REF does not match the pinned layers and config: refusing to build the runner"
     exit 1
   fi
   "$DOCKER" tag "$BASE_REF" "$LOCAL_BASE" || exit 1
