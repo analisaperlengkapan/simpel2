@@ -93,7 +93,6 @@ def base_cfg() -> dict:
         "matrices": {
             "clippy": {"units": {u: {"scope": "--all-targets"} for u in ("lib", "svc-a", "svc-b", "tool")}},
             "test-services": {"units": {"svc-a": {"test_args": ""}, "svc-b": {"test_args": "-- -q"}}},
-            "build-backend": {"units": {"svc-a": {"package": "a"}}},
         },
         "images": {
             "simpel2-a": {"unit": "svc-a", "service": "a"},
@@ -226,9 +225,8 @@ class Synthetic(unittest.TestCase):
             r["test-matrix"]["include"],
             [{"tier": "svc-b", "packages": "-p b -p b-extra", "test_args": "-- -q"}],
         )
-        self.assertFalse(r["build-backend-any"])  # svc-b has no build-backend entry
-        r = ci_scope.compute(["svc/a/src/lib.rs"], self.root)
-        self.assertEqual(r["build-backend-matrix"]["include"], [{"name": "svc-a", "package": "a"}])
+        self.assertNotIn("build-backend-matrix", r)  # the gate-only build jobs are gone: clippy, test and the e2e image cover the compile
+        self.assertNotIn("build-backend-any", r)
 
     def test_empty_diff_runs_nothing(self):
         r = ci_scope.compute([], self.root)

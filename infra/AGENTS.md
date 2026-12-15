@@ -407,7 +407,7 @@ sesuatu yang dideploy.
 | Profil | Dipakai oleh | Isi |
 |---|---|---|
 | `ci` | semua `cargo test` dan build sanity di `ci.yml` | turunan `dev`, opt-level 0, debuginfo `line-tables-only` |
-| `e2e` | job build (`build-backend`, `trunk build`), image `build-docker` dan image e2e, di SEMUA pemicu `ci.yml` tanpa pengecualian | turunan **release** (panic abort, overflow-checks off) dengan opt-level 0, tanpa LTO |
+| `e2e` | image e2e (`e2e-build-images`: kompilasi backend dan `trunk build` di dalam Dockerfile), di SEMUA pemicu `ci.yml` tanpa pengecualian | turunan **release** (panic abort, overflow-checks off) dengan opt-level 0, tanpa LTO |
 | `release` | hanya `release.yml` dan `promote.yml` | tidak berubah: opt-level 3, LTO penuh |
 
 - **Satu-satunya yang tetap release penuh** adalah kompilasi yang menghasilkan image/artefak yang dideploy ke
@@ -428,8 +428,8 @@ sesuatu yang dideploy.
   `docker-compose.build.yml` (pembantu manual untuk mendorong image, bukan CI).
 - Image e2e tak pernah dideploy, jadi prinsip "build once, promote the same digest" hanya berlaku untuk image rilis.
   Layer profil `e2e` ada di cache registri `cache/<nama>-e2e:main`: ditulis HANYA oleh `ci-build-e2e-images.sh` pada
-  push ke `main` yang mengubah manifest Cargo/Dockerfile/workflow (atau `refresh_cache`), diimpor oleh skrip itu dan oleh
-  `build-docker`. `release.yml` tidak mengimpor dan tidak menulis cache apa pun. `check-image-build-scope.py` menjaga hal itu.
+  push ke `main` yang mengubah manifest Cargo/Dockerfile/workflow (atau `refresh_cache`), diimpor hanya oleh skrip itu (tak ada job lain di
+  `ci.yml` yang membaca atau menulis cache itu). `release.yml` tidak mengimpor dan tidak menulis cache apa pun. `check-image-build-scope.py` menjaga hal itu.
 - Worker e2e: semua `docker run` Playwright di `ci.yml` menerima `E2E_WORKERS` dari variabel repositori yang sama
   dengan staging (`vars.E2E_WORKERS`, bawaan 1). Job e2e-perlengkapan menjalankan SEMUA proyeknya dalam satu
   pemanggilan Playwright (enam dari sebelas proyek hanya berisi satu berkas spek, jadi worker tak berguna bila tiap

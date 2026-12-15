@@ -151,24 +151,6 @@
           "test_args": "-- --test-threads=4"
         }
       }
-    },
-    "build-backend": {
-      "_why": "The authenc package (layanan/authenc) is legacy/out-of-workspace; the deployable binary lives in authenc-api. The top-level `secreton` package is target-less, so `cargo build -p secreton` compiled nothing (false green); the deployable binary is secreton-api::api_server, mirroring layanan/secreton/Dockerfile.",
-      "units": {
-        "layanan-authenc": {
-          "package": "authenc-api"
-        },
-        "layanan-perlengkapan": {
-          "package": "layanan-perlengkapan"
-        },
-        "layanan-integrasi": {
-          "package": "layanan-integrasi"
-        },
-        "layanan-secreton": {
-          "package": "secreton-api",
-          "extra_args": "--bin api_server --features raft-consensus"
-        }
-      }
     }
   },
   "images": {
@@ -253,7 +235,6 @@
       ".github/workflows/*.yml",
       ".github/*.md",
       ".github/ISSUE_TEMPLATE/**",
-      ".github/actions/docker-build/**",
       "infra/helm/**",
       "infra/lint/**",
       "infra/monitoring/**",

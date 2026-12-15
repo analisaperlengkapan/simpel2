@@ -18,9 +18,9 @@
 #     the registry has no garbage collector, so it would grow by gigabytes per
 #     merge. A PR never writes, so a PR cannot poison the cache main reads.
 #
-# Cache names match the `build-docker` matrix names, plus an `-e2e` suffix: the
-# layers are those of the cheap `e2e` Cargo profile (see docker-compose.e2e.yml).
-# build-docker imports the same refs; this script is their only writer.
+# Cache names match the release image names, plus an `-e2e` suffix: the layers are
+# those of the cheap `e2e` Cargo profile (see docker-compose.e2e.yml). This script is
+# the only reader and the only writer of those refs.
 #
 # Needs: a buildx builder with the docker-container driver that trusts the
 # registry (`.github/buildkitd.toml`), selected as the current builder.
@@ -37,7 +37,7 @@ set -euo pipefail
 WRITE="${E2E_CACHE_WRITE:-false}"
 CACHE_REPO="${E2E_CACHE_REPO:-cache}"
 
-# compose service -> cache/image name (the build-docker matrix name)
+# compose service -> cache/image name (the release image name)
 declare -A CACHE_NAME=(
   [authenc]=layanan-authenc
   [secreton]=layanan-secreton
@@ -56,8 +56,7 @@ for svc in "${services[@]}"; do
     echo "::error::unknown e2e service '$svc' (no cache name mapped)" >&2
     exit 2
   fi
-  # `-e2e` names the Cargo profile of the layers in it. build-docker imports this same
-  # ref (it builds the same profile).
+  # `-e2e` names the Cargo profile of the layers in it.
   ref="${E2E_REGISTRY}/${CACHE_REPO}/${name}-e2e:main"
   args+=(--set "${svc}.cache-from=type=registry,ref=${ref}")
   if [[ "$WRITE" == "true" ]]; then

@@ -125,17 +125,18 @@ when it finds none.
 
 ## Image builds and the BuildKit cache
 
-- **Pull requests** build the six images once, in `e2e-build-images`
-  (`infra/scripts/ci-build-e2e-images.sh`), because the e2e jobs need them. The
-  separate `Build Docker` matrix does **not** run on PRs; it runs on every push to
-  `main`/`staging` and on `workflow_dispatch` (every push, not only code changes: the
-  portal and perlengkapan images `COPY . .` and run `infra/scripts/*` inside the build),
-  and `release.yml` builds them again before anything is promoted.
-- **What reaches an image build on a PR:** `e2e-build-images` runs when the
-  `rust-frontend`, `rust-backend` or `e2e` filter fires. Files an image reads from outside
-  its own directory (root `.dockerignore`, the `infra/scripts/*` the Dockerfiles run) are in
-  the `e2e` filter, and `infra/scripts/check-image-build-scope.py` derives that list from
-  the Dockerfiles and fails when one is missing.
+- **Every trigger** (pull request, push to `main`/`staging`, `workflow_dispatch`) compiles each of the six images
+  exactly once, in `e2e-build-images` (`infra/scripts/ci-build-e2e-images.sh`), because the e2e jobs need them.
+  There is no separate `Build Docker` job, and no gate-only `Build Backend` / `Build * Microfrontend` job either:
+  clippy, the tests and the e2e image build of the same Dockerfile already compile every crate, and
+  `release.yml` builds the images again (full release profile) before anything is promoted.
+- **What reaches an image build:** the scope decision (`infra/scripts/ci-scope.py`) selects the e2e suites that pull
+  the image of every affected unit, and `e2e-build-images` builds the images of the selected suites. Files an image
+  reads from outside its own directory (root `.dockerignore`, the `infra/scripts/*` the Dockerfiles run) are
+  classified `e2e_only` (or are unclassified, which runs everything), and
+  `infra/scripts/check-image-build-scope.py` derives that list from the Dockerfiles, runs each path through the real
+  scope decision and fails when one does not select its image's build. `check-ci-scope.py` additionally fails when
+  an image is pulled by no suite.
 - **Cache:** BuildKit's registry cache in the in-cluster registry
   (`172.15.10.252:32000`, `cache/<image>-e2e:main`; builders trust it through
   `.github/buildkitd.toml`). The images CI builds use the cheap `e2e` Cargo profile

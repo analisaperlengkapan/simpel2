@@ -78,17 +78,17 @@ JOB_RE = re.compile(r"^ {2}([A-Za-z0-9_-]+):\s*$", re.M)
 
 # Jobs that run per unit / per suite and therefore MUST be gated on the decision.
 # Matched by id prefix so a new job in the family is caught the day it is added.
-# `build-docker` is deliberately absent: it is gated on the ref (main/staging), and
-# `e2e-build-images` on the union of the suites that run.
-SCOPED_PREFIXES = ("test-", "build-antarmuka-", "build-backend", "clippy-", "e2e-")
-SCOPED_EXEMPT = {"build-docker", "e2e-build-images"}
+# `e2e-build-images` is deliberately exempt: it is gated on the union of the suites that run. There is no
+# gate-only `build-*` job any more (a compile is covered by clippy, the tests and the e2e image build of the
+# same Dockerfile), so every `build-*` job is expected to be per-unit and gated on the decision.
+SCOPED_PREFIXES = ("test-", "build-", "clippy-", "e2e-")
+SCOPED_EXEMPT = {"e2e-build-images"}
 
 # Matrix jobs: job id -> detect output holding its matrix, and the output that says
 # whether the matrix has any entry (an empty `include` is a workflow error).
 MATRIX_JOBS = {
     "clippy-rust": ("clippy-matrix", "clippy-any"),
     "test-services": ("test-matrix", "test-any"),
-    "build-backend": ("build-backend-matrix", "build-backend-any"),
 }
 
 
@@ -166,6 +166,17 @@ def check(
         for image in pulled:
             if image not in images:
                 err(f"e2e suite `{job}` pulls `{image}`, which is not in ci-scope.json images")
+
+    # 2b. Every image is pulled by at least one e2e suite. This is what makes the e2e image build the ONLY
+    # compile of a Dockerfile in CI: a change to a unit that ships an image selects the suites that pull it,
+    # and those make e2e-build-images build that image. An image no suite pulls would be compiled by nothing.
+    pulled_by_some_suite = {image for pulled in suites.values() for image in pulled}
+    for image in sorted(set(images) - pulled_by_some_suite):
+        problems.append(
+            f"::error file=.github/ci-scope.json::image `{image}` is pulled by no e2e suite in ci.yml, so a change "
+            "to its unit would never build its Dockerfile in CI (there is no separate Docker build job). "
+            "Give a suite its `docker pull` loop, or drop the image from `images`."
+        )
 
     # 3. The build script's cache names are the unit names of the images.
     declared = dict(re.findall(r"\[([A-Za-z0-9_-]+)\]=([A-Za-z0-9_-]+)", build_script))
@@ -278,6 +289,15 @@ def self_test(
     unknown_image = json.loads(json.dumps(cfg))
     unknown_image["images"].pop("simpel2-portal")
     expect("an e2e suite pulls an image the table does not know", mutated_cfg=unknown_image, needle="simpel2-portal")
+
+    ghost_image = json.loads(json.dumps(cfg))
+    ghost_image["images"]["simpel2-ghost"] = {"unit": "layanan-secreton", "service": "ghost"}
+    expect("an image exists that no e2e suite pulls, so its Dockerfile is compiled by nothing",
+           mutated_cfg=ghost_image, needle="pulled by no e2e suite")
+
+    expect("a gate-only build job comes back without a scope condition",
+           mutated_text=workflow_text + "\n  build-newcomer:\n    needs: detect\n    runs-on: x\n",
+           needle="build-newcomer")
 
     stats = "      - uses: ./.github/actions/sccache-stats\n        if: always()\n"
     if stats in workflow_text:

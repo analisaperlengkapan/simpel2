@@ -64,7 +64,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
 ROOT_DIR = Path(__file__).resolve().parents[2]
 ROOT_MANIFEST = ROOT_DIR / "Cargo.toml"
 WORKFLOW = ROOT_DIR / ".github" / "workflows" / "ci.yml"
-# The per-crate matrices (clippy, services tests, backend builds) live in this
+# The per-crate matrices (clippy, services tests) live in this
 # file, not in ci.yml: the detect job filters them down to what a change can
 # affect and hands the result to the matrix jobs. ci.yml therefore no longer
 # spells out `-p <crate>` for those jobs, and this guard reads them from here.
@@ -74,7 +74,6 @@ SCOPE_CONFIG = ROOT_DIR / ".github" / "ci-scope.json"
 MATRIX_JOBS = {
     "clippy-rust": ("clippy", "packages"),
     "test-services": ("test-services", "packages"),
-    "build-backend": ("build-backend", "package"),
 }
 
 # Crates that cannot run host `cargo test`, with the reason. They must still be
