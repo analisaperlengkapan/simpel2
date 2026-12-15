@@ -356,6 +356,7 @@ impl PakaianDinasRepository {
             satker_nama: satker.nama_satker.clone(),
             aktivitas_id,
             dapat_diubah: STATUS_DAPAT_DIUBAH.contains(&aktivitas_id),
+            jalur_pusat: Self::satker_jalur_pusat_dengan(client, satker_code).await?,
             roster_snapshot_at: satker.roster_snapshot_at,
             pakaian,
             pegawai,

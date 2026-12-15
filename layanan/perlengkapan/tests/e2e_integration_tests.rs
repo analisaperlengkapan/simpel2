@@ -28,6 +28,7 @@ mod integration {
     mod pakaian_dinas_hijab_jenis_test;
     mod pakaian_dinas_impor_profil_test;
     mod pakaian_dinas_impor_ukuran_test;
+    mod pakaian_dinas_jalur_pusat_test;
     mod pakaian_dinas_laporan_adaptif_test;
     mod pakaian_dinas_laporan_cakupan_test;
     mod pakaian_dinas_laporan_legacy_test;

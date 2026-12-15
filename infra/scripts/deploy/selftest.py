@@ -64,10 +64,11 @@ for i, rule in enumerate(scn.get(tool, [])):
                 body = open(path).read()
                 ok = oct(os.stat(path).st_mode & 0o777) == "0o600" and {canary!r} in body and "WRONG-REVISION" not in body
                 open(os.path.join(os.environ["FAKE_DIR"], "overlay-ok"), "w").write("yes" if ok else "no")
+        sys.stdout.write(rule.get("out", ""))
+        sys.stdout.flush()
         if rule.get("sleep"):
             import time
             time.sleep(rule["sleep"])
-        sys.stdout.write(rule.get("out", ""))
         sys.stderr.write(rule.get("err", ""))
         sys.exit(rule.get("rc", 0))
 sys.stderr.write("UNEXPECTED CALL: " + tool + " " + argv + "\\n")
@@ -430,6 +431,14 @@ def run(script: Path) -> int:
     untouched("downgrade", p, calls)
     p, calls = e.run_env("staging", "v0.1.0-rc52", sc, "--allow-downgrade", "--dry-run")
     check(p.returncode == 0, "downgrade passes with --allow-downgrade")
+    # A LOGSCAN_* override that is empty, not a number or not positive is refused BEFORE the upgrade: it used to
+    # raise a ValueError from the first pod log read, after helm upgrade and outside the rollback path.
+    for nome, valor in [("LOGSCAN_READ_TIMEOUT_S", ""), ("LOGSCAN_READ_TIMEOUT_S", "abc"), ("LOGSCAN_READ_TIMEOUT_S", "0"),
+                        ("LOGSCAN_LOOKUP_TIMEOUT_S", ""), ("LOGSCAN_LOOKUP_TIMEOUT_S", "-5"), ("LOGSCAN_LOOKUP_TIMEOUT_S", "1.5"),
+                        ("LOGSCAN_START_WAIT_S", "nan"), ("LOGSCAN_START_POLL_S", "x")]:
+        p, calls = e.run_env("staging", "v0.1.0-rc52", base_scenario(), extra_env={nome: valor})
+        untouched(f"{nome}={valor!r}", p, calls)
+        check(nome in p.stdout, f"{nome}={valor!r}: the refusal names the setting", p.stdout[-300:])
     sc = base_scenario(helm=[{"match": ["lint"], "rc": 1}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", sc)
     untouched("helm lint fails", p, calls)
@@ -560,6 +569,26 @@ def run(script: Path) -> int:
     p, calls = e.run_env("staging", "v0.1.0-rc52", never, extra_env={"LOGSCAN_START_WAIT_S": "0", "LOGSCAN_START_POLL_S": "0"})
     check(p.returncode == 1 and "helm rollback" in calls and "waiting to start" in p.stdout,
           "a pod that never starts still fails the deploy, and says why", p.stdout[-400:])
+    # a `kubectl logs` that never answers must not hold the deploy forever: the read is bounded, and one that
+    # timed out is an unreadable log, which fails the deploy like any other.
+    hung = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "sleep": 30, "out": "INFO started\n"}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", hung, extra_env={"LOGSCAN_READ_TIMEOUT_S": "1"})
+    check(p.returncode == 1 and "helm rollback" in calls and "could not be read" in p.stdout and "timed out" in p.stdout,
+          "a log read that hangs is cut off and fails the deploy, not waited for", p.stdout[-400:] + p.stderr[-300:])
+    # A FATAL the log read had ALREADY returned must survive the timeout that follows it: one container answers,
+    # the next one stalls, the read is cut off, and then the pod turns out to be gone. Without the partial
+    # output there is neither a FATAL nor an unreadable log, and the deploy passes.
+    fatal_then_hang = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "sleep": 30, "out": "FATAL: write failed\n"},
+                                             {"match": ["get", "pod", "authenc-2"], "rc": 1, "err": nf}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", fatal_then_hang, extra_env={"LOGSCAN_READ_TIMEOUT_S": "1"})
+    check(p.returncode == 1 and "helm rollback" in calls and "FATAL" in p.stdout,
+          "a FATAL returned before a log read timed out still fails the deploy, even when the pod is then gone", p.stdout[-400:] + p.stderr[-300:])
+    # The existence lookup is bounded too: an API server that stalls on it must not keep the deploy from rolling back.
+    hung_lookup = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "rc": 1, "err": nf},
+                                         {"match": ["get", "pod", "authenc-2"], "sleep": 30, "rc": 1, "err": nf}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", hung_lookup, extra_env={"LOGSCAN_LOOKUP_TIMEOUT_S": "1"})
+    check(p.returncode == 1 and "helm rollback" in calls and "could not be read" in p.stdout,
+          "a pod lookup that hangs is cut off and the log counts as unreadable, so the deploy rolls back", p.stdout[-400:] + p.stderr[-300:])
     fatal_after = base_scenario(kubectl=[{"match": ["logs", "authenc-2"], "seq": [
         {"rc": 1, "err": wait}, {"rc": 0, "out": "FATAL: write failed\n"}]}])
     p, calls = e.run_env("staging", "v0.1.0-rc52", fatal_after, extra_env=fast)
