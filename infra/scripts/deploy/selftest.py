@@ -242,6 +242,45 @@ def run(script: Path) -> int:
     t.write_text("global:\n  y: 1\nnext:\n  imageTag: other\n")
     check(pl.values_image_tag(t) is None, "does not read an imageTag from the next top-level block")
 
+    print("release pins (images a release did not rebuild)")
+    workload = {
+        "metadata": {"name": "web"},
+        "spec": {"template": {"spec": {"containers": [
+            {"name": "portal", "image": "ghcr.io/o/simpelv2-antarmuka-portal:v0.1.6"},
+            {"name": "authenc", "image": "ghcr.io/o/simpelv2-layanan-authenc:v0.1.7-rc1"},
+        ]}}},
+    }
+    live = {
+        "global": {"imageTag": "v0.1.7-rc1"},
+        "portal": {"image": {"name": "antarmuka-portal", "tag": "v0.1.6"}},
+        "authenc": {"image": {"name": "layanan-authenc", "tag": ""}},
+        "replicas": 1,
+    }
+    saved = (pl.helm_values, pl.required_workloads)
+    try:
+        pl.helm_values = lambda ns, **kw: live
+        pl.required_workloads = lambda ns: [workload]
+        check(pl.pinned_image_tags("ns") == {"antarmuka-portal": "v0.1.6"}, "only an image with a non-empty image.tag is a pin")
+        check(pl.image_problems("ns", "v0.1.7-rc1") == [], "a pinned image is expected at its pin, the others at the release tag")
+        workload["spec"]["template"]["spec"]["containers"][0]["image"] = "ghcr.io/o/simpelv2-antarmuka-portal:v0.1.7-rc1"
+        got = pl.image_problems("ns", "v0.1.7-rc1")
+        check(len(got) == 1 and "not v0.1.6" in got[0], "a pinned image running the release tag instead of its pin is a problem", str(got))
+        workload["spec"]["template"]["spec"]["containers"][0]["image"] = "ghcr.io/o/simpelv2-antarmuka-portal:v0.1.6"
+        workload["spec"]["template"]["spec"]["containers"][1]["image"] = "ghcr.io/o/simpelv2-layanan-authenc:v0.1.6"
+        got = pl.image_problems("ns", "v0.1.7-rc1")
+        check(len(got) == 1 and "not v0.1.7-rc1" in got[0], "an unpinned image running an older tag is a problem", str(got))
+        live.pop("portal"), live.pop("authenc")
+        got = pl.image_problems("ns", "v0.1.7-rc1")
+        check(len(got) == 2, "without pins every image is expected at the release tag (the old behaviour)", str(got))
+    finally:
+        pl.helm_values, pl.required_workloads = saved
+    t = e.tmp / "chart-pins"
+    t.mkdir(exist_ok=True)
+    (t / "values-staging.yaml").write_text("global:\n  imageTag: v0.1.0-rc1\n")
+    check(pl.values_files(t, "staging") == ["-f", str(t / "values-staging.yaml")], "no pins file: only the environment values")
+    (t / pl.PINS_FILE).write_text("{}\n")
+    check(pl.values_files(t, "staging") == ["-f", str(t / "values-staging.yaml"), "-f", str(t / pl.PINS_FILE)], "a pins file is added after the environment values")
+
     print("tag ordering")
     check(pl.any_tag_key("v0.1.0-rc10") > pl.any_tag_key("v0.1.0-rc9"), "rc10 sorts after rc9 (numeric, not text)")
     check(pl.any_tag_key("v0.1.0") > pl.any_tag_key("v0.1.0-rc99"), "the final tag sorts after every rc of its version")

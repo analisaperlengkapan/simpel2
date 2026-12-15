@@ -50,11 +50,13 @@ prepull_bases() {
   )
 }
 
-prepull_bases
+# e2e-runner-image.sh has already prepared the base and passes it as a build argument.
+[ "${SKIP_BASE_PREPULL:-0}" = "1" ] || prepull_bases
 
 attempt=1
 while true; do
-  if docker build -t "$TAG" -f "$DOCKERFILE" "$CONTEXT"; then
+  # shellcheck disable=SC2086  # DOCKER_BUILD_EXTRA_ARGS is a space-separated flag list on purpose
+  if docker build ${DOCKER_BUILD_EXTRA_ARGS:-} -t "$TAG" -f "$DOCKERFILE" "$CONTEXT"; then
     exit 0
   fi
 

@@ -118,9 +118,70 @@ jobs:
           path: CHANGELOG_RELEASE.md
           retention-days: 30
 
+  # Which images this release builds. An image is built only when something that can change it changed
+  # since the release it currently runs from (infra/scripts/release-plan.py: crate graph, ci-scope.json,
+  # the Dockerfiles' own inputs; every doubt builds). The other images keep their tag and digest and are
+  # pinned in infra/helm/simpel/values-release-pins.yaml, which the bump PR commits together with the
+  # new imageTag. This job FAILS when the committed pins are not what the plan says, before anything is
+  # built, so a bump PR cannot ship a composition nobody planned.
+  #
+  # The image catalogue below is the single list of images: this job turns it into the build matrix, the
+  # chart guard (check-chart-release-images.py) and the publish check read it from here.
+  plan:
+    name: Plan the build (which images changed)
+    needs: validate
+    runs-on: arc-simpel
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: read # the production deployment record: which final tags were really promoted
+      packages: read # to check that the baseline images exist in the registry
+    outputs:
+      affected: ${{ steps.plan.outputs.affected }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+      backend: ${{ steps.plan.outputs.backend }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+      baseline: ${{ steps.plan.outputs.baseline }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the baseline is a tag, and the plan diffs against it
+      - name: Login to GHCR (read the baseline images)
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The baseline is the newest reachable final tag whose production deployment SUCCEEDED, not merely the
+      # newest final tag: a final tag only triggers promotion, and a failed promotion leaves its tag behind
+      # with no image. Pinning a skipped service to such a tag would deploy an image that does not exist.
+      # No verifiable baseline means every image is built.
+      - name: Plan
+        id: plan
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # One line per image: name, Dockerfile, tier. Read by release-plan.py, check-chart-release-images.py
+          # and the publish check; do not copy this list anywhere.
+          IMAGE_CATALOGUE: |
+            - { name: antarmuka-portal,          dockerfile: antarmuka/portal/Dockerfile,        tier: "Microfrontend (Leptos WASM)" }
+            - { name: antarmuka-perlengkapan,    dockerfile: antarmuka/perlengkapan/Dockerfile,  tier: "Microfrontend (Leptos WASM)" }
+            - { name: layanan-authenc,           dockerfile: layanan/authenc/Dockerfile,         tier: "Backend (Rust/Axum)" }
+            - { name: layanan-integrasi,         dockerfile: layanan/integrasi/Dockerfile,       tier: "Backend (Rust/Axum)" }
+            - { name: layanan-perlengkapan,      dockerfile: layanan/perlengkapan/Dockerfile,    tier: "Backend (Rust/Axum)" }
+            - { name: layanan-secreton,          dockerfile: layanan/secreton/Dockerfile,        tier: "Backend (Rust/Axum, separate workspace)" }
+        run: |
+          set -euo pipefail
+          python3 infra/scripts/release-plan.py plan --github --check-images --exclude-tag "v${VERSION}"
+          python3 infra/scripts/release-plan.py check --exclude-tag "v${VERSION}"
+
   build-backend:
     name: Build Backend Binaries
-    needs: validate
+    needs: [validate, plan]
+    if: needs.plan.outputs.backend == 'true'
     runs-on: arc-simpel
     timeout-minutes: 180
     steps:
@@ -166,7 +227,8 @@ jobs:
 
   build-frontend:
     name: Build Microfrontends
-    needs: validate
+    needs: [validate, plan]
+    if: needs.plan.outputs.frontend == 'true'
     runs-on: arc-simpel
     timeout-minutes: 180
     steps:
@@ -239,7 +301,9 @@ jobs:
 
   build-docker:
     name: Build & Sign Image (${{ matrix.image.name }})
-    needs: validate
+    needs: [validate, plan]
+    # Only the images the plan says changed; the others are not built and keep their tag (pins file).
+    if: needs.plan.outputs.any == 'true'
     runs-on: arc-simpel
     timeout-minutes: 120
     permissions:
@@ -249,14 +313,7 @@ jobs:
       attestations: write
     strategy:
       fail-fast: false
-      matrix:
-        image:
-          - { name: antarmuka-portal,          dockerfile: antarmuka/portal/Dockerfile,        tier: "Microfrontend (Leptos WASM)" }
-          - { name: antarmuka-perlengkapan,    dockerfile: antarmuka/perlengkapan/Dockerfile,  tier: "Microfrontend (Leptos WASM)" }
-          - { name: layanan-authenc,           dockerfile: layanan/authenc/Dockerfile,         tier: "Backend (Rust/Axum)" }
-          - { name: layanan-integrasi,         dockerfile: layanan/integrasi/Dockerfile,       tier: "Backend (Rust/Axum)" }
-          - { name: layanan-perlengkapan,      dockerfile: layanan/perlengkapan/Dockerfile,    tier: "Backend (Rust/Axum)" }
-          - { name: layanan-secreton,          dockerfile: layanan/secreton/Dockerfile,        tier: "Backend (Rust/Axum, separate workspace)" }
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     outputs:
       digest-portal: ${{ steps.export.outputs.digest-portal }}
     steps:
@@ -480,7 +537,9 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, build-backend, build-frontend, build-docker]
+    needs: [validate, plan, build-backend, build-frontend, build-docker]
+    # A build job the plan skipped is `skipped`, not failed: publish runs when nothing failed or was cancelled.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: arc-simpel
     timeout-minutes: 30
     steps:
@@ -493,8 +552,10 @@ jobs:
         with:
           path: release-input
 
-      - name: Setiap image di matrix punya artefak digest
+      - name: Setiap image yang dibangun punya artefak digest
         shell: bash
+        env:
+          AFFECTED: ${{ needs.plan.outputs.affected }}
         run: |
           set -euo pipefail
           # Tabel Komponen di catatan rilis dibangun dengan menyapu berkas-berkas
@@ -502,22 +563,21 @@ jobs:
           # tidak ada" dari "artefaknya gagal diunduh" — keduanya cuma jadi baris
           # yang hilang, dalam rilis yang tetap terlihat sukses. Jadi hitung.
           #
-          # Angka pembandingnya DITURUNKAN dari matrix di berkas ini juga, bukan
-          # ditulis tangan, supaya image ke-10 ikut terhitung tanpa ada yang perlu
-          # ingat memperbarui pemeriksaan ini.
-          expected=$(grep -cE '^[[:space:]]*-[[:space:]]*\{[[:space:]]*name:.*dockerfile:' \
-            .github/workflows/release.yml)
+          # Angka pembandingnya DITURUNKAN dari rencana build (job `plan`), bukan
+          # ditulis tangan: hanya image yang memang dibangun rilis ini yang punya
+          # artefak digest; sisanya dipin ke tag lamanya dan tak dibangun.
+          expected=$(jq 'length' <<<"$AFFECTED")
           found=$(find release-input -type f -name 'image-*.digest' | wc -l)
 
-          if [ "$expected" -eq 0 ]; then
-            echo "GAGAL: tak satu pun entri matrix terbaca dari release.yml."
-            echo "Itu bukan 'tak ada image' — itu bentuk matrix yang berubah dan"
-            echo "pemeriksaan ini berhenti mengukur apa pun."
+          if [ -z "$expected" ]; then
+            echo "GAGAL: rencana build tak terbaca. Itu bukan 'tak ada image' —"
+            echo "itu keluaran job plan yang berubah bentuk dan pemeriksaan ini"
+            echo "berhenti mengukur apa pun."
             exit 1
           fi
 
           if [ "$found" -ne "$expected" ]; then
-            echo "GAGAL: $found artefak digest untuk $expected image di matrix."
+            echo "GAGAL: $found artefak digest untuk $expected image yang dibangun."
             find release-input -type f -name 'image-*.digest' -printf '  ada: %f\n' | sort
             exit 1
           fi
@@ -534,6 +594,8 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REGISTRY: ${{ env.REGISTRY }}
           IMAGE_PREFIX: ${{ env.IMAGE_PREFIX }}
+          REUSE: ${{ needs.plan.outputs.reuse }}
+          BASELINE: ${{ needs.plan.outputs.baseline }}
         run: |
           set -euo pipefail
           OUT=release-body.md
@@ -559,6 +621,11 @@ jobs:
               IFS=$'\t' read -r name digest tier < "$f"
               echo "| ${name} | ${tier} | \`${REGISTRY}/${OWNER}/${IMAGE_PREFIX}-${name}:v${VERSION}\` | \`${digest}\` |"
             done
+            # Images this release did not rebuild keep the tag they already run (pins file), same digest.
+            for name in $(jq -r 'keys[]' <<<"$REUSE"); do
+              tag=$(jq -r --arg n "$name" '.[$n]' <<<"$REUSE")
+              echo "| ${name} | tidak berubah | \`${REGISTRY}/${OWNER}/${IMAGE_PREFIX}-${name}:${tag}\` | tidak dibangun ulang (baseline ${BASELINE}) |"
+            done
             echo
             echo "## Verifikasi Image (cosign keyless)"
             echo
@@ -576,10 +643,14 @@ jobs:
             echo
             echo "## Artifacts (binaries + SBOM)"
             echo
-            echo "Tarball binary: \`simpelv2-backend-${VERSION}.tar.gz\` (semua binary backend, target x86_64-linux-gnu)"
-            echo
-            echo "Tarball frontend: \`simpelv2-frontend-${VERSION}.tar.gz\` (portal + perlengkapan WASM/HTML/CSS)"
-            echo
+            if compgen -G "release-input/backend-artifacts/simpelv2-backend-*.tar.gz" >/dev/null; then
+              echo "Tarball binary: \`simpelv2-backend-${VERSION}.tar.gz\` (semua binary backend, target x86_64-linux-gnu)"
+              echo
+            fi
+            if compgen -G "release-input/frontend-artifacts/simpelv2-frontend-*.tar.gz" >/dev/null; then
+              echo "Tarball frontend: \`simpelv2-frontend-${VERSION}.tar.gz\` (portal + perlengkapan WASM/HTML/CSS)"
+              echo
+            fi
             echo "SBOM CycloneDX per image dilampirkan sebagai \`sbom-<image>.cdx.json\`."
             echo
             if [ -n "$PREV_TAG" ]; then
@@ -741,9 +812,11 @@ jobs:
 
       # The suite runs from an image built from this tag's specs. Under ARC dind a bind mount resolves
       # against the dind daemon, not the checkout, which is why the specs are baked in (see Dockerfile.e2e).
+      # The Playwright base used to take ~15 minutes to pull from MCR on every run; the script takes it from
+      # the in-cluster mirror when the layers match the pin in the Dockerfile (e2e-runner-image.sh).
       - name: Build the e2e runner image
         shell: bash
-        run: docker build -f antarmuka/perlengkapan/tests/e2e/Dockerfile.e2e -t simpel-e2e:${{ github.sha }} antarmuka/perlengkapan/tests/e2e
+        run: ./infra/scripts/e2e-runner-image.sh simpel-e2e:${{ github.sha }} antarmuka/perlengkapan/tests/e2e/Dockerfile.e2e antarmuka/perlengkapan/tests/e2e
 
       - name: Deploy, verify, run the suite, scan the logs
         shell: bash
@@ -751,10 +824,13 @@ jobs:
           TAG: ${{ github.ref_name }}
           BASE_URL: ${{ vars.BASE_URL }}
           E2E_IMAGE: simpel-e2e:${{ github.sha }}
+          # Specs that run at once. 1 until a parallel run is proven on staging: set the repository variable
+          # E2E_WORKERS (3 is the most the runner can feed) to try it, unset it to go back.
+          E2E_WORKERS: ${{ vars.E2E_WORKERS || '1' }}
         run: |
           set -euo pipefail
-          e2e="docker run --rm -e FRONTEND_URL=${BASE_URL} -e AUTHENC_URL=${BASE_URL} \
-            -e PERLENGKAPAN_URL=${BASE_URL} -e PERLENGKAPAN_API_URL=${BASE_URL} \
-            ${E2E_IMAGE} npx playwright test --workers=1 --retries=0 --reporter=line"
+          # run-e2e-checked.sh runs the suite in the runner image AND compares the tests it lists with the tests
+          # the run reports, so an exit code of 0 from a runner that ran nothing cannot pass the deploy.
+          e2e="bash infra/scripts/deploy/run-e2e-checked.sh"
           python3 -I infra/scripts/deploy/pipeline.py run --env staging --tag "$TAG" \
             --base-url "$BASE_URL" --reseed --e2e-cmd "$e2e"

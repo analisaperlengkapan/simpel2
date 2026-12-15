@@ -31,6 +31,7 @@ services:
       args:
         # 1 => `cargo build --features authenc-api/captcha-debug` (see Dockerfile)
         CAPTCHA_DEBUG: "1"
+        CARGO_PROFILE: e2e
     environment:
       # Disable authenc's per-IP request limiter (default 60 req/min) for the e2e
       # stack ONLY. The comprehensive Playwright suite drives every workflow —
@@ -51,6 +52,32 @@ services:
       # ports. CI sets AUTHENC_REST_HOST_PORT=0 (ephemeral); the default keeps
       # :18088 for local runs, which is what the header above documents.
       - "${AUTHENC_REST_HOST_PORT:-18088}:8088" # REST API for e2e real-auth + captcha-debug
+
+  # The e2e images are built with the `e2e` Cargo profile (root Cargo.toml): the
+  # panic/overflow behaviour of release at a fraction of the compile time. They
+  # are never deployed — release images (release.yml) build `--release`, from
+  # source, with no profile argument. The frontends take the same argument and
+  # pass it to `trunk build --cargo-profile`.
+  secreton:
+    build:
+      args:
+        CARGO_PROFILE: e2e
+  layanan-integrasi:
+    build:
+      args:
+        CARGO_PROFILE: e2e
+  layanan-perlengkapan:
+    build:
+      args:
+        CARGO_PROFILE: e2e
+  portal:
+    build:
+      args:
+        CARGO_PROFILE: e2e
+  perlengkapan:
+    build:
+      args:
+        CARGO_PROFILE: e2e
 
   # Single-origin reverse proxy for the cross-app SSO e2e (F-GW PR-E). Mirrors
   # the prod Istio VirtualService (one host: /portal, /perlengkapan, /api/*) so

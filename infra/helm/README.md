@@ -27,7 +27,7 @@ Pengganti `infra/k8s/` (Kustomize) yang sebelumnya. Dua chart hidup berdampingan
 cp infra/helm/simpel/values-secrets.example.yaml /tmp/values-secrets.yaml
 $EDITOR /tmp/values-secrets.yaml         # isi password / token asli
 helm upgrade simpel infra/helm/simpel \
-  -f infra/helm/simpel/values-staging.yaml \
+  -f infra/helm/simpel/values-staging.yaml -f infra/helm/simpel/values-release-pins.yaml \
   -f /tmp/values-secrets.yaml \
   --set secrets.bootstrap=true \
   --namespace simpelv2-staging --reuse-values --timeout 20m

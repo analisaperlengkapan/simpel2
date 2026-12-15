@@ -36,6 +36,7 @@
 #   # 2. Upgrade: berkas ini otoritatif untuk SEMUA yang bukan rahasia.
 #   helm upgrade --install simpel infra/helm/simpel \
 #     -f infra/helm/simpel/values-staging.yaml \
+#     -f infra/helm/simpel/values-release-pins.yaml \
 #     -f /run/user/$UID/secrets-carry.yaml \
 #     --namespace simpelv2-staging --timeout 20m
 #

@@ -134,6 +134,7 @@ mod tests {
             roles: Vec::new(),
             assigned_roles: Vec::new(),
             active_role: None,
+            refresh_due: false,
         }
     }
 
@@ -194,5 +195,181 @@ mod tests {
             blocking_policy_step(&session_with(None, true, true)),
             Some(PolicyStep::PasswordChange)
         );
+    }
+
+    /// The user switches role in Perlengkapan: the shared access token is replaced but Portal's saved
+    /// session still holds the last renewal's roles. The loader must follow the token, not the blob.
+    mod peran_dari_token_bersama {
+        use super::*;
+
+        fn tersimpan(exp: i64) -> UserSession {
+            let mut s = session_with(Some(exp), false, false);
+            s.roles = vec!["operator_satker".into()];
+            s.assigned_roles = vec!["admin".into(), "operator_satker".into()];
+            s.active_role = Some("operator_satker".into());
+            s
+        }
+
+        fn dari_token(exp: i64, peran: &str) -> UserSession {
+            let mut s = session_with(Some(exp), false, false);
+            s.access_token = None;
+            s.roles = vec![peran.into()];
+            s.assigned_roles = vec!["admin".into(), "operator_satker".into()];
+            s.active_role = Some(peran.into());
+            s
+        }
+
+        #[test]
+        fn the_shared_token_of_the_same_person_replaces_the_saved_roles() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang,
+            );
+            assert_eq!(hasil.roles, vec!["admin".to_string()]);
+            assert_eq!(hasil.active_role.as_deref(), Some("admin"));
+            assert_eq!(hasil.access_token.as_deref(), Some("token-admin"));
+        }
+
+        /// How long the adopted token has left is unknown, so it is renewed at once; but it stays VALID
+        /// for as long as the token itself is, so closing Portal before the renewal finishes and reopening
+        /// it later (the token still alive) does not sign the user out.
+        #[test]
+        fn an_adopted_token_is_due_for_renewal_but_stays_valid() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang,
+            );
+            assert!(hasil.refresh_due);
+            assert!(AuthService::should_refresh_token(&hasil));
+            assert_eq!(hasil.expires_at, Some(sekarang + 900));
+            assert!(AuthService::is_session_valid(&hasil));
+        }
+
+        /// Reopened after the renewal deadline but before the shared token expires: still a session, still
+        /// due for renewal (the review case).
+        #[test]
+        fn reopening_after_the_renewal_deadline_keeps_the_session() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let mut hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang,
+            );
+            // Two minutes later (the saved copy is what a reopened tab reads): the token still lives.
+            hasil.expires_at = Some(sekarang + 900);
+            let dibaca_ulang = AuthService::adopt_shared_token(
+                hasil.clone(),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang + 120,
+            );
+            assert_eq!(dibaca_ulang.expires_at, hasil.expires_at);
+            assert!(dibaca_ulang.refresh_due);
+            assert!(AuthService::is_session_valid(&dibaca_ulang));
+        }
+
+        /// A successful renewal clears the mark and stores a device-clock deadline.
+        #[test]
+        fn a_renewal_clears_the_due_mark() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let mut sesi = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang,
+            );
+            AuthService::mark_renewed(&mut sesi, sekarang + 900);
+            assert!(!sesi.refresh_due);
+            assert!(!AuthService::should_refresh_token(&sesi));
+        }
+
+        /// The review case: the same shared token read twice, the second read later. The deadline must
+        /// stay where the first read put it, not move forward with the clock.
+        #[test]
+        fn a_second_read_of_the_same_token_changes_nothing() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let pertama = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang,
+            );
+            let kedua = AuthService::adopt_shared_token(
+                pertama.clone(),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang + 840,
+            );
+            assert_eq!(kedua.expires_at, pertama.expires_at);
+            assert_eq!(kedua.refresh_due, pertama.refresh_due);
+        }
+
+        #[test]
+        fn an_expired_shared_token_is_ignored() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-mati",
+                dari_token(sekarang - 5, "admin"),
+                sekarang,
+            );
+            assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
+            assert_eq!(hasil.access_token.as_deref(), Some("t"));
+        }
+
+        #[test]
+        fn a_token_of_another_person_is_ignored() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let mut orang_lain = dari_token(sekarang + 3600, "admin");
+            orang_lain.email = "lain@kejaksaan.go.id".into();
+            let hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-lain",
+                orang_lain,
+                sekarang,
+            );
+            assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
+        }
+
+        #[test]
+        fn an_expired_saved_session_is_revived_by_a_valid_shared_token() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang - 10),
+                "token-baru",
+                dari_token(sekarang + 900, "admin"),
+                sekarang,
+            );
+            assert!(AuthService::is_session_valid(&hasil));
+        }
+
+        /// A renewal answered after the access token expired is still written (the stored record is used),
+        /// but only for the account it was made for: a delayed response must not restore a replaced session.
+        #[test]
+        fn a_renewal_response_is_applied_only_to_the_same_account() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let tersimpan = tersimpan(sekarang - 5);
+            let sama = dari_token(sekarang + 900, "admin");
+            assert!(AuthService::same_account(&tersimpan, &sama));
+            let mut lain = dari_token(sekarang + 900, "admin");
+            lain.id = "akun-lain".into();
+            assert!(!AuthService::same_account(&tersimpan, &lain));
+            // The record itself is expired for the normal loader; the renewal does not depend on that.
+            assert!(!AuthService::is_session_valid(&tersimpan));
+        }
+
+        #[test]
+        fn no_shared_token_leaves_the_saved_session_alone() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::reconcile_with_shared_token(tersimpan(sekarang + 600), None);
+            assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
+        }
     }
 }

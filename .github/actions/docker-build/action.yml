@@ -53,9 +53,9 @@ inputs:
     default: 'true'
   cache-registry:
     description: >-
-      host:port of the in-cluster registry that holds the BuildKit cache
-      (`cache/<image>:main`). Read-only here: the cache is written by
-      infra/scripts/ci-build-e2e-images.sh on main. Empty = no cache.
+      host:port of the in-cluster registry that holds the BuildKit cache. The ref
+      is `cache/<image>-e2e:main`: layers of the cheap `e2e` Cargo profile, written
+      by infra/scripts/ci-build-e2e-images.sh on main and only IMPORTED here. Empty = no cache.
     required: false
     default: ''
 
@@ -107,14 +107,14 @@ runs:
         load: ${{ inputs.push == 'false' && inputs.load == 'true' }}
         platforms: ${{ inputs.platforms }}
         build-args: ${{ inputs.build-args }}
-        # IMPORT only. The previous `type=gha` cache cost more than it saved: the
+        # The previous `type=gha` cache cost more than it saved: the
         # export (`mode=max`, billed against the Actions storage quota shared with
         # artifacts) was the slowest part of a 71-80 minute job, and when that
         # quota ran out the export aborted the whole build with
         # `failed to solve: not_found` after 30+ minutes of good compilation
         # (PR #685). A registry cache lives on this cluster, has no quota, and a
         # miss is harmless: BuildKit logs "not found" and builds from scratch.
-        cache-from: ${{ inputs.cache-registry != '' && format('type=registry,ref={0}/cache/{1}:main', inputs.cache-registry, inputs.image) || '' }}
+        cache-from: ${{ inputs.cache-registry != '' && format('type=registry,ref={0}/cache/{1}-e2e:main', inputs.cache-registry, inputs.image) || '' }}
         provenance: ${{ inputs.push }}
         sbom: ${{ inputs.push }}
 

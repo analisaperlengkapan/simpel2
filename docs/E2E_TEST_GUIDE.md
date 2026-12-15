@@ -96,7 +96,7 @@ Which of these jobs run on a pull request is decided by what the diff can affect
 by file extension: see "CI scoping" in `.github/WORKFLOWS.md`. A change to the portal
 runs the suites that use the portal image; a change to `layanan/secreton` runs the two
 that use Secreton; `lib/core` runs all of them; a docs-only change runs none. The
-nightly run and `workflow_dispatch` always run every suite.
+`workflow_dispatch` always runs every suite (there is no nightly run of `ci.yml`).
 
 | Job | Blocking? | Stack |
 |---|---|---|

@@ -214,9 +214,42 @@ SATU tempat = "conductor" terjadwal, bukan tersebar di logika deploy):
 
 | Lajur | Kadens | Aksi | Namespace | Tag | Gagal-uji |
 |------|--------|------|-----------|-----|-----------|
-| **Nightly** | tiap push ke `main` **+** `schedule:@daily` | per-push = gerbang lantai-CI (blocking, `main` selalu buildable); harian = suite komprehensif (integration+e2e+docker) | — (TIDAK deploy) | — | gate merah = blokir merge / notifikasi |
+| **Nightly** | tiap push ke `main` (run malam `ci.yml` dihapus atas keputusan pengguna; penuh lewat `workflow_dispatch`) | per-push = gerbang lantai-CI (blocking, `main` selalu buildable) | — (TIDAK deploy) | — | gate merah = blokir merge / notifikasi |
 | **Beta (RC)** | `schedule:` ~2 minggu (conductor cut `vX.Y.Z-rcN` dari `main`) | `release.yml` build digest **D** sekali (cosign+SBOM+Trivy) → Velero backup → `helm upgrade` staging by-digest → uji komprehensif **+ destruktif** | `simpelv2-staging` | `vX.Y.Z-rcN` | **auto `helm rollback` staging** + TIDAK ada RC baru + notifikasi; retry manual dlm masa toleransi ≤1 minggu; tak sukses → tertunda ke periode berikut (alami: tak ada cut sukses = tak ada rilis) |
 | **Stable** | `schedule:` ~triwulan (conductor buka issue/dispatch promote) | `promote.yml` promote **digest D yang SAMA** (tanpa rebuild) → `helm upgrade` prod → uji komprehensif **non-destruktif** | `simpelv2-production` | `vX.Y.Z` (final, dibuat **TERAKHIR**) | **IMMEDIATE auto `helm rollback` prod** (DB restore = last-resort; expand/contract membuat rollback app tanpa restore) + TIDAK buat tag stable + toleransi ≤1 minggu → tak sukses → tunda triwulan berikut |
+
+#### Rilis selektif: hanya image yang berubah yang dibangun dan di-deploy
+
+Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
+
+- **Perencana** `infra/scripts/release-plan.py` menurunkan, dari graf crate dan `.github/ci-scope.json`
+  (derivasi yang sama dengan CI PR), image mana yang BISA berubah sejak rilis yang sedang berjalan, ditambah
+  path repositori yang disebut Dockerfile dan segelintir berkas yang memengaruhi semua image
+  (`Cargo.toml`/`Cargo.lock`, toolchain, `.dockerignore`, `release.yml`). Tiap keraguan = bangun image itu.
+  Baseline = tag final terakhir yang menjadi nenek moyang komit sasaran; tiap image diukur dari tag yang
+  benar-benar dijalankannya (pin, atau `global.imageTag` produksi di tag itu).
+- **Job `plan` di `release.yml`** menjalankan perencana, MENOLAK rilis bila `values-release-pins.yaml` di
+  komit tag tidak sama dengan rencana, lalu menyaring matriks build. Katalog image (satu-satunya daftar) ada di
+  job itu. `build-backend`/`build-frontend` (tarball lampiran rilis) hanya jalan bila ada image terkait yang
+  dibangun.
+- **Berkas pin** `infra/helm/simpel/values-release-pins.yaml` dipakai BERSAMA oleh staging dan produksi
+  (`pipeline.py` dan `verify-images.sh` menambahkannya setelah values lingkungan), jadi keduanya menyusun
+  image yang sama. Image yang tak dibangun dipin ke tag final yang sudah ada, dengan digest yang sama;
+  Helm hanya me-restart layanan yang tag-nya berubah. Kosong (`{}`) = rilis penuh, seperti dulu.
+- **Promote** (`promote.yml`) hanya me-retag image yang TIDAK dipin (`release-plan.py promoted`).
+- **PR bump**: setelah mengubah `imageTag` staging (rc) dan produksi (final), buat berkas pin dari masukan
+  TERVERIFIKASI dan komit hasilnya di PR yang sama. Baseline = tag final terjangkau terbaru yang deployment
+  GitHub `production`-nya berstatus success (tag final hanya memicu promosi, bukan bukti promosi berhasil), dan
+  image baseline harus ada di registri. Dua cara: (a) lokal, setelah `gh auth login` (akses repo) dan
+  `docker login ghcr.io` (read:packages): `python3 infra/scripts/release-plan.py pins --write`; (b) dispatch
+  workflow `Release Plan` pada cabang bump dan komit artefak `release-pins`. "Tidak bisa memverifikasi"
+  (repo, token, API, login registri) adalah GALAT yang tidak menyentuh berkas; hanya catatan yang terbaca dan
+  memang tak berisi rilis yang berhasil menulis `{}` (bangun semua) dengan sengaja. Penjaga
+  `check-release-manifest.py` (job `enforce-versioning`, dan `--render` di job Helm) menuntut pin hanya ke
+  tag final yang LEBIH LAMA dari tag produksi, rc staging dan tag produksi satu versi, dan render Helm yang
+  hanya berubah di image yang dipin.
+- Belum dikerjakan: verifikasi staging terskala (suite e2e yang terdampak saja). Staging tetap menjalankan
+  suite penuh.
 
 Prinsip yang ditegakkan (selain "Alur deploy WAJIB" di atas):
 
@@ -233,8 +266,8 @@ Prinsip yang ditegakkan (selain "Alur deploy WAJIB" di atas):
   _attempt + notify_; sukses → artefak; gagal → tak ada artefak (defer alami). Retry =
   dispatch manual dalam masa toleransi.
 - **Jalur hotfix off-cycle** WAJIB tetap ada (security tak menunggu triwulan).
-- "**nightly**" ≠ "tiap push": per-push = gerbang merge cepat; nightly = run terjadwal
-  komprehensif. Keduanya lokal/CI saja (tanpa deploy namespace).
+- Lajur "nightly" kini hanya per-push (gerbang merge cepat); run malam komprehensif `ci.yml` sudah tidak ada
+  (penuh hanya lewat `workflow_dispatch`). Lokal/CI saja (tanpa deploy namespace).
 
 Prasyarat make-or-break: **Velero** (#50) terpasang; **disiplin migrasi expand/contract**
 (#52 ✅) agar `helm rollback` tak butuh restore DB.
@@ -365,6 +398,42 @@ apa adanya ⇒ `16-alpine` tetap sah).
   FATAL begitu ada job ber-`pg_dump`, yang menolak jalan bila server lebih baru daripada dirinya.
 - **Build**: Tag git `v*.*.*` → `release.yml` GitHub Actions matrix build & push 6 image (portal, perlengkapan, authenc, layanan-integrasi, layanan-perlengkapan, secreton) dengan SBOM + provenance.
 - **Image runner ARC** (`simpel2-arc-runner`) di luar matrix itu — ia bukan bagian rilis produk, tapi tetap dibangun CI (`arc-runner-image.yml`), **bukan tangan**. Tag diturunkan dari `infra/helm/arc/values-runner-set.yaml`; workflow menolak PR yang mengubah `runner-image/` tanpa menaikkan tag. Prosedur bump + alasan versinya kritis: `infra/helm/arc/README.md`.
+
+### 5. Profil Cargo untuk CI (hemat) vs rilis (penuh)
+
+CI memakai dua profil di `Cargo.toml` root yang hanya ada supaya kompilasi murah. Tidak satu pun dipakai oleh
+sesuatu yang dideploy.
+
+| Profil | Dipakai oleh | Isi |
+|---|---|---|
+| `ci` | semua `cargo test` dan build sanity di `ci.yml` | turunan `dev`, opt-level 0, debuginfo `line-tables-only` |
+| `e2e` | job build (`build-backend`, `trunk build`), image `build-docker` dan image e2e, di SEMUA pemicu `ci.yml` tanpa pengecualian | turunan **release** (panic abort, overflow-checks off) dengan opt-level 0, tanpa LTO |
+| `release` | hanya `release.yml` dan `promote.yml` | tidak berubah: opt-level 3, LTO penuh |
+
+- **Satu-satunya yang tetap release penuh** adalah kompilasi yang menghasilkan image/artefak yang dideploy ke
+  staging dan produksi (`release.yml`, `promote.yml`). Di `ci.yml` tidak ada profil release atau dev sama sekali,
+  pada pemicu apa pun (pull request, push `main`, `workflow_dispatch`). Tidak ada lagi run malam di `ci.yml`
+  (keputusan pengguna): jaring "semua jalan sekali semalam" bagi salah klasifikasi `ci-scope` ikut hilang; gantinya
+  `workflow_dispatch` pada `ci.yml` (selalu penuh, `ci-scope.py --full`). Kerusakan khusus-release (LTO, wasm-opt)
+  kini baru terlihat saat `release.yml` membangun tag rc.
+- Terukur pada build bersih `layanan-perlengkapan` (4 job, tanpa cache): build backend 750 detik menjadi 181 detik,
+  kompilasi tes 740 detik menjadi 242 detik, WASM 696 detik menjadi 298 detik. Memori puncak tetap 2,5-4,8 GB.
+- Crate kripto dan codec (argon2, bcrypt, blake2, sha2, ed25519, aws-lc, zip, image, ...) tetap teroptimasi di
+  kedua profil: pada opt-level 0, hashing sandi puluhan kali lebih lambat dan login e2e kena batas waktu.
+  `infra/scripts/check-ci-profiles.py` menjaga daftar itu sama, nyata di `Cargo.lock`, memastikan setiap pemilihan
+  profil di `ci.yml` literal (`ci` atau `e2e`, tak ada pemilihan saat run), setiap `cargo test`/`cargo build` memakai
+  `--profile`, semua Dockerfile berbawaan `ARG CARGO_PROFILE=release`, dan `release.yml` tidak menyebut profil hemat.
+- Yang sengaja tidak diubah: `cargo check`/`clippy`/`cargo fix` (tak menghasilkan kode mesin, jadi opt-level tak
+  berpengaruh), `cargo install` alat (trunk, cargo-audit, cargo-outdated: dikompilasi sekali dan di-cache),
+  `docker-compose.build.yml` (pembantu manual untuk mendorong image, bukan CI).
+- Image e2e tak pernah dideploy, jadi prinsip "build once, promote the same digest" hanya berlaku untuk image rilis.
+  Layer profil `e2e` ada di cache registri `cache/<nama>-e2e:main`: ditulis HANYA oleh `ci-build-e2e-images.sh` pada
+  push ke `main` yang mengubah manifest Cargo/Dockerfile/workflow (atau `refresh_cache`), diimpor oleh skrip itu dan oleh
+  `build-docker`. `release.yml` tidak mengimpor dan tidak menulis cache apa pun. `check-image-build-scope.py` menjaga hal itu.
+- Worker e2e: semua `docker run` Playwright di `ci.yml` menerima `E2E_WORKERS` dari variabel repositori yang sama
+  dengan staging (`vars.E2E_WORKERS`, bawaan 1). Job e2e-perlengkapan menjalankan SEMUA proyeknya dalam satu
+  pemanggilan Playwright (enam dari sebelas proyek hanya berisi satu berkas spek, jadi worker tak berguna bila tiap
+  proyek dijalankan terpisah); `perlengkapan-admin-bantuan` otomatis menunggu proyek lain bila worker lebih dari 1.
 
 ## 🔐 Secret Management Zero-Trust (Secreton + Kubernetes Auth)
 

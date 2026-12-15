@@ -18,8 +18,9 @@
 #     the registry has no garbage collector, so it would grow by gigabytes per
 #     merge. A PR never writes, so a PR cannot poison the cache main reads.
 #
-# Cache names match the `build-docker` matrix names so the main-branch image
-# check and the release build read the same entries.
+# Cache names match the `build-docker` matrix names, plus an `-e2e` suffix: the
+# layers are those of the cheap `e2e` Cargo profile (see docker-compose.e2e.yml).
+# build-docker imports the same refs; this script is their only writer.
 #
 # Needs: a buildx builder with the docker-container driver that trusts the
 # registry (`.github/buildkitd.toml`), selected as the current builder.
@@ -55,7 +56,9 @@ for svc in "${services[@]}"; do
     echo "::error::unknown e2e service '$svc' (no cache name mapped)" >&2
     exit 2
   fi
-  ref="${E2E_REGISTRY}/${CACHE_REPO}/${name}:main"
+  # `-e2e` names the Cargo profile of the layers in it. build-docker imports this same
+  # ref (it builds the same profile).
+  ref="${E2E_REGISTRY}/${CACHE_REPO}/${name}-e2e:main"
   args+=(--set "${svc}.cache-from=type=registry,ref=${ref}")
   if [[ "$WRITE" == "true" ]]; then
     # ignore-error: a cache write is an optimisation and must never fail a build
