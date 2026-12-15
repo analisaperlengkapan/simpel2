@@ -63,8 +63,23 @@ scaleSetLabels:
 # Pengaman produksi BUKAN lagi "sisakan kursi kosong", melainkan
 # priorityClassName: arc-ci-runner (nilai NEGATIF) — produksi menggusur runner
 # saat butuh. Lihat blok priorityClassName di bawah.
+#
+# DIUKUR ULANG 2026-12-15 (CI antre, bukan lambat: dari 1.809 menit-job satu run PR, 1.375 menit adalah
+# MENUNGGU runner; satu job rata-rata menunggu 30 menit, terlama 65). Di hari itu 22 run CI PR, 22 Security,
+# 21 Autofix dan 5 run CI main berebut 20 runner.
+#   baseline non-CI (requests nyata, semua namespace selain arc-runners)   17,1 CPU / 9,8Gi
+#   allocatable 2 node                                                     96 CPU / 124,5Gi
+#   bebas untuk CI                                                         78,9 CPU / 114,7Gi
+#   per pod (dind 2 CPU/3Gi + runner 1 CPU/2Gi)                            3 CPU / 5Gi
+#   20 pod: 60 CPU (76%) / 100Gi (87%)    22 pod: 66 CPU (84%) / 110Gi (96%)
+# Memori itulah pengikatnya, bukan CPU. Dinaikkan HANYA ke 22: requests memori sengaja tidak disentuh (angka
+# yang gagal-nya keras, lihat blok dind). Pemakaian nyata jauh di bawah requests (node 24-30% CPU dan
+# 29-31% memori saat 14 runner berjalan; rata-rata ±1,3Gi per pod), tetapi puncak per pod belum terpantau
+# (tak ada sistem metrik historis; satu rustc pernah 7,9GB). Langkah berikutnya BUKAN menebak requests yang
+# lebih kecil, melainkan mengukur puncak sehari penuh dulu. Produksi tetap aman karena priorityClassName
+# negatif: ia menggusur runner, bukan sebaliknya.
 minRunners: 0
-maxRunners: 20
+maxRunners: 22
 
 # ── Pod template MANUAL untuk dind (BUKAN containerMode shorthand) ──
 # Manual diperlukan agar bisa:

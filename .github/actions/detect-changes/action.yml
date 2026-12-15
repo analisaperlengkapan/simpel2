@@ -1,6 +1,12 @@
 name: 'Detect Changes'
 description: 'Path-based change detection for the SIMPEL monorepo (Rust/TS, microservices, microfrontends)'
 
+inputs:
+  base:
+    description: 'Commit to diff against (a push to main: the last main commit whose CI succeeded). Empty = the action default.'
+    required: false
+    default: ''
+
 outputs:
   rust-backend:
     description: 'true jika layanan/lib/Cargo berubah'
@@ -82,6 +88,7 @@ runs:
       id: filter
       uses: dorny/paths-filter@v3
       with:
+        base: ${{ inputs.base }}
         list-files: json
         filters: |
           rust-backend:

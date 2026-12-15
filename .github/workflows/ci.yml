@@ -31,9 +31,16 @@ permissions:
   checks: write
   actions: read
 
+# A newer push to the same ref supersedes the older run: for a pull request (it always did) AND for a
+# push to main. Main used to run every merge to the end: on 2026-12-15 six merges in a few hours kept the
+# runners busy for 80 to 145 minutes each, in front of the pull requests' own jobs. This is safe because the
+# replacement run is scoped against the last main commit whose CI SUCCEEDED (the `mainbase` step of the
+# `detect` job), so it still covers what the cancelled run was going to test; with no such commit it runs
+# everything. The nightly run and a manual dispatch have their own groups and are never cancelled by a push. (A cancelled main run does
+# not refresh the registry cache; the next push that changes a manifest or `refresh_cache` does.)
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-schedule' || github.event_name == 'workflow_dispatch' && '-dispatch' || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -81,21 +88,28 @@ jobs:
     runs-on: arc-simpel
     timeout-minutes: 30
     outputs:
-      rust-backend: ${{ steps.changes.outputs.rust-backend }}
-      rust-frontend: ${{ steps.changes.outputs.rust-frontend }}
-      rust-any: ${{ steps.changes.outputs.rust-any }}
-      secreton: ${{ steps.changes.outputs.secreton }}
-      cargo-manifests: ${{ steps.changes.outputs.cargo-manifests }}
-      typescript: ${{ steps.changes.outputs.typescript }}
-      docker: ${{ steps.changes.outputs.docker }}
-      yaml: ${{ steps.changes.outputs.yaml }}
-      markdown: ${{ steps.changes.outputs.markdown }}
-      shell: ${{ steps.changes.outputs.shell }}
-      toml: ${{ steps.changes.outputs.toml }}
-      sql: ${{ steps.changes.outputs.sql }}
-      workflows: ${{ steps.changes.outputs.workflows }}
-      helm: ${{ steps.changes.outputs.helm }}
-      e2e: ${{ steps.changes.outputs.e2e }}
+      rust-backend: ${{ steps.changes.outputs.rust-backend == 'true' || steps.scope.outputs.fallback == 'true' }}
+      rust-frontend: ${{ steps.changes.outputs.rust-frontend == 'true' || steps.scope.outputs.fallback == 'true' }}
+      rust-any: ${{ steps.changes.outputs.rust-any == 'true' || steps.scope.outputs.fallback == 'true' }}
+      secreton: ${{ steps.changes.outputs.secreton == 'true' || steps.scope.outputs.fallback == 'true' }}
+      cargo-manifests: ${{ steps.changes.outputs.cargo-manifests == 'true' || steps.scope.outputs.fallback == 'true' }}
+      typescript: ${{ steps.changes.outputs.typescript == 'true' || steps.scope.outputs.fallback == 'true' }}
+      docker: ${{ steps.changes.outputs.docker == 'true' || steps.scope.outputs.fallback == 'true' }}
+      yaml: ${{ steps.changes.outputs.yaml == 'true' || steps.scope.outputs.fallback == 'true' }}
+      markdown: ${{ steps.changes.outputs.markdown == 'true' || steps.scope.outputs.fallback == 'true' }}
+      shell: ${{ steps.changes.outputs.shell == 'true' || steps.scope.outputs.fallback == 'true' }}
+      toml: ${{ steps.changes.outputs.toml == 'true' || steps.scope.outputs.fallback == 'true' }}
+      sql: ${{ steps.changes.outputs.sql == 'true' || steps.scope.outputs.fallback == 'true' }}
+      workflows: ${{ steps.changes.outputs.workflows == 'true' || steps.scope.outputs.fallback == 'true' }}
+      helm: ${{ steps.changes.outputs.helm == 'true' || steps.scope.outputs.fallback == 'true' }}
+      e2e: ${{ steps.changes.outputs.e2e == 'true' || steps.scope.outputs.fallback == 'true' }}
+      # True when the run could not be scoped to a diff it can trust (nightly, manual, a push to main with no
+      # verified base, no file list). The path-based flags above are opened too: a docs-only push that replaces a
+      # migration push must not skip the migration lint and replay because "only docs changed".
+      fallback: ${{ steps.scope.outputs.fallback }}
+      # What the PATHS alone say, without the fallback: for side effects (the registry cache is written only when a
+      # build input really changed), never for validation.
+      cache-inputs-changed: ${{ steps.changes.outputs.cargo-manifests == 'true' || steps.changes.outputs.docker == 'true' || steps.changes.outputs.workflows == 'true' }}
       # What a change can affect, derived by infra/scripts/ci-scope.py. The Rust
       # and e2e jobs below read these instead of "did any Rust file change".
       scope: ${{ steps.scope.outputs.scope }}
@@ -111,8 +125,19 @@ jobs:
       e2e-services: ${{ steps.scope.outputs.e2e-services }}
     steps:
       - uses: actions/checkout@v7
+      # A push to main is diffed against the last main commit whose CI SUCCEEDED, not against the previous push:
+      # a newer push cancels the older main run, and the replacement must still cover what the cancelled run was
+      # going to test (a portal merge followed by a docs merge would otherwise skip the portal tests).
+      - id: mainbase
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 infra/scripts/main-ci-base.py
       - id: changes
         uses: ./.github/actions/detect-changes
+        with:
+          base: ${{ steps.mainbase.outputs.base }}
       # Which crates and e2e suites can this change affect? Derived from the
       # crates' own dependency graph, not from folder names: see the header of
       # infra/scripts/ci-scope.py. Anything it cannot classify runs everything.
@@ -121,10 +146,20 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
+          MAIN_BASE: ${{ steps.mainbase.outputs.base }}
         run: |
           set -euo pipefail
+          echo "fallback=false" >> "$GITHUB_OUTPUT"
           if [[ "$EVENT" == "schedule" || "$EVENT" == "workflow_dispatch" ]]; then
             python3 infra/scripts/ci-scope.py --full --reason "$EVENT run" --github-output
+            echo "fallback=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A push to main with no trusted base (no earlier green main run is an ancestor, or the history could
+          # not be read) cannot say what was left untested: run everything.
+          if [[ "$EVENT" == "push" && -z "${MAIN_BASE}" ]]; then
+            python3 infra/scripts/ci-scope.py --full --reason "push to main without a verified base" --github-output
+            echo "fallback=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Through a file, not an env var: a big PR's file list exceeds the
@@ -136,6 +171,7 @@ jobs:
           # changed — and "nothing" must never be the answer to "I don't know".
           if ! grep -q '[^][[:space:]]' "$RUNNER_TEMP/changed-files.json"; then
             python3 infra/scripts/ci-scope.py --full --reason "no changed-file list" --github-output
+            echo "fallback=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           python3 infra/scripts/ci-scope.py --changed-files "$RUNNER_TEMP/changed-files.json" --github-output
@@ -279,6 +315,9 @@ jobs:
       - name: CI scoping derives what a change can affect
         shell: bash
         run: python3 ./infra/scripts/test_ci_scope.py
+      - name: A push to main is diffed against the last green main commit
+        shell: bash
+        run: python3 ./infra/scripts/test_main_ci_base.py
       # The e2e runner base comes from an unauthenticated in-cluster mirror; this holds the layer-hash check
       # that keeps the mirror from changing what the suite runs on (fake docker, no network).
       - name: The e2e runner image script trusts the mirror only when the layers match the pin
@@ -1219,9 +1258,7 @@ jobs:
           cache-write: >-
             ${{ github.ref == 'refs/heads/main' &&
             ((github.event_name == 'push' &&
-              (needs.detect.outputs.cargo-manifests == 'true' ||
-               needs.detect.outputs.docker == 'true' ||
-               needs.detect.outputs.workflows == 'true')) ||
+              needs.detect.outputs.cache-inputs-changed == 'true') ||
              github.event.inputs.refresh_cache == 'true') }}
 
   # ─────────────────────────────────────────────────────
@@ -1547,7 +1584,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      # No max-parallel cap: the tiers are independent and ARC (maxRunners=20)
+      # No max-parallel cap: the tiers are independent and ARC (maxRunners=22)
       # is the natural ceiling. Capping at 2 needlessly serialized the heaviest
       # phase of CI.
       #
@@ -1724,9 +1761,7 @@ jobs:
           E2E_CACHE_WRITE: >-
             ${{ github.ref == 'refs/heads/main' &&
             ((github.event_name == 'push' &&
-              (needs.detect.outputs.cargo-manifests == 'true' ||
-               needs.detect.outputs.docker == 'true' ||
-               needs.detect.outputs.workflows == 'true')) ||
+              needs.detect.outputs.cache-inputs-changed == 'true') ||
              github.event.inputs.refresh_cache == 'true') }}
         run: |
           # Union of what the e2e jobs consume. Both compose files, so the
