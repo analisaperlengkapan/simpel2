@@ -53,6 +53,9 @@ GUARDED_PATHS = (
     "infra/scripts/ci-scope.py",
     "infra/scripts/check-ci-scope.py",
     "infra/scripts/test_ci_scope.py",
+    "infra/scripts/main-ci-base.py",
+    "infra/scripts/test_main_ci_base.py",
+    ".github/actions/detect-changes/action.yml",
 )
 
 JOB_RE = re.compile(r"^ {2}([A-Za-z0-9_-]+):\s*$", re.M)
