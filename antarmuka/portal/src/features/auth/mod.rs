@@ -905,9 +905,13 @@ impl AuthService {
             return saved;
         }
         match Self::decode_jwt_claims(token) {
-            Ok(decoded) => {
-                Self::adopt_shared_token(saved, token, decoded, chrono::Utc::now().timestamp())
-            }
+            Ok(decoded) => Self::adopt_shared_token(
+                saved,
+                token,
+                decoded,
+                chrono::Utc::now().timestamp(),
+                Self::token_lifetime_seconds(token),
+            ),
             Err(_) => saved,
         }
     }
@@ -920,11 +924,18 @@ impl AuthService {
     /// that value is the browser's clock plus `expires_in` (see `update_session_token`), while the
     /// token carries the issuer's own expiry, so on a browser whose clock runs ahead a genuinely
     /// newer token can expire "earlier" than the estimate and would be refused on every reload.
+    ///
+    /// The saved `expires_at` stays what it always was, a deadline on THIS device's clock, so the
+    /// refresh window (`should_refresh_token`) keeps working on a device whose clock is off: it is
+    /// `now + lifetime`, with the lifetime taken from the token itself (`exp - iat`, both on the
+    /// issuer's clock, so the device's clock error cancels out) and, only when the token has no
+    /// usable `iat`, from `exp - now`.
     fn adopt_shared_token(
         mut saved: UserSession,
         token: &str,
         decoded: UserSession,
         now: i64,
+        lifetime: Option<i64>,
     ) -> UserSession {
         let same_person = saved.email == decoded.email && saved.nip == decoded.nip;
         let alive = decoded.expires_at.is_some_and(|exp| exp > now);
@@ -932,15 +943,23 @@ impl AuthService {
             return saved;
         }
         saved.access_token = Some(token.to_string());
-        saved.expires_at = decoded.expires_at;
+        let lifetime = lifetime
+            .filter(|seconds| *seconds > 0)
+            .or_else(|| decoded.expires_at.map(|exp| exp - now));
+        saved.expires_at = lifetime.map(|seconds| now + seconds);
         Self::adopt_claims(&mut saved, decoded);
         saved
     }
 
-    /// The expiry to keep after a renewal: the decoded token's own, falling back to the estimate
-    /// (browser clock + `expires_in`) only when the token carries none.
-    fn expiry_after_renewal(decoded: Option<i64>, estimate: Option<i64>) -> Option<i64> {
-        decoded.or(estimate)
+    /// How long the issuer made `token` last (`exp - iat`, both on the issuer's clock), or `None`
+    /// when the payload cannot be read.
+    fn token_lifetime_seconds(token: &str) -> Option<i64> {
+        use lib_core::encoding::base64_decode_url;
+        use lib_core::jwt_claims::Claims;
+        let payload = token.split('.').nth(1)?;
+        let bytes = base64_decode_url(payload).ok()?;
+        let claims: Claims = serde_json::from_slice(&bytes).ok()?;
+        Some(claims.exp as i64 - claims.iat as i64)
     }
 
     /// Update session with new token
@@ -971,10 +990,9 @@ impl AuthService {
             // keep redirecting the user to the password-change page even
             // after the flag was cleared in the DB and the new JWT.
             if let Ok(decoded) = Self::decode_jwt_claims(&token_response.access_token) {
-                // The token's own expiry, as the issuer signed it, not the browser clock plus
-                // `expires_in`: the two differ by the browser's clock error.
-                session.expires_at =
-                    Self::expiry_after_renewal(decoded.expires_at, session.expires_at);
+                // `expires_at` stays the deadline on THIS device's clock (set above from
+                // `expires_in`): the refresh window is measured against that clock, and the token's
+                // signed expiry would put a fast clock permanently inside it (refresh, refresh, 429).
                 Self::adopt_claims(&mut session, decoded);
             }
 

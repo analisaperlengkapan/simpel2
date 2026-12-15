@@ -226,16 +226,16 @@ mod tests {
                 "token-admin",
                 dari_token(sekarang + 3600, "admin"),
                 sekarang,
+                Some(900),
             );
             assert_eq!(hasil.roles, vec!["admin".to_string()]);
             assert_eq!(hasil.active_role.as_deref(), Some("admin"));
-            assert_eq!(hasil.expires_at, Some(sekarang + 3600));
+            assert_eq!(hasil.expires_at, Some(sekarang + 900));
             assert_eq!(hasil.access_token.as_deref(), Some("token-admin"));
         }
 
-        /// The saved expiry is the browser's clock plus `expires_in`; the token carries the issuer's own.
-        /// A browser running ahead can hold an estimate PAST the expiry of a token issued later, and that
-        /// token must still be adopted.
+        /// The saved expiry is a deadline on the device's clock; the token carries the issuer's own expiry.
+        /// A token that expires before the saved estimate is still adopted, whatever the clocks say.
         #[test]
         fn a_token_expiring_before_the_saved_estimate_is_still_adopted() {
             let sekarang = chrono::Utc::now().timestamp();
@@ -245,10 +245,35 @@ mod tests {
                     "token-admin",
                     dari_token(exp_token, "admin"),
                     sekarang,
+                    Some(900),
                 );
                 assert_eq!(hasil.roles, vec!["admin".to_string()], "exp {exp_token}");
-                assert_eq!(hasil.expires_at, Some(exp_token));
             }
+        }
+
+        /// A device whose clock runs eleven minutes ahead: the issuer's expiry is 15 minutes after ITS
+        /// "now", so on the device it looks four minutes away and sits inside the five-minute refresh
+        /// window. The adopted deadline must come from the token's lifetime instead, or the session
+        /// monitor refreshes again at once after every success until the server answers 429.
+        #[test]
+        fn a_fast_device_clock_does_not_put_a_fresh_token_inside_the_refresh_window() {
+            let penerbit = chrono::Utc::now().timestamp();
+            let perangkat = penerbit + 11 * 60;
+            let hasil = AuthService::adopt_shared_token(
+                tersimpan(perangkat + 600),
+                "token-admin",
+                dari_token(penerbit + 900, "admin"),
+                perangkat,
+                Some(900),
+            );
+            // The deadline is on the DEVICE's clock: 900 s from the device's now, so the time left by
+            // that clock is far outside the five-minute refresh window (`should_refresh_token`).
+            assert_eq!(hasil.expires_at, Some(perangkat + 900));
+            let restant = hasil.expires_at.unwrap() - perangkat;
+            assert!(
+                restant >= 300,
+                "a fresh token must not trigger an immediate renewal"
+            );
         }
 
         #[test]
@@ -259,6 +284,7 @@ mod tests {
                 "token-mati",
                 dari_token(sekarang - 5, "admin"),
                 sekarang,
+                Some(900),
             );
             assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
             assert_eq!(hasil.access_token.as_deref(), Some("t"));
@@ -274,6 +300,7 @@ mod tests {
                 "token-lain",
                 orang_lain,
                 sekarang,
+                Some(900),
             );
             assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
         }
@@ -286,24 +313,9 @@ mod tests {
                 "token-baru",
                 dari_token(sekarang + 3600, "admin"),
                 sekarang,
+                Some(900),
             );
             assert!(AuthService::is_session_valid(&hasil));
-        }
-
-        /// After a renewal the saved expiry is the token's own, so the browser's clock error does not
-        /// carry into the next comparison or the validity check.
-        #[test]
-        fn a_renewal_keeps_the_signed_expiry_not_the_browser_estimate() {
-            let estimativa = Some(1_000_000 + 960);
-            let ditandatangani = Some(1_000_000 + 900);
-            assert_eq!(
-                AuthService::expiry_after_renewal(ditandatangani, estimativa),
-                ditandatangani
-            );
-            assert_eq!(
-                AuthService::expiry_after_renewal(None, estimativa),
-                estimativa
-            );
         }
 
         #[test]
