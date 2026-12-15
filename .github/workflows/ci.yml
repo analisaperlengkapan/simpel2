@@ -31,9 +31,15 @@ permissions:
   checks: write
   actions: read
 
+# A newer push to the same ref supersedes the older run: for a pull request (it always did) AND for a
+# push to main. Main used to run every merge to the end: on 2026-12-15 six merges in a few hours kept the
+# runners busy for 80 to 145 minutes each, in front of the pull requests' own jobs, and the newest run
+# already contains what the older ones tested. The nightly full run and a manual dispatch have their own
+# group and are never cancelled by a push. (A cancelled main run does not refresh the registry cache; the
+# next push that changes a manifest, the nightly run or `refresh_cache` does.)
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('-{0}', github.event_name) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -1494,7 +1500,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      # No max-parallel cap: the tiers are independent and ARC (maxRunners=20)
+      # No max-parallel cap: the tiers are independent and ARC (maxRunners=22)
       # is the natural ceiling. Capping at 2 needlessly serialized the heaviest
       # phase of CI.
       #
