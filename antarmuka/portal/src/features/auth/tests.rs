@@ -290,6 +290,22 @@ mod tests {
             assert!(AuthService::is_session_valid(&hasil));
         }
 
+        /// After a renewal the saved expiry is the token's own, so the browser's clock error does not
+        /// carry into the next comparison or the validity check.
+        #[test]
+        fn a_renewal_keeps_the_signed_expiry_not_the_browser_estimate() {
+            let estimativa = Some(1_000_000 + 960);
+            let ditandatangani = Some(1_000_000 + 900);
+            assert_eq!(
+                AuthService::expiry_after_renewal(ditandatangani, estimativa),
+                ditandatangani
+            );
+            assert_eq!(
+                AuthService::expiry_after_renewal(None, estimativa),
+                estimativa
+            );
+        }
+
         #[test]
         fn no_shared_token_leaves_the_saved_session_alone() {
             let sekarang = chrono::Utc::now().timestamp();

@@ -937,6 +937,12 @@ impl AuthService {
         saved
     }
 
+    /// The expiry to keep after a renewal: the decoded token's own, falling back to the estimate
+    /// (browser clock + `expires_in`) only when the token carries none.
+    fn expiry_after_renewal(decoded: Option<i64>, estimate: Option<i64>) -> Option<i64> {
+        decoded.or(estimate)
+    }
+
     /// Update session with new token
     ///
     /// Re-decodes the JWT to refresh claim-derived fields (e.g.
@@ -965,6 +971,10 @@ impl AuthService {
             // keep redirecting the user to the password-change page even
             // after the flag was cleared in the DB and the new JWT.
             if let Ok(decoded) = Self::decode_jwt_claims(&token_response.access_token) {
+                // The token's own expiry, as the issuer signed it, not the browser clock plus
+                // `expires_in`: the two differ by the browser's clock error.
+                session.expires_at =
+                    Self::expiry_after_renewal(decoded.expires_at, session.expires_at);
                 Self::adopt_claims(&mut session, decoded);
             }
 
