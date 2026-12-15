@@ -289,20 +289,27 @@ pub fn belongs_to(path: &str, href: &str) -> bool {
 }
 
 /// The first page, in menu order, that `features` allow: where a role without the
-/// dashboard home lands after login. Administration groups count only for a caller
+/// dashboard home lands after login. A granted entry wins, in menu order; when nothing is
+/// granted the first always-available entry (no feature, as the sidebar treats it) is the
+/// fallback, so a role with an empty grant set lands on "Aktivitas Saya" instead of a
+/// refusal. Administration groups count only for a caller
 /// who can administer, so a role granted an admin feature by the matrix but not the
 /// capability is not sent to a page it would be refused.
 pub fn first_allowed_path(features: &FeatureSet, can_administer: bool) -> Option<&'static str> {
-    SIDEBAR_SECTIONS
+    let mut items = SIDEBAR_SECTIONS
         .iter()
         .flat_map(|section| section.groups.iter())
         .filter(|group| !group.admin_only || can_administer)
-        .flat_map(|group| group.items.iter())
-        .find(|item| {
-            item.feature
-                .is_some_and(|feature| features.contains(feature))
-        })
-        .map(|item| item.href)
+        .flat_map(|group| group.items.iter());
+    let mut fallback = None;
+    for item in items.by_ref() {
+        match item.feature {
+            Some(feature) if features.contains(feature) => return Some(item.href),
+            None if fallback.is_none() => fallback = Some(item.href),
+            _ => {}
+        }
+    }
+    fallback
 }
 
 /// Which configurable feature a URL belongs to, or `None` for a page that is
@@ -439,13 +446,25 @@ mod feature_path_tests {
             first_allowed_path(&both, false),
             Some(routes::path::BANK_ASET_DAFTAR)
         );
-        assert_eq!(first_allowed_path(&FeatureSet::default(), true), None);
+        // A role with nothing granted still has "Aktivitas Saya": the sidebar shows it, so the
+        // landing must not call that role denied.
+        assert_eq!(
+            first_allowed_path(&FeatureSet::default(), true),
+            Some(routes::path::AKTIVITAS)
+        );
+        assert_eq!(
+            first_allowed_path(&FeatureSet::default(), false),
+            Some(routes::path::AKTIVITAS)
+        );
     }
 
     #[test]
     fn an_admin_page_is_a_landing_only_for_someone_who_can_administer() {
         let admin_only = FeatureSet::from_keys(["admin_audit"]);
-        assert_eq!(first_allowed_path(&admin_only, false), None);
+        assert_eq!(
+            first_allowed_path(&admin_only, false),
+            Some(routes::path::AKTIVITAS)
+        );
         assert_eq!(
             first_allowed_path(&admin_only, true),
             Some(routes::path::ADMIN_AUDIT)

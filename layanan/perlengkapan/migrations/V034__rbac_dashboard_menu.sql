@@ -28,12 +28,16 @@
 -- existing `validator_pusat` row is never replaced. A replay (a restored database) only moves the
 -- revisions on once more, which at worst asks an open matrix to reload.
 --
--- Additive (expand): data only, no schema change. Rolling the application back to the version
--- before this one keeps serving: it drops the key it does not know when it reads a list. One
--- caveat: a matrix SAVE made on that older version replaces the stored list with the keys it knows
--- and so drops `dashboard`; redeploying does not bring it back, an administrator grants it again
--- in the matrix. From this release on a save keeps stored keys the running version does not know
--- (see `rbac.rs`), so the next added feature does not have this caveat.
+-- Older application versions do not know the key. Reading, they drop it from the editor; saving through
+-- them REPLACES the stored list with the keys they know, which would delete the grant, both during the
+-- rolling deploy (old pods still serve Otorisasi after this migration committed) and after a rollback.
+-- The trigger at the end closes that at the source: an update that removes `dashboard` is undone
+-- unless the writer says it means it (`SET LOCAL perlengkapan.rbac_exact_write = 'on'`), which only
+-- this version's `update_rbac_role` does. A version that does not know the setting cannot remove the
+-- grant by accident; this version still removes it when an administrator unchecks it. The trigger can
+-- be dropped in a later release, once no version without it is a rollback target.
+--
+-- Additive (expand): the trigger and its function are new objects, no existing column changes.
 --
 -- Concurrency: during a rolling deploy the old pods still serve Otorisasi while the new pod migrates.
 -- A reset or a first save of an override can be in flight when this runs, and the grants below read the
@@ -73,3 +77,21 @@ FROM moved
 ON CONFLICT (role_key) DO UPDATE
    SET revision = perlengkapan.rbac_role_revisions.revision + 1,
        updated_at = now();
+
+-- Keep `dashboard` against writers that do not know it (see the header).
+CREATE OR REPLACE FUNCTION perlengkapan.rbac_keep_dashboard() RETURNS trigger
+    LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF current_setting('perlengkapan.rbac_exact_write', true) IS DISTINCT FROM 'on'
+       AND 'dashboard' = ANY (OLD.features)
+       AND NOT ('dashboard' = ANY (NEW.features)) THEN
+        NEW.features := array_append(NEW.features, 'dashboard');
+    END IF;
+    RETURN NEW;
+END
+$fn$;
+
+DROP TRIGGER IF EXISTS trg_rbac_keep_dashboard ON perlengkapan.rbac_role_features;
+CREATE TRIGGER trg_rbac_keep_dashboard
+    BEFORE UPDATE OF features ON perlengkapan.rbac_role_features
+    FOR EACH ROW EXECUTE FUNCTION perlengkapan.rbac_keep_dashboard();

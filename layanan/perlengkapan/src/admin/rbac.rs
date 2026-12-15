@@ -535,6 +535,14 @@ pub async fn update_rbac_role(
     if is_admin_role(&role) {
         ensure_admin_retains_otorisasi(&hypothetical)?;
     }
+    // This version means exactly the list it writes, including taking `dashboard` away. The trigger of
+    // migration V034 undoes a removal of that key by a writer that does not say so (an older pod during
+    // a rolling deploy or after a rollback).
+    tx.execute(
+        "SELECT set_config('perlengkapan.rbac_exact_write', 'on', true)",
+        &[],
+    )
+    .await?;
     save_role_features(&tx, &role, &keys, Some(claims.user_id)).await?;
     save_role_revision(&tx, &role, next_revision, Some(claims.user_id)).await?;
     tx.commit().await?;

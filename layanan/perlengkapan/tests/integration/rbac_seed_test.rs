@@ -210,12 +210,27 @@ async fn the_dashboard_migration_keeps_the_central_validator_and_moves_the_revis
     let (_app, db, db_name) = setup_test_app().await;
     let client = db.pool().get().await.unwrap();
 
-    // 1. A saved list without the key gets it once, and a replay does not repeat it.
+    // 1. A saved list without the key gets it once, and a replay does not repeat it. (The write that
+    //    takes the key away says it is exact, like the application's own save does; see the trigger.)
+    client
+        .execute(
+            "SELECT set_config('perlengkapan.rbac_exact_write', 'on', false)",
+            &[],
+        )
+        .await
+        .unwrap();
     client
         .execute(
             "UPDATE perlengkapan.rbac_role_features \
              SET features = array_remove(features, 'dashboard') WHERE role_key = $1",
             &[&PUSAT_ROLE],
+        )
+        .await
+        .unwrap();
+    client
+        .execute(
+            "SELECT set_config('perlengkapan.rbac_exact_write', '', false)",
+            &[],
         )
         .await
         .unwrap();
@@ -308,6 +323,56 @@ async fn the_dashboard_migration_waits_for_an_in_flight_reset() {
     assert_eq!(
         stored_features(&migrator, PUSAT_ROLE).await,
         Some(vec!["dashboard".to_string()])
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// During the rolling deploy and after a rollback, a version that does not know `dashboard` saves a
+/// list without it. The trigger of V034 undoes that; a writer that means it (this version) is obeyed.
+#[tokio::test]
+async fn an_older_writer_cannot_drop_the_dashboard_grant_but_this_version_can() {
+    let (app, db, db_name) = setup_test_app().await;
+    let client = db.pool().get().await.unwrap();
+    let server = TestServer::new(app);
+
+    // An older pod unchecks FAQ and, not knowing the key, writes the list without `dashboard`.
+    client
+        .execute(
+            "UPDATE perlengkapan.rbac_role_features \
+             SET features = array_remove(array_remove(features, 'bantuan_faq'), 'dashboard') \
+             WHERE role_key = $1",
+            &[&PUSAT_ROLE],
+        )
+        .await
+        .unwrap();
+    let list = stored_features(&client, PUSAT_ROLE).await.expect("row");
+    assert!(
+        list.contains(&"dashboard".to_string()),
+        "the grant survives an older writer"
+    );
+    assert!(
+        !list.contains(&"bantuan_faq".to_string()),
+        "the change it did mean is applied"
+    );
+
+    // This version's own save, through the API, can take the dashboard away on purpose.
+    let revision = revision_of(&client, PUSAT_ROLE).await;
+    let response = server
+        .put(&format!("/admin/rbac/{PUSAT_ROLE}"))
+        .add_header(
+            reqwest::header::HeaderName::from_static("authorization"),
+            reqwest::header::HeaderValue::from_str(&format!(
+                "Bearer mock::admin::{USER}::{SATKER}"
+            ))
+            .unwrap(),
+        )
+        .json(&serde_json::json!({ "features": ["bantuan_faq"], "expected_revision": revision }))
+        .await;
+    assert_eq!(response.status_code(), 200, "{:?}", response.text());
+    assert_eq!(
+        stored_features(&client, PUSAT_ROLE).await,
+        Some(vec!["bantuan_faq".to_string()])
     );
 
     teardown_test_db(&db_name).await;
