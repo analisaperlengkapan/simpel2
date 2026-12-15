@@ -52,6 +52,12 @@ gh run watch  # monitor
 
 7 image akan ter-publish ke `ghcr.io/<owner>/simpel2/<svc>:v0.1.0-rc1`.
 
+> **Berkas pin.** Rilis hanya membangun image yang berubah; sisanya dipin di
+> `infra/helm/simpel/values-release-pins.yaml`, yang HARUS ikut perintah Helm manual (setelah profil lingkungan,
+> sebelum secrets). Berkas itu dibuat di PR bump dari masukan terverifikasi (riwayat deployment `production` dan
+> registri): `gh auth login` + `docker login ghcr.io`, lalu `python3 infra/scripts/release-plan.py pins --write`,
+> atau dispatch workflow `Release Plan`. Lihat `infra/AGENTS.md` → "Rilis selektif".
+
 ### 0.2 Deploy staging dengan tag rc
 
 ```bash

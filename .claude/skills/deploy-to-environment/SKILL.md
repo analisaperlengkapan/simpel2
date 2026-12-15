@@ -31,10 +31,16 @@ guardrails; the values/specifics live there.
 > for what is verified.
 
 0. **Bump PR first** — set `global.imageTag` in `values-staging.yaml` (rc) and `values-production.yaml`
-   (final) in one PR, then run `python3 infra/scripts/release-plan.py pins --write` and commit the result:
+   (final) in one PR, then generate the pins file and commit the result (needs verified inputs, see below):
    the release builds only the images a change can alter and pins the rest in
    `infra/helm/simpel/values-release-pins.yaml` (shared by both environments). The `plan` job of `release.yml`
    refuses a tag whose committed pins differ from the plan. See `infra/AGENTS.md` → "Rilis selektif".
+   Generating the pins needs the same inputs the tag job uses: the production deployment record and the
+   registry. Locally: `gh auth login` (repo access) and `docker login ghcr.io` (read:packages), then
+   `python3 infra/scripts/release-plan.py pins --write`. It FAILS, and leaves the file alone, when it cannot
+   verify (no repo, no token, no registry login); only a record that was read and holds no promoted release
+   writes the deliberate empty `{}` (build everything). Or dispatch the `Release Plan` workflow on the bump
+   branch and commit its `release-pins` artifact.
 1. **Build & push** — push git tag `vX.Y.Z-rcN` → `release.yml` builds+pushes the changed
    images (immutable digest) + cosign + SBOM/provenance + Trivy.
 2. **Deploy STAGING** — `helm upgrade --install simpel infra/helm/simpel -f

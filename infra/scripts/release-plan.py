@@ -93,6 +93,12 @@ class PlanError(Exception):
     pass
 
 
+class Unverifiable(PlanError):
+    """The baseline CANNOT be verified (no repository, no token, the API failed). That is an error, never
+    "no baseline": building everything is only the right answer when the deployment record was read and
+    really holds no successful production deployment."""
+
+
 def _load(name: str, filename: str):
     spec = importlib.util.spec_from_file_location(name, ROOT / "infra" / "scripts" / filename)
     mod = importlib.util.module_from_spec(spec)
@@ -430,32 +436,105 @@ def summary(plan: dict) -> str:
     return f"Release plan against baseline `{plan['baseline'] or 'none'}` ({note})\n\n" + "\n".join(rows) + "\n"
 
 
-def registry_has(name: str, tag: str) -> bool:
-    """True when `docker manifest inspect` finds the image. Any doubt (no docker, no login) is False."""
-    owner = os.environ.get("GITHUB_REPOSITORY_OWNER") or os.environ.get("GITHUB_REPOSITORY", "/").split("/")[0]
+REGISTRY_ABSENT = re.compile(r"no such manifest|manifest unknown|not found|name unknown", re.I)
+
+
+def registry_has(name: str, tag: str, run=subprocess.run, env=None) -> bool:
+    """True when the image is in the registry, False when the registry says it is not.
+
+    Anything else (no docker, no login, a timeout, a denied pull) is an ERROR: "I could not look" must never
+    read as "the image is missing", or a missing local login would quietly build everything.
+    """
+    env = os.environ if env is None else env
+    owner = env.get("GITHUB_REPOSITORY_OWNER") or env.get("GITHUB_REPOSITORY", "/").split("/")[0]
     image = f"ghcr.io/{owner}/simpelv2-{name}:{tag}"
     try:
-        done = subprocess.run(["docker", "manifest", "inspect", image], capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
+        done = run(["docker", "manifest", "inspect", image], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Unverifiable(f"cannot query the registry for {image}: {e}. Install docker and run `docker login ghcr.io`.") from e
+    if done.returncode == 0:
+        return True
+    if REGISTRY_ABSENT.search(done.stderr or ""):
         return False
-    return done.returncode == 0
+    raise Unverifiable(
+        f"cannot query the registry for {image}: {(done.stderr or '').strip()[-200:]} "
+        "Run `docker login ghcr.io` with a token that has read:packages."
+    )
 
 
-def resolve_baseline(a, root: Path = ROOT, get=None) -> tuple[str | None, str]:
-    """(baseline tag, note). The tag is a final tag that was promoted successfully, or None (build everything)."""
-    if a.no_verify:
+GITHUB_REMOTE = re.compile(r"github\.com[:/]([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$")
+
+
+def discover_repo(explicit: str | None, env=None, run=subprocess.run) -> str | None:
+    """owner/name from --repo, GITHUB_REPOSITORY, the origin remote, then `gh repo view`."""
+    env = os.environ if env is None else env
+    if explicit:
+        return explicit
+    if env.get("GITHUB_REPOSITORY"):
+        return env["GITHUB_REPOSITORY"]
+    try:
+        url = run(["git", "remote", "get-url", "origin"], cwd=ROOT, capture_output=True, text=True, timeout=15).stdout.strip()
+        m = GITHUB_REMOTE.search(url)
+        if m:
+            return m.group(1)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        done = run(["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], cwd=ROOT,
+                   capture_output=True, text=True, timeout=30)
+        if done.returncode == 0 and "/" in done.stdout.strip():
+            return done.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def discover_token(env=None, run=subprocess.run) -> str | None:
+    """GITHUB_TOKEN, GH_TOKEN, then `gh auth token`. Never printed."""
+    env = os.environ if env is None else env
+    token = env.get("GITHUB_TOKEN") or env.get("GH_TOKEN")
+    if token:
+        return token
+    try:
+        done = run(["gh", "auth", "token"], capture_output=True, text=True, timeout=15)
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def resolve_baseline(a, root: Path = ROOT, get=None, env=None, run=subprocess.run) -> tuple[str | None, str]:
+    """(baseline tag, note).
+
+    The tag is a final tag that was promoted successfully; None means the deployment record WAS read and holds
+    no such tag (build everything, on purpose). When the record cannot be read at all this RAISES Unverifiable.
+    """
+    env = os.environ if env is None else env
+    if getattr(a, "no_verify", False):
         verified = lambda tag: True  # noqa: E731
         how = "unverified (--no-verify)"
     else:
-        repo = os.environ.get("GITHUB_REPOSITORY")
+        repo = discover_repo(getattr(a, "repo", None), env, run)
         if not repo:
-            return None, "GITHUB_REPOSITORY is not set: cannot verify production deployments, building everything"
+            raise Unverifiable(
+                "cannot tell which GitHub repository to read the production deployments from: pass --repo "
+                "owner/name, set GITHUB_REPOSITORY, or run inside a clone whose origin is on GitHub"
+            )
+        if get is None:
+            token = discover_token(env, run)
+            if not token:
+                raise Unverifiable(
+                    "no GitHub token to read the production deployments: set GITHUB_TOKEN, or run `gh auth login`"
+                )
+            env_token = env if env is not os.environ else os.environ
+            env_token["GITHUB_TOKEN"] = token  # read by pipeline.github_get; never printed
         try:
             ok = production_succeeded_tags(repo, get)
-        except Exception as e:  # noqa: BLE001 - any failure to read the record means "cannot tell"
-            return None, f"cannot read the production deployments ({e}): building everything"
+        except Exception as e:  # noqa: BLE001 - not being able to read the record is not "no baseline"
+            raise Unverifiable(f"cannot read the production deployments of {repo}: {e}") from e
         verified = ok.__contains__
-        how = "verified against the GitHub production deployments"
+        how = f"verified against the production deployments of {repo}"
     if a.baseline:
         if verified(a.baseline):
             return a.baseline, how
@@ -471,7 +550,7 @@ def committed_pins(root: Path) -> dict[str, str]:
     return parse_pins(p.read_text(encoding="utf-8") if p.exists() else None, chart_keys(root))
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, run=subprocess.run) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -479,11 +558,12 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--baseline", help="final tag the release is measured against (default: the latest final tag before --target)")
         p.add_argument("--target", default="HEAD")
         p.add_argument("--exclude-tag", help="never use this tag as the baseline (the version being released)")
-        p.add_argument("--no-verify", action="store_true", help="LOCAL USE ONLY: trust the git tag without the production deployment record")
-        p.add_argument("--check-images", action="store_true", help="also require each baseline image to exist in the registry")
+        p.add_argument("--repo", help="owner/name whose production deployments verify the baseline (default: GITHUB_REPOSITORY, the origin remote, gh)")
 
     p_plan = sub.add_parser("plan")
     common(p_plan)
+    p_plan.add_argument("--no-verify", action="store_true", help="exploration only: trust the git tag without the deployment record (pins and check never accept this)")
+    p_plan.add_argument("--check-images", action="store_true", help="also require each baseline image to exist in the registry (pins and check always do)")
     p_plan.add_argument("--github", action="store_true", help="write outputs for GitHub Actions")
     p_plan.add_argument("--json", action="store_true")
     p_pins = sub.add_parser("pins")
@@ -514,11 +594,14 @@ def main(argv: list[str] | None = None) -> int:
                 print("\n".join(todo))
             return 0
 
-        baseline, note = resolve_baseline(a)
+        # pins and check are verified end to end, here and in the release workflow alike: the deployment
+        # record AND the registry. Only `plan` may be asked to skip either, for exploration.
+        verify_images = a.cmd in ("pins", "check") or a.check_images
+        baseline, note = resolve_baseline(a, run=run)
         print(f"release-plan: baseline {baseline or 'none'}: {note}", file=sys.stderr)
         plan = make_plan(
             ROOT, baseline_ref=baseline, target=a.target,
-            exists_fn=registry_has if a.check_images else None,
+            exists_fn=registry_has if verify_images else None,
         )
         plan["baseline_note"] = note
         keys = chart_keys(ROOT)
@@ -553,7 +636,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"::error file={PINS_REL}::the committed pins do not match the release plan against {baseline}")
                 print(f"  committed: {json.dumps(have, sort_keys=True)}")
                 print(f"  plan:      {json.dumps(plan['reuse'], sort_keys=True)}")
-                print("  Regenerate with: python3 infra/scripts/release-plan.py pins --write")
+                print("  Regenerate the pins file from VERIFIED inputs, then commit it in the bump PR. Either:")
+                print("    - locally, after `gh auth login` (repo access) and `docker login ghcr.io` (read:packages):")
+                print("        python3 infra/scripts/release-plan.py pins --write")
+                print("    - or dispatch the `Release Plan` workflow on the bump branch and commit its `values-release-pins.yaml` artifact.")
+                print("  A local run without credentials FAILS instead of writing an empty file; if it ever writes one,")
+                print("  it was told there is no promoted baseline, and the workflow will say so too.")
                 return 1
             print(f"release-plan: the pins match the plan against {baseline} ({len(plan['reuse'])} reused, {len(plan['affected'])} built)")
             return 0

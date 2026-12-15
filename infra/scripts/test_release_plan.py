@@ -161,6 +161,31 @@ def fake_github(deployments: dict[str, list[tuple[int, str]]]):
     return get
 
 
+class Args:
+    """What the command line hands to resolve_baseline."""
+
+    def __init__(self, baseline=None, repo=None, no_verify=False):
+        self.baseline, self.repo, self.no_verify = baseline, repo, no_verify
+        self.target, self.exclude_tag = "HEAD", None
+
+
+class Nothing:
+    """A subprocess stand-in for "git remote and gh find nothing"."""
+
+    returncode = 1
+    stdout = ""
+    stderr = ""
+
+
+def no_tools(cmd, **kw):
+    return Nothing()
+
+
+def answering(stdout: str, code: int = 0, stderr: str = ""):
+    out = type("Done", (), {"returncode": code, "stdout": stdout, "stderr": stderr})
+    return lambda cmd, **kw: out()
+
+
 class VerifiedBaseline(unittest.TestCase):
     """A final git tag only TRIGGERS promotion. The baseline is the newest one production actually took."""
 
@@ -193,29 +218,6 @@ class VerifiedBaseline(unittest.TestCase):
         get = fake_github({"v0.1.7": [(72, "failure"), (71, "success")], "v0.1.6": [(60, "success")]})
         self.assertEqual(rp.production_succeeded_tags("o/r", get), {"v0.1.6"})
 
-    def test_an_unreadable_deployment_record_means_no_baseline(self):
-        def broken(path):
-            raise OSError("network down")
-
-        class Args:
-            baseline = None
-            target = "HEAD"
-            exclude_tag = None
-            no_verify = False
-
-        import os
-        saved = os.environ.get("GITHUB_REPOSITORY")
-        os.environ["GITHUB_REPOSITORY"] = "o/r"
-        try:
-            tag, note = rp.resolve_baseline(Args(), ROOT, get=broken)
-        finally:
-            if saved is None:
-                del os.environ["GITHUB_REPOSITORY"]
-            else:
-                os.environ["GITHUB_REPOSITORY"] = saved
-        self.assertIsNone(tag)
-        self.assertIn("building everything", note)
-
     def test_an_unverifiable_environment_means_no_baseline(self):
         self.assertIsNone(rp.latest_final_tag("HEAD", None, ROOT, verified=None, tags_fn=self.tags))
 
@@ -224,18 +226,9 @@ class VerifiedBaseline(unittest.TestCase):
         self.assertEqual(tag, "v0.1.7")
 
     def test_an_explicit_baseline_is_verified_too(self):
-        class Args:
-            baseline = "v0.1.7"
-            target = "HEAD"
-            exclude_tag = None
-            no_verify = False
-
-        import os
-        os.environ["GITHUB_REPOSITORY"] = "o/r"
-        try:
-            tag, note = rp.resolve_baseline(Args(), ROOT, get=fake_github({"v0.1.7": [(70, "failure")]}))
-        finally:
-            del os.environ["GITHUB_REPOSITORY"]
+        tag, note = rp.resolve_baseline(
+            Args(baseline="v0.1.7"), ROOT, get=fake_github({"v0.1.7": [(70, "failure")]}), env={"GITHUB_REPOSITORY": "o/r"}
+        )
         self.assertIsNone(tag)
         self.assertIn("no successful production deployment", note)
 
@@ -287,6 +280,97 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(lines["backend"], "false")
         self.assertIn('"antarmuka-portal"', lines["matrix"])
         self.assertNotIn("layanan-authenc", lines["matrix"])
+
+
+
+
+class CannotVerifyIsAnError(unittest.TestCase):
+    """"No promoted baseline" (the record was read) builds everything on purpose; "could not read the record" is
+    an error. Treating a missing credential as an empty baseline wrote empty pins that the release job refused."""
+
+    def test_no_repository_is_an_error_not_an_empty_baseline(self):
+        with self.assertRaises(rp.Unverifiable):
+            rp.resolve_baseline(Args(), ROOT, get=fake_github({}), env={}, run=no_tools)
+
+    def test_no_token_is_an_error(self):
+        with self.assertRaises(rp.Unverifiable) as ctx:
+            rp.resolve_baseline(Args(), ROOT, env={"GITHUB_REPOSITORY": "o/r"}, run=no_tools)
+        self.assertIn("token", str(ctx.exception))
+
+    def test_an_api_failure_is_an_error(self):
+        def broken(path):
+            raise OSError("network down")
+
+        with self.assertRaises(rp.Unverifiable) as ctx:
+            rp.resolve_baseline(Args(), ROOT, get=broken, env={"GITHUB_REPOSITORY": "o/r"}, run=no_tools)
+        self.assertIn("cannot read the production deployments", str(ctx.exception))
+
+    def test_a_record_that_was_read_and_holds_no_success_builds_everything_on_purpose(self):
+        tag, note = rp.resolve_baseline(
+            Args(), ROOT, get=fake_github({"v0.1.5": [(50, "failure")]}), env={"GITHUB_REPOSITORY": "o/r"}, run=no_tools
+        )
+        self.assertIsNone(tag)
+        self.assertIn("building everything", note)
+        p = rp.make_plan(ROOT, baseline_ref=tag, show_fn=lambda *a: None)
+        self.assertEqual(p["reuse"], {})
+        self.assertIn("\n{}\n", rp.render_pins(p["reuse"], KEYS))
+
+    def test_pins_write_without_credentials_fails_and_leaves_the_file_alone(self):
+        import os
+
+        path = ROOT / rp.PINS_REL
+        before = path.read_text(encoding="utf-8")
+        saved = {k: os.environ.pop(k, None) for k in ("GITHUB_REPOSITORY", "GITHUB_TOKEN", "GH_TOKEN")}
+        try:
+            code = rp.main(["pins", "--write"], run=no_tools)
+        finally:
+            for k, v in saved.items():
+                if v is not None:
+                    os.environ[k] = v
+            if path.read_text(encoding="utf-8") != before:
+                path.write_text(before, encoding="utf-8")
+                self.fail("pins --write overwrote the pins file although it could not verify the baseline")
+        self.assertEqual(code, 1)
+
+    def test_the_repository_is_found_from_the_flag_then_the_environment_then_origin_then_gh(self):
+        self.assertEqual(rp.discover_repo("a/b", {"GITHUB_REPOSITORY": "c/d"}, no_tools), "a/b")
+        self.assertEqual(rp.discover_repo(None, {"GITHUB_REPOSITORY": "c/d"}, no_tools), "c/d")
+        self.assertEqual(rp.discover_repo(None, {}, answering("https://github.com/e/f.git\n")), "e/f")
+        self.assertEqual(rp.discover_repo(None, {}, answering("git@github.com:g/h.git\n")), "g/h")
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd[0])
+            return answering("" if cmd[0] == "git" else "i/j\n")(cmd)
+
+        self.assertEqual(rp.discover_repo(None, {}, run), "i/j")
+        self.assertEqual(calls, ["git", "gh"])
+        self.assertIsNone(rp.discover_repo(None, {}, no_tools))
+
+    def test_the_token_comes_from_the_environment_then_gh(self):
+        self.assertEqual(rp.discover_token({"GITHUB_TOKEN": "t1", "GH_TOKEN": "t2"}, no_tools), "t1")
+        self.assertEqual(rp.discover_token({"GH_TOKEN": "t2"}, no_tools), "t2")
+        self.assertEqual(rp.discover_token({}, answering("t3\n")), "t3")
+        self.assertIsNone(rp.discover_token({}, no_tools))
+
+
+class RegistryProbe(unittest.TestCase):
+    ENV = {"GITHUB_REPOSITORY": "o/r"}
+
+    def test_found_missing_and_unknown_are_three_different_answers(self):
+        self.assertTrue(rp.registry_has("antarmuka-portal", "v0.1.5", answering(""), self.ENV))
+        self.assertFalse(rp.registry_has("antarmuka-portal", "v0.1.5", answering("", 1, "manifest unknown"), self.ENV))
+        self.assertFalse(rp.registry_has("antarmuka-portal", "v0.1.5", answering("", 1, "no such manifest: ghcr.io/o/x"), self.ENV))
+        with self.assertRaises(rp.Unverifiable) as ctx:
+            rp.registry_has("antarmuka-portal", "v0.1.5", answering("", 1, "unauthorized: authentication required"), self.ENV)
+        self.assertIn("docker login ghcr.io", str(ctx.exception))
+
+    def test_no_docker_is_an_error_not_a_missing_image(self):
+        def gone(cmd, **kw):
+            raise FileNotFoundError("docker")
+
+        with self.assertRaises(rp.Unverifiable):
+            rp.registry_has("antarmuka-portal", "v0.1.5", gone, self.ENV)
 
 
 if __name__ == "__main__":

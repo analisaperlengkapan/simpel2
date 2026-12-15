@@ -237,8 +237,14 @@ Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
   image yang sama. Image yang tak dibangun dipin ke tag final yang sudah ada, dengan digest yang sama;
   Helm hanya me-restart layanan yang tag-nya berubah. Kosong (`{}`) = rilis penuh, seperti dulu.
 - **Promote** (`promote.yml`) hanya me-retag image yang TIDAK dipin (`release-plan.py promoted`).
-- **PR bump**: setelah mengubah `imageTag` staging (rc) dan produksi (final), jalankan
-  `python3 infra/scripts/release-plan.py pins --write` dan komit hasilnya di PR yang sama. Penjaga
+- **PR bump**: setelah mengubah `imageTag` staging (rc) dan produksi (final), buat berkas pin dari masukan
+  TERVERIFIKASI dan komit hasilnya di PR yang sama. Baseline = tag final terjangkau terbaru yang deployment
+  GitHub `production`-nya berstatus success (tag final hanya memicu promosi, bukan bukti promosi berhasil), dan
+  image baseline harus ada di registri. Dua cara: (a) lokal, setelah `gh auth login` (akses repo) dan
+  `docker login ghcr.io` (read:packages): `python3 infra/scripts/release-plan.py pins --write`; (b) dispatch
+  workflow `Release Plan` pada cabang bump dan komit artefak `release-pins`. "Tidak bisa memverifikasi"
+  (repo, token, API, login registri) adalah GALAT yang tidak menyentuh berkas; hanya catatan yang terbaca dan
+  memang tak berisi rilis yang berhasil menulis `{}` (bangun semua) dengan sengaja. Penjaga
   `check-release-manifest.py` (job `enforce-versioning`, dan `--render` di job Helm) menuntut pin hanya ke
   tag final yang LEBIH LAMA dari tag produksi, rc staging dan tag produksi satu versi, dan render Helm yang
   hanya berubah di image yang dipin.
