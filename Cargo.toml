@@ -679,6 +679,415 @@ opt-level = 3     # Leptos benefits from optimization
 codegen-units = 1
 
 # =============================================================================
+# CI profiles — cheap to compile, NOT for anything that is deployed
+# =============================================================================
+#
+# Measured on a clean build of layanan-perlengkapan, 4 jobs, no cache
+# (2026-12-14): release 750 s -> 181 s here; the test build 740 s -> 242 s;
+# the wasm build 696 s -> 298 s. Peak memory of the largest process stays at
+# 2.5-4.8 GB in every variant, so the cost saved is time, not memory.
+#
+#   ci   `cargo test` in CI: the dev profile minus everything that costs compile
+#        time. Keeps debug-assertions and overflow-checks, as `cargo test` should.
+#   e2e  the binaries and images the Playwright suites run against, and the PR
+#        build gate. Inherits RELEASE on purpose, so the things that change
+#        behaviour stay as in production (panic = "abort", overflow-checks off,
+#        no debug-assertions); only the code-generation cost is turned down.
+#
+# Release images (release.yml) never use either: they build `--release`, from
+# source, and are the only ones that are promoted and deployed. The `release`
+# build on push to main keeps the full-optimisation gate as well.
+#
+# The `profile.dev.package.{tokio,axum,leptos}` overrides above ARE inherited by
+# `ci` (verified with `cargo build -v`: tokio came out opt-level 3 with one
+# codegen unit), so `ci` resets them. `e2e` inherits release, which has none.
+#
+# The crates listed per profile are the ones whose RUNTIME cost matters to a
+# test: password hashing (argon2/bcrypt/blake2/blowfish), the other primitives,
+# and the document/photo codecs. At opt-level 0 hashing a password takes tens
+# of times longer, which turns every e2e login into a timeout. `cc`-built C
+# (aws-lc-sys) follows the package's opt-level too. Keep the two lists equal;
+# infra/scripts/check-ci-profiles.py enforces it.
+[profile.ci]
+inherits = "dev"
+opt-level = 0
+debug = "line-tables-only"
+incremental = false
+codegen-units = 16
+lto = false
+split-debuginfo = "off"
+
+[profile.ci.package."*"]
+opt-level = 0
+codegen-units = 16
+
+[profile.ci.package.tokio]
+opt-level = 0
+codegen-units = 16
+
+[profile.ci.package.axum]
+opt-level = 0
+codegen-units = 16
+
+[profile.ci.package.leptos]
+opt-level = 0
+codegen-units = 16
+
+[profile.ci.package.argon2]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.blake2]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.blake3]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.bcrypt]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.blowfish]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.password-hash]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.pbkdf2]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.scrypt]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.sha1]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.sha2]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.sha3]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.hmac]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.digest]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.subtle]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.cipher]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.aes]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.aes-gcm]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.ghash]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.polyval]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.chacha20]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.chacha20poly1305]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.poly1305]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.curve25519-dalek]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.ed25519-dalek]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.x25519-dalek]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.fiat-crypto]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.crypto-bigint]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.num-bigint]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.p256]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.p384]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.rsa]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.ring]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.aws-lc-rs]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.aws-lc-sys]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.ml-kem]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.ml-dsa]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.pqcrypto-falcon]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.pqcrypto-internals]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.flate2]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.miniz_oxide]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.zip]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.image]
+opt-level = 2
+codegen-units = 16
+
+[profile.ci.package.png]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e]
+inherits = "release"
+opt-level = 0
+lto = false
+codegen-units = 16
+
+[profile.e2e.package."*"]
+opt-level = 0
+codegen-units = 16
+
+[profile.e2e.package.argon2]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.blake2]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.blake3]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.bcrypt]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.blowfish]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.password-hash]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.pbkdf2]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.scrypt]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.sha1]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.sha2]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.sha3]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.hmac]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.digest]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.subtle]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.cipher]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.aes]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.aes-gcm]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.ghash]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.polyval]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.chacha20]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.chacha20poly1305]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.poly1305]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.curve25519-dalek]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.ed25519-dalek]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.x25519-dalek]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.fiat-crypto]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.crypto-bigint]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.num-bigint]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.p256]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.p384]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.rsa]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.ring]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.aws-lc-rs]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.aws-lc-sys]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.ml-kem]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.ml-dsa]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.pqcrypto-falcon]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.pqcrypto-internals]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.flate2]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.miniz_oxide]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.zip]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.image]
+opt-level = 2
+codegen-units = 16
+
+[profile.e2e.package.png]
+opt-level = 2
+codegen-units = 16
+
+# =============================================================================
 # Security & Optimization Summary (October 2025)
 # =============================================================================
 #
