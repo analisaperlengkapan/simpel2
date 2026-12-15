@@ -6,6 +6,28 @@ import { defineConfig, devices } from '@playwright/test';
  */
 // require('dotenv').config();
 
+/**
+ * E2E_WORKERS: how many specs run at once. Unset keeps today's behaviour (1 on CI, Playwright's default
+ * locally). Above 1, `perlengkapan-admin-bantuan` runs AFTER every other project: its otorisasi-audit spec
+ * rewrites the feature list of `approver_satker`, which the other projects log in as, so the two must never
+ * overlap. (Playwright skips a project whose dependency failed; that is acceptable for a trial run.)
+ */
+const E2E_WORKERS = Number(process.env.E2E_WORKERS || 0) || undefined;
+const RUN_IN_PARALLEL = (E2E_WORKERS ?? 1) > 1;
+const WORKER_COUNT = E2E_WORKERS ?? (process.env.CI ? 1 : undefined);
+const PROJECTS_BEFORE_ADMIN = [
+  'perlengkapan-smoke',
+  'perlengkapan-guards-rbac',
+  'perlengkapan-rbac',
+  'perlengkapan-ui-rbac',
+  'perlengkapan-nav',
+  'perlengkapan-kebutuhan',
+  'perlengkapan-pakaian',
+  'perlengkapan-pengelolaan',
+  'perlengkapan-bankaset',
+  'perlengkapan-pemakaian-monitoring',
+];
+
 /** storageState produced by auth.setup.ts (real authenc login → JWT in localStorage). */
 const STORAGE_STATE = 'results/.auth/perlengkapan.json';
 
@@ -23,14 +45,15 @@ export default defineConfig({
     '**/test-results/**',
     '**/results/**',
   ],
-  /* Run tests in files in parallel */
-  fullyParallel: true,
+  /* Files may run in parallel (see E2E_WORKERS); the tests of ONE file always run in order: the workflow specs
+     are state machines whose tests build on each other. */
+  fullyParallel: false,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
+  /* One worker on CI until a parallel run is proven (E2E_WORKERS=3 on the runner: ~2 CPU + 6 CPU dind). */
+  workers: WORKER_COUNT,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: [
     ['html', { outputFolder: 'playwright-report' }],
@@ -203,7 +226,7 @@ export default defineConfig({
     {
       name: 'perlengkapan-admin-bantuan',
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['setup'],
+      dependencies: ['setup', ...(RUN_IN_PARALLEL ? PROJECTS_BEFORE_ADMIN : [])],
       testMatch: [
         '**/admin-bantuan-workflow.spec.ts',
         '**/admin-audit-log.spec.ts',

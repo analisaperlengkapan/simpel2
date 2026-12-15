@@ -753,10 +753,13 @@ jobs:
           TAG: ${{ github.ref_name }}
           BASE_URL: ${{ vars.BASE_URL }}
           E2E_IMAGE: simpel-e2e:${{ github.sha }}
+          # Specs that run at once. 1 until a parallel run is proven on staging: set the repository variable
+          # E2E_WORKERS (3 is the most the runner can feed) to try it, unset it to go back.
+          E2E_WORKERS: ${{ vars.E2E_WORKERS || '1' }}
         run: |
           set -euo pipefail
           e2e="docker run --rm -e FRONTEND_URL=${BASE_URL} -e AUTHENC_URL=${BASE_URL} \
-            -e PERLENGKAPAN_URL=${BASE_URL} -e PERLENGKAPAN_API_URL=${BASE_URL} \
-            ${E2E_IMAGE} npx playwright test --workers=1 --retries=0 --reporter=line"
+            -e PERLENGKAPAN_URL=${BASE_URL} -e PERLENGKAPAN_API_URL=${BASE_URL} -e E2E_WORKERS=${E2E_WORKERS} \
+            ${E2E_IMAGE} npx playwright test --workers=${E2E_WORKERS} --retries=0 --reporter=line"
           python3 -I infra/scripts/deploy/pipeline.py run --env staging --tag "$TAG" \
             --base-url "$BASE_URL" --reseed --e2e-cmd "$e2e"
