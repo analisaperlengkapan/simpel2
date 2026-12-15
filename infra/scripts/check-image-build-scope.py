@@ -24,6 +24,14 @@
    promoted and deployed. ci.yml may use the cache (its images are never
    deployed); release.yml must not.
 
+3. A CACHE THAT CI READS MUST HAVE A TRUSTED WRITER.
+   build-docker imports `cache/<image>:main` (release-profile layers); the e2e images
+   use their own `cache/<image>-e2e:main` since they build with the cheap `e2e` Cargo
+   profile. When the e2e job stopped writing the first, nothing refreshed it and every
+   push to main cooked the dependencies again, with CI green. So: whatever a build
+   imports must be exported by a build whose gate is "push to main (or an explicit
+   refresh)", never a pull request, and the two profiles must not share a ref.
+
 STDLIB ONLY: the ARC runner image ships neither PyYAML nor yq, so the workflow and
 the filter file are scanned as text, as in the sibling guards.
 """
@@ -37,6 +45,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 FILTERS = ROOT / ".github" / "actions" / "detect-changes" / "action.yml"
+ACTION = ROOT / ".github" / "actions" / "docker-build" / "action.yml"
+E2E_SCRIPT = ROOT / "infra" / "scripts" / "ci-build-e2e-images.sh"
 
 # The filters whose union decides whether `e2e-build-images` runs on a PR
 # (see its `if:` in ci.yml). If that gate changes, change this and re-read it.
@@ -118,8 +128,65 @@ def build_inputs(dockerfile: str, text: str, context: str) -> set[str]:
     return inputs
 
 
-def check(ci_text: str, filters_text: str, release_text: str, dockerfiles: dict[str, str]) -> list[str]:
+def cache_writer_problems(ci_text: str, action_text: str, script_text: str) -> list[str]:
+    """Promise 3: every cache ref CI imports has a writer on a trusted push to main."""
     problems: list[str] = []
+    where = ".github/actions/docker-build/action.yml"
+    action = "\n".join(code_lines(action_text))
+    script = "\n".join(code_lines(script_text))
+
+    # release-profile ref: read AND written by the docker-build action
+    reads = re.search(r"cache-from:[^\n]*(cache/\{1\}[^\s'\"]*)", action)
+    writes = re.search(r"cache-to:[^\n]*(cache/\{1\}[^\s'\",]*)", action)
+    if not reads:
+        problems.append(f"::error file={where}::no `cache-from` ref found: this guard measures nothing")
+    elif not writes or writes.group(1).rstrip(",") != reads.group(1).rstrip(","):
+        problems.append(
+            f"::error file={where}::build-docker imports `{reads.group(1)}` but the action has no `cache-to` "
+            "for that same ref: nothing refreshes it, and every push to main cooks the dependencies again"
+        )
+
+    # the caller passes `cache-write` only for a trusted main push
+    expr = ""
+    block = re.search(r"cache-write:\s*(>-)?\s*\n?(\s*\$\{\{.*?\}\})", ci_text, re.S)
+    if block:
+        expr = block.group(2)
+    if not expr:
+        problems.append(
+            "::error file=.github/workflows/ci.yml::build-docker passes `cache-registry` but no `cache-write`: "
+            "the release-profile cache it imports is never written"
+        )
+    else:
+        if "refs/heads/main" not in expr:
+            problems.append(
+                "::error file=.github/workflows/ci.yml::build-docker's `cache-write` is not limited to "
+                "`github.ref == 'refs/heads/main'`: a pull request could write what main later imports"
+            )
+        if "pull_request" in expr:
+            problems.append("::error file=.github/workflows/ci.yml::build-docker's `cache-write` mentions pull_request")
+
+    # the e2e images keep a separate ref, and their writer is gated the same way
+    e2e_ref = re.search(r'ref="[^"]*/\$\{name\}([^"]*)"', script)
+    if not e2e_ref:
+        problems.append("::error file=infra/scripts/ci-build-e2e-images.sh::no cache `ref=` found: this guard measures nothing")
+    elif "-e2e" not in e2e_ref.group(1):
+        problems.append(
+            "::error file=infra/scripts/ci-build-e2e-images.sh::the e2e images share `cache/<image>:main` with the "
+            "release-profile builds: the two profiles would overwrite each other's `cargo chef cook` layer"
+        )
+    gate = re.search(r"E2E_CACHE_WRITE:\s*>-?\s*\n?(.*?)\n\s{8}run:", ci_text, re.S)
+    if not gate or "refs/heads/main" not in gate.group(1):
+        problems.append(
+            "::error file=.github/workflows/ci.yml::E2E_CACHE_WRITE is not limited to "
+            "`github.ref == 'refs/heads/main'`"
+        )
+    return problems
+
+
+def check(ci_text: str, filters_text: str, release_text: str, dockerfiles: dict[str, str],
+          action_text: str = "", script_text: str = "") -> list[str]:
+    problems: list[str] = []
+    problems += cache_writer_problems(ci_text, action_text, script_text)
     matrix = MATRIX_RE.findall(ci_text)
     if not matrix:
         return ["::error file=.github/workflows/ci.yml::no build-docker matrix entries found: this guard measures nothing"]
@@ -157,16 +224,20 @@ def check(ci_text: str, filters_text: str, release_text: str, dockerfiles: dict[
     return problems
 
 
-def self_test(ci_text: str, filters_text: str, release_text: str, dockerfiles: dict[str, str]) -> int:
+def self_test(ci_text: str, filters_text: str, release_text: str, dockerfiles: dict[str, str],
+              action_text: str, script_text: str) -> int:
     """Each mutation below is a mistake this guard exists to catch."""
     failures = 0
 
     def expect(description: str, needle: str, *, ci: str | None = None, filters: str | None = None,
-               release: str | None = None, docker: dict[str, str] | None = None) -> None:
+               release: str | None = None, docker: dict[str, str] | None = None,
+               action: str | None = None, script: str | None = None) -> None:
         nonlocal failures
         found = check(ci if ci is not None else ci_text, filters if filters is not None else filters_text,
                       release if release is not None else release_text,
-                      docker if docker is not None else dockerfiles)
+                      docker if docker is not None else dockerfiles,
+                      action if action is not None else action_text,
+                      script if script is not None else script_text)
         if any(needle in p for p in found):
             print(f"  ok   detects: {description}")
         else:
@@ -192,6 +263,26 @@ def self_test(ci_text: str, filters_text: str, release_text: str, dockerfiles: d
            release=release_text + "\n          buildkitd-config: .github/buildkitd.toml\n")
     expect("release.yml names the cache registry", "172.15.10.252",
            release=release_text + "\n  CACHE_REGISTRY: 172.15.10.252:32000\n")
+
+    # promise 3: a cache CI imports needs a trusted writer
+    no_export = re.sub(r"\n[^\n]*cache-to:[^\n]*", "", action_text)
+    expect("the docker-build action imports the cache but can no longer export it",
+           "has no `cache-to`", action=no_export)
+    expect("build-docker stops passing cache-write", "passes `cache-registry` but no `cache-write`",
+           ci=re.sub(r"cache-write:", "cache-write-off:", ci_text))
+    block = re.search(r"cache-write:\s*(>-)?\s*\n?\s*\$\{\{.*?\}\}", ci_text, re.S)
+    if block:
+        expect("build-docker's cache-write loses the main-only guard", "not limited to",
+               ci=ci_text.replace(block.group(0), block.group(0).replace("refs/heads/main", "refs/heads/staging")))
+    else:
+        print("::error::self-test is stale: cache-write expression not found in the expected form")
+        failures += 1
+    expect("the e2e images share the release-profile cache ref", "overwrite each other",
+           script=script_text.replace("-e2e:main", ":main"))
+    gate = re.search(r"E2E_CACHE_WRITE:\s*>-?\s*\n?(.*?)\n\s{8}run:", ci_text, re.S)
+    if gate:
+        expect("E2E_CACHE_WRITE loses the main-only guard", "E2E_CACHE_WRITE is not limited",
+               ci=ci_text.replace(gate.group(1), gate.group(1).replace("refs/heads/main", "refs/heads/x")))
     return failures
 
 
@@ -204,9 +295,11 @@ def main() -> int:
         for _, dockerfile, _ in MATRIX_RE.findall(ci_text)
         if (ROOT / dockerfile).is_file()
     }
-    if self_test(ci_text, filters_text, release_text, dockerfiles):
+    action_text = ACTION.read_text(encoding="utf-8")
+    script_text = E2E_SCRIPT.read_text(encoding="utf-8")
+    if self_test(ci_text, filters_text, release_text, dockerfiles, action_text, script_text):
         return 1
-    problems = check(ci_text, filters_text, release_text, dockerfiles)
+    problems = check(ci_text, filters_text, release_text, dockerfiles, action_text, script_text)
     for problem in problems:
         print(problem)
     if problems:
@@ -214,7 +307,7 @@ def main() -> int:
         return 1
     inputs = sum(len(build_inputs(d, t, ".")) for d, t in dockerfiles.items())
     print(f"Image builds are reachable: {len(dockerfiles)} Dockerfiles, {inputs} derived inputs all match a "
-          f"gating filter; release.yml reads no shared build cache.")
+          f"gating filter; release.yml reads no shared build cache; every cache CI imports has a main-only writer.")
     return 0
 
 

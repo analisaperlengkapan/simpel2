@@ -1189,8 +1189,22 @@ jobs:
           push: "false"
           load: "true"
           scan: "false"
-          # Read-only: e2e-build-images is the only writer of this cache.
           cache-registry: ${{ env.E2E_REGISTRY }}
+          # The release-profile cache (`cache/<image>:main`) has its OWN writer, here:
+          # e2e-build-images now builds with the `e2e` profile and writes
+          # `cache/<image>-e2e:main`, so nothing else would refresh the layers this
+          # job imports and every push to main would cook the dependencies again.
+          # Same policy as E2E_CACHE_WRITE: trusted main only (a PR or fork must never
+          # write what main imports), and only when what the cache is keyed on may have
+          # changed, because `mode=max` exports the per-commit build layer too and the
+          # registry has no garbage collector.
+          cache-write: >-
+            ${{ github.ref == 'refs/heads/main' &&
+            ((github.event_name == 'push' &&
+              (needs.detect.outputs.cargo-manifests == 'true' ||
+               needs.detect.outputs.docker == 'true' ||
+               needs.detect.outputs.workflows == 'true')) ||
+             github.event.inputs.refresh_cache == 'true') }}
 
   # ─────────────────────────────────────────────────────
   # Phase 4 — Test (KONSERVATIF — selalu jalan)

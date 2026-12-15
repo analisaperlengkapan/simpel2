@@ -54,10 +54,21 @@ inputs:
   cache-registry:
     description: >-
       host:port of the in-cluster registry that holds the BuildKit cache
-      (`cache/<image>:main`). Read-only here: the cache is written by
-      infra/scripts/ci-build-e2e-images.sh on main. Empty = no cache.
+      (`cache/<image>:main`, release-profile layers; the e2e images keep theirs
+      in `cache/<image>-e2e:main`, written by infra/scripts/ci-build-e2e-images.sh).
+      Imported on every build; written only when `cache-write` is true. Empty = no cache.
     required: false
     default: ''
+  cache-write:
+    description: >-
+      'true' to EXPORT `cache/<image>:main` after the build. The caller must pass
+      this only for a trusted push to main (the registry is unauthenticated, so a
+      pull request or fork must never write what main later imports), and only when
+      a Cargo manifest, Dockerfile or workflow changed: `mode=max` also exports the
+      per-commit `cargo build` layer and the registry has no garbage collector.
+      infra/scripts/check-image-build-scope.py enforces both.
+    required: false
+    default: 'false'
 
 outputs:
   digest:
@@ -107,7 +118,7 @@ runs:
         load: ${{ inputs.push == 'false' && inputs.load == 'true' }}
         platforms: ${{ inputs.platforms }}
         build-args: ${{ inputs.build-args }}
-        # IMPORT only. The previous `type=gha` cache cost more than it saved: the
+        # The previous `type=gha` cache cost more than it saved: the
         # export (`mode=max`, billed against the Actions storage quota shared with
         # artifacts) was the slowest part of a 71-80 minute job, and when that
         # quota ran out the export aborted the whole build with
@@ -115,6 +126,10 @@ runs:
         # (PR #685). A registry cache lives on this cluster, has no quota, and a
         # miss is harmless: BuildKit logs "not found" and builds from scratch.
         cache-from: ${{ inputs.cache-registry != '' && format('type=registry,ref={0}/cache/{1}:main', inputs.cache-registry, inputs.image) || '' }}
+        # EXPORT only when the caller said so (trusted main push that changed what the
+        # cache is keyed on). `ignore-error`: a cache write is an optimisation and must
+        # never fail a build whose content is correct.
+        cache-to: ${{ inputs.cache-registry != '' && inputs.cache-write == 'true' && format('type=registry,ref={0}/cache/{1}:main,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', inputs.cache-registry, inputs.image) || '' }}
         provenance: ${{ inputs.push }}
         sbom: ${{ inputs.push }}
 

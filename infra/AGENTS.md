@@ -384,7 +384,10 @@ sesuatu yang dideploy.
   `infra/scripts/check-ci-profiles.py` menjaga daftar itu sama, nyata di `Cargo.lock`, dan memastikan semua
   Dockerfile berbawaan `ARG CARGO_PROFILE=release` serta `release.yml` tidak menyebut profil hemat.
 - Image e2e tak pernah dideploy, jadi prinsip "build once, promote the same digest" hanya berlaku untuk image rilis.
-  Image e2e memakai cache registri sendiri (`cache/<nama>-e2e:main`) agar layer rilis dan e2e tidak saling menimpa.
+  Image e2e memakai cache registri sendiri (`cache/<nama>-e2e:main`, ditulis job `e2e-build-images`); layer profil
+  release (`cache/<nama>:main`, diimpor `build-docker`) punya penulis terpisah di `build-docker` itu sendiri, hanya pada
+  push ke `main` yang mengubah manifest Cargo/Dockerfile/workflow (atau `refresh_cache`). `release.yml` tetap tanpa cache
+  bersama. `check-image-build-scope.py` memastikan setiap cache yang diimpor CI punya penulis khusus `main`.
 - Build `main` dan semua pemicu selain `pull_request` tetap `--release` penuh, jadi `main` tetap gerbang atas apa
   yang akan dikirim `release.yml`.
 
