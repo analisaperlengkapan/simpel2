@@ -53,6 +53,17 @@ GUARDED_PATHS = (
     "infra/scripts/ci-scope.py",
     "infra/scripts/check-ci-scope.py",
     "infra/scripts/test_ci_scope.py",
+    "infra/scripts/main-ci-base.py",
+    "infra/scripts/test_main_ci_base.py",
+    ".github/actions/detect-changes/action.yml",
+    # The selective-release guards read the pins file, the values files, the release workflows and the
+    # planner; a change to any of them has to reach the job that runs them.
+    "infra/helm/simpel/values-release-pins.yaml",
+    "infra/scripts/release-plan.py",
+    "infra/scripts/check-release-manifest.py",
+    "infra/scripts/test_release_plan.py",
+    ".github/workflows/release.yml",
+    ".github/workflows/promote.yml",
     # `check-ci-profiles.py` reads every application Dockerfile (each must default to the release
     # profile), so a Dockerfile-only change has to reach the job that runs it.
     "layanan/authenc/Dockerfile",
