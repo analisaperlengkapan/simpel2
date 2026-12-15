@@ -295,10 +295,52 @@ def baseline_tags(
     return {n: pins.get(n, base) for n in names}
 
 
-def latest_final_tag(target: str, exclude: str | None, root: Path) -> str | None:
+def production_succeeded_tags(repo: str, get=None) -> set[str]:
+    """Final tags whose NEWEST GitHub `production` deployment ended in success.
+
+    A final git tag only TRIGGERS promotion: promote.yml creates the registry tags in its re-tag job and
+    publishes the release only after production verified, and a failed promotion leaves its tag in place.
+    So the tag proves nothing about the image. The deployment history is the record promote-guard already
+    trusts (pipeline.py), read the same way: one deployment per run of the production job, whose status is
+    the job's result. `get` is injected by tests; by default it is pipeline.github_get.
+    """
+    if get is None:
+        get = _load("pipeline_for_release", "deploy/pipeline.py").github_get
+    deployments = get(f"/repos/{repo}/deployments?environment=production&per_page=100")
+    succeeded: set[str] = set()
+    seen: set[str] = set()
+    for dep in deployments:  # newest first
+        ref = str(dep.get("ref", "")).replace("refs/tags/", "")
+        if not FINAL_TAG_RE.match(ref) or ref in seen:
+            continue
+        seen.add(ref)
+        statuses = get(f"/repos/{repo}/deployments/{dep['id']}/statuses?per_page=1")
+        if statuses and statuses[0].get("state") == "success":
+            succeeded.add(ref)
+    return succeeded
+
+
+def reachable_final_tags(target: str, root: Path) -> list[str]:
     out = git("tag", "--merged", target, "--sort=-v:refname", root=root, check=False)
-    for tag in out.split():
-        if FINAL_TAG_RE.match(tag) and tag != exclude:
+    return [t for t in out.split() if FINAL_TAG_RE.match(t)]
+
+
+def latest_final_tag(
+    target: str,
+    exclude: str | None,
+    root: Path,
+    verified=None,
+    tags_fn=reachable_final_tags,
+) -> str | None:
+    """The newest reachable final tag that was PROMOTED SUCCESSFULLY (`verified(tag)` is true).
+
+    `verified=None` means "cannot tell": no baseline, so everything is built. A newer final tag whose
+    promotion failed is skipped, not trusted.
+    """
+    if verified is None:
+        return None
+    for tag in tags_fn(target, root):
+        if tag != exclude and verified(tag):
             return tag
     return None
 
@@ -311,6 +353,7 @@ def make_plan(
     diff_fn=diff_names,
     sha_fn=tag_sha,
     show_fn=None,
+    exists_fn=None,
 ) -> dict:
     cat = catalogue(root)
     names = [c["name"] for c in cat]
@@ -346,6 +389,8 @@ def make_plan(
         hit = cache[sha].get(name)
         if hit:
             images[name] = {"build": True, "reason": hit, "reuse_tag": None}
+        elif exists_fn is not None and not exists_fn(name, tag):
+            images[name] = {"build": True, "reason": f"baseline image {name}:{tag} is not in the registry: building", "reuse_tag": None}
         else:
             images[name] = {"build": False, "reason": f"unchanged since {tag}", "reuse_tag": tag}
 
@@ -381,7 +426,44 @@ def summary(plan: dict) -> str:
     for name, info in plan["images"].items():
         action = "build" if info["build"] else f"reuse `{info['reuse_tag']}`"
         rows.append(f"| {name} | {action} | {info['reason']} |")
-    return f"Release plan against baseline `{plan['baseline'] or 'none'}`\n\n" + "\n".join(rows) + "\n"
+    note = plan.get("baseline_note", "")
+    return f"Release plan against baseline `{plan['baseline'] or 'none'}` ({note})\n\n" + "\n".join(rows) + "\n"
+
+
+def registry_has(name: str, tag: str) -> bool:
+    """True when `docker manifest inspect` finds the image. Any doubt (no docker, no login) is False."""
+    owner = os.environ.get("GITHUB_REPOSITORY_OWNER") or os.environ.get("GITHUB_REPOSITORY", "/").split("/")[0]
+    image = f"ghcr.io/{owner}/simpelv2-{name}:{tag}"
+    try:
+        done = subprocess.run(["docker", "manifest", "inspect", image], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0
+
+
+def resolve_baseline(a, root: Path = ROOT, get=None) -> tuple[str | None, str]:
+    """(baseline tag, note). The tag is a final tag that was promoted successfully, or None (build everything)."""
+    if a.no_verify:
+        verified = lambda tag: True  # noqa: E731
+        how = "unverified (--no-verify)"
+    else:
+        repo = os.environ.get("GITHUB_REPOSITORY")
+        if not repo:
+            return None, "GITHUB_REPOSITORY is not set: cannot verify production deployments, building everything"
+        try:
+            ok = production_succeeded_tags(repo, get)
+        except Exception as e:  # noqa: BLE001 - any failure to read the record means "cannot tell"
+            return None, f"cannot read the production deployments ({e}): building everything"
+        verified = ok.__contains__
+        how = "verified against the GitHub production deployments"
+    if a.baseline:
+        if verified(a.baseline):
+            return a.baseline, how
+        return None, f"{a.baseline} has no successful production deployment: building everything"
+    tag = latest_final_tag(a.target, a.exclude_tag, root, verified=verified)
+    if tag is None:
+        return None, "no reachable final tag has a successful production deployment: building everything"
+    return tag, how
 
 
 def committed_pins(root: Path) -> dict[str, str]:
@@ -397,6 +479,8 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--baseline", help="final tag the release is measured against (default: the latest final tag before --target)")
         p.add_argument("--target", default="HEAD")
         p.add_argument("--exclude-tag", help="never use this tag as the baseline (the version being released)")
+        p.add_argument("--no-verify", action="store_true", help="LOCAL USE ONLY: trust the git tag without the production deployment record")
+        p.add_argument("--check-images", action="store_true", help="also require each baseline image to exist in the registry")
 
     p_plan = sub.add_parser("plan")
     common(p_plan)
@@ -430,8 +514,13 @@ def main(argv: list[str] | None = None) -> int:
                 print("\n".join(todo))
             return 0
 
-        baseline = a.baseline or latest_final_tag(a.target, a.exclude_tag, ROOT)
-        plan = make_plan(ROOT, baseline_ref=baseline, target=a.target)
+        baseline, note = resolve_baseline(a)
+        print(f"release-plan: baseline {baseline or 'none'}: {note}", file=sys.stderr)
+        plan = make_plan(
+            ROOT, baseline_ref=baseline, target=a.target,
+            exists_fn=registry_has if a.check_images else None,
+        )
+        plan["baseline_note"] = note
         keys = chart_keys(ROOT)
         if a.cmd == "plan":
             if a.github:

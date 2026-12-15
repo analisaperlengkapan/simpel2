@@ -73,10 +73,10 @@ class PathClassification(unittest.TestCase):
         )
 
 
-def plan(*, show, sha=None, diff=None, baseline="v0.1.6"):
+def plan(*, show, sha=None, diff=None, baseline="v0.1.6", exists_fn=None):
     sha = sha or (lambda tag, root: f"sha-{tag}")
     diff = diff or (lambda base, target, root: [])
-    return rp.make_plan(ROOT, baseline_ref=baseline, diff_fn=diff, sha_fn=sha, show_fn=show)
+    return rp.make_plan(ROOT, baseline_ref=baseline, diff_fn=diff, sha_fn=sha, show_fn=show, exists_fn=exists_fn)
 
 
 def production(tag: str, pins: str | None = None):
@@ -140,6 +140,111 @@ class BaselineLogic(unittest.TestCase):
     def test_a_docs_only_release_builds_nothing(self):
         p = plan(show=production("v0.1.6"), diff=lambda b, t, r: ["docs/x.md", "README.md"])
         self.assertEqual(p["affected"], [])
+
+
+def fake_github(deployments: dict[str, list[tuple[int, str]]]):
+    """A GitHub API stand-in. `deployments` maps a ref to its runs, NEWEST FIRST, as (id, status state)."""
+    flat = []
+    states = {}
+    for ref, runs in deployments.items():
+        for dep_id, state in runs:
+            flat.append((dep_id, ref))
+            states[dep_id] = state
+    flat.sort(reverse=True)  # the API lists the newest deployment first
+
+    def get(path: str):
+        if "/deployments?environment=production" in path:
+            return [{"id": i, "ref": ref} for i, ref in flat]
+        dep_id = int(path.split("/deployments/")[1].split("/")[0])
+        return [{"state": states[dep_id]}]
+
+    return get
+
+
+class VerifiedBaseline(unittest.TestCase):
+    """A final git tag only TRIGGERS promotion. The baseline is the newest one production actually took."""
+
+    TAGS = ["v0.1.8", "v0.1.7", "v0.1.6", "v0.1.5"]  # newest first, all reachable
+
+    def tags(self, target, root):
+        return list(self.TAGS)
+
+    def test_a_newer_tag_whose_promotion_failed_is_not_the_baseline(self):
+        get = fake_github({
+            "v0.1.8": [(80, "failure")],
+            "v0.1.7": [(70, "error")],
+            "v0.1.6": [(60, "success")],
+            "v0.1.5": [(50, "success")],
+        })
+        ok = rp.production_succeeded_tags("o/r", get)
+        self.assertEqual(ok, {"v0.1.6", "v0.1.5"})
+        self.assertEqual(rp.latest_final_tag("HEAD", None, ROOT, verified=ok.__contains__, tags_fn=self.tags), "v0.1.6")
+
+    def test_nothing_promoted_means_no_baseline_and_everything_is_built(self):
+        ok = rp.production_succeeded_tags("o/r", fake_github({"v0.1.8": [(80, "failure")]}))
+        self.assertEqual(ok, set())
+        tag = rp.latest_final_tag("HEAD", None, ROOT, verified=ok.__contains__, tags_fn=self.tags)
+        self.assertIsNone(tag)
+        p = rp.make_plan(ROOT, baseline_ref=tag, show_fn=production("v0.1.6"))
+        self.assertEqual(p["affected"], NAMES)
+
+    def test_only_the_newest_deployment_of_a_tag_counts(self):
+        # v0.1.7 succeeded once, then a re-run failed and rolled back: it is not what production runs.
+        get = fake_github({"v0.1.7": [(72, "failure"), (71, "success")], "v0.1.6": [(60, "success")]})
+        self.assertEqual(rp.production_succeeded_tags("o/r", get), {"v0.1.6"})
+
+    def test_an_unreadable_deployment_record_means_no_baseline(self):
+        def broken(path):
+            raise OSError("network down")
+
+        class Args:
+            baseline = None
+            target = "HEAD"
+            exclude_tag = None
+            no_verify = False
+
+        import os
+        saved = os.environ.get("GITHUB_REPOSITORY")
+        os.environ["GITHUB_REPOSITORY"] = "o/r"
+        try:
+            tag, note = rp.resolve_baseline(Args(), ROOT, get=broken)
+        finally:
+            if saved is None:
+                del os.environ["GITHUB_REPOSITORY"]
+            else:
+                os.environ["GITHUB_REPOSITORY"] = saved
+        self.assertIsNone(tag)
+        self.assertIn("building everything", note)
+
+    def test_an_unverifiable_environment_means_no_baseline(self):
+        self.assertIsNone(rp.latest_final_tag("HEAD", None, ROOT, verified=None, tags_fn=self.tags))
+
+    def test_the_version_being_released_is_never_its_own_baseline(self):
+        tag = rp.latest_final_tag("HEAD", "v0.1.8", ROOT, verified=lambda t: True, tags_fn=self.tags)
+        self.assertEqual(tag, "v0.1.7")
+
+    def test_an_explicit_baseline_is_verified_too(self):
+        class Args:
+            baseline = "v0.1.7"
+            target = "HEAD"
+            exclude_tag = None
+            no_verify = False
+
+        import os
+        os.environ["GITHUB_REPOSITORY"] = "o/r"
+        try:
+            tag, note = rp.resolve_baseline(Args(), ROOT, get=fake_github({"v0.1.7": [(70, "failure")]}))
+        finally:
+            del os.environ["GITHUB_REPOSITORY"]
+        self.assertIsNone(tag)
+        self.assertIn("no successful production deployment", note)
+
+    def test_a_baseline_image_missing_from_the_registry_is_built(self):
+        gone = {("layanan-authenc", "v0.1.6")}
+        p = plan(show=production("v0.1.6"), exists_fn=lambda name, tag: (name, tag) not in gone)
+        self.assertEqual(p["affected"], ["layanan-authenc"])
+        self.assertIn("not in the registry", p["images"]["layanan-authenc"]["reason"])
+        self.assertEqual(set(p["reuse"]), set(NAMES) - {"layanan-authenc"})
 
 
 class PinsFile(unittest.TestCase):
