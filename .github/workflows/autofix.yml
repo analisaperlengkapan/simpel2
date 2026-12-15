@@ -155,10 +155,12 @@ jobs:
             n=$(printf '%s' "${ALL_FILES:-[]}" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
             if [ "$n" -ge 2900 ]; then full=true; fi
           fi
-          echo "rust=$([ "$full" = true ] || [ "${RUST:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "toml=$([ "$full" = true ] || [ "${TOML:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "markdown=$([ "$full" = true ] || [ "${MARKDOWN:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "whitespace=$([ "$full" = true ] || [ "${WHITESPACE:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          {
+            echo "rust=$([ "$full" = true ] || [ "${RUST:-false}" = true ] && echo true || echo false)"
+            echo "toml=$([ "$full" = true ] || [ "${TOML:-false}" = true ] && echo true || echo false)"
+            echo "markdown=$([ "$full" = true ] || [ "${MARKDOWN:-false}" = true ] && echo true || echo false)"
+            echo "whitespace=$([ "$full" = true ] || [ "${WHITESPACE:-false}" = true ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
 
   # ─────────────────────────────────────────────────────────
   # Rust: cargo fmt + cargo fix + clippy --fix + Cargo versioning

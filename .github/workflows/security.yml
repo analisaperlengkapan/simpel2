@@ -120,9 +120,11 @@ jobs:
             n=$(printf '%s' "${ALL_FILES:-[]}" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
             if [ "$n" -ge 2900 ]; then full=true; fi
           fi
-          echo "rust-deps=$([ "$full" = true ] || [ "${DEPS:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "rust-source=$([ "$full" = true ] || [ "${SOURCE:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "helm=$([ "$full" = true ] || [ "${HELM:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          {
+            echo "rust-deps=$([ "$full" = true ] || [ "${DEPS:-false}" = true ] && echo true || echo false)"
+            echo "rust-source=$([ "$full" = true ] || [ "${SOURCE:-false}" = true ] && echo true || echo false)"
+            echo "helm=$([ "$full" = true ] || [ "${HELM:-false}" = true ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
           # Trivy and Semgrep: anything that is not prose or an image. A DENY-list of what
           # cannot change their answer, on purpose: a file type nobody thought of is
           # scanned, so the list costs minutes when it is stale, never coverage. Same
