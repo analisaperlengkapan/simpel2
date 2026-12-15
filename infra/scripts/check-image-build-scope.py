@@ -161,6 +161,20 @@ def cache_writer_problems(ci_text: str, action_text: str, script_text: str) -> l
             "::error file=infra/scripts/ci-build-e2e-images.sh::the e2e cache ref lost its `-e2e` suffix, so it no "
             "longer matches what build-docker imports"
         )
+    # build-docker imports the same registry on every trigger: a plain expression. The
+    # `cond && '' || x` idiom never yields '' (an empty string is falsy, so it falls
+    # through to `x`) and would import the cache where the author meant not to.
+    registry = re.findall(r"^\s*cache-registry:\s*(.+?)\s*$", ci, re.M)
+    if registry != ["${{ env.E2E_REGISTRY }}"]:
+        problems.append(
+            "::error file=.github/workflows/ci.yml::build-docker's `cache-registry` must be exactly "
+            f"`${{{{ env.E2E_REGISTRY }}}}` (found {registry})"
+        )
+    if re.search(r"&&\s*''\s*\|\|", ci):
+        problems.append(
+            "::error file=.github/workflows/ci.yml::`cond && '' || x` never evaluates to '' (empty string "
+            "is falsy); write the condition on the other side or use two steps"
+        )
     gate = re.search(r"E2E_CACHE_WRITE:\s*>-?\s*\n?(.*?)\n\s{8}run:", ci_text, re.S)
     if not gate or "refs/heads/main" not in gate.group(1):
         problems.append(
@@ -259,6 +273,9 @@ def self_test(ci_text: str, filters_text: str, release_text: str, dockerfiles: d
            action=action_text + "\n        cache-to: type=registry,ref=x\n")
     expect("the e2e cache ref loses its -e2e suffix", "lost its `-e2e` suffix",
            script=script_text.replace("-e2e:main", ":main"))
+    expect("build-docker's cache-registry becomes a `cond && '' || x` expression", "never evaluates to ''",
+           ci=ci_text.replace("cache-registry: ${{ env.E2E_REGISTRY }}",
+                              "cache-registry: ${{ github.event_name == 'x' && '' || env.E2E_REGISTRY }}"))
     gate = re.search(r"E2E_CACHE_WRITE:\s*>-?\s*\n?(.*?)\n\s{8}run:", ci_text, re.S)
     if gate:
         expect("E2E_CACHE_WRITE loses the main-only guard", "E2E_CACHE_WRITE is not limited",
