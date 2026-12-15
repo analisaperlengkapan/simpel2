@@ -79,6 +79,19 @@ ENVS = {
     "staging": {"namespace": "simpelv2-staging", "values": "values-staging.yaml"},
     "production": {"namespace": "simpelv2-production", "values": "values-production.yaml"},
 }
+
+# Images a release did not rebuild are pinned to the tag they already run here (infra/scripts/release-plan.py
+# writes it). One file for both environments, so staging and production compose the same images. Absent or
+# empty: every image comes from global.imageTag, as before.
+PINS_FILE = "values-release-pins.yaml"
+
+
+def values_files(chart: Path, env: str) -> list[str]:
+    files = ["-f", str(chart / ENVS[env]["values"])]
+    pins = chart / PINS_FILE
+    if pins.exists():
+        files += ["-f", str(pins)]
+    return files
 POSTGRES_POD = "postgres-0"
 POSTGRES_CONTAINER = "postgres"
 DUMP_DIR = "/var/lib/postgresql/data/pre-upgrade"
@@ -237,7 +250,7 @@ def preflight(env: str, tag: str, state: dict, *, chart: Path, allow_downgrade: 
             f"before the tag is cut: the chart at the tag is what gets deployed."
         )
 
-    if sh(["helm", "lint", str(chart), "-f", str(values)], check=False).returncode != 0:
+    if sh(["helm", "lint", str(chart), *values_files(chart, env)], check=False).returncode != 0:
         raise Refused(f"helm lint fails for {values.name}")
 
     hist = sh(["helm", "history", RELEASE, "-n", ns, "-o", "json", "--max", "20"], check=False)
@@ -323,7 +336,7 @@ def upgrade(env: str, tag: str, *, chart: Path, timeout: str, revision: int | No
         sh(
             [
                 "helm", "upgrade", "--install", RELEASE, str(chart),
-                "-f", str(chart / cfg["values"]), "-f", overlay,
+                *values_files(chart, env), "-f", overlay,
                 "--namespace", ns, "--timeout", timeout,
             ],
             timeout=int(os.environ.get("DEPLOY_UPGRADE_TIMEOUT_S", "3600")),
@@ -466,14 +479,34 @@ def pod_problems(ns: str, max_restarts: int, baseline: dict[str, int] | None = N
     return out
 
 
+def pinned_image_tags(ns: str) -> dict[str, str]:
+    """image name -> tag, for the images the live release pins (see PINS_FILE). The merged values of the
+    release name each image (`image.name`) and carry the pin in `image.tag`; an unpinned image has none."""
+    try:
+        values = helm_values(ns, all_values=True)
+    except (Failed, ValueError):
+        return {}
+    pins = {}
+    for block in values.values():
+        image = block.get("image") if isinstance(block, dict) else None
+        if isinstance(image, dict) and image.get("name") and image.get("tag"):
+            pins[str(image["name"])] = str(image["tag"])
+    return pins
+
+
 def image_problems(ns: str, tag: str) -> list[str]:
     out = []
+    pins = pinned_image_tags(ns)
     for w in required_workloads(ns):
         tmpl = w.get("spec", {}).get("template", {}).get("spec", {})
         for c in (tmpl.get("containers") or []) + (tmpl.get("initContainers") or []):
             img = c.get("image", "")
-            if IMAGE_RE.match(img) and not img.endswith(":" + tag):
-                out.append(f"{w['metadata']['name']}/{c['name']} runs {img.split('/')[-1]}, not {tag}")
+            if not IMAGE_RE.match(img):
+                continue
+            name = img.rsplit("/", 1)[-1].split(":")[0].removeprefix("simpelv2-")
+            want = pins.get(name, tag)
+            if not img.endswith(":" + want):
+                out.append(f"{w['metadata']['name']}/{c['name']} runs {img.split('/')[-1]}, not {want}")
     return out
 
 
