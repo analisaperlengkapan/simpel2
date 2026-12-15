@@ -241,7 +241,7 @@ jobs:
   enforce-versioning:
     name: Enforce Repo Invariants
     needs: detect
-    if: needs.detect.outputs.cargo-manifests == 'true' || needs.detect.outputs.workflows == 'true' || needs.detect.outputs.rust-any == 'true' || needs.detect.outputs.helm == 'true' || needs.detect.outputs.sql == 'true' || needs.detect.outputs.shell == 'true'
+    if: needs.detect.outputs.cargo-manifests == 'true' || needs.detect.outputs.workflows == 'true' || needs.detect.outputs.rust-any == 'true' || needs.detect.outputs.helm == 'true' || needs.detect.outputs.sql == 'true' || needs.detect.outputs.shell == 'true' || needs.detect.outputs.docker == 'true'
     runs-on: arc-simpel
     timeout-minutes: 30
     steps:
@@ -258,6 +258,13 @@ jobs:
       - name: Every workspace crate is covered by a CI cargo job
         shell: bash
         run: python3 ./infra/scripts/check-crate-ci-coverage.py
+      # The cheap `ci`/`e2e` Cargo profiles compile at opt-level 0. That is only
+      # safe while the crypto/codec crates stay optimised in both, `ci` resets the
+      # dev overrides it inherits, `e2e` behaves like release, and nothing that is
+      # deployed ever builds with either. None of it fails a build when it breaks.
+      - name: The cheap CI Cargo profiles stay safe
+        shell: bash
+        run: python3 ./infra/scripts/check-ci-profiles.py
       # Pull requests run only the Rust units and e2e suites a change can affect
       # (infra/scripts/ci-scope.py, derived from the crates' own dependency
       # graph). The two steps below keep that honest: the guard fails when a job
@@ -1030,9 +1037,18 @@ jobs:
       - name: Pre-seed trunk tool cache
         shell: bash
         run: ./infra/scripts/preseed-trunk-tools.sh antarmuka/portal
-      - name: trunk build --release
+      # Pull requests build with the cheap `e2e` profile (see build-backend);
+      # every other trigger keeps the full `--release` build with wasm-opt.
+      - name: trunk build (e2e profile on pull requests, release otherwise)
         working-directory: antarmuka/portal
-        run: trunk build --release
+        env:
+          BUILD_PROFILE: ${{ github.event_name == 'pull_request' && 'e2e' || 'release' }}
+        run: |
+          if [ "$BUILD_PROFILE" = "release" ]; then
+            trunk build --release
+          else
+            trunk build --release=false --cargo-profile "$BUILD_PROFILE"
+          fi
       # NOTE(#102 CI audit): the dist artifact upload was deleted — no job ever
       # downloaded it (e2e stacks build the FE inside Docker), and the upload
       # was the only step that could fail the whole FE build on the account's
@@ -1068,9 +1084,18 @@ jobs:
       - name: Pre-seed trunk tool cache
         shell: bash
         run: ./infra/scripts/preseed-trunk-tools.sh antarmuka/perlengkapan
-      - name: trunk build --release
+      # Pull requests build with the cheap `e2e` profile (see build-backend);
+      # every other trigger keeps the full `--release` build with wasm-opt.
+      - name: trunk build (e2e profile on pull requests, release otherwise)
         working-directory: antarmuka/perlengkapan
-        run: trunk build --release
+        env:
+          BUILD_PROFILE: ${{ github.event_name == 'pull_request' && 'e2e' || 'release' }}
+        run: |
+          if [ "$BUILD_PROFILE" = "release" ]; then
+            trunk build --release
+          else
+            trunk build --release=false --cargo-profile "$BUILD_PROFILE"
+          fi
       # NOTE(#102 CI audit): the dist artifact upload was deleted — no job ever
       # downloaded it (e2e stacks build the FE inside Docker), and the upload
       # was the only step that could fail the whole FE build on the account's
@@ -1106,8 +1131,16 @@ jobs:
         # but previous job's stale target/ stays. Wipe explicitly to
         # avoid 'could not parse/generate dep info' from stale .d files.
         run: rm -rf target
-      - name: cargo build --release -p ${{ matrix.package }}
-        run: cargo build --release -p ${{ matrix.package }} ${{ matrix.extra_args }}
+      # A pull request gets the cheap `e2e` profile (root Cargo.toml: release's
+      # panic/overflow behaviour at opt-level 0; measured 750 s -> 181 s for
+      # layanan-perlengkapan, clean build). Every other trigger — the push to main,
+      # a schedule, a manual run — keeps the full `--release` build, so main still
+      # gates on exactly what release.yml will ship.
+      - name: cargo build -p ${{ matrix.package }} (e2e profile on pull requests, release otherwise)
+        env:
+          BUILD_PROFILE: ${{ github.event_name == 'pull_request' && 'e2e' || 'release' }}
+        # shellcheck disable=SC2086  # matrix.extra_args is several cargo flags
+        run: cargo build --profile "$BUILD_PROFILE" -p ${{ matrix.package }} ${{ matrix.extra_args }}
       - uses: ./.github/actions/sccache-stats
         if: always()
   build-docker:
@@ -1195,7 +1228,7 @@ jobs:
       - name: cargo test
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p lib-core --all-targets --no-fail-fast
+        run: cargo test --profile ci -p lib-core --all-targets --no-fail-fast
       # `--all-targets` expands to --lib --bins --tests --benches --examples —
       # it does NOT include doctests, and cargo rejects `--doc` alongside any
       # other target selector, so this must be its own step. Until it existed no
@@ -1207,7 +1240,7 @@ jobs:
       - name: cargo test --doc
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p lib-core --doc --no-fail-fast
+        run: cargo test --profile ci -p lib-core --doc --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
 
@@ -1239,12 +1272,12 @@ jobs:
         # gRPC TLS surface (including the real-handshake tests for the client
         # helper) sat behind `#[cfg(feature = "grpc")]` and CI was green on all
         # of it for the same reason an empty test suite is green.
-        run: cargo test -p lib-backend --all-targets --all-features --no-fail-fast
+        run: cargo test --profile ci -p lib-backend --all-targets --all-features --no-fail-fast
       # See the note on test-lib-core: --all-targets excludes doctests. (#115)
       - name: cargo test --doc
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p lib-backend --doc --all-features --no-fail-fast
+        run: cargo test --profile ci -p lib-backend --doc --all-features --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
 
@@ -1271,12 +1304,12 @@ jobs:
       - name: cargo test
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p lib-crypto --all-targets --no-fail-fast
+        run: cargo test --profile ci -p lib-crypto --all-targets --no-fail-fast
       # See the note on test-lib-core: --all-targets excludes doctests. (#115)
       - name: cargo test --doc
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p lib-crypto --doc --no-fail-fast
+        run: cargo test --profile ci -p lib-crypto --doc --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
 
@@ -1303,12 +1336,12 @@ jobs:
       - name: cargo test
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p lib-perlengkapan --all-targets --no-fail-fast
+        run: cargo test --profile ci -p lib-perlengkapan --all-targets --no-fail-fast
       # See the note on test-lib-core: --all-targets excludes doctests. (#115)
       - name: cargo test --doc
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p lib-perlengkapan --doc --no-fail-fast
+        run: cargo test --profile ci -p lib-perlengkapan --doc --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
 
@@ -1360,7 +1393,7 @@ jobs:
       - name: cargo test --doc
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p lib-ui --doc --no-fail-fast
+        run: cargo test --profile ci -p lib-ui --doc --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
 
@@ -1409,7 +1442,7 @@ jobs:
       - name: cargo test --doc (host)
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p portal-microfrontend --doc --no-fail-fast
+        run: cargo test --profile ci -p portal-microfrontend --doc --no-fail-fast
       # The crate's own unit tests and `tests/*.rs` (62 tests). They were never
       # run anywhere: the coverage guard listed this crate COMPILE_ONLY on the
       # grounds that "host test targets pull native tokio/mio" — true only when
@@ -1420,7 +1453,7 @@ jobs:
       - name: cargo test (host — lib, bins, integration tests)
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p portal-microfrontend --lib --bins --tests --no-fail-fast
+        run: cargo test --profile ci -p portal-microfrontend --lib --bins --tests --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
 
@@ -1462,22 +1495,18 @@ jobs:
       # debuginfo (the peak is compile/link memory, not runtime).
       #
       # Measured 2026-12-14 on a clean host (tests themselves take 0.01 s; the
-      # whole cost is compiling them): with the settings above the largest
-      # single rustc peaked at 7.9 GB in 13m19s, against the runner container's
-      # 8 GiB limit (infra/helm/arc/values-runner-set.yaml). On 2026-12-14 this
+      # whole cost is compiling them): at the dev profile's opt-level 1 the
+      # largest single rustc peaked at 7.9 GB in 13m19s, against the runner
+      # container's 8 GiB limit (infra/helm/arc/values-runner-set.yaml), and the
       # job repeatedly died mid-step with no failed step and the annotation
-      # "runner lost communication", on three PRs and on main. These are
-      # contract tests that never need optimised code, so the
-      # step compiles at opt-level 0 (peak 6.2 GB, 4m57s) and with one job at a
-      # time so two rustc never peak together.
+      # "runner lost communication" (three PRs and main). The `ci` profile in
+      # the root Cargo.toml compiles at opt-level 0 (benchmark: 2.5-4.2 GB peak
+      # for the whole build, 3-4x faster), so two jobs fit comfortably again.
       - name: cargo test (host — lib, bins, contract tests)
         env:
           RUST_BACKTRACE: 1
-          CARGO_BUILD_JOBS: "1"
-          CARGO_PROFILE_TEST_DEBUG: line-tables-only
-          CARGO_PROFILE_DEV_OPT_LEVEL: "0"
-          CARGO_PROFILE_TEST_OPT_LEVEL: "0"
-        run: cargo test -p perlengkapan-microfrontend --lib --bins --tests --no-fail-fast
+          CARGO_BUILD_JOBS: "2"
+        run: cargo test --profile ci -p perlengkapan-microfrontend --lib --bins --tests --no-fail-fast
       # No `cargo test --doc` step here, unlike test-antarmuka-portal: this
       # crate has no runnable doc example (its single fence is ```rust,ignore),
       # so the pass would compile a whole second, HOST-target dependency tree to
@@ -1586,7 +1615,7 @@ jobs:
         # untouched (no cache churn).
         run: |
           echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+          # (debuginfo is already line-tables-only in the `ci` profile)
       - name: cargo test (${{ matrix.tier }})
         env:
           RUST_BACKTRACE: 1
@@ -1607,7 +1636,7 @@ jobs:
           # $TARGETS and $ARGS each hold several whitespace-separated cargo
           # flags that must reach cargo as separate argv entries. Quoting them
           # would pass one glued argument and break every matrix tier.
-          cargo test ${{ matrix.packages }} $TARGETS --no-fail-fast $ARGS
+          cargo test --profile ci ${{ matrix.packages }} $TARGETS --no-fail-fast $ARGS
       # Doctests, which the step above cannot include. Own step, same warmed
       # target/ dir, so the marginal cost is the doctest compile alone.
       #
@@ -1628,7 +1657,7 @@ jobs:
         run: |
           # shellcheck disable=SC2086  # see the note above: matrix.packages is
           # several `-p x` flags that must reach cargo as separate argv entries.
-          cargo test ${{ matrix.packages }} --doc --no-fail-fast
+          cargo test --profile ci ${{ matrix.packages }} --doc --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
   e2e-build-images:

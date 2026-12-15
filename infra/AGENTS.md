@@ -393,6 +393,28 @@ apa adanya ⇒ `16-alpine` tetap sah).
 - **Build**: Tag git `v*.*.*` → `release.yml` GitHub Actions matrix build & push 6 image (portal, perlengkapan, authenc, layanan-integrasi, layanan-perlengkapan, secreton) dengan SBOM + provenance.
 - **Image runner ARC** (`simpel2-arc-runner`) di luar matrix itu — ia bukan bagian rilis produk, tapi tetap dibangun CI (`arc-runner-image.yml`), **bukan tangan**. Tag diturunkan dari `infra/helm/arc/values-runner-set.yaml`; workflow menolak PR yang mengubah `runner-image/` tanpa menaikkan tag. Prosedur bump + alasan versinya kritis: `infra/helm/arc/README.md`.
 
+### 5. Profil Cargo untuk CI (hemat) vs rilis (penuh)
+
+CI memakai dua profil di `Cargo.toml` root yang hanya ada supaya kompilasi murah. Tidak satu pun dipakai oleh
+sesuatu yang dideploy.
+
+| Profil | Dipakai oleh | Isi |
+|---|---|---|
+| `ci` | semua `cargo test` di CI | turunan `dev`, opt-level 0, debuginfo `line-tables-only` |
+| `e2e` | job build PR (`build-backend`, `trunk build`) dan image e2e | turunan **release** (panic abort, overflow-checks off) dengan opt-level 0, tanpa LTO |
+| `release` | `release.yml`, build `main`, semua image yang di-promote | tidak berubah: opt-level 3, LTO penuh |
+
+- Terukur pada build bersih `layanan-perlengkapan` (4 job, tanpa cache): build backend 750 detik menjadi 181 detik,
+  kompilasi tes 740 detik menjadi 242 detik, WASM 696 detik menjadi 298 detik. Memori puncak tetap 2,5-4,8 GB.
+- Crate kripto dan codec (argon2, bcrypt, blake2, sha2, ed25519, aws-lc, zip, image, ...) tetap teroptimasi di
+  kedua profil: pada opt-level 0, hashing sandi puluhan kali lebih lambat dan login e2e kena batas waktu.
+  `infra/scripts/check-ci-profiles.py` menjaga daftar itu sama, nyata di `Cargo.lock`, dan memastikan semua
+  Dockerfile berbawaan `ARG CARGO_PROFILE=release` serta `release.yml` tidak menyebut profil hemat.
+- Image e2e tak pernah dideploy, jadi prinsip "build once, promote the same digest" hanya berlaku untuk image rilis.
+  Image e2e memakai cache registri sendiri (`cache/<nama>-e2e:main`) agar layer rilis dan e2e tidak saling menimpa.
+- Build `main` dan semua pemicu selain `pull_request` tetap `--release` penuh, jadi `main` tetap gerbang atas apa
+  yang akan dikirim `release.yml`.
+
 ## 🔐 Secret Management Zero-Trust (Secreton + Kubernetes Auth)
 
 > **Source of truth produksi & staging**: `kv/<service>/...` di Secreton. **DILARANG** menyimpan secret di k8s Secret object atau `.env` di repo.

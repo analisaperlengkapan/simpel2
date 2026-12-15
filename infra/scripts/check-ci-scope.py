@@ -61,6 +61,14 @@ GUARDED_PATHS = (
     "infra/scripts/test_release_plan.py",
     ".github/workflows/release.yml",
     ".github/workflows/promote.yml",
+    # `check-ci-profiles.py` reads every application Dockerfile (each must default to the release
+    # profile), so a Dockerfile-only change has to reach the job that runs it.
+    "layanan/authenc/Dockerfile",
+    "layanan/integrasi/Dockerfile",
+    "layanan/perlengkapan/Dockerfile",
+    "layanan/secreton/Dockerfile",
+    "antarmuka/portal/Dockerfile",
+    "antarmuka/perlengkapan/Dockerfile",
 )
 
 JOB_RE = re.compile(r"^ {2}([A-Za-z0-9_-]+):\s*$", re.M)
@@ -295,6 +303,15 @@ def self_test(
                mutated_filters=filters_text.replace(config_line, "", 1), needle="ci-scope.json")
     else:
         print("::error::self-test is stale: ci-scope.json is not in the workflows filter in the expected form")
+        failures += 1
+
+    docker_gate = "needs.detect.outputs.shell == 'true' || needs.detect.outputs.docker == 'true'"
+    if docker_gate in workflow_text:
+        expect("a Dockerfile-only change would not run the guard that checks the release profile default",
+               mutated_text=workflow_text.replace(docker_gate, "needs.detect.outputs.shell == 'true'", 1),
+               needle="Dockerfile")
+    else:
+        print("::error::self-test is stale: enforce-versioning is not gated on the docker filter in the expected form")
         failures += 1
 
     expect("the build script spells a cache name differently",
