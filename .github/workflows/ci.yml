@@ -2031,9 +2031,10 @@ jobs:
       # project. Eleven separate runs could not use E2E_WORKERS: six of the eleven
       # projects own a single spec file (Playwright schedules whole files onto
       # workers), so a worker count above one bought nothing while the other workers
-      # idled. One run lets all 22 spec files share the workers; the config
-      # (playwright.config.ts) keeps `perlengkapan-admin-bantuan` last when workers > 1,
-      # because its otorisasi spec rewrites the features the other projects log in with.
+      # idled. One run lets all the spec files share the workers. run-phases.sh (all projects)
+      # runs every project but `perlengkapan-admin-bantuan` with E2E_WORKERS specs at once, then
+      # that project ALONE: it holds the specs that read or change state shared across specs
+      # (notification inbox, role features, audit counts, helpdesk, sync records).
       # `setup` (the per-role storageState) now runs once instead of eleven times.
       #
       # What the projects cover, one line each (the failing test's title carries its
@@ -2055,6 +2056,10 @@ jobs:
       # PERLENGKAPAN_API_URL is needed by the browser-driven projects too: the specs
       # derive what to expect from the backend for the same token (see ui-rbac).
       # E2E_WORKERS is the repository variable the staging run reads, default 1.
+      # A spec that reads or changes state shared across specs (notification inbox, role features, audit counts)
+      # must sit in the project that runs alone; checked here, where a change to a spec already runs the suite.
+      - name: Specs that share state run in the exclusive project
+        run: python3 infra/scripts/check-e2e-shared-state.py
       - name: Run Playwright (all perlengkapan projects)
         run: |
           NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
@@ -2070,18 +2075,7 @@ jobs:
             -e PERLENGKAPAN_API_URL=http://layanan-perlengkapan:3020 \
             -e E2E_WORKERS="${{ vars.E2E_WORKERS || '1' }}" \
             simpel-e2e-smoke \
-            npx playwright test \
-              --project=perlengkapan-smoke \
-              --project=perlengkapan-guards-rbac \
-              --project=perlengkapan-rbac \
-              --project=perlengkapan-ui-rbac \
-              --project=perlengkapan-nav \
-              --project=perlengkapan-kebutuhan \
-              --project=perlengkapan-pakaian \
-              --project=perlengkapan-pengelolaan \
-              --project=perlengkapan-bankaset \
-              --project=perlengkapan-pemakaian-monitoring \
-              --project=perlengkapan-admin-bantuan
+            sh ./run-phases.sh
       # Pin the static model to Playwright's own answer. The invariants job can
       # only run the static parse (no Node there), so parser drift — the guard
       # deciding a spec is collected when Playwright disagrees — would otherwise
@@ -2099,6 +2093,10 @@ jobs:
       # resolves against the dind daemon's filesystem, not this checkout, so the
       # script would not be there (same reason the specs are COPY'd into the
       # image). `--e2e-dir` is absolute because `__file__` is `<stdin>`.
+      # Playwright's own answer: the two phases of run-phases.sh are exactly the suite, and the specs that share
+      # state are in the exclusive phase only.
+      - name: The two e2e phases are exactly the suite
+        run: docker run --rm --entrypoint sh simpel-e2e-smoke ./check-phases.sh
       - name: Cross-check the spec-coverage model against Playwright --list
         run: |
           docker run --rm -i --entrypoint sh simpel-e2e-smoke -c \

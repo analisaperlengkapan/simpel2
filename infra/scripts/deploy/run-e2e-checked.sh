@@ -31,14 +31,16 @@ fi
 
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
-run_in_runner npx playwright test --workers="$WORKERS" --retries=0 --reporter=line 2>&1 | tee "$out"
+run_in_runner sh ./run-phases.sh --retries=0 --reporter=line 2>&1 | tee "$out"
 rc="${PIPESTATUS[0]}"
 [ "$rc" -eq 0 ] || exit "$rc"
 
 summary="$(strip_colors < "$out")"
-passed="$(printf '%s\n' "$summary" | sed -nE 's/^[[:space:]]*([0-9]+) passed.*/\1/p' | tail -n1)"
-skipped="$(printf '%s\n' "$summary" | sed -nE 's/^[[:space:]]*([0-9]+) skipped.*/\1/p' | tail -n1)"
-failed="$(printf '%s\n' "$summary" | sed -nE 's/^[[:space:]]*([0-9]+) failed.*/\1/p' | tail -n1)"
+# A run in two phases prints one summary per phase: add them up.
+count_of() { printf '%s\n' "$summary" | sed -nE "s/^[[:space:]]*([0-9]+) $1.*/\\1/p" | awk '{ s += $1 } END { print s + 0 }'; }
+passed="$(count_of passed)"
+skipped="$(count_of skipped)"
+failed="$(count_of failed)"
 ran=$(( ${passed:-0} + ${skipped:-0} ))
 if [ "${failed:-0}" -gt 0 ] || [ "$ran" -ne "$listed" ]; then
   echo "::error::the run exited 0 but reports ${passed:-0} passed, ${skipped:-0} skipped, ${failed:-0} failed of $listed listed tests"
