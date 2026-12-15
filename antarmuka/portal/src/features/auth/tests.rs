@@ -134,6 +134,7 @@ mod tests {
             roles: Vec::new(),
             assigned_roles: Vec::new(),
             active_role: None,
+            refresh_due: false,
         }
     }
 
@@ -232,10 +233,11 @@ mod tests {
             assert_eq!(hasil.access_token.as_deref(), Some("token-admin"));
         }
 
-        /// How long the adopted token has left is unknown (the other app never says when it was issued),
-        /// so it gets a short deadline inside the five-minute refresh window and the monitor renews it.
+        /// How long the adopted token has left is unknown, so it is renewed at once; but it stays VALID
+        /// for as long as the token itself is, so closing Portal before the renewal finishes and reopening
+        /// it later (the token still alive) does not sign the user out.
         #[test]
-        fn an_adopted_token_is_due_for_renewal_at_once() {
+        fn an_adopted_token_is_due_for_renewal_but_stays_valid() {
             let sekarang = chrono::Utc::now().timestamp();
             let hasil = AuthService::adopt_shared_token(
                 tersimpan(sekarang + 600),
@@ -243,15 +245,55 @@ mod tests {
                 dari_token(sekarang + 900, "admin"),
                 sekarang,
             );
-            let sisa = hasil.expires_at.unwrap() - sekarang;
-            assert!(sisa > 0, "still a valid session");
-            assert!(sisa < 300, "inside the refresh window");
+            assert!(hasil.refresh_due);
+            assert!(AuthService::should_refresh_token(&hasil));
+            assert_eq!(hasil.expires_at, Some(sekarang + 900));
+            assert!(AuthService::is_session_valid(&hasil));
+        }
+
+        /// Reopened after the renewal deadline but before the shared token expires: still a session, still
+        /// due for renewal (the review case).
+        #[test]
+        fn reopening_after_the_renewal_deadline_keeps_the_session() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let mut hasil = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang,
+            );
+            // Two minutes later (the saved copy is what a reopened tab reads): the token still lives.
+            hasil.expires_at = Some(sekarang + 900);
+            let dibaca_ulang = AuthService::adopt_shared_token(
+                hasil.clone(),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang + 120,
+            );
+            assert_eq!(dibaca_ulang.expires_at, hasil.expires_at);
+            assert!(dibaca_ulang.refresh_due);
+            assert!(AuthService::is_session_valid(&dibaca_ulang));
+        }
+
+        /// A successful renewal clears the mark and stores a device-clock deadline.
+        #[test]
+        fn a_renewal_clears_the_due_mark() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let mut sesi = AuthService::adopt_shared_token(
+                tersimpan(sekarang + 600),
+                "token-admin",
+                dari_token(sekarang + 900, "admin"),
+                sekarang,
+            );
+            AuthService::mark_renewed(&mut sesi, sekarang + 900);
+            assert!(!sesi.refresh_due);
+            assert!(!AuthService::should_refresh_token(&sesi));
         }
 
         /// The review case: the same shared token read twice, the second read later. The deadline must
         /// stay where the first read put it, not move forward with the clock.
         #[test]
-        fn a_second_read_of_the_same_token_does_not_move_the_deadline() {
+        fn a_second_read_of_the_same_token_changes_nothing() {
             let sekarang = chrono::Utc::now().timestamp();
             let pertama = AuthService::adopt_shared_token(
                 tersimpan(sekarang + 600),
@@ -266,23 +308,7 @@ mod tests {
                 sekarang + 840,
             );
             assert_eq!(kedua.expires_at, pertama.expires_at);
-            // 14 minutes later the deadline is long past, so renewal is due, not postponed.
-            assert!(kedua.expires_at.unwrap() < sekarang + 840);
-        }
-
-        /// A device whose clock runs ahead only shifts the deadline with the device clock, as it should:
-        /// the grace is added to the device's own `now`.
-        #[test]
-        fn the_adopted_deadline_is_on_the_device_clock() {
-            let penerbit = chrono::Utc::now().timestamp();
-            let perangkat = penerbit + 11 * 60;
-            let hasil = AuthService::adopt_shared_token(
-                tersimpan(perangkat + 600),
-                "token-admin",
-                dari_token(penerbit + 900, "admin"),
-                perangkat,
-            );
-            assert_eq!(hasil.expires_at, Some(perangkat + 60));
+            assert_eq!(kedua.refresh_due, pertama.refresh_due);
         }
 
         #[test]

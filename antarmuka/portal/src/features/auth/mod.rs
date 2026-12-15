@@ -78,13 +78,14 @@ pub struct UserSession {
     /// The role this session currently acts as (`active_role` claim).
     #[serde(default)]
     pub active_role: Option<String>,
+    /// The token was adopted from the other app and its remaining life is unknown, so it must be
+    /// renewed at once. Kept apart from `expires_at` (the validity deadline): shortening the validity
+    /// to force a renewal signed the user out when the tab was closed before it finished.
+    #[serde(default)]
+    pub refresh_due: bool,
 }
 
 pub use lib_core::auth::UserRole;
-
-/// Deadline given to a token adopted from the other app (see `adopt_shared_token`): shorter than the
-/// five-minute refresh window, so the session monitor renews it at its next tick.
-const ADOPTED_TOKEN_GRACE_SECONDS: i64 = 60;
 
 impl UserSession {
     /// May this session use the identity-provider console (users, roles, MFA
@@ -400,6 +401,7 @@ impl AuthService {
             roles,
             assigned_roles: Vec::new(),
             active_role: None,
+            refresh_due: false,
         };
 
         LoginResult::Success(Box::new(session))
@@ -465,6 +467,7 @@ impl AuthService {
             roles,
             assigned_roles: claims.assigned_roles,
             active_role: claims.active_role,
+            refresh_due: false,
         })
     }
 
@@ -825,6 +828,9 @@ impl AuthService {
     /// the unknown case outright, so this only decides between "refresh now" and
     /// "keep going".
     pub fn should_refresh_token(session: &UserSession) -> bool {
+        if session.refresh_due {
+            return true;
+        }
         match session.expires_at {
             Some(expires_at) => {
                 let time_until_expiry = expires_at - chrono::Utc::now().timestamp();
@@ -932,12 +938,12 @@ impl AuthService {
     /// that value is a deadline on THIS device's clock (`now + expires_in`, see
     /// `update_session_token`), while the token carries the issuer's own expiry.
     ///
-    /// What the other app never tells us is when the token was issued, so how long it has left is
-    /// unknown (and a lifetime counted from "now" would make it look younger on every read). The
-    /// adopted token therefore gets a short deadline INSIDE the refresh window
-    /// ([`ADOPTED_TOKEN_GRACE_SECONDS`]): the session monitor renews it at its next tick, and the renewal
-    /// stores a real device-clock deadline. A token already adopted (same token as saved) is returned
-    /// untouched, so a second read cannot move the deadline.
+    /// What the other app never tells us is when the token was issued, so how long it has left on
+    /// THIS device's clock is unknown. Validity and renewal are therefore kept apart: `expires_at`
+    /// becomes the token's own signed expiry (the session stays valid as long as the token is, even if
+    /// Portal is closed before the renewal finishes) and `refresh_due` makes the session monitor renew it
+    /// at its next tick; the renewal replaces both with a real device-clock deadline. A token already
+    /// adopted (same token as saved) is returned untouched, so a second read cannot move anything.
     fn adopt_shared_token(
         mut saved: UserSession,
         token: &str,
@@ -953,9 +959,17 @@ impl AuthService {
             return saved;
         }
         saved.access_token = Some(token.to_string());
-        saved.expires_at = Some(now + ADOPTED_TOKEN_GRACE_SECONDS);
+        saved.expires_at = decoded.expires_at;
+        saved.refresh_due = true;
         Self::adopt_claims(&mut saved, decoded);
         saved
+    }
+
+    /// A renewal succeeded: record the new device-clock deadline and clear the "renew at once" mark that
+    /// an adopted token carried.
+    fn mark_renewed(session: &mut UserSession, expires_at: i64) {
+        session.expires_at = Some(expires_at);
+        session.refresh_due = false;
     }
 
     /// Update session with new token
@@ -977,7 +991,7 @@ impl AuthService {
             // Calculate new expiration time
             let now = chrono::Utc::now();
             let expires_at = now + chrono::Duration::seconds(token_response.expires_in as i64);
-            session.expires_at = Some(expires_at.timestamp());
+            Self::mark_renewed(&mut session, expires_at.timestamp());
 
             // Re-decode JWT claims so that claim-derived fields (name,
             // nip, jabatan, satker_code, require_password_change, roles,
