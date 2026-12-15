@@ -272,6 +272,14 @@ jobs:
       - name: CI scoping derives what a change can affect
         shell: bash
         run: python3 ./infra/scripts/test_ci_scope.py
+      # The e2e runner base comes from an unauthenticated in-cluster mirror; this holds the layer-hash check
+      # that keeps the mirror from changing what the suite runs on (fake docker, no network).
+      - name: The e2e runner image script trusts the mirror only when the layers match the pin
+        shell: bash
+        run: bash ./infra/scripts/test_e2e_runner_image.sh
+      - name: The staging suite runner trusts an exit code only when the run reports every listed test
+        shell: bash
+        run: bash ./infra/scripts/deploy/test_run_e2e_checked.sh
       # ```ignore is the hole in the doctest gate #115 built: rustdoc never
       # compiles those fences, so they keep documenting types that were renamed
       # or deleted. Demonstrated, not assumed — reintroducing
@@ -1785,7 +1793,7 @@ jobs:
         run: |
           NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
           echo "stack network: ${NET:?simpel-network not found}"
-          bash infra/scripts/docker-build-with-retry.sh \
+          bash infra/scripts/e2e-runner-image.sh \
             simpel-e2e-portal \
             antarmuka/portal/tests/e2e/Dockerfile.e2e \
             antarmuka/portal/tests/e2e
@@ -1965,7 +1973,7 @@ jobs:
         run: |
           NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
           echo "stack network: ${NET:?simpel-network not found}"
-          bash infra/scripts/docker-build-with-retry.sh \
+          bash infra/scripts/e2e-runner-image.sh \
             simpel-e2e-smoke \
             antarmuka/perlengkapan/tests/e2e/Dockerfile.e2e \
             antarmuka/perlengkapan/tests/e2e
@@ -2279,7 +2287,7 @@ jobs:
         run: |
           NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
           echo "stack network: ${NET:?simpel-network not found}"
-          bash infra/scripts/docker-build-with-retry.sh \
+          bash infra/scripts/e2e-runner-image.sh \
             simpel-e2e-portal \
             antarmuka/portal/tests/e2e/Dockerfile.e2e \
             antarmuka/portal/tests/e2e
@@ -2389,7 +2397,7 @@ jobs:
           NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
           echo "stack network: ${NET:?simpel-network not found}"
           cp layanan/integrasi/proto/integrasi.proto antarmuka/portal/tests/e2e/integrasi.proto
-          bash infra/scripts/docker-build-with-retry.sh \
+          bash infra/scripts/e2e-runner-image.sh \
             simpel-e2e-portal \
             antarmuka/portal/tests/e2e/Dockerfile.e2e \
             antarmuka/portal/tests/e2e

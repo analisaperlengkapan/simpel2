@@ -18,14 +18,14 @@ export default defineConfig({
     '**/test-results/**',
     '**/results/**',
   ],
-  /* Run tests in files in parallel */
-  fullyParallel: true,
+  /* Files may run in parallel (see E2E_WORKERS); the tests of ONE file always run in order. */
+  fullyParallel: false,
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
+  /* One worker on CI until a parallel run is proven; E2E_WORKERS=N raises it. */
+  workers: Number(process.env.E2E_WORKERS || 0) || (process.env.CI ? 1 : undefined),
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: [
     ['html', { outputFolder: 'playwright-report' }],
