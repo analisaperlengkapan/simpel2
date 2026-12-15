@@ -633,6 +633,16 @@ jobs:
       - name: Chart image names match what release.yml builds and promote.yml re-tags
         shell: bash
         run: python3 ./infra/scripts/check-chart-release-images.py
+      # A selective release pins the images it did not rebuild. The pins file is where "staging and
+      # production run the same images" is decided: it must name real chart images, only final tags that
+      # are older than production's, and the staging rc and the production tag must be one release.
+      # The planner that writes it and this guard are tested with each other's mutants.
+      - name: Release pins and planner (selective release)
+        shell: bash
+        run: |
+          python3 ./infra/scripts/check-release-manifest.py
+          python3 ./infra/scripts/check-release-manifest.py --selftest
+          python3 ./infra/scripts/test_release_plan.py
       # Two promises the image builds depend on and nothing else checks: a change
       # to anything a Dockerfile reads reaches an image build on a PR, and a release
       # image never imports the shared, unauthenticated build cache.

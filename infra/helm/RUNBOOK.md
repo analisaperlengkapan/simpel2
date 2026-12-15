@@ -52,11 +52,17 @@ gh run watch  # monitor
 
 7 image akan ter-publish ke `ghcr.io/<owner>/simpel2/<svc>:v0.1.0-rc1`.
 
+> **Berkas pin.** Rilis hanya membangun image yang berubah; sisanya dipin di
+> `infra/helm/simpel/values-release-pins.yaml`, yang HARUS ikut perintah Helm manual (setelah profil lingkungan,
+> sebelum secrets). Berkas itu dibuat di PR bump dari masukan terverifikasi (riwayat deployment `production` dan
+> registri): `gh auth login` + `docker login ghcr.io`, lalu `python3 infra/scripts/release-plan.py pins --write`,
+> atau dispatch workflow `Release Plan`. Lihat `infra/AGENTS.md` → "Rilis selektif".
+
 ### 0.2 Deploy staging dengan tag rc
 
 ```bash
 helm upgrade --install simpel infra/helm/simpel \
-  -f infra/helm/simpel/values-staging.yaml \
+  -f infra/helm/simpel/values-staging.yaml -f infra/helm/simpel/values-release-pins.yaml \
   --namespace simpelv2-staging --create-namespace \
   --atomic --timeout 15m \
   --set global.imageTag=v0.1.0-rc1
@@ -208,7 +214,7 @@ Rotasi: lihat §5.y.
 ### 1.5 Pre-render & validasi
 
 ```bash
-helm lint infra/helm/simpel -f infra/helm/simpel/values-production.yaml -f ~/values-secrets-production.yaml
+helm lint infra/helm/simpel -f infra/helm/simpel/values-production.yaml -f infra/helm/simpel/values-release-pins.yaml -f ~/values-secrets-production.yaml
 ./infra/helm/deploy.sh production template > /tmp/prod-rendered.yaml
 python3 infra/scripts/check-route-parity.py && python3 infra/scripts/check-chart-release-images.py
 ```
@@ -227,7 +233,7 @@ Verifikasi digest identik sebelum lanjut.
 
 ```bash
 helm upgrade --install simpel infra/helm/simpel \
-  -f infra/helm/simpel/values-production.yaml -f ~/values-secrets-production.yaml \
+  -f infra/helm/simpel/values-production.yaml -f infra/helm/simpel/values-release-pins.yaml -f ~/values-secrets-production.yaml \
   --set secrets.bootstrap=true \
   --namespace simpelv2-production --timeout 20m
 ```
@@ -331,7 +337,7 @@ namespace `default` (rilis tak boleh hidup di namespace yang ia hapus sendiri). 
 
 ```bash
 helm upgrade --install simpel-rehearsal <chart>/simpel \
-  -f <chart>/simpel/values-production.yaml -f <secrets-tiruan.json> \
+  -f <chart>/simpel/values-production.yaml -f <chart>/simpel/values-release-pins.yaml -f <secrets-tiruan.json> \
   -n default --timeout 20m --set global.imageTag=<tag> --set secrets.bootstrap=true \
   --set namespace.create=true --set namespace.name=simpel-rehearsal --set namespace.retain=false \
   --set istio.gateway.name=simpelv2-rehearsal-gateway --set 'istio.gateway.hosts={rehearsal.simpel.invalid}' \
@@ -398,11 +404,11 @@ helm upgrade --install simpel-rehearsal <chart>/simpel \
 kubectl config use-context <staging-context>
 ./infra/helm/deploy.sh staging template > /tmp/staging-rendered.yaml
 helm diff upgrade simpel infra/helm/simpel \
-  -f infra/helm/simpel/values-staging.yaml \
+  -f infra/helm/simpel/values-staging.yaml -f infra/helm/simpel/values-release-pins.yaml \
   --namespace simpelv2-staging || true
 
 helm upgrade --install simpel infra/helm/simpel \
-  -f infra/helm/simpel/values-staging.yaml \
+  -f infra/helm/simpel/values-staging.yaml -f infra/helm/simpel/values-release-pins.yaml \
   --namespace simpelv2-staging --create-namespace \
   --atomic --timeout 15m \
   --history-max 10

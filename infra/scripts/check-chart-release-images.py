@@ -48,6 +48,10 @@ PROMOTE_MATRIX_RE = re.compile(
     r"matrix:[ \t]*\n[ \t]*image:[ \t]*\n((?:[ \t]*-[ \t]*[A-Za-z0-9._-]+[ \t]*\n)+)"
 )
 
+# The selective form of promote.yml's matrix: fed by the guard job from the release planner.
+DYNAMIC_PROMOTE_RE = re.compile(r"image:\s*\$\{\{\s*fromJson\(needs\.guard\.outputs\.images\)\s*\}\}")
+PROMOTED_STEP_RE = re.compile(r"release-plan\.py\s+promoted\b")
+
 # Images built but deliberately not referenced by the chart, each with a reason.
 # Empty today: chart and release are an exact bijection, and keeping it that way
 # is the point.
@@ -68,12 +72,19 @@ def main() -> int:
               "matrix changed shape and this guard was measuring nothing.")
         return 1
 
-    m = PROMOTE_MATRIX_RE.search(PROMOTE.read_text(encoding="utf-8"))
-    if not m:
+    promote_text = PROMOTE.read_text(encoding="utf-8")
+    m = PROMOTE_MATRIX_RE.search(promote_text)
+    if m:
+        promote = set(re.findall(r"-[ \t]*([A-Za-z0-9._-]+)", m.group(1)))
+    elif DYNAMIC_PROMOTE_RE.search(promote_text) and PROMOTED_STEP_RE.search(promote_text):
+        # Selective release: the matrix is the catalogue minus the images the pins file keeps at their
+        # existing final tag (release-plan.py promoted), so by construction it covers every image that
+        # has an rc tag to re-tag. check-release-manifest.py holds the pins file to the catalogue.
+        promote = set(release)
+    else:
         print(f"FAIL: parsed no image matrix from {PROMOTE.name} — the matrix "
               "changed shape and this guard was measuring nothing.")
         return 1
-    promote = set(re.findall(r"-[ \t]*([A-Za-z0-9._-]+)", m.group(1)))
 
     missing = sorted(chart - release)
     unused = sorted(release - chart - set(RELEASE_ONLY))
