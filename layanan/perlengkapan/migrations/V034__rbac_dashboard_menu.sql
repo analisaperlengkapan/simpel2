@@ -6,34 +6,60 @@
 -- administrator roles and the central validator keep it; every other role stops seeing it and is
 -- sent to the first menu entry it is granted.
 --
--- An administrator with no saved row sees everything by code default, so that needs no row. This
--- migration therefore only has to add the key to rows that already exist:
+-- Three cases keep the roles that must keep the dashboard:
 --
---   * `validator_pusat`, seeded by V027 with every business screen, which now includes `dashboard`;
---   * the administrator roles, in case one of them was saved to an explicit list before this
---     release (such a list would otherwise hide the dashboard from an administrator).
+--   1. a saved list for `validator_pusat` (seeded by V027 with every business screen) or for an
+--      administrator role gets the key appended;
+--   2. `validator_pusat` with NO row (an administrator reset it in Otorisasi) gets a row holding
+--      only `dashboard`. Before this release such a role still opened the dashboard, because the
+--      entry was always on, and nothing else: the row preserves exactly that and does not re-seed
+--      the screens the reset removed on purpose;
+--   3. an administrator role with no row sees everything by code default, so it needs no row, but
+--      its revision still moves on (below).
 --
--- The revision of each changed role is moved on, the same way a save from the matrix does, so a
--- matrix that was open before this migration cannot save a stale list over the new grant (it gets
--- the "outdated" refusal and reloads). A missing revision row is revision 0.
+-- The revision of every role whose effective list changed is moved on, the same way a save from
+-- the matrix does, so a matrix tab opened before this migration cannot save a stale list over the
+-- new grant: it gets the "outdated" refusal and reloads. That includes the administrator roles
+-- without a row, whose effective list gained `dashboard` through the code default. A missing
+-- revision row is revision 0. All four roles are in the built-in role catalogue, so a new revision
+-- row adds no role to the matrix.
 --
--- Idempotent: a role that already holds `dashboard` is left alone, so a replay changes nothing.
--- Additive (expand): data only, no schema change; the previous application version ignores the
--- unknown key (`FeatureSet::from_keys` drops keys it does not know), so `helm rollback` keeps
--- working.
+-- Idempotent for the grants: a role that already holds `dashboard` is not appended again and an
+-- existing `validator_pusat` row is never replaced. A replay (a restored database) only moves the
+-- revisions on once more, which at worst asks an open matrix to reload.
+--
+-- Additive (expand): data only, no schema change. Rolling the application back to the version
+-- before this one keeps serving: it drops the key it does not know when it reads a list. One
+-- caveat: a matrix SAVE made on that older version replaces the stored list with the keys it knows
+-- and so drops `dashboard`; redeploying does not bring it back, an administrator grants it again
+-- in the matrix. From this release on a save keeps stored keys the running version does not know
+-- (see `rbac.rs`), so the next added feature does not have this caveat.
 --
 -- Held to the code by `rbac_seed_test` in layanan/perlengkapan.
-WITH granted AS (
+WITH appended AS (
     UPDATE perlengkapan.rbac_role_features
        SET features = array_append(features, 'dashboard'),
            updated_at = now()
      WHERE role_key IN ('admin', 'superadmin', 'admin_pusat', 'validator_pusat')
        AND NOT ('dashboard' = ANY (features))
  RETURNING role_key
+), seeded AS (
+    INSERT INTO perlengkapan.rbac_role_features (role_key, features, updated_at)
+    SELECT 'validator_pusat', ARRAY['dashboard']::TEXT[], now()
+     WHERE NOT EXISTS (
+        SELECT 1 FROM perlengkapan.rbac_role_features WHERE role_key = 'validator_pusat'
+     )
+ RETURNING role_key
+), moved AS (
+    SELECT role_key FROM appended
+    UNION
+    SELECT role_key FROM seeded
+    UNION
+    SELECT unnest(ARRAY['admin', 'superadmin', 'admin_pusat', 'validator_pusat'])
 )
 INSERT INTO perlengkapan.rbac_role_revisions (role_key, revision, updated_at, updated_by)
 SELECT role_key, 1, now(), NULL
-FROM granted
+FROM moved
 ON CONFLICT (role_key) DO UPDATE
    SET revision = perlengkapan.rbac_role_revisions.revision + 1,
        updated_at = now();

@@ -179,3 +179,80 @@ async fn a_fresh_database_serves_each_seeded_role_its_list_and_nothing_else() {
 
     teardown_test_db(&db_name).await;
 }
+
+/// Revision of a role, `0` when it has no row (the built-in default).
+async fn revision_of(client: &deadpool_postgres::Client, role: &str) -> i64 {
+    client
+        .query_opt(
+            "SELECT revision FROM perlengkapan.rbac_role_revisions WHERE role_key = $1",
+            &[&role],
+        )
+        .await
+        .unwrap()
+        .map_or(0, |row| row.get::<_, i64>(0))
+}
+
+async fn stored_features(client: &deadpool_postgres::Client, role: &str) -> Option<Vec<String>> {
+    client
+        .query_opt(
+            "SELECT features FROM perlengkapan.rbac_role_features WHERE role_key = $1",
+            &[&role],
+        )
+        .await
+        .unwrap()
+        .map(|row| row.get::<_, Vec<String>>(0))
+}
+
+/// V034 on the three states a database can be in when it runs: the central validator's saved
+/// list, the central validator after a reset, and the administrator roles that have no row.
+#[tokio::test]
+async fn the_dashboard_migration_keeps_the_central_validator_and_moves_the_revisions() {
+    let (_app, db, db_name) = setup_test_app().await;
+    let client = db.pool().get().await.unwrap();
+
+    // 1. A saved list without the key gets it once, and a replay does not repeat it.
+    client
+        .execute(
+            "UPDATE perlengkapan.rbac_role_features \
+             SET features = array_remove(features, 'dashboard') WHERE role_key = $1",
+            &[&PUSAT_ROLE],
+        )
+        .await
+        .unwrap();
+    let before = revision_of(&client, PUSAT_ROLE).await;
+    client.batch_execute(DASHBOARD_SQL).await.unwrap();
+    client.batch_execute(DASHBOARD_SQL).await.unwrap();
+    let list = stored_features(&client, PUSAT_ROLE).await.expect("row");
+    assert_eq!(list.iter().filter(|key| *key == "dashboard").count(), 1);
+    assert!(revision_of(&client, PUSAT_ROLE).await > before, "a stale matrix must be refused");
+
+    // 2. A reset central validator (no row) keeps the dashboard it had, and ONLY that.
+    client
+        .execute(
+            "DELETE FROM perlengkapan.rbac_role_features WHERE role_key = $1",
+            &[&PUSAT_ROLE],
+        )
+        .await
+        .unwrap();
+    let before = revision_of(&client, PUSAT_ROLE).await;
+    client.batch_execute(DASHBOARD_SQL).await.unwrap();
+    assert_eq!(
+        stored_features(&client, PUSAT_ROLE).await,
+        Some(vec!["dashboard".to_string()])
+    );
+    assert!(revision_of(&client, PUSAT_ROLE).await > before);
+
+    // 3. An administrator role without a row keeps no row, and its revision still moves on.
+    client
+        .execute(
+            "DELETE FROM perlengkapan.rbac_role_revisions WHERE role_key = 'admin'",
+            &[],
+        )
+        .await
+        .unwrap();
+    client.batch_execute(DASHBOARD_SQL).await.unwrap();
+    assert_eq!(stored_features(&client, "admin").await, None);
+    assert!(revision_of(&client, "admin").await >= 1, "an open admin tab must conflict");
+
+    teardown_test_db(&db_name).await;
+}
