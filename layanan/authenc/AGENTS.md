@@ -213,8 +213,7 @@ Browser → Portal MFE → REST API (layanan) → gRPC → Authenc
 - **Role sesi (DSD, NIST INCITS 359)** — token selalu memuat `assigned_roles` (dimiliki) +
   `active_role`. Dengan `AUTHENC_ACTIVE_ROLE_ENFORCEMENT=true`, `realm_access.roles` =
   **tepat** `[active_role]` (semua layanan hilir sudah membaca klaim itu, jadi satu-peran-aktif
-  berlaku di mana-mana). Mati (default, dan nilai di produksi sejak 2026-12-15: Portal adalah konsol IAM, yang berlaku
-  adalah seluruh akses akun, tanpa pengalih "Bertindak sebagai" di Portal) = perilaku lama. Ganti peran:
+  berlaku di mana-mana). Mati (default) = perilaku lama. Ganti peran:
   `POST /api/v1/auth/session/active-role {role, refresh_token}` (butuh access token; role harus
   DIMILIKI; mengganti kedua token dan me-*revoke* access token yang digantikan; dicatat sebagai
   `ROLE_SWITCH`). Pilihan disimpan di **refresh token** (klaim `active_role`, bertanda tangan)

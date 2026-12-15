@@ -69,9 +69,10 @@ pub struct UserSession {
     #[serde(default, alias = "permissions")]
     pub roles: Vec<String>,
     /// Every role the user is *assigned* (`assigned_roles` claim). Display only —
-    /// authority is `roles`, which the server derives. The Portal is the identity
-    /// console: it applies whatever access the token carries and offers no control
-    /// to act as another role.
+    /// authority is `roles`, which the server derives. The Portal applies whatever
+    /// access the token carries and offers no control to act as another role;
+    /// switching, when the issuer enforces a single active role, is done from the
+    /// Perlengkapan profile menu.
     #[serde(default)]
     pub assigned_roles: Vec<String>,
     /// The role this session currently acts as (`active_role` claim).
