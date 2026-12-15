@@ -2,8 +2,9 @@
 //! see, so it is held to the code from both ends.
 //!
 //! * the SQL lists are exactly `PAKAIAN_DINAS_FEATURES` (four roles) and every
-//!   non-administration feature (`validator_pusat`), so adding or removing a
-//!   screen in code cannot silently leave the seed behind;
+//!   non-administration feature (`validator_pusat`, with the dashboard home
+//!   added by V034), so adding or removing a screen in code cannot silently
+//!   leave the seed behind;
 //! * on a freshly migrated database `GET /authz/features` returns those lists
 //!   for each seeded role, nothing for a role the seed does not name, and
 //!   everything for an administrator.
@@ -15,6 +16,8 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 const SEED_SQL: &str = include_str!("../../migrations/V027__rbac_seed_pakaian_dinas.sql");
+/// Adds the dashboard home (`dashboard`) to `validator_pusat`.
+const DASHBOARD_SQL: &str = include_str!("../../migrations/V034__rbac_dashboard_menu.sql");
 const USER: &str = "00000000-0000-0000-0000-000000000009";
 const SATKER: &str = "SKR001";
 
@@ -94,7 +97,16 @@ fn the_sql_seed_is_exactly_the_pakaian_dinas_features_and_every_business_feature
             .copied()
             .filter(|f| !f.is_admin_surface()),
     );
-    assert_eq!(array_keys(statements[1]), business);
+    // V027 predates the dashboard entry; V034 adds it for the central validator.
+    let mut seeded = array_keys(statements[1]);
+    assert!(
+        !seeded.contains("dashboard"),
+        "V027 is merged history and must not change"
+    );
+    assert!(DASHBOARD_SQL.contains(&format!("'{PUSAT_ROLE}'")));
+    assert!(DASHBOARD_SQL.contains("array_append(features, 'dashboard')"));
+    seeded.insert(Feature::Dashboard.key().to_string());
+    assert_eq!(seeded, business);
 
     for key in array_keys(statements[0]).union(&array_keys(statements[1])) {
         assert!(
@@ -135,7 +147,8 @@ async fn a_fresh_database_serves_each_seeded_role_its_list_and_nothing_else() {
         assert_eq!(features_of(&server, role).await, pakaian, "{role}");
     }
 
-    // The central validator sees every business screen and no administration page.
+    // The central validator sees every business screen, the dashboard home included, and no
+    // administration page.
     let business = keys_of(
         Feature::ALL
             .iter()
@@ -143,6 +156,12 @@ async fn a_fresh_database_serves_each_seeded_role_its_list_and_nothing_else() {
             .filter(|f| !f.is_admin_surface()),
     );
     assert_eq!(features_of(&server, PUSAT_ROLE).await, business);
+    assert!(business.contains("dashboard"));
+
+    // Every other seeded role loses the dashboard home: it is granted from the matrix now.
+    for role in PAKAIAN_ROLES {
+        assert!(!features_of(&server, role).await.contains("dashboard"), "{role}");
+    }
 
     // A role the seed does not name has no row and no code default: no menu.
     for role in ["operator_lain", "role_yang_belum_dikenal"] {

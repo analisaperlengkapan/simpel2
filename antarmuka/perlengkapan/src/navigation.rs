@@ -9,7 +9,7 @@ pub struct NavItem {
     pub icon: &'static str,
     pub label: &'static str,
     /// The configurable surface this entry belongs to. `None` means the entry
-    /// is always visible (the dashboard home).
+    /// is always visible.
     pub feature: Option<Feature>,
 }
 
@@ -34,7 +34,7 @@ pub const DASHBOARD_ITEM: NavItem = NavItem {
     href: routes::path::DASHBOARD,
     icon: "fas fa-home",
     label: "Dashboard",
-    feature: None,
+    feature: Some(Feature::Dashboard),
 };
 
 const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
@@ -288,8 +288,22 @@ pub fn belongs_to(path: &str, href: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The first page, in menu order, that `features` allow: where a role without the
+/// dashboard home lands after login. Administration groups count only for a caller
+/// who can administer, so a role granted an admin feature by the matrix but not the
+/// capability is not sent to a page it would be refused.
+pub fn first_allowed_path(features: &FeatureSet, can_administer: bool) -> Option<&'static str> {
+    SIDEBAR_SECTIONS
+        .iter()
+        .flat_map(|section| section.groups.iter())
+        .filter(|group| !group.admin_only || can_administer)
+        .flat_map(|group| group.items.iter())
+        .find(|item| item.feature.is_some_and(|feature| features.contains(feature)))
+        .map(|item| item.href)
+}
+
 /// Which configurable feature a URL belongs to, or `None` for a page that is
-/// always reachable (dashboard, notifications, unknown routes).
+/// always reachable (notifications, unknown routes).
 ///
 /// The mapping lives in `lib_core::perlengkapan` so the Portal can apply the
 /// same rule to notification links.
@@ -400,8 +414,39 @@ mod feature_path_tests {
 
     #[test]
     fn always_on_pages_have_no_feature() {
-        assert_eq!(f("/dashboard"), None);
         assert_eq!(f("/notifikasi"), None);
+    }
+
+    #[test]
+    fn the_dashboard_home_is_a_configurable_menu_entry() {
+        assert_eq!(f("/dashboard"), Some(Feature::Dashboard));
+        assert_eq!(DASHBOARD_ITEM.feature, Some(Feature::Dashboard));
+    }
+
+    #[test]
+    fn the_landing_page_is_the_first_menu_entry_the_role_may_open() {
+        let pakaian = FeatureSet::from_keys(["pakaian_pengajuan", "pakaian_laporan"]);
+        assert_eq!(
+            first_allowed_path(&pakaian, false),
+            Some(routes::path::PAKAIAN_PENGAJUAN)
+        );
+        // Menu order, not enum order: Bank Aset precedes Pakaian Dinas in the sidebar.
+        let both = FeatureSet::from_keys(["pakaian_pengajuan", "bank_aset_daftar"]);
+        assert_eq!(
+            first_allowed_path(&both, false),
+            Some(routes::path::BANK_ASET_DAFTAR)
+        );
+        assert_eq!(first_allowed_path(&FeatureSet::default(), true), None);
+    }
+
+    #[test]
+    fn an_admin_page_is_a_landing_only_for_someone_who_can_administer() {
+        let admin_only = FeatureSet::from_keys(["admin_audit"]);
+        assert_eq!(first_allowed_path(&admin_only, false), None);
+        assert_eq!(
+            first_allowed_path(&admin_only, true),
+            Some(routes::path::ADMIN_AUDIT)
+        );
     }
 
     #[test]

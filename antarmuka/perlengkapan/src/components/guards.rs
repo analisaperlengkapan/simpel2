@@ -19,12 +19,13 @@
 //! ```
 
 use crate::components::feature_access::{use_features, use_features_loaded};
+use crate::components::session_authz::use_authz;
 use crate::features::auth::{AuthService, UserSession};
 use crate::routes;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_location;
-use lib_core::authz::{Capability, FeatureSet};
+use lib_core::authz::{Capability, Feature, FeatureSet};
 use lib_ui::components::guards::AuthGate;
 
 /// Resolve the active session: prefer the reactive context signal (so logout /
@@ -67,8 +68,9 @@ pub fn AuthenticatedLayout() -> impl IntoView {
 ///
 /// This is the second half of the dynamic feature matrix: hiding a sidebar
 /// entry is not enough, because a bookmarked or pasted URL would still open the
-/// page. Pages that are always reachable (dashboard, notifications) map to
-/// `None` and pass. The server remains authoritative for the data each endpoint
+/// page. Pages that are always reachable (notifications) map to `None` and
+/// pass. The dashboard home is a menu entry like any other: a role that is not
+/// granted it is sent to the first page it may open instead of a refusal. The server remains authoritative for the data each endpoint
 /// returns; this gate only decides which screen the browser may open.
 ///
 /// What a role is granted is only known once `GET /authz/features` has
@@ -79,13 +81,16 @@ fn FeatureGate(children: ChildrenFn) -> impl IntoView {
     let location = use_location();
     let features = use_features();
     let loaded = use_features_loaded();
+    let authz = use_authz();
     // A memo, so the page is rebuilt only when the decision itself changes: an
     // unrelated update of the feature set must not remount the open page.
     let decision = Memo::new(move |_| {
+        let granted = features.get();
         gate_decision(
             crate::navigation::feature_for_path(&location.pathname.get()),
-            &features.get(),
+            &granted,
             loaded.get(),
+            crate::navigation::first_allowed_path(&granted, authz.get().can(Capability::Administer)),
         )
     });
 
@@ -93,8 +98,34 @@ fn FeatureGate(children: ChildrenFn) -> impl IntoView {
         GateDecision::Allow => children().into_any(),
         GateDecision::Wait => view! { <FeatureLoadingPanel /> }.into_any(),
         GateDecision::Deny => view! { <ForbiddenPage /> }.into_any(),
+        GateDecision::Redirect(path) => view! { <GoToFirstAllowedPage path=path /> }.into_any(),
     }
 }
+
+/// Replaces the current history entry with the first page the role may open.
+///
+/// `path` is a full path (`/perlengkapan/simpel/...`); the router navigates
+/// relative to its base, so the base is stripped first (see the note on the
+/// `/login` route in `lib.rs`). `replace` keeps the Back button from returning
+/// to the dashboard it just left.
+#[component]
+fn GoToFirstAllowedPage(path: &'static str) -> impl IntoView {
+    let navigate = leptos_router::hooks::use_navigate();
+    let relative = path.strip_prefix(ROUTER_BASE).unwrap_or(path);
+    Effect::new(move |_| {
+        navigate(
+            relative,
+            leptos_router::NavigateOptions {
+                replace: true,
+                ..Default::default()
+            },
+        );
+    });
+    view! { <FeatureLoadingPanel /> }
+}
+
+/// The router base the app is mounted under (`<Router base=...>` in `lib.rs`).
+const ROUTER_BASE: &str = "/perlengkapan/simpel";
 
 /// What a feature-gated route should do right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,19 +136,27 @@ enum GateDecision {
     Wait,
     /// The grants are known and do not include this page.
     Deny,
+    /// The grants do not include the dashboard home: open this page instead.
+    Redirect(&'static str),
 }
 
 /// A page with no feature always opens. A page with one opens when it is in the
 /// set, is refused only once the set is known, and waits before that.
+///
+/// `landing` is the first page the role may open. It is used only when the page
+/// refused is the dashboard home, the page every login and the bare app URL
+/// lead to; a role with no page at all gets the refusal.
 fn gate_decision(
-    feature: Option<lib_core::authz::Feature>,
+    feature: Option<Feature>,
     features: &FeatureSet,
     loaded: bool,
+    landing: Option<&'static str>,
 ) -> GateDecision {
     match feature {
         None => GateDecision::Allow,
         Some(feature) if features.contains(feature) => GateDecision::Allow,
         Some(_) if !loaded => GateDecision::Wait,
+        Some(Feature::Dashboard) => landing.map_or(GateDecision::Deny, GateDecision::Redirect),
         Some(_) => GateDecision::Deny,
     }
 }
@@ -236,15 +275,47 @@ mod tests {
         let page = Some(Feature::PakaianLaporan);
 
         // Not known yet: a role that will turn out to be granted must not see a refusal.
-        assert_eq!(gate_decision(page, &none, false), GateDecision::Wait);
+        assert_eq!(gate_decision(page, &none, false, None), GateDecision::Wait);
         // Known and granted.
-        assert_eq!(gate_decision(page, &granted, true), GateDecision::Allow);
+        assert_eq!(gate_decision(page, &granted, true, None), GateDecision::Allow);
         // Known and not granted (also what a failed request ends as).
-        assert_eq!(gate_decision(page, &none, true), GateDecision::Deny);
+        assert_eq!(gate_decision(page, &none, true, None), GateDecision::Deny);
         // Granted before the flag flips (an administrator's default).
-        assert_eq!(gate_decision(page, &granted, false), GateDecision::Allow);
+        assert_eq!(gate_decision(page, &granted, false, None), GateDecision::Allow);
         // A page with no feature never waits.
-        assert_eq!(gate_decision(None, &none, false), GateDecision::Allow);
+        assert_eq!(gate_decision(None, &none, false, None), GateDecision::Allow);
+    }
+
+    #[test]
+    fn a_role_without_the_dashboard_is_sent_to_its_first_page() {
+        let landing = Some(routes::path::PAKAIAN_PENGAJUAN);
+        let without = FeatureSet::from_keys(["pakaian_pengajuan"]);
+        let with = FeatureSet::from_keys(["dashboard"]);
+        let dashboard = Some(Feature::Dashboard);
+
+        // Not known yet: wait, do not bounce a role that will turn out to have it.
+        assert_eq!(
+            gate_decision(dashboard, &FeatureSet::default(), false, landing),
+            GateDecision::Wait
+        );
+        assert_eq!(
+            gate_decision(dashboard, &without, true, landing),
+            GateDecision::Redirect(routes::path::PAKAIAN_PENGAJUAN)
+        );
+        assert_eq!(
+            gate_decision(dashboard, &with, true, landing),
+            GateDecision::Allow
+        );
+        // A role with no page at all gets the refusal, not a redirect loop.
+        assert_eq!(
+            gate_decision(dashboard, &FeatureSet::default(), true, None),
+            GateDecision::Deny
+        );
+        // Any other refused page stays a refusal even when a landing page exists.
+        assert_eq!(
+            gate_decision(Some(Feature::PakaianLaporan), &without, true, landing),
+            GateDecision::Deny
+        );
     }
 
     #[test]
