@@ -241,7 +241,7 @@ jobs:
   enforce-versioning:
     name: Enforce Repo Invariants
     needs: detect
-    if: needs.detect.outputs.cargo-manifests == 'true' || needs.detect.outputs.workflows == 'true' || needs.detect.outputs.rust-any == 'true' || needs.detect.outputs.helm == 'true' || needs.detect.outputs.sql == 'true' || needs.detect.outputs.shell == 'true'
+    if: needs.detect.outputs.cargo-manifests == 'true' || needs.detect.outputs.workflows == 'true' || needs.detect.outputs.rust-any == 'true' || needs.detect.outputs.helm == 'true' || needs.detect.outputs.sql == 'true' || needs.detect.outputs.shell == 'true' || needs.detect.outputs.docker == 'true'
     runs-on: arc-simpel
     timeout-minutes: 30
     steps:
