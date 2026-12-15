@@ -17,18 +17,24 @@ RUN apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https
     protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 # Cook dependencies
-RUN cargo chef cook --release --recipe-path recipe.json
+# Cargo profile. `release` (the default) is what every deployed image uses:
+# release.yml builds it from source and never passes this argument. CI's e2e
+# images pass `e2e` (root Cargo.toml): the same panic/overflow behaviour as
+# release at a fraction of the compile time, never deployed.
+ARG CARGO_PROFILE=release
+RUN cargo chef cook --profile ${CARGO_PROFILE} --recipe-path recipe.json
 
 COPY . .
 # Patch Cargo.toml to trim workspace members to just what's needed for this image
 RUN sed -i '/members\s*=\s*\[/,/\]/d' Cargo.toml && \
     sed -i '/\[workspace\]/a members = ["lib/core", "lib/backend", "lib/crypto", "lib/perlengkapan", "layanan/integrasi", "layanan/perlengkapan"]' Cargo.toml || true
 
-# Build release
-RUN cargo build --release -p layanan-perlengkapan
+# Build (profile above)
+RUN cargo build --profile ${CARGO_PROFILE} -p layanan-perlengkapan
 
 # Runtime stage
 FROM debian:bookworm-slim
+ARG CARGO_PROFILE=release
 
 WORKDIR /app
 
@@ -42,7 +48,7 @@ RUN apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https
 RUN useradd -m -u 1000 appuser
 
 # Copy binary
-COPY --from=builder /workspace/target/release/layanan-perlengkapan /app/perlengkapan
+COPY --from=builder /workspace/target/${CARGO_PROFILE}/layanan-perlengkapan /app/perlengkapan
 
 # Set ownership
 RUN chown -R appuser:appuser /app

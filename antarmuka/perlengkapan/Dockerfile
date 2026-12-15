@@ -38,7 +38,13 @@ COPY --from=planner /workspace/recipe.json recipe.json
 ENV CC_wasm32_unknown_unknown=clang
 ENV CFLAGS_wasm32_unknown_unknown="--target=wasm32-unknown-unknown"
 ENV AR_wasm32_unknown_unknown=llvm-ar
-RUN cargo chef cook --release --recipe-path recipe.json
+# Cargo profile. `release` (the default) is what every deployed image uses:
+# release.yml builds it from source and never passes this argument. CI's e2e
+# images pass `e2e` (root Cargo.toml): the same panic/overflow behaviour as
+# release at a fraction of the compile time, never deployed. Not release means
+# no wasm-opt either, so the wasm is larger; the e2e suites do not care.
+ARG CARGO_PROFILE=release
+RUN cargo chef cook --profile ${CARGO_PROFILE} --recipe-path recipe.json
 
 # Install WASM toolchain
 RUN rustup target add wasm32-unknown-unknown
@@ -84,11 +90,15 @@ RUN cp /usr/local/cargo/bin/wasm-bindgen /root/.cache/trunk/wasm-bindgen-0.2.100
 # Absolute paths: this RUN executes with WORKDIR /workspace/antarmuka/perlengkapan.
 RUN /workspace/infra/scripts/preseed-trunk-tools.sh /workspace/antarmuka/perlengkapan /workspace
 
-# Build with trunk (release mode).
+# Build with trunk (release mode unless CARGO_PROFILE says otherwise).
 # Assets served at the /perlengkapan/simpel/ path prefix (the microfrontend's
 # mount point). Browser URL `/perlengkapan/simpel/...` matches `<base href>` in
 # index.html dan WASM router base path.
-RUN trunk build --release --public-url "/perlengkapan/simpel/"
+RUN if [ "${CARGO_PROFILE}" = "release" ]; then \
+        trunk build --release --public-url "/perlengkapan/simpel/"; \
+    else \
+        trunk build --release=false --cargo-profile "${CARGO_PROFILE}" --public-url "/perlengkapan/simpel/"; \
+    fi
 
 # SHA-256 of every inline <script> in the BUILT index.html, for the opt-in
 # hash-based CSP (`CSP_HASH_MODE=true` in the entrypoint replaces
