@@ -32,11 +32,15 @@ env:
   DEP_CHECK_HANG_IS_RED: ${{ github.event_name == 'schedule' && '1' || '0' }}
 
 jobs:
-  # ── Which pull requests need the Rust checks ─────────
+  # ── Which pull requests need which checks ───────────
   # cargo-audit, cargo-deny and Verus read Cargo manifests, the lockfile, their
   # own config and Rust sources. A pull request that touches none of them (a
   # chart values file, docs, a workflow that is not this one) cannot change their
   # answer, and each costs ~7 runner-minutes on a pool that queues for hours.
+  # The same holds for the rest: Helm Lint & kube-linter reads the chart and the
+  # scripts its steps call (it used to take a runner, then find out INSIDE a step
+  # that there was nothing to lint); Trivy and Semgrep read code and configuration,
+  # not prose. Gitleaks is deliberately NOT gated (see its job).
   # Push to main, the daily schedule and workflow_dispatch are ALWAYS full: that
   # is where a newly published advisory against an unchanged lockfile is caught.
   # Gated per JOB, not with a workflow-level `paths:`: a filtered-out workflow
@@ -49,6 +53,8 @@ jobs:
     outputs:
       rust-deps: ${{ steps.scope.outputs.rust-deps }}
       rust-source: ${{ steps.scope.outputs.rust-source }}
+      helm: ${{ steps.scope.outputs.helm }}
+      scannable: ${{ steps.scope.outputs.scannable }}
     steps:
       - uses: dorny/paths-filter@v4
         id: filter
@@ -73,6 +79,25 @@ jobs:
               - 'Cargo.lock'
               - '.github/workflows/security.yml'
               - '.github/actions/setup-rust/**'
+            helm:
+              - 'infra/helm/**'
+              - 'infra/lint/.kube-linter.yaml'
+              - '.github/workflows/security.yml'
+              - 'infra/scripts/check-authenc-jwt-wiring.py'
+              - 'infra/scripts/check-chart-document-separators.py'
+              - 'infra/scripts/check-config-rollout.py'
+              - 'infra/scripts/check-failed-job-keeps-its-log.py'
+              - 'infra/scripts/check-grpc-tls-wiring.py'
+              - 'infra/scripts/check-helm-nginx.py'
+              - 'infra/scripts/check-image-mutability.py'
+              - 'infra/scripts/check-limitrange-bounds.py'
+              - 'infra/scripts/check-mesh-strict-reach.py'
+              - 'infra/scripts/check-netpol-postgres-reach.py'
+              - 'infra/scripts/check-netpol-service-ports.py'
+              - 'infra/scripts/check-release-manifest.py'
+              - 'infra/scripts/check-secreton-jwt-wiring.py'
+              - 'infra/scripts/check-velero-volume-excludes.py'
+              - 'infra/scripts/release-plan.py'
             all:
               - '**'
       - id: scope
@@ -81,6 +106,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           DEPS: ${{ steps.filter.outputs.rust-deps }}
           SOURCE: ${{ steps.filter.outputs.rust-source }}
+          HELM: ${{ steps.filter.outputs.helm }}
           ALL_FILES: ${{ steps.filter.outputs.all_files }}
         run: |
           set -euo pipefail
@@ -96,6 +122,22 @@ jobs:
           fi
           echo "rust-deps=$([ "$full" = true ] || [ "${DEPS:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "rust-source=$([ "$full" = true ] || [ "${SOURCE:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "helm=$([ "$full" = true ] || [ "${HELM:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          # Trivy and Semgrep: anything that is not prose or an image. A DENY-list of what
+          # cannot change their answer, on purpose: a file type nobody thought of is
+          # scanned, so the list costs minutes when it is stale, never coverage. Same
+          # direction of doubt as everything above.
+          scannable=true
+          if [ "$full" != true ]; then
+            scannable=$(printf '%s' "${ALL_FILES:-[]}" | python3 -c '
+          import json, re, sys
+          NOT_SCANNED = re.compile(r"\.(md|mdx|png|jpe?g|gif|ico|webp|pdf|woff2?|ttf)$", re.I)
+          files = json.load(sys.stdin)
+          # An empty list means the diff could not be read, not that nothing changed.
+          print("true" if not files or any(not NOT_SCANNED.search(f) for f in files) else "false")
+          ')
+          fi
+          echo "scannable=$scannable" >> "$GITHUB_OUTPUT"
 
   # ── Blocking checks ─────────────────────────────────
   # Kegagalan di sini akan membuat Security Summary gagal.
@@ -104,6 +146,11 @@ jobs:
     name: Gitleaks (Secret Scan)
     runs-on: arc-simpel
     timeout-minutes: 30
+    # NEVER gated, on any change: it is the secret safety net, so it runs on every pull
+    # request (a docs-only change can carry a pasted token as easily as code) and on every
+    # push to main. Its cost is the full-history checkout below, which is hardened on
+    # purpose (see the steps); narrowing that is a separate decision, not a side effect of
+    # scoping the other jobs. check-rust-job-gating.py holds this exception in writing.
     steps:
       # This job is the one that checks out FULL history (fetch-depth: 0), and
       # that fetch is where it fails: `curl 92 HTTP/2 stream N was not closed
@@ -467,6 +514,8 @@ jobs:
 
   semgrep:
     name: Semgrep SAST
+    needs: changes
+    if: needs.changes.outputs.scannable == 'true'
     runs-on: arc-simpel
     timeout-minutes: 30
     steps:
@@ -485,6 +534,8 @@ jobs:
 
   trivy-fs:
     name: Trivy Filesystem Scan
+    needs: changes
+    if: needs.changes.outputs.scannable == 'true'
     runs-on: arc-simpel
     timeout-minutes: 30
     steps:
@@ -628,20 +679,19 @@ jobs:
   # Path-gated to infra/helm changes so unrelated PRs skip the heavy steps.
   helm-lint:
     name: Helm Lint & kube-linter
+    needs: changes
+    # Gated per JOB: a pull request that touches no chart, no kube-linter config and no
+    # script these steps call no longer takes a runner just to find that out. The filter
+    # (`helm` in the `changes` job) is held to what the steps read by
+    # infra/scripts/check-rust-job-gating.py. A skipped job counts as passed in
+    # security-summary; `changes` is BLOCKING there, so a failed scope job cannot turn
+    # that into a green run with nothing linted.
+    if: needs.changes.outputs.helm == 'true'
     runs-on: arc-simpel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Detect helm changes
-        id: filter
-        uses: dorny/paths-filter@v4
-        with:
-          filters: |
-            helm:
-              - 'infra/helm/**'
-              - '.github/workflows/security.yml'
       - name: Setup Helm
-        if: steps.filter.outputs.helm == 'true'
         uses: azure/setup-helm@v5
         with:
           version: v3.20.2
@@ -651,7 +701,6 @@ jobs:
       # di-lint — pola berulang "gerbangnya benar, cakupannya daftar statis yang
       # tak ikut tumbuh".
       - name: helm lint (blocking — semua chart di infra/helm/)
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           mapfile -t charts < <(find infra/helm -mindepth 2 -maxdepth 2 -name Chart.yaml -printf '%h\n' | sort)
@@ -674,7 +723,6 @@ jobs:
       # volume diam-diam tertinggal di kelas lama, yang baru ketahuan saat data
       # sudah di sana.
       - name: storageClassName hanya di global.storageClass
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           if grep -rn 'storageClassName:' infra/helm/simpel/values*.yaml | grep -v '^\s*#'; then
@@ -685,10 +733,8 @@ jobs:
       # The pins file (selective release) must change ONLY the image references of the images it names:
       # rendered with and without it, every other line is identical, and each pinned image renders at its pin.
       - name: Release pins render only the pinned images differently
-        if: steps.filter.outputs.helm == 'true'
         run: python3 ./infra/scripts/check-release-manifest.py --render
       - name: Render manifests (staging + production + chart cluster-scoped)
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           mkdir -p rendered
@@ -707,7 +753,6 @@ jobs:
       # berlaku di staging dan produksi. Uji ini menjalankan nginx NYATA dengan konfigurasi hasil render dan
       # menanyainya, bukan membaca berkas image.
       - name: nginx dengan konfigurasi Helm menyajikan PWA dan WASM dengan benar
-        if: steps.filter.outputs.helm == 'true'
         run: python3 -I infra/scripts/check-helm-nginx.py --values infra/helm/simpel/values-production.yaml
 
       # Mengubah SATU nilai ConfigMap harus menggulirkan pod yang membacanya, dan hanya itu. Variabel
@@ -721,7 +766,6 @@ jobs:
       # (semua bergulir kecuali Secreton). Siapa yang membaca kunci diturunkan dari render; pengecualian
       # Secreton disebut eksplisit dan diperiksa (tak boleh memuat checksum).
       - name: Perubahan simpelv2-config menggulirkan pembacanya saja
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           d="$(mktemp -d)"
@@ -755,7 +799,6 @@ jobs:
       # job ini sebelumnya (percobaan pertama guard ini, dan fallback actionlint
       # sebelum itu).
       - name: Tak ada dokumen yang ditelan pemisah `---`
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           for f in rendered/*.yaml; do
@@ -795,7 +838,6 @@ jobs:
       # baru ikut tercakup pada hari ia ditambahkan, bukan saat seseorang ingat
       # memperbarui daftar.
       - name: NetworkPolicy cocok dengan port Service dan URL terkonfigurasi
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           for f in staging production; do
@@ -810,7 +852,6 @@ jobs:
       # Klien DITURUNKAN dari render (DATABASE_URL/PG*/postgres-credentials/pg_isready),
       # jadi klien baru ikut tercakup pada hari ia ditambahkan.
       - name: Setiap klien postgres diizinkan NetworkPolicy
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           for f in staging production; do
@@ -826,7 +867,6 @@ jobs:
       #     belum siap, backoffLimit 1 habis, Job tercatat GAGAL walau pekerjaannya selesai.
       # Keanggotaan mesh, server, dan klien DITURUNKAN dari render.
       - name: Hop mesh STRICT berpengecualian port dan Job tanpa sidecar tak terduga
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           for f in staging production; do
@@ -839,7 +879,6 @@ jobs:
       # tak punya LimitRange, jadi hanya production yang melihatnya (init container v1 16Mi < 32Mi,
       # rehearsal 2026-11-10). Batasnya dibaca dari render, bukan dari daftar.
       - name: Setiap container muat di LimitRange namespace-nya
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           for f in staging production; do
@@ -855,7 +894,6 @@ jobs:
       # memuat Job/CronJob (bukan daftar nama berkas). `--must-find` pada staging/production: render
       # tanpa satu pun Job berarti penjaganya buta, bukan bersih.
       - name: Job yang gagal meninggalkan pod dan log-nya
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           python3 ./infra/scripts/check-failed-job-keeps-its-log.py --self-test
@@ -882,7 +920,6 @@ jobs:
       # menyebut sebabnya. Daftar server/klien DITURUNKAN dari render, jadi klien
       # gRPC berikutnya ikut tercakup pada hari ia ditambahkan.
       - name: mTLS gRPC terpasang ke setiap server dan klien
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           for f in staging production; do
@@ -902,7 +939,6 @@ jobs:
       # rc40 naik ke dua dan 20 dari 218 e2e gagal. Pagar ini membaca render,
       # bukan daftar, dan self-test-nya memastikan ia MENOLAK render yang rusak.
       - name: authenc memakai satu kunci JWT bersama dari Secret yang bertahan
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           python3 ./infra/scripts/check-authenc-jwt-wiring.py --self-test
@@ -924,7 +960,6 @@ jobs:
       #   * bootstrap=true — Secret dirender, 64 hex, `resource-policy: keep`, dan
       #     nilainya dari operator (chart tak mengundi kunci root sendiri).
       - name: secreton memakai satu kunci JWT bersama dari Secret yang bertahan
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           python3 ./infra/scripts/check-secreton-jwt-wiring.py --self-test
@@ -947,7 +982,6 @@ jobs:
               | python3 ./infra/scripts/check-secreton-jwt-wiring.py "${f}-bootstrap" bootstrap
           done
       - name: Setiap emptyDir dikecualikan dari backup Velero
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           for f in staging production; do
@@ -971,14 +1005,12 @@ jobs:
       # ikut terjaga dan "nol container" tetap berarti render-nya yang rusak —
       # bukan sekadar chart yang kebetulan tak punya workload.
       - name: Tak ada image mutable / pullPolicy Never
-        if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           cat rendered/*.yaml \
             | docker run --rm -i mikefarah/yq:4.44.3 -o=json eval-all '[.]' \
             | python3 ./infra/scripts/check-image-mutability.py "semua chart"
       - name: kube-linter (blocking — fails on any finding)
-        if: steps.filter.outputs.helm == 'true'
         uses: stackrox/kube-linter-action@v1.0.7
         with:
           directory: rendered
@@ -1019,7 +1051,9 @@ jobs:
           #                kube-linter (rendered manifest); temuan = chart
           #                regression (probe/limit/securityContext hilang, tag
           #                latest, dll). Path-gated → skip bila tak ada
-          #                perubahan infra/helm/** (job tetap success).
+          #                perubahan chart atau skrip yang dibacanya (job-nya sendiri
+          #                di-skip lewat `needs.changes.outputs.helm`; skip = OK di sini,
+          #                dan `changes` BLOCKING di bawah).
           #   changes    — pemindai cakupan; bila gagal, cargo-audit/cargo-deny/verus
           #                ter-SKIP dan Summary hijau palsu, jadi kegagalannya memblokir.
           BLOCKING="gitleaks helm-lint changes"

@@ -102,26 +102,39 @@ affect, and nothing else. The decision is made once, in the `detect` job, by
 - **Reading a run:** the `detect` job's summary lists every unit and suite with why it
   ran or was skipped.
 
-## Rust-only security and autofix jobs
+## Selective security and autofix jobs
 
-`cargo-audit`, `cargo-deny`, Verus (`security.yml`) and the Rust autofixer (`autofix.yml`)
-cost about 7, 7, 7 and 27 runner-minutes per pull-request push (measured over five runs;
-the autofixer peaked at 44) and can only react to Rust sources, Cargo manifests, their own
-config and the workflow that runs them. A small `changes` job in each workflow decides
-from the paths the pull request touches (`dorny/paths-filter`), and the jobs are skipped
-when it finds none.
+`security.yml` and `autofix.yml` used to take a runner for most jobs on every pull request,
+whatever it touched. A small `changes` job in each (`dorny/paths-filter`) now decides from
+the paths the pull request touches, and the gated jobs are skipped when it finds none:
 
+| Job | Runs when the pull request touches | Cost avoided (runner-min, one run) |
+|---|---|---|
+| `cargo-audit`, `cargo-deny`, Verus | Cargo manifests, the lockfile, Rust sources, their config | 14.7, 10.2, 11.1 |
+| Helm Lint & kube-linter | `infra/helm/**`, the kube-linter config, the scripts its steps call | 1.9 (it used to take a runner and detect INSIDE a step) |
+| Semgrep, Trivy fs | anything that is not prose or an image (a deny-list: `.md`, `.mdx`, images, fonts, pdf) | 1.6, 5.2 |
+| Autofix TOML / Markdown / whitespace | `**/*.toml`; `**/*.md` and the markdownlint config; `yml yaml json sh sql` | 2.6, 3.5, 2.5 |
+| Autofix Rust | Rust sources or manifests; and `cargo fix`/`clippy --fix` then run only on the changed crates (`infra/scripts/autofix-rust-scope.py`): a frontend-only pull request runs `cargo fmt` and no `cargo fix` at all | up to ~40 |
+
+- **Gitleaks is never gated** (secret safety net: every pull request, every push to `main`;
+  a docs-only change can carry a pasted token). `Enforce Structure` (0.5 min) stays ungated
+  too. Both are written down as exceptions with their reason in the guard.
 - **Always full:** push to `main`, the daily schedule and `workflow_dispatch`, and any pull
   request whose file list may have been truncated (2,900 files). A newly published advisory
   against an unchanged lockfile therefore surfaces in the scheduled run, no longer on an
   unrelated pull request; that run is the one to watch.
 - **Gated per job, not per workflow:** a workflow-level `paths:` filter would stop the
   workflow from reporting, and a required check that never reports blocks the pull request.
-- **`changes` is blocking in the Security Summary:** if it fails, the three jobs are skipped
+  A job skipped by its `if:` counts as passed, in the Security Summary and in the ruleset.
+- **`changes` is blocking in the Security Summary:** if it fails, the gated jobs are skipped
   and the summary would otherwise be green with nothing checked.
-- **Guard:** `infra/scripts/check-rust-job-gating.py` derives what the jobs read (workspace
-  manifests, files that contain `verus!`, crate sources) and fails if a filter does not cover
-  it or a gate stops failing closed; it has a mutation self-test.
+- **`cleanup-runner` (autofix)** stays `always()`, so a failed fixer is still cleaned up after,
+  but takes no runner when every fixer was skipped.
+- **Guard:** `infra/scripts/check-rust-job-gating.py` derives what each gated job reads
+  (workspace manifests, files that contain `verus!`, the scripts and local actions its steps
+  call and the scripts those load, the extensions a fixer's own command works on) and fails if
+  a filter does not cover it, a gate stops failing closed, or a job of either workflow is
+  neither gated nor listed as an exception with its reason; it has a mutation self-test.
 
 ## Image builds and the BuildKit cache
 

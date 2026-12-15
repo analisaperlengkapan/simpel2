@@ -82,10 +82,15 @@ jobs:
           fi
 
   # ─────────────────────────────────────────────────────────
-  # Does this pull request touch anything the Rust fixer can change?
+  # Does this pull request touch anything a fixer can change?
   # `cargo fix --workspace --all-targets` + `clippy --fix` is a full workspace
   # build (~27 min on average, 44 at worst) and can only rewrite Rust sources and
-  # Cargo manifests, so a PR that touches neither has nothing for it to fix.
+  # Cargo manifests, so a PR that touches neither has nothing for it to fix. The
+  # same holds for the cheap ones (taplo ~3 min, markdownlint ~3, whitespace ~3):
+  # each takes a runner, checks out the full history and then finds nothing to do
+  # when the pull request holds no file of its kind. Gated per JOB, like the Rust
+  # one; infra/scripts/check-rust-job-gating.py holds the filters to what each
+  # fixer's own command touches.
   # ─────────────────────────────────────────────────────────
   changes:
     name: Detect Rust changes
@@ -94,6 +99,9 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     outputs:
       rust: ${{ steps.scope.outputs.rust }}
+      toml: ${{ steps.scope.outputs.toml }}
+      markdown: ${{ steps.scope.outputs.markdown }}
+      whitespace: ${{ steps.scope.outputs.whitespace }}
     steps:
       - uses: dorny/paths-filter@v4
         id: filter
@@ -109,6 +117,22 @@ jobs:
               - '.github/workflows/autofix.yml'
               - '.github/actions/setup-rust/**'
               - 'infra/scripts/check-cargo-versioning.py'
+              - 'infra/scripts/autofix-rust-scope.py'
+              - 'infra/scripts/ci-scope.py'
+            toml:
+              - '**/*.toml'
+              - '.github/workflows/autofix.yml'
+            markdown:
+              - '**/*.md'
+              - 'infra/lint/.markdownlint.jsonc'
+              - '.github/workflows/autofix.yml'
+            whitespace:
+              - '**/*.yml'
+              - '**/*.yaml'
+              - '**/*.json'
+              - '**/*.sh'
+              - '**/*.sql'
+              - '.github/workflows/autofix.yml'
             all:
               - '**'
       - id: scope
@@ -116,6 +140,9 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           RUST: ${{ steps.filter.outputs.rust }}
+          TOML: ${{ steps.filter.outputs.toml }}
+          MARKDOWN: ${{ steps.filter.outputs.markdown }}
+          WHITESPACE: ${{ steps.filter.outputs.whitespace }}
           ALL_FILES: ${{ steps.filter.outputs.all_files }}
         run: |
           set -euo pipefail
@@ -129,6 +156,9 @@ jobs:
             if [ "$n" -ge 2900 ]; then full=true; fi
           fi
           echo "rust=$([ "$full" = true ] || [ "${RUST:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "toml=$([ "$full" = true ] || [ "${TOML:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "markdown=$([ "$full" = true ] || [ "${MARKDOWN:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "whitespace=$([ "$full" = true ] || [ "${WHITESPACE:-false}" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   # ─────────────────────────────────────────────────────────
   # Rust: cargo fmt + cargo fix + clippy --fix + Cargo versioning
@@ -185,8 +215,31 @@ jobs:
       # descend into macro token trees, so `view!` bodies are simply hand-
       # formatted now. See antarmuka/AGENTS.md.
 
+      # Which crates `cargo fix` and `clippy --fix` need to run on (infra/scripts/
+      # autofix-rust-scope.py). The old `--workspace` form compiled every crate to fix
+      # the one the pull request touched, and the two frontend crates it EXCLUDES meant a
+      # frontend-only pull request paid ~27 minutes to fix nothing. Any doubt (no base to
+      # diff against, a root-wide input, a Rust file no crate owns) resolves to the old
+      # whole-workspace run.
+      - name: Scope the semantic fixers to the changed crates
+        id: fixscope
+        shell: bash
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -uo pipefail
+          scope=workspace
+          if git fetch -q origin "$BASE_REF" \
+             && base="$(git merge-base HEAD "origin/$BASE_REF")" \
+             && files="$(git diff --name-only "$base" HEAD)"; then
+            scope="$(printf '%s\n' "$files" | python3 infra/scripts/autofix-rust-scope.py --stdin)" || scope=workspace
+          fi
+          echo "semantic fixers: $scope"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
       - name: Apply cargo fmt + fix + clippy --fix
         shell: bash
+        env:
+          FIX_SCOPE: ${{ steps.fixscope.outputs.scope }}
         run: |
           # Best-effort autofixer (bukan gate; gate ada di lint-rust di ci.yml).
           # Tiap step boleh gagal (lint yang tidak bisa auto-fix); commit yang
@@ -206,14 +259,21 @@ jobs:
           # ci.yml (which runs them on wasm32) for a human to fix cfg-correctly.
           # `cargo fmt --all` above stays workspace-wide (formatting is
           # cfg-agnostic, so it is safe for the FE crates).
-          cargo fix --workspace --all-targets --all-features \
-            --exclude perlengkapan-microfrontend --exclude portal-microfrontend \
-            --allow-dirty --allow-staged || fix_exit=$?
-          if [ $fix_exit -ne 0 ]; then echo "::warning::cargo fix exit code: $fix_exit"; fi
-          cargo clippy --workspace --all-targets --all-features \
-            --exclude perlengkapan-microfrontend --exclude portal-microfrontend \
-            --fix --allow-dirty --allow-staged -- -W clippy::all || clippy_exit=$?
-          if [ $clippy_exit -ne 0 ]; then echo "::warning::cargo clippy --fix exit code: $clippy_exit"; fi
+          if [ "$FIX_SCOPE" = "none" ]; then
+            echo "Only frontend crates (or no Rust) changed: cargo fix and clippy --fix have nothing to do."
+          else
+            if [ "$FIX_SCOPE" = "workspace" ]; then
+              pkgs=(--workspace --exclude perlengkapan-microfrontend --exclude portal-microfrontend)
+            else
+              read -r -a pkgs <<<"$FIX_SCOPE"
+            fi
+            cargo fix "${pkgs[@]}" --all-targets --all-features \
+              --allow-dirty --allow-staged || fix_exit=$?
+            if [ $fix_exit -ne 0 ]; then echo "::warning::cargo fix exit code: $fix_exit"; fi
+            cargo clippy "${pkgs[@]}" --all-targets --all-features \
+              --fix --allow-dirty --allow-staged -- -W clippy::all || clippy_exit=$?
+            if [ $clippy_exit -ne 0 ]; then echo "::warning::cargo clippy --fix exit code: $clippy_exit"; fi
+          fi
           # NOTE: leptosfmt intentionally removed here — it silently corrupts
           # `view!` attribute expressions containing `>`/`<` into code that
           # still compiles. See the comment on the deleted install step above.
@@ -268,10 +328,10 @@ jobs:
   # ─────────────────────────────────────────────────────────
   toml:
     name: Autofix (TOML)
-    needs: guard
+    needs: [guard, changes]
     runs-on: arc-simpel
     timeout-minutes: 30
-    if: github.event.pull_request.head.repo.full_name == github.repository && needs.guard.outputs.is_autofix != 'true'
+    if: github.event.pull_request.head.repo.full_name == github.repository && needs.guard.outputs.is_autofix != 'true' && needs.changes.outputs.toml == 'true'
     concurrency:
       group: autofix-toml-${{ github.ref }}
       cancel-in-progress: true
@@ -340,10 +400,10 @@ jobs:
   # ─────────────────────────────────────────────────────────
   markdown:
     name: Autofix (Markdown)
-    needs: guard
+    needs: [guard, changes]
     runs-on: arc-simpel
     timeout-minutes: 30
-    if: github.event.pull_request.head.repo.full_name == github.repository && needs.guard.outputs.is_autofix != 'true'
+    if: github.event.pull_request.head.repo.full_name == github.repository && needs.guard.outputs.is_autofix != 'true' && needs.changes.outputs.markdown == 'true'
     concurrency:
       group: autofix-markdown-${{ github.ref }}
       cancel-in-progress: true
@@ -412,10 +472,10 @@ jobs:
   # ─────────────────────────────────────────────────────────
   whitespace:
     name: Autofix (Trailing whitespace)
-    needs: guard
+    needs: [guard, changes]
     runs-on: arc-simpel
     timeout-minutes: 30
-    if: github.event.pull_request.head.repo.full_name == github.repository && needs.guard.outputs.is_autofix != 'true'
+    if: github.event.pull_request.head.repo.full_name == github.repository && needs.guard.outputs.is_autofix != 'true' && needs.changes.outputs.whitespace == 'true'
     concurrency:
       group: autofix-whitespace-${{ github.ref }}
       cancel-in-progress: true
@@ -572,7 +632,12 @@ jobs:
   # `maintenance.yml::runner-health` is still the cross-runner backstop.
   cleanup-runner:
     name: Per-run cleanup (autofix target / docker images)
-    if: always()
+    # Still `always()`, so a fixer that failed or was cancelled is cleaned up after, but not
+    # when every fixer was skipped (a pull request that touches nothing they fix): then there
+    # is nothing to clean, and the job would take a runner for ~30 s to say so.
+    if: >-
+      always() && (contains(needs.*.result, 'success') ||
+      contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     needs:
       - rust
       - toml
