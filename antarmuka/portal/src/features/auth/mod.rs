@@ -68,33 +68,26 @@ pub struct UserSession {
     /// loadable, so no user is silently logged out by the upgrade.
     #[serde(default, alias = "permissions")]
     pub roles: Vec<String>,
-    /// Every role the user is *assigned* (`assigned_roles` claim). Display and
-    /// role-switcher input only — authority is `roles`, which the server derives.
+    /// Every role the user is *assigned* (`assigned_roles` claim). Display only —
+    /// authority is `roles`, which the server derives. The Portal applies whatever
+    /// access the token carries and offers no control to act as another role;
+    /// switching, when the issuer enforces a single active role, is done from the
+    /// Perlengkapan profile menu.
     #[serde(default)]
     pub assigned_roles: Vec<String>,
     /// The role this session currently acts as (`active_role` claim).
     #[serde(default)]
     pub active_role: Option<String>,
+    /// The token was adopted from the other app and its remaining life is unknown, so it must be
+    /// renewed at once. Kept apart from `expires_at` (the validity deadline): shortening the validity
+    /// to force a renewal signed the user out when the tab was closed before it finished.
+    #[serde(default)]
+    pub refresh_due: bool,
 }
 
 pub use lib_core::auth::UserRole;
 
 impl UserSession {
-    /// The roles this session can switch between, or `None` when there is
-    /// nothing to offer.
-    ///
-    /// NIST INCITS 359 separates roles *assigned* from roles *active*. The
-    /// issuer only honours a switch when single-active-role enforcement is on,
-    /// and that state is visible in the token itself: with it on,
-    /// `realm_access.roles` is exactly `[active_role]` although the user holds
-    /// several. With it off every assigned role is in every token — there is
-    /// nothing to switch, and offering a control that the server would refuse
-    /// (`403 active_role_disabled`) is worse than offering none.
-    pub fn switchable_roles(&self) -> Option<&[String]> {
-        (self.assigned_roles.len() > 1 && self.roles.len() == 1)
-            .then_some(self.assigned_roles.as_slice())
-    }
-
     /// May this session use the identity-provider console (users, roles, MFA
     /// resets, OAuth clients, the IAM audit trail)?
     ///
@@ -408,6 +401,7 @@ impl AuthService {
             roles,
             assigned_roles: Vec::new(),
             active_role: None,
+            refresh_due: false,
         };
 
         LoginResult::Success(Box::new(session))
@@ -473,6 +467,7 @@ impl AuthService {
             roles,
             assigned_roles: claims.assigned_roles,
             active_role: claims.active_role,
+            refresh_due: false,
         })
     }
 
@@ -734,6 +729,20 @@ impl AuthService {
         {
             use lib_ui::utils::storage::load_from_storage;
             let session: Option<UserSession> = load_from_storage("user_session");
+            // The access token is shared too (`auth_token`), and the other app replaces it when the user
+            // switches role there. The saved claims (roles, expiry) must follow it BEFORE expiry is judged
+            // and before any guard reads a role, or Portal keeps acting as the role it last renewed as.
+            let bersama_akses = Self::get_token();
+            // The result is SAVED when a newer token was adopted, so the deadline set at that moment stays
+            // fixed: an unsaved result would be recomputed (and pushed forward) on every read.
+            let session = session.map(|saved| {
+                let sebelum = saved.access_token.clone();
+                let hasil = Self::reconcile_with_shared_token(saved, bersama_akses.as_deref());
+                if hasil.access_token != sebelum {
+                    Self::save_session(&hasil);
+                }
+                hasil
+            });
             // The refresh token lives in ONE place that both apps share (`refresh_token`): Perlengkapan
             // reads and writes only that key. The copy inside `user_session` goes stale as soon as the
             // other app switches roles, and since a switch revokes the refresh token it replaces, a stale
@@ -819,6 +828,9 @@ impl AuthService {
     /// the unknown case outright, so this only decides between "refresh now" and
     /// "keep going".
     pub fn should_refresh_token(session: &UserSession) -> bool {
+        if session.refresh_due {
+            return true;
+        }
         match session.expires_at {
             Some(expires_at) => {
                 let time_until_expiry = expires_at - chrono::Utc::now().timestamp();
@@ -875,45 +887,89 @@ impl AuthService {
         }
     }
 
-    /// Act as another of the user's assigned roles
-    /// (`POST /api/v1/auth/session/active-role`).
+    /// Copy the claim-derived fields of a freshly decoded token into `session`.
     ///
-    /// The server needs the current access token (Bearer) *and* the session's
-    /// refresh token, replaces both, and revokes the access token it replaces.
-    /// The caller stores the result with [`Self::update_session_token`] and must
-    /// reload: menus, guards and every page's data were resolved for the old role.
-    pub async fn switch_active_role(_role: &str) -> Result<TokenResponse, String> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            use gloo_net::http::Request;
+    /// One mapping for both ways a newer token reaches the saved session: this app renewing its own
+    /// token ([`Self::update_session_token`]) and the other app switching role
+    /// ([`Self::reconcile_with_shared_token`]).
+    fn adopt_claims(session: &mut UserSession, decoded: UserSession) {
+        session.name = decoded.name;
+        session.email = decoded.email;
+        session.role = decoded.role;
+        session.nip = decoded.nip;
+        session.jabatan = decoded.jabatan;
+        session.satker_code = decoded.satker_code;
+        session.satuan_kerja = decoded.satuan_kerja;
+        session.mfa_enabled = decoded.mfa_enabled;
+        session.mfa_setup_required = decoded.mfa_setup_required;
+        session.require_password_change = decoded.require_password_change;
+        session.roles = decoded.roles;
+        session.assigned_roles = decoded.assigned_roles;
+        session.active_role = decoded.active_role;
+    }
 
-            let session = Self::load_session().ok_or("Sesi tidak ditemukan")?;
-            let access = session.access_token.ok_or("Token akses tidak ada")?;
-            let refresh = session.refresh_token.ok_or("Token pembaruan tidak ada")?;
-
-            let response = Request::post(&format!("{}/session/active-role", Self::get_api_url()))
-                .header("Authorization", &format!("Bearer {access}"))
-                .json(&serde_json::json!({ "role": _role, "refresh_token": refresh }))
-                .map_err(|e| format!("Failed to build request: {e}"))?
-                .send()
-                .await
-                .map_err(|e| format!("Network error: {e}"))?;
-
-            match response.status() {
-                200 => response
-                    .json::<TokenResponse>()
-                    .await
-                    .map_err(|e| format!("Failed to parse response: {e}")),
-                403 => Err("Peran ini tidak dapat diaktifkan untuk akun Anda.".to_string()),
-                401 => Err("Sesi berakhir. Silakan masuk kembali.".to_string()),
-                other => Err(format!("Gagal mengganti peran (HTTP {other}).")),
+    /// Bring a saved session up to the shared access token, without writing anything.
+    ///
+    /// Perlengkapan switches role by replacing the shared tokens; it cannot touch the serialized
+    /// `user_session` Portal keeps. Without this the saved roles and expiry stay those of the last
+    /// renewal, so the IAM guard refuses a user who has just become `admin` until the next refresh
+    /// (up to ten minutes later, and across reloads). The loader only reads: it does not rotate or
+    /// rewrite the shared tokens.
+    pub fn reconcile_with_shared_token(saved: UserSession, shared: Option<&str>) -> UserSession {
+        let Some(token) = shared else {
+            return saved;
+        };
+        if saved.access_token.as_deref() == Some(token) {
+            return saved;
+        }
+        match Self::decode_jwt_claims(token) {
+            Ok(decoded) => {
+                Self::adopt_shared_token(saved, token, decoded, chrono::Utc::now().timestamp())
             }
+            Err(_) => saved,
         }
+    }
 
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            Err("Role switching is not available in non-WASM environment".to_string())
+    /// The decision, split from the storage read so it can be tested.
+    ///
+    /// The shared `auth_token` is the canonical token: both apps write it whenever they renew or
+    /// switch, so it is never older than the saved copy. It is adopted when it belongs to the same
+    /// person and has not expired. The saved `expires_at` is deliberately NOT compared with it:
+    /// that value is a deadline on THIS device's clock (`now + expires_in`, see
+    /// `update_session_token`), while the token carries the issuer's own expiry.
+    ///
+    /// What the other app never tells us is when the token was issued, so how long it has left on
+    /// THIS device's clock is unknown. Validity and renewal are therefore kept apart: `expires_at`
+    /// becomes the token's own signed expiry (the session stays valid as long as the token is, even if
+    /// Portal is closed before the renewal finishes) and `refresh_due` makes the session monitor renew it
+    /// at its next tick; the renewal replaces both with a real device-clock deadline. A token already
+    /// adopted (same token as saved) is returned untouched, so a second read cannot move anything.
+    fn adopt_shared_token(
+        mut saved: UserSession,
+        token: &str,
+        decoded: UserSession,
+        now: i64,
+    ) -> UserSession {
+        if saved.access_token.as_deref() == Some(token) {
+            return saved;
         }
+        let same_person = saved.email == decoded.email && saved.nip == decoded.nip;
+        let alive = decoded.expires_at.is_some_and(|exp| exp > now);
+        if !same_person || !alive {
+            return saved;
+        }
+        saved.access_token = Some(token.to_string());
+        saved.expires_at = decoded.expires_at;
+        saved.refresh_due = true;
+        Self::adopt_claims(&mut saved, decoded);
+        saved
+    }
+
+    /// A renewal succeeded: record the new device-clock deadline and clear the "renew at once" mark that
+    /// an adopted token carried.
+    fn mark_renewed(session: &mut UserSession, expires_at: i64) {
+        session.expires_at = Some(expires_at);
+        session.refresh_due = false;
     }
 
     /// Update session with new token
@@ -923,47 +979,73 @@ impl AuthService {
     /// route guards and UI components see up-to-date values after an
     /// automatic token refresh.
     pub fn update_session_token(token_response: &TokenResponse) {
-        if let Some(mut session) = Self::load_session() {
-            session.access_token = Some(token_response.access_token.clone());
-            // A response without a refresh token keeps the current one; a response with one replaces it in
-            // the shared key too, so the other app renews with the new token instead of a revoked one.
-            if let Some(baru) = &token_response.refresh_token {
-                session.refresh_token = Some(baru.clone());
-                Self::save_refresh_token(baru);
-            }
-
-            // Calculate new expiration time
-            let now = chrono::Utc::now();
-            let expires_at = now + chrono::Duration::seconds(token_response.expires_in as i64);
-            session.expires_at = Some(expires_at.timestamp());
-
-            // Re-decode JWT claims so that claim-derived fields (name,
-            // nip, jabatan, satker_code, require_password_change, roles,
-            // mfa_enabled, etc.) are refreshed from the new token.
-            // Without this, a stale `require_password_change: true` would
-            // keep redirecting the user to the password-change page even
-            // after the flag was cleared in the DB and the new JWT.
-            if let Ok(decoded) = Self::decode_jwt_claims(&token_response.access_token) {
-                session.name = decoded.name;
-                session.email = decoded.email;
-                session.role = decoded.role;
-                session.nip = decoded.nip;
-                session.jabatan = decoded.jabatan;
-                session.satker_code = decoded.satker_code;
-                session.satuan_kerja = decoded.satuan_kerja;
-                session.mfa_enabled = decoded.mfa_enabled;
-                session.mfa_setup_required = decoded.mfa_setup_required;
-                session.require_password_change = decoded.require_password_change;
-                session.roles = decoded.roles;
-                session.assigned_roles = decoded.assigned_roles;
-                session.active_role = decoded.active_role;
-            }
-
-            Self::save_session(&session);
-
-            #[cfg(target_arch = "wasm32")]
-            Self::save_token(&token_response.access_token);
+        // The STORED record, not `load_session()`: that loader drops a session whose access token has
+        // expired, and a renewal started while the token was still valid can well be answered after it
+        // expired. The response is good (the refresh token is a separate credential), so it must be
+        // written, or the monitor publishes an empty session and signs the user out. Expiry stays
+        // judged by the normal loader; this only needs the record to still exist.
+        let Some(mut session) = Self::load_stored_session() else {
+            // Signed out while the request was in flight: a delayed response must not bring it back.
+            return;
+        };
+        let decoded = Self::decode_jwt_claims(&token_response.access_token).ok();
+        if let Some(decoded) = &decoded
+            && !Self::same_account(&session, decoded)
+        {
+            // Another account signed in meanwhile: this response belongs to the replaced session.
+            return;
         }
+
+        session.access_token = Some(token_response.access_token.clone());
+        // A response without a refresh token keeps the current one; a response with one replaces it in
+        // the shared key too, so the other app renews with the new token instead of a revoked one.
+        if let Some(baru) = &token_response.refresh_token {
+            session.refresh_token = Some(baru.clone());
+            Self::save_refresh_token(baru);
+        }
+
+        // Calculate new expiration time
+        let now = chrono::Utc::now();
+        let expires_at = now + chrono::Duration::seconds(token_response.expires_in as i64);
+        Self::mark_renewed(&mut session, expires_at.timestamp());
+
+        // Re-decode JWT claims so that claim-derived fields (name,
+        // nip, jabatan, satker_code, require_password_change, roles,
+        // mfa_enabled, etc.) are refreshed from the new token.
+        // Without this, a stale `require_password_change: true` would
+        // keep redirecting the user to the password-change page even
+        // after the flag was cleared in the DB and the new JWT.
+        if let Some(decoded) = decoded {
+            // `expires_at` stays the deadline on THIS device's clock (set above from
+            // `expires_in`): the refresh window is measured against that clock, and the token's
+            // signed expiry would put a fast clock permanently inside it (refresh, refresh, 429).
+            Self::adopt_claims(&mut session, decoded);
+        }
+
+        Self::save_session(&session);
+
+        #[cfg(target_arch = "wasm32")]
+        Self::save_token(&token_response.access_token);
+    }
+
+    /// The saved session exactly as stored: no expiry filter, no reconciliation. For code that must
+    /// write over the record whatever its access deadline says (a renewal answered after the token
+    /// expired); everything that decides whether a user is signed in goes through [`Self::load_session`].
+    fn load_stored_session() -> Option<UserSession> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            use lib_ui::utils::storage::load_from_storage;
+            load_from_storage("user_session")
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            None
+        }
+    }
+
+    /// Does a decoded token belong to the account the saved session is for?
+    fn same_account(saved: &UserSession, decoded: &UserSession) -> bool {
+        saved.id == decoded.id
     }
 
     /// Validate JWT token structure (basic validation)

@@ -812,9 +812,11 @@ jobs:
 
       # The suite runs from an image built from this tag's specs. Under ARC dind a bind mount resolves
       # against the dind daemon, not the checkout, which is why the specs are baked in (see Dockerfile.e2e).
+      # The Playwright base used to take ~15 minutes to pull from MCR on every run; the script takes it from
+      # the in-cluster mirror when the layers match the pin in the Dockerfile (e2e-runner-image.sh).
       - name: Build the e2e runner image
         shell: bash
-        run: docker build -f antarmuka/perlengkapan/tests/e2e/Dockerfile.e2e -t simpel-e2e:${{ github.sha }} antarmuka/perlengkapan/tests/e2e
+        run: ./infra/scripts/e2e-runner-image.sh simpel-e2e:${{ github.sha }} antarmuka/perlengkapan/tests/e2e/Dockerfile.e2e antarmuka/perlengkapan/tests/e2e
 
       - name: Deploy, verify, run the suite, scan the logs
         shell: bash
@@ -822,10 +824,13 @@ jobs:
           TAG: ${{ github.ref_name }}
           BASE_URL: ${{ vars.BASE_URL }}
           E2E_IMAGE: simpel-e2e:${{ github.sha }}
+          # Specs that run at once. 1 until a parallel run is proven on staging: set the repository variable
+          # E2E_WORKERS (3 is the most the runner can feed) to try it, unset it to go back.
+          E2E_WORKERS: ${{ vars.E2E_WORKERS || '1' }}
         run: |
           set -euo pipefail
-          e2e="docker run --rm -e FRONTEND_URL=${BASE_URL} -e AUTHENC_URL=${BASE_URL} \
-            -e PERLENGKAPAN_URL=${BASE_URL} -e PERLENGKAPAN_API_URL=${BASE_URL} \
-            ${E2E_IMAGE} npx playwright test --workers=1 --retries=0 --reporter=line"
+          # run-e2e-checked.sh runs the suite in the runner image AND compares the tests it lists with the tests
+          # the run reports, so an exit code of 0 from a runner that ran nothing cannot pass the deploy.
+          e2e="bash infra/scripts/deploy/run-e2e-checked.sh"
           python3 -I infra/scripts/deploy/pipeline.py run --env staging --tag "$TAG" \
             --base-url "$BASE_URL" --reseed --e2e-cmd "$e2e"

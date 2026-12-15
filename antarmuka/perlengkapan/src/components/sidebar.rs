@@ -323,6 +323,7 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
 #[component]
 pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> impl IntoView {
     let location = use_location();
+    let features = use_features();
     // Sidebar menutupi seluruh tinggi layar dan header yang menempel (57px) menimpa bagian atasnya,
     // jadi bagian atas sidebar tak pernah terlihat: dulu berisi logo dan nama, kini hanya penyangga
     // setinggi header supaya menu tak tertutup. Logo ada di header.
@@ -349,18 +350,28 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> imp
             // ── Navigation ───────────────────────────────────────
             <nav style="flex: 1; overflow-y: auto; padding: 8px 0;">
 
-                // Dashboard (single link, gold accent)
-                <div style="padding: 2px 0 6px;">
-                    <NavLink
-                        href=navigation::DASHBOARD_ITEM.href
-                        icon=navigation::DASHBOARD_ITEM.icon
-                        label=navigation::DASHBOARD_ITEM.label
-                        gold=true
-                        active=Signal::derive(move || {
-                            belongs_to(&location.pathname.get(), navigation::DASHBOARD_ITEM.href)
-                        })
-                    />
-                </div>
+                // Dashboard (single link, gold accent). A configurable entry like the
+                // others: it shows only for a role the matrix grants `dashboard`.
+                <Show when=move || {
+                    navigation::DASHBOARD_ITEM
+                        .feature
+                        .is_none_or(|feature| features.get().contains(feature))
+                }>
+                    <div style="padding: 2px 0 6px;">
+                        <NavLink
+                            href=navigation::DASHBOARD_ITEM.href
+                            icon=navigation::DASHBOARD_ITEM.icon
+                            label=navigation::DASHBOARD_ITEM.label
+                            gold=true
+                            active=Signal::derive(move || {
+                                belongs_to(
+                                    &location.pathname.get(),
+                                    navigation::DASHBOARD_ITEM.href,
+                                )
+                            })
+                        />
+                    </div>
+                </Show>
 
                 {navigation::SIDEBAR_SECTIONS
                     .iter()

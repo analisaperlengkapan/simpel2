@@ -89,6 +89,11 @@ pub fn feature_for_path(path: &str) -> Option<Feature> {
         return Some(Feature::AdminSyncStatus);
     }
 
+    // Beranda: the dashboard home is a configurable menu entry like any other.
+    if belongs_to(path, DASHBOARD) {
+        return Some(Feature::Dashboard);
+    }
+
     // Bank Aset
     if belongs_to(path, BANK_ASET_DASHBOARD) {
         return Some(Feature::BankAsetDashboard);

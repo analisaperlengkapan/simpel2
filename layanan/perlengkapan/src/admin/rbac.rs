@@ -376,6 +376,18 @@ fn sanitize_features(role: &str, requested: &[String]) -> AppResult<BTreeSet<Fea
     Ok(features)
 }
 
+/// `keys` (what the editor sent, all known to this version) plus every stored key this version does
+/// not recognise. Unknown keys grant nothing here (`FeatureSet::from_keys` drops them) but belong to a
+/// version that does know them.
+fn with_unknown_keys_kept(mut keys: Vec<String>, stored: &[String]) -> Vec<String> {
+    for key in stored {
+        if Feature::parse(key).is_none() && !keys.contains(key) {
+            keys.push(key.clone());
+        }
+    }
+    keys
+}
+
 fn revision_of(role: &str, revisions: &BTreeMap<String, i64>) -> i64 {
     revisions
         .get(&role.trim().to_ascii_lowercase())
@@ -493,7 +505,7 @@ pub async fn update_rbac_role(
     require_admin(&claims)?;
     let role = normalize_role(&role)?;
     let features = sanitize_features(&role, &req.features)?;
-    let keys: Vec<String> = features.iter().map(|f| f.key().to_string()).collect();
+    let mut keys: Vec<String> = features.iter().map(|f| f.key().to_string()).collect();
 
     let mut client = pool.get().await?;
     let tx = client.transaction().await?;
@@ -508,6 +520,12 @@ pub async fn update_rbac_role(
     check_revision(&role, req.expected_revision, &revisions)?;
     let next_revision = revision_of(&role, &revisions) + 1;
     let before = feature_keys(&features_for_role(&role, &hypothetical));
+    // Keep what this version cannot read: a stored key that a NEWER version added (and that a
+    // rollback therefore cannot show in the editor) must survive an unrelated save, or the grant
+    // is silently lost and a later redeploy does not bring it back.
+    if let Some(stored) = hypothetical.get(&role) {
+        keys = with_unknown_keys_kept(keys, &stored.features);
+    }
     hypothetical.insert(
         role.clone(),
         RoleOverride {
@@ -517,6 +535,14 @@ pub async fn update_rbac_role(
     if is_admin_role(&role) {
         ensure_admin_retains_otorisasi(&hypothetical)?;
     }
+    // This version means exactly the list it writes, including taking `dashboard` away. The trigger of
+    // migration V034 undoes a removal of that key by a writer that does not say so (an older pod during
+    // a rolling deploy or after a rollback).
+    tx.execute(
+        "SELECT set_config('perlengkapan.rbac_exact_write', 'on', true)",
+        &[],
+    )
+    .await?;
     save_role_features(&tx, &role, &keys, Some(claims.user_id)).await?;
     save_role_revision(&tx, &role, next_revision, Some(claims.user_id)).await?;
     tx.commit().await?;
@@ -637,6 +663,29 @@ mod tests {
 
     fn keys(features: &[&str]) -> Vec<String> {
         features.iter().map(|f| f.to_string()).collect()
+    }
+
+    #[test]
+    fn a_save_keeps_stored_keys_this_version_does_not_know() {
+        // A newer version stored `fitur_masa_depan`; the editor of this version cannot show it.
+        let saved = with_unknown_keys_kept(
+            keys(&["bantuan_faq"]),
+            &keys(&["bantuan_faq", "bantuan_panduan", "fitur_masa_depan"]),
+        );
+        // The known key the editor unchecked stays removed; the unknown key survives.
+        assert_eq!(saved, keys(&["bantuan_faq", "fitur_masa_depan"]));
+    }
+
+    #[test]
+    fn a_save_does_not_duplicate_or_invent_unknown_keys() {
+        assert_eq!(
+            with_unknown_keys_kept(keys(&["bantuan_faq"]), &keys(&["bantuan_faq"])),
+            keys(&["bantuan_faq"])
+        );
+        assert_eq!(
+            with_unknown_keys_kept(keys(&[]), &keys(&["fitur_masa_depan", "fitur_masa_depan"])),
+            keys(&["fitur_masa_depan"])
+        );
     }
 
     fn entry(features: &[&str]) -> RoleOverride {
