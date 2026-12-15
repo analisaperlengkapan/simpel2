@@ -82,6 +82,10 @@ pub struct UserSession {
 
 pub use lib_core::auth::UserRole;
 
+/// Deadline given to a token adopted from the other app (see `adopt_shared_token`): shorter than the
+/// five-minute refresh window, so the session monitor renews it at its next tick.
+const ADOPTED_TOKEN_GRACE_SECONDS: i64 = 60;
+
 impl UserSession {
     /// May this session use the identity-provider console (users, roles, MFA
     /// resets, OAuth clients, the IAM audit trail)?
@@ -726,8 +730,16 @@ impl AuthService {
             // switches role there. The saved claims (roles, expiry) must follow it BEFORE expiry is judged
             // and before any guard reads a role, or Portal keeps acting as the role it last renewed as.
             let bersama_akses = Self::get_token();
-            let session = session
-                .map(|saved| Self::reconcile_with_shared_token(saved, bersama_akses.as_deref()));
+            // The result is SAVED when a newer token was adopted, so the deadline set at that moment stays
+            // fixed: an unsaved result would be recomputed (and pushed forward) on every read.
+            let session = session.map(|saved| {
+                let sebelum = saved.access_token.clone();
+                let hasil = Self::reconcile_with_shared_token(saved, bersama_akses.as_deref());
+                if hasil.access_token != sebelum {
+                    Self::save_session(&hasil);
+                }
+                hasil
+            });
             // The refresh token lives in ONE place that both apps share (`refresh_token`): Perlengkapan
             // reads and writes only that key. The copy inside `user_session` goes stale as soon as the
             // other app switches roles, and since a switch revokes the refresh token it replaces, a stale
@@ -905,13 +917,9 @@ impl AuthService {
             return saved;
         }
         match Self::decode_jwt_claims(token) {
-            Ok(decoded) => Self::adopt_shared_token(
-                saved,
-                token,
-                decoded,
-                chrono::Utc::now().timestamp(),
-                Self::token_lifetime_seconds(token),
-            ),
+            Ok(decoded) => {
+                Self::adopt_shared_token(saved, token, decoded, chrono::Utc::now().timestamp())
+            }
             Err(_) => saved,
         }
     }
@@ -921,45 +929,33 @@ impl AuthService {
     /// The shared `auth_token` is the canonical token: both apps write it whenever they renew or
     /// switch, so it is never older than the saved copy. It is adopted when it belongs to the same
     /// person and has not expired. The saved `expires_at` is deliberately NOT compared with it:
-    /// that value is the browser's clock plus `expires_in` (see `update_session_token`), while the
-    /// token carries the issuer's own expiry, so on a browser whose clock runs ahead a genuinely
-    /// newer token can expire "earlier" than the estimate and would be refused on every reload.
+    /// that value is a deadline on THIS device's clock (`now + expires_in`, see
+    /// `update_session_token`), while the token carries the issuer's own expiry.
     ///
-    /// The saved `expires_at` stays what it always was, a deadline on THIS device's clock, so the
-    /// refresh window (`should_refresh_token`) keeps working on a device whose clock is off: it is
-    /// `now + lifetime`, with the lifetime taken from the token itself (`exp - iat`, both on the
-    /// issuer's clock, so the device's clock error cancels out) and, only when the token has no
-    /// usable `iat`, from `exp - now`.
+    /// What the other app never tells us is when the token was issued, so how long it has left is
+    /// unknown (and a lifetime counted from "now" would make it look younger on every read). The
+    /// adopted token therefore gets a short deadline INSIDE the refresh window
+    /// ([`ADOPTED_TOKEN_GRACE_SECONDS`]): the session monitor renews it at its next tick, and the renewal
+    /// stores a real device-clock deadline. A token already adopted (same token as saved) is returned
+    /// untouched, so a second read cannot move the deadline.
     fn adopt_shared_token(
         mut saved: UserSession,
         token: &str,
         decoded: UserSession,
         now: i64,
-        lifetime: Option<i64>,
     ) -> UserSession {
+        if saved.access_token.as_deref() == Some(token) {
+            return saved;
+        }
         let same_person = saved.email == decoded.email && saved.nip == decoded.nip;
         let alive = decoded.expires_at.is_some_and(|exp| exp > now);
         if !same_person || !alive {
             return saved;
         }
         saved.access_token = Some(token.to_string());
-        let lifetime = lifetime
-            .filter(|seconds| *seconds > 0)
-            .or_else(|| decoded.expires_at.map(|exp| exp - now));
-        saved.expires_at = lifetime.map(|seconds| now + seconds);
+        saved.expires_at = Some(now + ADOPTED_TOKEN_GRACE_SECONDS);
         Self::adopt_claims(&mut saved, decoded);
         saved
-    }
-
-    /// How long the issuer made `token` last (`exp - iat`, both on the issuer's clock), or `None`
-    /// when the payload cannot be read.
-    fn token_lifetime_seconds(token: &str) -> Option<i64> {
-        use lib_core::encoding::base64_decode_url;
-        use lib_core::jwt_claims::Claims;
-        let payload = token.split('.').nth(1)?;
-        let bytes = base64_decode_url(payload).ok()?;
-        let claims: Claims = serde_json::from_slice(&bytes).ok()?;
-        Some(claims.exp as i64 - claims.iat as i64)
     }
 
     /// Update session with new token
