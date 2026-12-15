@@ -142,6 +142,11 @@ SELECT v.nip, v.nama, s.api_id, s.nama_satker,
 ON CONFLICT (nip) DO UPDATE SET
   satker_id   = EXCLUDED.satker_id,
   nama_satker = EXCLUDED.nama_satker,
+  -- `status_pegawai` belongs in the UPDATE list too: authenc now follows the roster and disables the
+  -- account of an employee who is not `aktif` (migration 011/012). A database that already held these
+  -- NIPs as `nonaktif` kept that status here, the account was disabled right after the deploy, and the
+  -- whole e2e suite failed at its per-role login (staging, v0.1.6-rc1).
+  status_pegawai = EXCLUDED.status_pegawai,
   -- `foto` belongs in the UPDATE list for the same reason the others do: a
   -- database seeded before the column was populated already holds these NIPs,
   -- and leaving it out means the photo never arrives there.
