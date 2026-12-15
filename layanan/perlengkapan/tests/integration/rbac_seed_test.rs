@@ -224,7 +224,10 @@ async fn the_dashboard_migration_keeps_the_central_validator_and_moves_the_revis
     client.batch_execute(DASHBOARD_SQL).await.unwrap();
     let list = stored_features(&client, PUSAT_ROLE).await.expect("row");
     assert_eq!(list.iter().filter(|key| *key == "dashboard").count(), 1);
-    assert!(revision_of(&client, PUSAT_ROLE).await > before, "a stale matrix must be refused");
+    assert!(
+        revision_of(&client, PUSAT_ROLE).await > before,
+        "a stale matrix must be refused"
+    );
 
     // 2. A reset central validator (no row) keeps the dashboard it had, and ONLY that.
     client
@@ -252,7 +255,60 @@ async fn the_dashboard_migration_keeps_the_central_validator_and_moves_the_revis
         .unwrap();
     client.batch_execute(DASHBOARD_SQL).await.unwrap();
     assert_eq!(stored_features(&client, "admin").await, None);
-    assert!(revision_of(&client, "admin").await >= 1, "an open admin tab must conflict");
+    assert!(
+        revision_of(&client, "admin").await >= 1,
+        "an open admin tab must conflict"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// The migration waits for an in-flight matrix write instead of reading around it: a reset that has
+/// deleted the row but not committed must be seen by the grant, not skipped.
+#[tokio::test]
+async fn the_dashboard_migration_waits_for_an_in_flight_reset() {
+    use std::time::Duration;
+
+    let (_app, db, db_name) = setup_test_app().await;
+    let mut writer = db.pool().get().await.unwrap();
+    let migrator = db.pool().get().await.unwrap();
+
+    // An administrator's reset on an old pod: it holds the writers' lock and has deleted the row.
+    let tx = writer.transaction().await.unwrap();
+    tx.execute(
+        "SELECT pg_advisory_xact_lock(hashtext('perlengkapan.rbac_role_features')::bigint)",
+        &[],
+    )
+    .await
+    .unwrap();
+    tx.execute(
+        "DELETE FROM perlengkapan.rbac_role_features WHERE role_key = $1",
+        &[&PUSAT_ROLE],
+    )
+    .await
+    .unwrap();
+
+    let run = tokio::spawn(async move {
+        migrator.batch_execute(DASHBOARD_SQL).await.unwrap();
+        migrator
+    });
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(
+        !run.is_finished(),
+        "the migration must wait for the reset to commit"
+    );
+
+    tx.commit().await.unwrap();
+    let migrator = tokio::time::timeout(Duration::from_secs(20), run)
+        .await
+        .expect("the migration proceeds once the reset has committed")
+        .unwrap();
+
+    // It saw the deletion and replaced it with the dashboard-only row.
+    assert_eq!(
+        stored_features(&migrator, PUSAT_ROLE).await,
+        Some(vec!["dashboard".to_string()])
+    );
 
     teardown_test_db(&db_name).await;
 }

@@ -35,7 +35,16 @@
 -- in the matrix. From this release on a save keeps stored keys the running version does not know
 -- (see `rbac.rs`), so the next added feature does not have this caveat.
 --
+-- Concurrency: during a rolling deploy the old pods still serve Otorisasi while the new pod migrates.
+-- A reset or a first save of an override can be in flight when this runs, and the grants below read the
+-- table as it was at their own snapshot. The migration therefore takes the SAME advisory lock the matrix
+-- writers hold (`RBAC_WRITE_LOCK` in `rbac.rs`) in a statement of its own, before any data statement, so
+-- those statements take their snapshot only after an in-flight reset or save has committed. The lock is
+-- released with the migration's transaction. The seed insert also tolerates a row that appeared anyway.
+--
 -- Held to the code by `rbac_seed_test` in layanan/perlengkapan.
+SELECT pg_advisory_xact_lock(hashtext('perlengkapan.rbac_role_features')::bigint);
+
 WITH appended AS (
     UPDATE perlengkapan.rbac_role_features
        SET features = array_append(features, 'dashboard'),
@@ -49,6 +58,7 @@ WITH appended AS (
      WHERE NOT EXISTS (
         SELECT 1 FROM perlengkapan.rbac_role_features WHERE role_key = 'validator_pusat'
      )
+    ON CONFLICT (role_key) DO NOTHING
  RETURNING role_key
 ), moved AS (
     SELECT role_key FROM appended
