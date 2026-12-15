@@ -90,7 +90,10 @@ fn FeatureGate(children: ChildrenFn) -> impl IntoView {
             crate::navigation::feature_for_path(&location.pathname.get()),
             &granted,
             loaded.get(),
-            crate::navigation::first_allowed_path(&granted, authz.get().can(Capability::Administer)),
+            crate::navigation::first_allowed_path(
+                &granted,
+                authz.get().can(Capability::Administer),
+            ),
         )
     });
 
@@ -277,11 +280,17 @@ mod tests {
         // Not known yet: a role that will turn out to be granted must not see a refusal.
         assert_eq!(gate_decision(page, &none, false, None), GateDecision::Wait);
         // Known and granted.
-        assert_eq!(gate_decision(page, &granted, true, None), GateDecision::Allow);
+        assert_eq!(
+            gate_decision(page, &granted, true, None),
+            GateDecision::Allow
+        );
         // Known and not granted (also what a failed request ends as).
         assert_eq!(gate_decision(page, &none, true, None), GateDecision::Deny);
         // Granted before the flag flips (an administrator's default).
-        assert_eq!(gate_decision(page, &granted, false, None), GateDecision::Allow);
+        assert_eq!(
+            gate_decision(page, &granted, false, None),
+            GateDecision::Allow
+        );
         // A page with no feature never waits.
         assert_eq!(gate_decision(None, &none, false, None), GateDecision::Allow);
     }

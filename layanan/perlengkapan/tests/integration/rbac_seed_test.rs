@@ -160,7 +160,10 @@ async fn a_fresh_database_serves_each_seeded_role_its_list_and_nothing_else() {
 
     // Every other seeded role loses the dashboard home: it is granted from the matrix now.
     for role in PAKAIAN_ROLES {
-        assert!(!features_of(&server, role).await.contains("dashboard"), "{role}");
+        assert!(
+            !features_of(&server, role).await.contains("dashboard"),
+            "{role}"
+        );
     }
 
     // A role the seed does not name has no row and no code default: no menu.

@@ -298,7 +298,10 @@ pub fn first_allowed_path(features: &FeatureSet, can_administer: bool) -> Option
         .flat_map(|section| section.groups.iter())
         .filter(|group| !group.admin_only || can_administer)
         .flat_map(|group| group.items.iter())
-        .find(|item| item.feature.is_some_and(|feature| features.contains(feature)))
+        .find(|item| {
+            item.feature
+                .is_some_and(|feature| features.contains(feature))
+        })
         .map(|item| item.href)
 }
 
