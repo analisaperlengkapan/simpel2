@@ -9,6 +9,8 @@ BENAR-BENAR dipasang dan menanyainya.
   * sw.js, daftar-pwa.js dan manifest: `no-cache`, bukan `immutable 1y`, jenis isi benar, header keamanan
     ikut (add_header tidak diwarisi antar location);
   * berkas ber-hash: tetap `immutable`;
+  * WASM: matriks pengodean terhadap nginx (br, gzip, br;q=0, identity, tanpa berkas .br, `.wasm.br`
+    diminta langsung), termasuk `Vary` dan header keamanan pada jawaban Brotli;
   * Portal diuji pada jalur yang dilihat nginx di klaster: `/sw.js` (Istio membuang `/portal/` sebelum nginx).
 
 Pemakaian: check-helm-nginx.py [--values infra/helm/simpel/values-production.yaml]
@@ -55,6 +57,12 @@ def tulis_docroot(akar, awalan_berkas):
     (d / "manifest.webmanifest").write_text('{"id":"/x/"}')
     (d / f"app-{HASH}.js").write_text("export default 1;")
     (d / f"app-{HASH}_bg.wasm").write_bytes(b"\0asm\1\0\0\0" + b"\0" * 4096)
+    # Berkas pendamping hasil Dockerfile. Isinya bukan Brotli/gzip sungguhan: nginx tak mendekodenya,
+    # jadi ukuran berbeda sudah cukup untuk tahu berkas MANA yang dilayani.
+    (d / f"app-{HASH}_bg.wasm.br").write_bytes(b"BR" * 40)
+    (d / f"app-{HASH}_bg.wasm.gz").write_bytes(b"\x1f\x8b" + b"GZ" * 60)
+    # WASM tanpa berkas pendamping apa pun (build yang tak membuat .br/.gz).
+    (d / "polos_bg.wasm").write_bytes(b"\0asm\1\0\0\0" + b"\0" * 2048)
     return d
 
 
@@ -149,6 +157,52 @@ def periksa_pwa(nama, port, jalur):
         gagal(f"[{nama}] berkas ber-hash seharusnya immutable: {st} {h.get('cache-control')!r}")
 
 
+def tanya_baca(cid, path, header):
+    """Seperti `tanya`, tetapi juga mengembalikan panjang isi yang diterima apa adanya (tanpa dekode)."""
+    return pinta(cid, path, header)
+
+
+def periksa_wasm(nama, port, awalan):
+    wasm = f"{awalan}app-{HASH}_bg.wasm"
+    kasus = [
+        # (Accept-Encoding, Content-Encoding yang diharapkan, panjang isi yang diharapkan)
+        ("br", "br", 80),
+        ("gzip, deflate, br", "br", 80),
+        ("GZIP, BR", "br", 80),
+        ("br;q=0, gzip", "gzip", 122),
+        ("gzip;q=1.0, br;q=0", "gzip", 122),
+        ("gzip", "gzip", 122),
+        ("identity", None, 4104),
+    ]
+    for ae, ce, panjang in kasus:
+        st, h, n = tanya_baca(port, wasm, {"Accept-Encoding": ae})
+        if st != 200:
+            gagal(f"[{nama}] WASM dengan Accept-Encoding={ae!r} -> {st}")
+            continue
+        if h.get("content-encoding") != ce:
+            gagal(f"[{nama}] Accept-Encoding={ae!r}: Content-Encoding={h.get('content-encoding')!r}, seharusnya {ce!r}")
+        if n != panjang:
+            gagal(f"[{nama}] Accept-Encoding={ae!r}: {n} byte diterima, seharusnya {panjang} (berkas pendamping yang salah)")
+        if "application/wasm" not in h.get("content-type", ""):
+            gagal(f"[{nama}] Accept-Encoding={ae!r}: Content-Type={h.get('content-type')!r}")
+        if "immutable" not in h.get("cache-control", ""):
+            gagal(f"[{nama}] Accept-Encoding={ae!r}: Cache-Control={h.get('cache-control')!r}")
+        if ce == "br":
+            if "accept-encoding" not in h.get("vary", "").lower():
+                gagal(f"[{nama}] jawaban Brotli tanpa Vary: Accept-Encoding")
+            for wajib in ("content-security-policy", "strict-transport-security", "x-content-type-options"):
+                if wajib not in h:
+                    gagal(f"[{nama}] jawaban Brotli tanpa header {wajib}")
+    # Tanpa berkas .br: tak pernah mengiklankan br, berkas asli tetap tersaji.
+    st, h, n = tanya_baca(port, f"{awalan}polos_bg.wasm", {"Accept-Encoding": "br"})
+    if st != 200 or h.get("content-encoding") == "br":
+        gagal(f"[{nama}] WASM tanpa .br: {st}, Content-Encoding={h.get('content-encoding')!r} (tak boleh br)")
+    # `.wasm.br` hanya untuk dialihkan nginx.
+    st, _, _ = tanya_baca(port, f"{wasm}.br", {"Accept-Encoding": "br"})
+    if st != 404:
+        gagal(f"[{nama}] .wasm.br bisa diminta langsung ({st})")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--values", default=str(RAIZ / "infra/helm/simpel/values-production.yaml"))
@@ -156,8 +210,8 @@ def main():
     conf = render(a.values)
     if set(conf) != {"portal", "perlengkapan"}:
         sys.exit(f"ConfigMap nginx tak lengkap di hasil render: {sorted(conf)}")
-    jalankan("portal", conf["portal"], "", lambda n, p: periksa_pwa(n, p, ["/"]))
-    jalankan("perlengkapan", conf["perlengkapan"], "perlengkapan/simpel", lambda n, p: periksa_pwa(n, p, ["/perlengkapan/simpel/"]))
+    jalankan("portal", conf["portal"], "", lambda n, p: (periksa_pwa(n, p, ["/"]), periksa_wasm(n, p, "/")))
+    jalankan("perlengkapan", conf["perlengkapan"], "perlengkapan/simpel", lambda n, p: (periksa_pwa(n, p, ["/perlengkapan/simpel/"]), periksa_wasm(n, p, "/perlengkapan/simpel/")))
     if galat:
         print("check-helm-nginx: GAGAL")
         for g in galat:

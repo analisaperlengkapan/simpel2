@@ -450,6 +450,11 @@ jobs:
       - name: PWA manifest, icons, service worker, and no-cache nginx rules
         shell: bash
         run: python3 ./infra/scripts/check-pwa.py
+      # WASM = >99% of the bytes downloaded. The Dockerfile pre-compresses (.br/.gz) and nginx negotiates; without this guard,
+      # losing any piece only makes users download 2x more, or (without the -f check) get a 404.
+      - name: WASM is pre-compressed and negotiated safely (Brotli/gzip)
+        shell: bash
+        run: python3 ./infra/scripts/check-wasm-compression.py
       # `pull_request: branches: [main]` membaca seperti "gerbangi PR" tapi
       # berperilaku "gerbangi PR yang kebetulan menyasar main". PR bertumpuk
       # (base = branch PR lain) tak cocok pemicu mana pun, jadi NOL job jalan —

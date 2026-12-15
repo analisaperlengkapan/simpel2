@@ -99,6 +99,22 @@ hitam di iOS). Penjaga: `infra/scripts/check-pwa.py` (CI) dan e2e `pwa.spec.ts` 
 - iOS tidak punya tombol "pasang": pengguna memilih Bagikan ▸ Tambah ke Layar Utama. Android/Chrome
   menawarkannya sendiri bila HTTPS dipercaya peramban (sertifikat penerbit publik; sertifikat internal tidak).
 
+### Kompresi WASM (Brotli + gzip pra-kompresi)
+
+WASM adalah >99% byte yang diunduh (rilis: Perlengkapan 15,0 MB, Portal 8,5 MB mentah). Dockerfile membuat
+`<file>.wasm.br` (q11) dan `<file>.wasm.gz` (-9) di samping aslinya; nginx menyajikan `.br` bila klien
+menerima `br` DAN berkasnya ada, selain itu `.gz` (`gzip_static`), selain itu aslinya. Transfer Perlengkapan:
+4,83 MB → 2,29 MB. Jangan mengaku `Content-Encoding: br` tanpa memeriksa berkasnya (`-f`): tanpa itu nginx
+menjawab 404 dan aplikasi tak mau terbuka. Penjaga: `infra/scripts/check-wasm-compression.py`; e2e di
+`pwa.spec.ts` / `portal-pwa.spec.ts`. Alasan memilih ini dan bukan SSR: `docs/adr/0006-frontend-tetap-csr.md`.
+
+**Helm mengganti nginx.conf image.** Di staging dan produksi nginx memakai ConfigMap `portal-nginx-config` /
+`perlengkapan-nginx-config` (`infra/helm/simpel/templates/configmaps/nginx.yaml`), BUKAN `antarmuka/*/nginx.conf`.
+Aturan PWA (sw.js, daftar-pwa.js, manifest tanpa `immutable 1y`) dan negosiasi Brotli ada di keduanya; potongan
+bersamanya di `templates/_nginx_frontend.tpl`. Mengubah salah satu tanpa yang lain berarti aturan itu tak berlaku
+di klaster. Penjaga: `infra/scripts/check-helm-nginx.py` menjalankan nginx nyata dengan konfigurasi hasil render
+(job helm di `security.yml`).
+
 ### Struktur feature-first (F0-B)
 
 Tiap app diorganisir **per bounded-context di `src/features/<domain>/`**, bukan

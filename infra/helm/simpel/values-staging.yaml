@@ -745,7 +745,24 @@ global:
   #
   # v0.1.5-rc2 = v0.1.5-rc1 + perbaikan spek itu (memakai `total` dari jawaban berhalaman). Tanpa perubahan kode
   # aplikasi, migrasi, atau chart. Calon rilis yang diteruskan ke PRODUKSI sebagai `v0.1.5`; isinya lihat rc1 di atas.
-  imageTag: v0.1.5-rc2
+  #
+  # v0.1.6-rc1 = main at the bump commit, 24 changes after v0.1.5 (the deploy candidate that goes on to PRODUCTION
+  # as `v0.1.6` once staging passes). What changed:
+  #   * installable PWA for both apps and Brotli-ready nginx (#1243), mobile menu / hijab column / angkatan filter (#1238);
+  #   * accounts follow the MySIMKARI employee (#1237), automatic lock of accounts that never changed the initial password
+  #     (#1236: INACTIVE until `authenc.kebijakan_akun.hitung_mulai` is set, so nothing is locked by this release),
+  #     atomic and reversible reconciliation (#1253), refresh token revoked on active-role switch (#1248), last_login_at (#1245);
+  #   * satker model: many finance codes per satker (#1232), hospitals (#1233), central units and attaches as own satker (#1235),
+  #     mutation log at every MySIMKARI pull (#1234), folded units split out after the roster save (#1252);
+  #   * Pakaian Dinas: pusat route for a satker with no Kejati (#1254), wilayah validator region fix (#1251), analyze after a
+  #     campaign is created (#1231); Helpdesk draft kept (#1250) and pointed at LAPAK on WhatsApp (#1240); sebaran draws the
+  #     satker point only (#1241);
+  #   * infra: pods roll when only the ConfigMap changes (#1247), bounded pod log reads in the deploy scan (#1249), the
+  #     antarmuka-perlengkapan test step stays under the runner memory limit (#1256); ADR-0005 hybrid PQ TLS (#1242).
+  # Migrations (all additive): authenc 010-012, integrasi 010-014, perlengkapan V030-V033. Chart: only the nginx ConfigMap and
+  # one value. To check on staging: login, PWA install prompt, Pakaian Dinas campaign flow, account reconciliation after the
+  # first MySIMKARI pull.
+  imageTag: v0.1.6-rc1
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`

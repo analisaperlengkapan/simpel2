@@ -109,6 +109,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/* \
     && python3 /workspace/infra/scripts/csp-script-hashes.py dist/index.html > csp-script-hashes.txt
 
+# Pre-compress the WASM (>99% of the bytes: 15.0 MB / 8.5 MB raw). Measured on the Perlengkapan release
+# build: gzip level 1 (nginx's dynamic default) 4.83 MB, gzip -9 4.10 MB, Brotli q11 2.29 MB. nginx here
+# has no Brotli module, so it negotiates the `.br` file itself and falls back to `.gz` (gzip_static).
+# The originals stay: a client that accepts neither gets them as before.
+RUN apt-get update && apt-get install -y --no-install-recommends brotli \
+    && rm -rf /var/lib/apt/lists/* \
+    && for f in dist/*.wasm; do brotli -q 11 -k "$f" && gzip -9 -k "$f"; done \
+    && ls -l dist/*.wasm*
+
 # Stage 2: Nginx for serving build output - LISTEN ON PORT 8080
 # nginx-unprivileged runs as non-root (uid 101) on 8080 — clears Trivy DS-0002.
 # pid relocated to /tmp in nginx.conf; the html chown below (already present)
