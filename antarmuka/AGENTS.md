@@ -77,6 +77,28 @@ Warna berasal dari **variabel CSS** di `styles/tailwind.css` (blok `[data-theme=
 - `lib/ui` dipakai bersama Portal, yang tidak punya tema: kelas baru di sana harus ada di kedua `tailwind.config.js` (mis. `tinta` di Portal berupa putih tetap).
 - Setiap layar baru diperiksa di **kedua** tema (`tests/e2e/tema.spec.ts` menangkap teks dengan kontras < 3:1).
 
+### PWA (dapat dipasang di Android/iOS/desktop)
+
+Portal (`/portal/`) dan Perlengkapan (`/perlengkapan/simpel/`) masing-masing adalah PWA terpisah dengan
+lingkupnya sendiri. Sumbernya di `antarmuka/<app>/pwa/` (`manifest.webmanifest`, `sw.js`, `daftar-pwa.js`;
+`sw.js` dan `daftar-pwa.js` **identik** di kedua aplikasi), disalin ke `dist/` oleh Trunk `copy-file`.
+Ikon di `assets/simpel-pwa-*.png` (192, 512, 512 maskable; latar putih, karena ikon transparan menjadi
+hitam di iOS). Penjaga: `infra/scripts/check-pwa.py` (CI) dan e2e `pwa.spec.ts` / `portal-pwa.spec.ts`.
+
+- **Service worker hanya menyimpan cangkang** (HTML, JS, WASM, CSS, gambar). `/api/*` dan `config.json`
+  tidak pernah disentuh: jawabannya memuat data pegawai/aset dan token; jawaban basi di layar lebih buruk
+  daripada galat yang jujur. Jangan menambah cache data tanpa ADR.
+- **`sw.js`, `daftar-pwa.js`, dan manifest WAJIB `no-cache` di nginx** (lokasi khusus SEBELUM blok regex
+  berkas statis). Aturan `.js` ⇒ `immutable 1y` akan membuat service worker yang rusak tak bisa diganti.
+- Pendaftaran memakai alamat **relatif** (`sw.js`): dibaca terhadap `<base href>`, sehingga lingkupnya otomatis
+  `/portal/` atau `/perlengkapan/simpel/`. Manifest memakai `./` (relatif terhadap manifest itu sendiri); e2e
+  memeriksa alamat HASIL penguraiannya, bukan penulisannya.
+- Di `localhost` pendaftaran **mati** kecuali `localStorage.simpel_pwa = '1'`; Playwright memblokir service
+  worker (`serviceWorkers: 'block'`) kecuali spek PWA, supaya cache tak mengubah hasil e2e lain.
+- Mengubah logika `sw.js` ⇒ naikkan `VERSI` di dalamnya. Berkas aplikasi baru otomatis bernama baru (hash Trunk).
+- iOS tidak punya tombol "pasang": pengguna memilih Bagikan ▸ Tambah ke Layar Utama. Android/Chrome
+  menawarkannya sendiri bila HTTPS dipercaya peramban (sertifikat penerbit publik; sertifikat internal tidak).
+
 ### Struktur feature-first (F0-B)
 
 Tiap app diorganisir **per bounded-context di `src/features/<domain>/`**, bukan

@@ -437,6 +437,12 @@ jobs:
       - name: Perlengkapan carries no light-palette class
         shell: bash
         run: python3 ./infra/scripts/check-dark-theme-palette.py
+      # PWA: manifest, ikon, service worker, dan nginx yang TIDAK boleh men-cache sw.js setahun. Tak satu
+      # pun menggagalkan build; semuanya hanya membuat aplikasi tak bisa dipasang, atau (kasus sw.js
+      # `immutable`) membuat service worker yang rusak tak bisa diganti. Lihat antarmuka/AGENTS.md "PWA".
+      - name: PWA manifest, icons, service worker, and no-cache nginx rules
+        shell: bash
+        run: python3 ./infra/scripts/check-pwa.py
       # `pull_request: branches: [main]` membaca seperti "gerbangi PR" tapi
       # berperilaku "gerbangi PR yang kebetulan menyasar main". PR bertumpuk
       # (base = branch PR lain) tak cocok pemicu mana pun, jadi NOL job jalan —

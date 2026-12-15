@@ -37,6 +37,10 @@ export default defineConfig({
     /* Base URL to use in actions like `await page.goto('/')`. */
     baseURL: process.env.FRONTEND_URL || process.env.BASE_URL || 'http://localhost:8080',
 
+    /* Service worker PWA (lihat portal-pwa.spec.ts) menyimpan berkas; di semua spek lain diblokir supaya cache
+       tak mengubah hasilnya dan page.route() tetap melihat setiap permintaan. */
+    serviceWorkers: 'block',
+
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
 
@@ -74,7 +78,7 @@ export default defineConfig({
     {
       name: 'portal-chromium',
       use: { ...devices['Desktop Chrome'] },
-      testMatch: ['**/portal-auth-e2e.spec.ts', '**/portal-login-tema.spec.ts'],
+      testMatch: ['**/portal-auth-e2e.spec.ts', '**/portal-login-tema.spec.ts', '**/portal-pwa.spec.ts'],
     },
     // F-E2E E-6 — portal core workflows: dashboard (real /me + admin stats),
     // click-driven sidebar navigation, sessions self-service lifecycle,

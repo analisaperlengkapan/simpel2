@@ -9,6 +9,16 @@
     <meta name="description" content="Portal Utama SIMPEL - Kejaksaan Agung Republik Indonesia">
     <meta name="theme-color" content="#1e3a5f">
 
+    <!-- PWA (lihat antarmuka/AGENTS.md "PWA"): alamat relatif dibaca terhadap <base href>. -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="SIMPEL">
+    <link data-trunk rel="copy-file" href="pwa/manifest.webmanifest" />
+    <link data-trunk rel="copy-file" href="pwa/sw.js" />
+    <link data-trunk rel="copy-file" href="pwa/daftar-pwa.js" />
+    <script src="daftar-pwa.js" defer></script>
+
     <!-- Portal served on its own origin (docker compose / trunk serve): send
          bare root "/" to the portal landing route. Deployments that serve both
          apps on ONE origin (Istio / cross-app ingress) redirect "/" to the
@@ -23,7 +33,7 @@
          copy-dir'd asset; an absolute /favicon.png 404s behind the ingress and
          there has never been a file at that path. -->
     <link rel="icon" type="image/png" sizes="64x64" href="assets/simpel-ikon-64.png">
-    <link rel="apple-touch-icon" href="assets/simpel-ikon-192.png">
+    <link rel="apple-touch-icon" href="assets/simpel-pwa-192.png">
 
     <!-- DNS prefetch -->
     <link rel="dns-prefetch" href="https://cdn.tailwindcss.com">

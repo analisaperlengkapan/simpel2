@@ -695,6 +695,14 @@ jobs:
             [ "$c" = "infra/helm/simpel" ] && continue
             helm template "$(basename "$c")" "$c" > "rendered/$(basename "$c").yaml"
           done
+      # Helm MENGGANTI nginx.conf di image Portal dan Perlengkapan dengan yang dari ConfigMap. Aturan yang
+      # hanya ada di antarmuka/<aplikasi>/nginx.conf (service worker tanpa cache setahun, Brotli) tak pernah
+      # berlaku di staging dan produksi. Uji ini menjalankan nginx NYATA dengan konfigurasi hasil render dan
+      # menanyainya, bukan membaca berkas image.
+      - name: nginx dengan konfigurasi Helm menyajikan PWA dan WASM dengan benar
+        if: steps.filter.outputs.helm == 'true'
+        run: python3 -I infra/scripts/check-helm-nginx.py --values infra/helm/simpel/values-production.yaml
+
       # Mengubah SATU nilai ConfigMap harus menggulirkan pod yang membacanya, dan hanya itu. Variabel
       # lingkungan dari ConfigMap hanya dibaca saat proses mulai; tanpa hash di templat pod, `helm upgrade`
       # selesai hijau sementara authenc tetap memakai nilai lama. Sebaliknya hash seluruh ConfigMap

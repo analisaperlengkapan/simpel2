@@ -175,6 +175,10 @@ lerna-debug.log*
 # a re-derivation got the route nesting wrong and photographed the 404 page 24
 # times while reporting full coverage.
 !antarmuka/*/tests/e2e/_*.js
+# …dan `antarmuka/*/pwa/` berisi sumber tulisan tangan (service worker + pendaftarnya), bukan keluaran
+# wasm-bindgen. Tanpa pengecualian ini `git add` melewatkan sw.js DIAM-DIAM: PR tampak lengkap, build
+# Trunk gagal menyalin berkasnya, dan aplikasi tak pernah bisa dipasang.
+!antarmuka/*/pwa/*.js
 # Cargo.lock policy:
 # - Binary / application crate (workspace ini): WAJIB tracked untuk reproducible build.
 # - Library-only crate: skip (tapi tidak applicable di sini, semua workspace member jadi binary).
