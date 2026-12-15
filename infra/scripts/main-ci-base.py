@@ -7,6 +7,9 @@ cancels the older main run, that is wrong: merge a portal change, merge a docs c
 and the second run (docs only) skips the portal tests of the first. The replacement must cover everything since
 the last run that completed green, so the diff is taken against THAT commit.
 
+Only runs triggered by a PUSH count: a manual or scheduled run does not diff against a base, so its path-filter
+flags describe only the latest commit and a green one does not prove the commits before it were validated.
+
 Output (`base=<sha>` on GITHUB_OUTPUT, or on stdout): a commit that is an ancestor of HEAD, or an empty value when
 there is none we can trust. An empty value means the caller scopes the run to everything (fails closed).
 
@@ -60,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         try:
             runs = json.loads(
-                _gh(f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&status=success&per_page={HOW_MANY}", token)
+                _gh(f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&event=push&status=success&per_page={HOW_MANY}", token)
             )["workflow_runs"]
 
             def relation(sha: str, tip: str) -> str | None:

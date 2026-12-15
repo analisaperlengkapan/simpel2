@@ -50,6 +50,39 @@ class PickBase(unittest.TestCase):
         self.assertIsNone(base_mod.pick_base([{"conclusion": "success"}], "c5", lambda s, h: "ahead"))
 
 
+class OnlyPushRunsCount(unittest.TestCase):
+    def test_the_history_query_asks_for_push_runs_only(self):
+        text = (HERE / "main-ci-base.py").read_text(encoding="utf-8")
+        self.assertIn("branch=main&event=push&status=success", text)
+
+
+class WorkflowWiring(unittest.TestCase):
+    """The pieces of ci.yml this fix depends on (text checks: no YAML parser on the runner image)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+
+    def test_a_forced_full_run_also_opens_the_path_based_gates(self):
+        for flag in ("sql", "docker", "workflows", "helm", "shell", "cargo-manifests", "rust-any"):
+            self.assertIn(
+                f"      {flag}: ${{{{ steps.changes.outputs.{flag} == 'true' || steps.scope.outputs.fallback == 'true' }}}}",
+                self.ci,
+                f"detect output `{flag}` ignores the fallback: a docs push after a cancelled migration push would skip it",
+            )
+
+    def test_every_full_branch_of_the_scope_step_sets_the_fallback(self):
+        self.assertEqual(self.ci.count('echo "fallback=true" >> "$GITHUB_OUTPUT"'), 3)
+
+    def test_the_cache_write_gates_read_the_raw_path_result_not_the_fallback(self):
+        self.assertEqual(self.ci.count("needs.detect.outputs.cache-inputs-changed == 'true'"), 2)
+        self.assertNotIn("(needs.detect.outputs.cargo-manifests == 'true' ||\n               needs.detect.outputs.docker", self.ci)
+
+    def test_the_nightly_and_dispatch_runs_keep_their_own_concurrency_group(self):
+        self.assertIn("github.event_name == 'schedule' && '-schedule'", self.ci)
+        self.assertIn("github.event_name == 'workflow_dispatch' && '-dispatch'", self.ci)
+
+
 class ConsecutivePushes(unittest.TestCase):
     """A portal change, then a docs change before the first run finished (and was cancelled)."""
 
