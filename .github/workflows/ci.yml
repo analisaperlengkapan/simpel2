@@ -1450,11 +1450,23 @@ jobs:
       # once starved the 6Gi runner, so it carries the settings test-services
       # uses for the same reason: halve compile parallelism, line-tables
       # debuginfo (the peak is compile/link memory, not runtime).
+      #
+      # Measured 2026-12-14 on a clean host (tests themselves take 0.01 s; the
+      # whole cost is compiling them): with the settings above the largest
+      # single rustc peaked at 7.9 GB in 13m19s, against the runner container's
+      # 8 GiB limit (infra/helm/arc/values-runner-set.yaml). On 2026-12-14 this
+      # job repeatedly died mid-step with no failed step and the annotation
+      # "runner lost communication", on three PRs and on main. These are
+      # contract tests that never need optimised code, so the
+      # step compiles at opt-level 0 (peak 6.2 GB, 4m57s) and with one job at a
+      # time so two rustc never peak together.
       - name: cargo test (host — lib, bins, contract tests)
         env:
           RUST_BACKTRACE: 1
-          CARGO_BUILD_JOBS: "2"
+          CARGO_BUILD_JOBS: "1"
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
+          CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+          CARGO_PROFILE_TEST_OPT_LEVEL: "0"
         run: cargo test -p perlengkapan-microfrontend --lib --bins --tests --no-fail-fast
       # No `cargo test --doc` step here, unlike test-antarmuka-portal: this
       # crate has no runnable doc example (its single fence is ```rust,ignore),

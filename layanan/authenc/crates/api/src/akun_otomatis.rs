@@ -1,9 +1,9 @@
 //! Penguncian otomatis akun yang tak mengganti sandi awalnya.
 //!
 //! Aturannya hidup di SQL (`authenc.kunci_akun_sandi_awal()`, migrasi 010) supaya bisa diuji
-//! langsung terhadap data; modul ini hanya memanggilnya dan mencabut token akun yang dikunci.
-//! Mematikan akun lewat konsol IAM mencabut tokennya seketika; akun yang dimatikan di sini
-//! harus sama (tanpa itu token yang sudah terbit tetap hidup sampai habis masa berlakunya).
+//! langsung terhadap data; modul ini memanggilnya. Pencabutan token akun yang dikunci ditulis oleh
+//! fungsi SQL itu sendiri di pernyataan yang sama (migrasi 012), jadi tak bergantung pada langkah kedua
+//! dari server; pencabutan di sini hanya sabuk kedua yang idempoten.
 
 use authenc_storage::{Database, PostgresRevocationStore};
 use tracing::{info, warn};
