@@ -439,14 +439,27 @@ def summary(plan: dict) -> str:
 REGISTRY_ABSENT = re.compile(r"no such manifest|manifest unknown|not found|name unknown", re.I)
 
 
-def registry_has(name: str, tag: str, run=subprocess.run, env=None) -> bool:
+OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+
+
+def owner_of(repo: str) -> str:
+    """The registry owner of `owner/name`. An empty or malformed owner is an ERROR, never a broken reference."""
+    owner = repo.split("/", 1)[0] if "/" in repo else ""
+    if not OWNER_RE.match(owner):
+        raise Unverifiable(f"cannot derive a registry owner from the repository {repo!r}: expected owner/name")
+    return owner
+
+
+def registry_has(owner: str, name: str, tag: str, run=subprocess.run) -> bool:
     """True when the image is in the registry, False when the registry says it is not.
 
-    Anything else (no docker, no login, a timeout, a denied pull) is an ERROR: "I could not look" must never
-    read as "the image is missing", or a missing local login would quietly build everything.
+    The OWNER IS AN ARGUMENT, found once from the repository (`discover_repo`): this function reads no
+    environment of its own, so it can never probe a reference built from a different or empty owner.
+    Anything other than a clear "found" or "not there" (no docker, no login, a timeout, a denied pull) is an
+    ERROR: "I could not look" must never read as "the image is missing".
     """
-    env = os.environ if env is None else env
-    owner = env.get("GITHUB_REPOSITORY_OWNER") or env.get("GITHUB_REPOSITORY", "/").split("/")[0]
+    if not OWNER_RE.match(owner or ""):
+        raise Unverifiable(f"invalid registry owner {owner!r}: refusing to build an image reference from it")
     image = f"ghcr.io/{owner}/simpelv2-{name}:{tag}"
     try:
         done = run(["docker", "manifest", "inspect", image], capture_output=True, text=True, timeout=60)
@@ -460,6 +473,12 @@ def registry_has(name: str, tag: str, run=subprocess.run, env=None) -> bool:
         f"cannot query the registry for {image}: {(done.stderr or '').strip()[-200:]} "
         "Run `docker login ghcr.io` with a token that has read:packages."
     )
+
+
+def registry_probe(owner: str, run=subprocess.run):
+    """The `exists_fn(name, tag)` make_plan expects, bound to ONE owner."""
+    owner_of(f"{owner}/x")  # validates now, not at the first image
+    return lambda name, tag: registry_has(owner, name, tag, run)
 
 
 GITHUB_REMOTE = re.compile(r"github\.com[:/]([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$")
@@ -504,7 +523,19 @@ def discover_token(env=None, run=subprocess.run) -> str | None:
     return None
 
 
-def resolve_baseline(a, root: Path = ROOT, get=None, env=None, run=subprocess.run) -> tuple[str | None, str]:
+def require_repo(explicit: str | None, env=None, run=subprocess.run) -> str:
+    """The repository, found ONCE per command (flag, GITHUB_REPOSITORY, origin, gh); no repository is an error."""
+    repo = discover_repo(explicit, env, run)
+    if not repo:
+        raise Unverifiable(
+            "cannot tell which GitHub repository this is: pass --repo owner/name, set GITHUB_REPOSITORY, or run "
+            "inside a clone whose origin is on GitHub"
+        )
+    owner_of(repo)  # a repository whose owner cannot name a registry is refused here, once
+    return repo
+
+
+def resolve_baseline(a, repo: str | None, root: Path = ROOT, get=None, env=None, run=subprocess.run) -> tuple[str | None, str]:
     """(baseline tag, note).
 
     The tag is a final tag that was promoted successfully; None means the deployment record WAS read and holds
@@ -515,12 +546,8 @@ def resolve_baseline(a, root: Path = ROOT, get=None, env=None, run=subprocess.ru
         verified = lambda tag: True  # noqa: E731
         how = "unverified (--no-verify)"
     else:
-        repo = discover_repo(getattr(a, "repo", None), env, run)
         if not repo:
-            raise Unverifiable(
-                "cannot tell which GitHub repository to read the production deployments from: pass --repo "
-                "owner/name, set GITHUB_REPOSITORY, or run inside a clone whose origin is on GitHub"
-            )
+            raise Unverifiable("no repository to read the production deployments from")
         if get is None:
             token = discover_token(env, run)
             if not token:
@@ -548,6 +575,20 @@ def resolve_baseline(a, root: Path = ROOT, get=None, env=None, run=subprocess.ru
 def committed_pins(root: Path) -> dict[str, str]:
     p = root / PINS_REL
     return parse_pins(p.read_text(encoding="utf-8") if p.exists() else None, chart_keys(root))
+
+
+def build_plan(a, run=subprocess.run, env=None, get=None, **plan_fns) -> dict:
+    """plan/pins/check share this: the repository is found ONCE, and its owner reaches the baseline
+    verification and the registry probe as an explicit value (no second reading of the environment)."""
+    verify_images = a.cmd in ("pins", "check") or getattr(a, "check_images", False)
+    needs_repo = verify_images or not getattr(a, "no_verify", False)
+    repo = require_repo(getattr(a, "repo", None), env, run) if needs_repo else None
+    baseline, note = resolve_baseline(a, repo, ROOT, get=get, env=env, run=run)
+    print(f"release-plan: baseline {baseline or 'none'}: {note}", file=sys.stderr)
+    exists_fn = registry_probe(owner_of(repo), run) if verify_images else None  # type: ignore[arg-type]
+    plan = make_plan(ROOT, baseline_ref=baseline, target=a.target, exists_fn=exists_fn, **plan_fns)
+    plan["baseline_note"] = note
+    return plan
 
 
 def main(argv: list[str] | None = None, run=subprocess.run) -> int:
@@ -596,14 +637,7 @@ def main(argv: list[str] | None = None, run=subprocess.run) -> int:
 
         # pins and check are verified end to end, here and in the release workflow alike: the deployment
         # record AND the registry. Only `plan` may be asked to skip either, for exploration.
-        verify_images = a.cmd in ("pins", "check") or a.check_images
-        baseline, note = resolve_baseline(a, run=run)
-        print(f"release-plan: baseline {baseline or 'none'}: {note}", file=sys.stderr)
-        plan = make_plan(
-            ROOT, baseline_ref=baseline, target=a.target,
-            exists_fn=registry_has if verify_images else None,
-        )
-        plan["baseline_note"] = note
+        plan = build_plan(a, run=run)
         keys = chart_keys(ROOT)
         if a.cmd == "plan":
             if a.github:

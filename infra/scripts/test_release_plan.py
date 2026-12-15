@@ -227,7 +227,7 @@ class VerifiedBaseline(unittest.TestCase):
 
     def test_an_explicit_baseline_is_verified_too(self):
         tag, note = rp.resolve_baseline(
-            Args(baseline="v0.1.7"), ROOT, get=fake_github({"v0.1.7": [(70, "failure")]}), env={"GITHUB_REPOSITORY": "o/r"}
+            Args(baseline="v0.1.7"), "o/r", ROOT, get=fake_github({"v0.1.7": [(70, "failure")]}), env={}
         )
         self.assertIsNone(tag)
         self.assertIn("no successful production deployment", note)
@@ -290,11 +290,11 @@ class CannotVerifyIsAnError(unittest.TestCase):
 
     def test_no_repository_is_an_error_not_an_empty_baseline(self):
         with self.assertRaises(rp.Unverifiable):
-            rp.resolve_baseline(Args(), ROOT, get=fake_github({}), env={}, run=no_tools)
+            rp.require_repo(None, {}, no_tools)
 
     def test_no_token_is_an_error(self):
         with self.assertRaises(rp.Unverifiable) as ctx:
-            rp.resolve_baseline(Args(), ROOT, env={"GITHUB_REPOSITORY": "o/r"}, run=no_tools)
+            rp.resolve_baseline(Args(), "o/r", ROOT, env={}, run=no_tools)
         self.assertIn("token", str(ctx.exception))
 
     def test_an_api_failure_is_an_error(self):
@@ -302,12 +302,12 @@ class CannotVerifyIsAnError(unittest.TestCase):
             raise OSError("network down")
 
         with self.assertRaises(rp.Unverifiable) as ctx:
-            rp.resolve_baseline(Args(), ROOT, get=broken, env={"GITHUB_REPOSITORY": "o/r"}, run=no_tools)
+            rp.resolve_baseline(Args(), "o/r", ROOT, get=broken, env={}, run=no_tools)
         self.assertIn("cannot read the production deployments", str(ctx.exception))
 
     def test_a_record_that_was_read_and_holds_no_success_builds_everything_on_purpose(self):
         tag, note = rp.resolve_baseline(
-            Args(), ROOT, get=fake_github({"v0.1.5": [(50, "failure")]}), env={"GITHUB_REPOSITORY": "o/r"}, run=no_tools
+            Args(), "o/r", ROOT, get=fake_github({"v0.1.5": [(50, "failure")]}), env={}, run=no_tools
         )
         self.assertIsNone(tag)
         self.assertIn("building everything", note)
@@ -355,14 +355,12 @@ class CannotVerifyIsAnError(unittest.TestCase):
 
 
 class RegistryProbe(unittest.TestCase):
-    ENV = {"GITHUB_REPOSITORY": "o/r"}
-
     def test_found_missing_and_unknown_are_three_different_answers(self):
-        self.assertTrue(rp.registry_has("antarmuka-portal", "v0.1.5", answering(""), self.ENV))
-        self.assertFalse(rp.registry_has("antarmuka-portal", "v0.1.5", answering("", 1, "manifest unknown"), self.ENV))
-        self.assertFalse(rp.registry_has("antarmuka-portal", "v0.1.5", answering("", 1, "no such manifest: ghcr.io/o/x"), self.ENV))
+        self.assertTrue(rp.registry_has("o", "antarmuka-portal", "v0.1.5", answering("")))
+        self.assertFalse(rp.registry_has("o", "antarmuka-portal", "v0.1.5", answering("", 1, "manifest unknown")))
+        self.assertFalse(rp.registry_has("o", "antarmuka-portal", "v0.1.5", answering("", 1, "no such manifest: ghcr.io/o/x")))
         with self.assertRaises(rp.Unverifiable) as ctx:
-            rp.registry_has("antarmuka-portal", "v0.1.5", answering("", 1, "unauthorized: authentication required"), self.ENV)
+            rp.registry_has("o", "antarmuka-portal", "v0.1.5", answering("", 1, "unauthorized: authentication required"))
         self.assertIn("docker login ghcr.io", str(ctx.exception))
 
     def test_no_docker_is_an_error_not_a_missing_image(self):
@@ -370,7 +368,83 @@ class RegistryProbe(unittest.TestCase):
             raise FileNotFoundError("docker")
 
         with self.assertRaises(rp.Unverifiable):
-            rp.registry_has("antarmuka-portal", "v0.1.5", gone, self.ENV)
+            rp.registry_has("o", "antarmuka-portal", "v0.1.5", gone)
+
+    def test_an_empty_or_malformed_owner_is_an_error_never_a_broken_reference(self):
+        calls = []
+
+        def spy(cmd, **kw):
+            calls.append(cmd)
+            return answering("")(cmd)
+
+        for owner in ("", "-bad", "a/b", "has space"):
+            with self.assertRaises(rp.Unverifiable, msg=owner):
+                rp.registry_has(owner, "antarmuka-portal", "v0.1.5", spy)
+        self.assertEqual(calls, [], "no docker command may be run with an invalid owner")
+        with self.assertRaises(rp.Unverifiable):
+            rp.owner_of("no-slash")
+        with self.assertRaises(rp.Unverifiable):
+            rp.owner_of("/name")
+        self.assertEqual(rp.owner_of("analisaperlengkapan/simpel2"), "analisaperlengkapan")
+
+
+class OwnerIsFoundOnce(unittest.TestCase):
+    """Without any Actions variable the owner comes from the same discovery as the repository: the image
+    references the registry probe builds must carry it."""
+
+    def run_pins(self, origin: str):
+        docker_calls: list[str] = []
+
+        def run(cmd, **kw):
+            if cmd[:3] == ["git", "remote", "get-url"]:
+                return answering(origin + "\n")(cmd)
+            if cmd[:3] == ["gh", "auth", "token"]:
+                return answering("token-from-gh\n")(cmd)
+            if cmd[:2] == ["docker", "manifest"]:
+                docker_calls.append(cmd[3])
+                return answering("")(cmd)
+            return Nothing()
+
+        args = type("A", (), {"cmd": "pins", "baseline": "v0.1.6", "target": "HEAD", "exclude_tag": None,
+                              "no_verify": False, "repo": None, "check_images": False})()
+        saved = {k: __import__("os").environ.pop(k, None) for k in ("GITHUB_REPOSITORY", "GITHUB_REPOSITORY_OWNER", "GITHUB_TOKEN", "GH_TOKEN")}
+        try:
+            plan = rp.build_plan(
+                args, run=run, env={}, get=fake_github({"v0.1.6": [(60, "success")]}),
+                diff_fn=lambda b, t, r: ["antarmuka/portal/src/app.rs"],
+                sha_fn=lambda tag, root: f"sha-{tag}", show_fn=production("v0.1.6"),
+            )
+        finally:
+            for k, v in saved.items():
+                if v is not None:
+                    __import__("os").environ[k] = v
+        return plan, docker_calls
+
+    def check(self, origin: str):
+        plan, docker_calls = self.run_pins(origin)
+        self.assertEqual(plan["affected"], ["antarmuka-portal"])
+        self.assertEqual(len(docker_calls), 5, "one probe per unchanged image")
+        for image in docker_calls:
+            self.assertTrue(image.startswith("ghcr.io/analisaperlengkapan/simpelv2-"), image)
+            self.assertNotIn("ghcr.io//", image)
+            self.assertTrue(image.endswith(":v0.1.6"), image)
+        # and the pins file is written from that plan
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "pins.yaml"
+            target.write_text(rp.render_pins(plan["reuse"], KEYS), encoding="utf-8")
+            self.assertEqual(len(rp.parse_pins(target.read_text(encoding="utf-8"), KEYS)), 5)
+
+    def test_an_https_origin_without_any_actions_variable(self):
+        self.check("https://github.com/analisaperlengkapan/simpel2.git")
+
+    def test_an_ssh_origin_without_any_actions_variable(self):
+        self.check("git@github.com:analisaperlengkapan/simpel2.git")
+
+    def test_an_origin_that_is_not_github_stops_before_any_probe(self):
+        with self.assertRaises(rp.Unverifiable):
+            self.run_pins("https://gitlab.example.com/x/y.git")
 
 
 if __name__ == "__main__":
