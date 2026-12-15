@@ -43,6 +43,7 @@ INSERT INTO perlengkapan.rbac_role_features (role_key, features, updated_at, upd
 VALUES (
   'e2e_business_all',
   ARRAY[
+    'dashboard',
     'bank_aset_dashboard', 'bank_aset_daftar', 'bank_aset_sebaran', 'bank_aset_qrcode',
     'kebutuhan_daftar', 'kebutuhan_buat', 'kebutuhan_laporan',
     'pakaian_jenis', 'pakaian_pengajuan', 'pakaian_referensi_ukuran', 'pakaian_laporan',

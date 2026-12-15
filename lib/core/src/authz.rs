@@ -535,6 +535,7 @@ impl Authorization {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Feature {
+    Dashboard,
     BankAsetDashboard,
     BankAsetDaftar,
     BankAsetSebaran,
@@ -564,6 +565,7 @@ pub enum Feature {
 /// The menu group a [`Feature`] belongs to, used to group the admin matrix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FeatureGroup {
+    Beranda,
     BankAset,
     KebutuhanBmn,
     PakaianDinas,
@@ -575,6 +577,7 @@ pub enum FeatureGroup {
 
 impl FeatureGroup {
     pub const ALL: &'static [FeatureGroup] = &[
+        FeatureGroup::Beranda,
         FeatureGroup::BankAset,
         FeatureGroup::KebutuhanBmn,
         FeatureGroup::PakaianDinas,
@@ -586,6 +589,7 @@ impl FeatureGroup {
 
     pub fn key(self) -> &'static str {
         match self {
+            FeatureGroup::Beranda => "beranda",
             FeatureGroup::BankAset => "bank_aset",
             FeatureGroup::KebutuhanBmn => "kebutuhan_bmn",
             FeatureGroup::PakaianDinas => "pakaian_dinas",
@@ -598,6 +602,7 @@ impl FeatureGroup {
 
     pub fn label(self) -> &'static str {
         match self {
+            FeatureGroup::Beranda => "Beranda",
             FeatureGroup::BankAset => "Bank Aset",
             FeatureGroup::KebutuhanBmn => "Kebutuhan BMN",
             FeatureGroup::PakaianDinas => "Pakaian Dinas",
@@ -625,6 +630,7 @@ pub const PAKAIAN_DINAS_FEATURES: &[Feature] = &[
 impl Feature {
     /// Every feature, in the order the admin matrix renders them.
     pub const ALL: &'static [Feature] = &[
+        Feature::Dashboard,
         Feature::BankAsetDashboard,
         Feature::BankAsetDaftar,
         Feature::BankAsetSebaran,
@@ -654,6 +660,7 @@ impl Feature {
     /// Stable wire key. Matches the serde representation.
     pub fn key(self) -> &'static str {
         match self {
+            Feature::Dashboard => "dashboard",
             Feature::BankAsetDashboard => "bank_aset_dashboard",
             Feature::BankAsetDaftar => "bank_aset_daftar",
             Feature::BankAsetSebaran => "bank_aset_sebaran",
@@ -684,6 +691,7 @@ impl Feature {
     /// Indonesian label for the admin matrix and the sidebar.
     pub fn label(self) -> &'static str {
         match self {
+            Feature::Dashboard => "Dashboard",
             Feature::BankAsetDashboard => "Dashboard Bank Aset",
             Feature::BankAsetDaftar => "Daftar Aset",
             Feature::BankAsetSebaran => "Sebaran Aset",
@@ -713,6 +721,7 @@ impl Feature {
 
     pub fn group(self) -> FeatureGroup {
         match self {
+            Feature::Dashboard => FeatureGroup::Beranda,
             Feature::BankAsetDashboard
             | Feature::BankAsetDaftar
             | Feature::BankAsetSebaran
