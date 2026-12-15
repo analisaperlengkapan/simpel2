@@ -682,6 +682,11 @@ jobs:
             exit 1
           fi
           echo "OK: tak ada storageClassName literal di values chart simpel."
+      # The pins file (selective release) must change ONLY the image references of the images it names:
+      # rendered with and without it, every other line is identical, and each pinned image renders at its pin.
+      - name: Release pins render only the pinned images differently
+        if: steps.filter.outputs.helm == 'true'
+        run: python3 ./infra/scripts/check-release-manifest.py --render
       - name: Render manifests (staging + production + chart cluster-scoped)
         if: steps.filter.outputs.helm == 'true'
         run: |

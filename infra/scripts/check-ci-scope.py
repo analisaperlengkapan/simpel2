@@ -53,6 +53,14 @@ GUARDED_PATHS = (
     "infra/scripts/ci-scope.py",
     "infra/scripts/check-ci-scope.py",
     "infra/scripts/test_ci_scope.py",
+    # The selective-release guards read the pins file, the values files, the release workflows and the
+    # planner; a change to any of them has to reach the job that runs them.
+    "infra/helm/simpel/values-release-pins.yaml",
+    "infra/scripts/release-plan.py",
+    "infra/scripts/check-release-manifest.py",
+    "infra/scripts/test_release_plan.py",
+    ".github/workflows/release.yml",
+    ".github/workflows/promote.yml",
 )
 
 JOB_RE = re.compile(r"^ {2}([A-Za-z0-9_-]+):\s*$", re.M)
