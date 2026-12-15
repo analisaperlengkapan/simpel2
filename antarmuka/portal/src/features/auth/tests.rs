@@ -195,4 +195,81 @@ mod tests {
             Some(PolicyStep::PasswordChange)
         );
     }
+
+    /// The user switches role in Perlengkapan: the shared access token is replaced but Portal's saved
+    /// session still holds the last renewal's roles. The loader must follow the token, not the blob.
+    mod peran_dari_token_bersama {
+        use super::*;
+
+        fn tersimpan(exp: i64) -> UserSession {
+            let mut s = session_with(Some(exp), false, false);
+            s.roles = vec!["operator_satker".into()];
+            s.assigned_roles = vec!["admin".into(), "operator_satker".into()];
+            s.active_role = Some("operator_satker".into());
+            s
+        }
+
+        fn dari_token(exp: i64, peran: &str) -> UserSession {
+            let mut s = session_with(Some(exp), false, false);
+            s.access_token = None;
+            s.roles = vec![peran.into()];
+            s.assigned_roles = vec!["admin".into(), "operator_satker".into()];
+            s.active_role = Some(peran.into());
+            s
+        }
+
+        #[test]
+        fn a_newer_token_of_the_same_person_replaces_the_saved_roles_and_expiry() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::adopt_newer_token(
+                tersimpan(sekarang + 600),
+                "token-admin",
+                dari_token(sekarang + 3600, "admin"),
+            );
+            assert_eq!(hasil.roles, vec!["admin".to_string()]);
+            assert_eq!(hasil.active_role.as_deref(), Some("admin"));
+            assert_eq!(hasil.expires_at, Some(sekarang + 3600));
+            assert_eq!(hasil.access_token.as_deref(), Some("token-admin"));
+        }
+
+        #[test]
+        fn an_older_token_never_replaces_the_saved_session() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::adopt_newer_token(
+                tersimpan(sekarang + 3600),
+                "token-lama",
+                dari_token(sekarang + 60, "admin"),
+            );
+            assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
+            assert_eq!(hasil.access_token.as_deref(), Some("t"));
+        }
+
+        #[test]
+        fn a_token_of_another_person_is_ignored() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let mut orang_lain = dari_token(sekarang + 3600, "admin");
+            orang_lain.email = "lain@kejaksaan.go.id".into();
+            let hasil =
+                AuthService::adopt_newer_token(tersimpan(sekarang + 600), "token-lain", orang_lain);
+            assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
+        }
+
+        #[test]
+        fn an_expired_saved_session_is_revived_by_a_valid_shared_token() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::adopt_newer_token(
+                tersimpan(sekarang - 10),
+                "token-baru",
+                dari_token(sekarang + 3600, "admin"),
+            );
+            assert!(AuthService::is_session_valid(&hasil));
+        }
+
+        #[test]
+        fn no_shared_token_leaves_the_saved_session_alone() {
+            let sekarang = chrono::Utc::now().timestamp();
+            let hasil = AuthService::reconcile_with_shared_token(tersimpan(sekarang + 600), None);
+            assert_eq!(hasil.roles, vec!["operator_satker".to_string()]);
+        }
+    }
 }

@@ -722,6 +722,12 @@ impl AuthService {
         {
             use lib_ui::utils::storage::load_from_storage;
             let session: Option<UserSession> = load_from_storage("user_session");
+            // The access token is shared too (`auth_token`), and the other app replaces it when the user
+            // switches role there. The saved claims (roles, expiry) must follow it BEFORE expiry is judged
+            // and before any guard reads a role, or Portal keeps acting as the role it last renewed as.
+            let bersama_akses = Self::get_token();
+            let session = session
+                .map(|saved| Self::reconcile_with_shared_token(saved, bersama_akses.as_deref()));
             // The refresh token lives in ONE place that both apps share (`refresh_token`): Perlengkapan
             // reads and writes only that key. The copy inside `user_session` goes stale as soon as the
             // other app switches roles, and since a switch revokes the refresh token it replaces, a stale
@@ -863,6 +869,61 @@ impl AuthService {
         }
     }
 
+    /// Copy the claim-derived fields of a freshly decoded token into `session`.
+    ///
+    /// One mapping for both ways a newer token reaches the saved session: this app renewing its own
+    /// token ([`Self::update_session_token`]) and the other app switching role
+    /// ([`Self::reconcile_with_shared_token`]).
+    fn adopt_claims(session: &mut UserSession, decoded: UserSession) {
+        session.name = decoded.name;
+        session.email = decoded.email;
+        session.role = decoded.role;
+        session.nip = decoded.nip;
+        session.jabatan = decoded.jabatan;
+        session.satker_code = decoded.satker_code;
+        session.satuan_kerja = decoded.satuan_kerja;
+        session.mfa_enabled = decoded.mfa_enabled;
+        session.mfa_setup_required = decoded.mfa_setup_required;
+        session.require_password_change = decoded.require_password_change;
+        session.roles = decoded.roles;
+        session.assigned_roles = decoded.assigned_roles;
+        session.active_role = decoded.active_role;
+    }
+
+    /// Bring a saved session up to the shared access token, without writing anything.
+    ///
+    /// Perlengkapan switches role by replacing the shared tokens; it cannot touch the serialized
+    /// `user_session` Portal keeps. Without this the saved roles and expiry stay those of the last
+    /// renewal, so the IAM guard refuses a user who has just become `admin` until the next refresh
+    /// (up to ten minutes later, and across reloads). The loader only reads: it does not rotate or
+    /// rewrite the shared tokens.
+    pub fn reconcile_with_shared_token(saved: UserSession, shared: Option<&str>) -> UserSession {
+        let Some(token) = shared else {
+            return saved;
+        };
+        if saved.access_token.as_deref() == Some(token) {
+            return saved;
+        }
+        match Self::decode_jwt_claims(token) {
+            Ok(decoded) => Self::adopt_newer_token(saved, token, decoded),
+            Err(_) => saved,
+        }
+    }
+
+    /// The decision, split from the storage read so it can be tested: adopt the shared token only
+    /// when it belongs to the same person and expires later than what is saved. An older or
+    /// foreign token never replaces the saved claims.
+    fn adopt_newer_token(mut saved: UserSession, token: &str, decoded: UserSession) -> UserSession {
+        let same_person = saved.email == decoded.email && saved.nip == decoded.nip;
+        if !same_person || decoded.expires_at <= saved.expires_at {
+            return saved;
+        }
+        saved.access_token = Some(token.to_string());
+        saved.expires_at = decoded.expires_at;
+        Self::adopt_claims(&mut saved, decoded);
+        saved
+    }
+
     /// Update session with new token
     ///
     /// Re-decodes the JWT to refresh claim-derived fields (e.g.
@@ -891,19 +952,7 @@ impl AuthService {
             // keep redirecting the user to the password-change page even
             // after the flag was cleared in the DB and the new JWT.
             if let Ok(decoded) = Self::decode_jwt_claims(&token_response.access_token) {
-                session.name = decoded.name;
-                session.email = decoded.email;
-                session.role = decoded.role;
-                session.nip = decoded.nip;
-                session.jabatan = decoded.jabatan;
-                session.satker_code = decoded.satker_code;
-                session.satuan_kerja = decoded.satuan_kerja;
-                session.mfa_enabled = decoded.mfa_enabled;
-                session.mfa_setup_required = decoded.mfa_setup_required;
-                session.require_password_change = decoded.require_password_change;
-                session.roles = decoded.roles;
-                session.assigned_roles = decoded.assigned_roles;
-                session.active_role = decoded.active_role;
+                Self::adopt_claims(&mut session, decoded);
             }
 
             Self::save_session(&session);

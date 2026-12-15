@@ -92,6 +92,7 @@ export default defineConfig({
         '**/portal-header.spec.ts',
         '**/portal-mobile.spec.ts',
         '**/portal-skors-tegas.spec.ts',
+        '**/portal-peran-dari-token-bersama.spec.ts',
       ],
     },
     {
