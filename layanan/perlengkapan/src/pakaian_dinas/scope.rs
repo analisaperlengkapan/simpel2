@@ -32,6 +32,17 @@ use crate::shared::satker_scope::SatkerScope;
 
 type BoxedParam = Box<dyn tokio_postgres::types::ToSql + Sync + Send>;
 
+/// Kampanye yang pembuatannya TIDAK mempersempit peserta di luar cakupan geografis melibatkan semua satker
+/// dalam cakupannya. Dua hal mempersempit: angkatan (hanya satker yang punya pegawai angkatan itu) dan kolom
+/// khusus satu gender yang dibekukan (hanya satker yang punya pegawai dengan kolom berlaku, mis. kampanye
+/// Hijab saja tak membuka satker yang semua pegawainya laki-laki). Satker yang tak dibuka tak punya apa-apa
+/// untuk dikerjakan dan tidak boleh melihat kampanyenya. Kampanye lama (gender kolom NULL, tanpa angkatan)
+/// tetap seperti dulu. Cakupan geografis menentukan siapa yang BOLEH disasar; baris kerja menentukan siapa
+/// yang benar-benar ikut.
+const TANPA_ANGKATAN: &str = "((pp.angkatan IS NULL OR cardinality(pp.angkatan) = 0) \
+     AND NOT EXISTS (SELECT 1 FROM perlengkapan.pengajuan_pakaian_dinas_pakaian pk \
+                      WHERE pk.pengajuan_id = pp.id AND pk.subspesifikasi_gender IN ('L', 'P')))";
+
 /// Build the campaign-visibility predicate to be ANDed onto a query whose outer
 /// alias for `perlengkapan.pengajuan_pakaian_dinas` is `p` (so the predicate
 /// keys off `p.id`). Pushes the caller's MySIMKARI `kode_satker` bind param
@@ -51,12 +62,15 @@ pub fn campaign_visibility_condition(
             let i = params.len();
             Some(format!(
                 "p.id IN (SELECT pp.id FROM perlengkapan.pengajuan_pakaian_dinas pp \
-                 WHERE pp.scope_satker IS NULL OR pp.scope_satker IN ('semua', 'all') \
+                 WHERE (pp.scope_satker IS NULL OR pp.scope_satker IN ('semua', 'all') \
                     OR (pp.scope_satker = 'wilayah' AND pp.wilayah_id = \
                         (SELECT s.wilayah_code FROM integrasi.v_satker_wilayah s \
                          WHERE s.kode_satker = ${i})) \
                     OR EXISTS (SELECT 1 FROM perlengkapan.pengajuan_pakaian_dinas_satker_terpilih pt \
-                        WHERE pt.pengajuan_id = pp.id AND pt.satker_id = ${i}))"
+                        WHERE pt.pengajuan_id = pp.id AND pt.satker_id = ${i})) \
+                   AND ({TANPA_ANGKATAN} OR EXISTS (SELECT 1 \
+                        FROM perlengkapan.pengajuan_pakaian_dinas_satker w \
+                        WHERE w.pengajuan_id = pp.id AND w.satker_id = ${i})))"
             ))
         }
         // Drilled into one region by a reader who may see it: the campaigns
@@ -68,11 +82,15 @@ pub fn campaign_visibility_condition(
             let i = params.len();
             Some(format!(
                 "p.id IN (SELECT pp.id FROM perlengkapan.pengajuan_pakaian_dinas pp \
-                 WHERE pp.scope_satker IS NULL OR pp.scope_satker IN ('semua', 'all') \
+                 WHERE (pp.scope_satker IS NULL OR pp.scope_satker IN ('semua', 'all') \
                     OR (pp.scope_satker = 'wilayah' AND pp.wilayah_id = ${i}) \
                     OR EXISTS (SELECT 1 FROM perlengkapan.pengajuan_pakaian_dinas_satker_terpilih pt \
                         JOIN integrasi.v_satker_wilayah ms ON ms.kode_satker = pt.satker_id \
-                        WHERE pt.pengajuan_id = pp.id AND ms.wilayah_code = ${i}))"
+                        WHERE pt.pengajuan_id = pp.id AND ms.wilayah_code = ${i})) \
+                   AND ({TANPA_ANGKATAN} OR EXISTS (SELECT 1 \
+                        FROM perlengkapan.pengajuan_pakaian_dinas_satker w \
+                        JOIN integrasi.v_satker_wilayah mw ON mw.kode_satker = w.satker_id \
+                        WHERE w.pengajuan_id = pp.id AND mw.wilayah_code = ${i})))"
             ))
         }
         SatkerScope::Wilayah(code) => {
@@ -80,7 +98,7 @@ pub fn campaign_visibility_condition(
             let i = params.len();
             Some(format!(
                 "p.id IN (SELECT pp.id FROM perlengkapan.pengajuan_pakaian_dinas pp \
-                 WHERE pp.scope_satker IS NULL OR pp.scope_satker IN ('semua', 'all') \
+                 WHERE (pp.scope_satker IS NULL OR pp.scope_satker IN ('semua', 'all') \
                     OR (pp.scope_satker = 'wilayah' AND pp.wilayah_id = \
                         (SELECT s.wilayah_code FROM integrasi.v_satker_wilayah s \
                          WHERE s.kode_satker = ${i})) \
@@ -88,7 +106,13 @@ pub fn campaign_visibility_condition(
                         JOIN integrasi.v_satker_wilayah ms ON ms.kode_satker = pt.satker_id \
                         WHERE pt.pengajuan_id = pp.id AND ms.wilayah_code = \
                           (SELECT s2.wilayah_code FROM integrasi.v_satker_wilayah s2 \
-                           WHERE s2.kode_satker = ${i})))"
+                           WHERE s2.kode_satker = ${i}))) \
+                   AND ({TANPA_ANGKATAN} OR EXISTS (SELECT 1 \
+                        FROM perlengkapan.pengajuan_pakaian_dinas_satker w \
+                        JOIN integrasi.v_satker_wilayah mw ON mw.kode_satker = w.satker_id \
+                        WHERE w.pengajuan_id = pp.id AND mw.wilayah_code = \
+                          (SELECT s3.wilayah_code FROM integrasi.v_satker_wilayah s3 \
+                           WHERE s3.kode_satker = ${i}))))"
             ))
         }
     }

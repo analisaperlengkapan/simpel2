@@ -252,6 +252,11 @@ pub fn create_routes(state: AppState) -> Router {
                 .put(pakaian_dinas::update_pengajuan_pakaian)
                 .delete(pakaian_dinas::delete_pengajuan_pakaian),
         )
+        // Pemilih satker di form kampanye ("satuan kerja tertentu").
+        .route(
+            "/pakaian-dinas/satker-pilihan",
+            get(pakaian_dinas::list_satker_pilihan),
+        )
         // Pengajuan Satker
         .route(
             "/pakaian-dinas/pengajuan/{pengajuan_id}/satker",

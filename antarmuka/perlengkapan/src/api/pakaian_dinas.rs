@@ -24,10 +24,8 @@ pub struct JenisPakaianDinas {
     /// Ada gambar untuk jenis ini bila terisi; berganti tiap gambar diganti (pemecah cache).
     #[serde(default)]
     pub gambar_versi: Option<String>,
-    /// Jenis ini menawarkan pilihan hijab (Y/T) kepada pegawai perempuan. Kolom Berhijab di layar
-    /// pengisian dan di Excel muncul hanya bila kampanye memuat jenis bertanda ini. Tanpa kolomnya
-    /// dari server (rilis lama) dianggap menawarkan, seperti sebelum ada tandanya.
-    #[serde(default = "default_true")]
+    /// Tanda lama (V023), tak dipakai lagi: hijab kini hanya lewat kolom referensi ukuran (V030).
+    #[serde(default)]
     pub ada_pilihan_hijab: bool,
 }
 
@@ -42,8 +40,7 @@ fn default_true() -> bool {
 pub struct CreateJenisPakaianDinasRequest {
     pub nama: String,
     pub deskripsi: Option<String>,
-    /// `None` = tak disebut: jenis baru menawarkan hijab, dan menyunting jenis yang ada tak
-    /// mengubah tandanya.
+    /// `None` = tak disebut (selalu begitu dari layar: pilihan hijab kini lewat kolom referensi).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ada_pilihan_hijab: Option<bool>,
 }
@@ -148,6 +145,15 @@ pub struct PengajuanPakaianDinas {
     /// "data pegawai per <tanggal>".
     #[serde(default)]
     pub roster_snapshot_at: Option<String>,
+    /// Angkatan (NIP digit 9-14, `YYYYMM`) yang wajib mengisi; kosong = semua pegawai.
+    #[serde(default)]
+    pub angkatan: Vec<String>,
+    /// Kejaksaan Tinggi yang dipilih sebagai cakupan (kode satker); kosong = bukan cakupan per wilayah.
+    #[serde(default)]
+    pub wilayah_ids: Vec<String>,
+    /// Kejaksaan Agung dan unit pusat dikecualikan dari kampanye.
+    #[serde(default)]
+    pub kecualikan_pusat: bool,
     /// Derived on the backend from `is_reguler` + `tgl_selesai`; see the entity.
     pub is_open: bool,
     /// `belum_dibuka` / `terbuka` / `ditutup`, from the backend (WIB). Empty from an
@@ -182,6 +188,15 @@ pub struct CreatePengajuanPakaianDinasRequest {
     pub satker_ids: Option<Vec<String>>,
     #[serde(default)]
     pub wilayah_id: Option<String>,
+    /// Hanya pegawai berangkatan ini (NIP digit 9-14, `YYYYMM`) yang wajib mengisi. Kosong = semua.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub angkatan: Vec<String>,
+    /// Satu atau lebih Kejaksaan Tinggi (kode satker) bila `pilihan_satker = "wilayah"`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wilayah_ids: Vec<String>,
+    /// Kecualikan Kejaksaan Agung dan unit pusat (satker di luar semua Kejaksaan Tinggi).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kecualikan_pusat: bool,
 }
 
 /// Pengajuan Satker (Work unit submission). Mirrors the backend DTO
@@ -443,6 +458,41 @@ pub struct WilayahKejati {
     pub nama: String,
 }
 
+/// Satu satker di pemilih "satuan kerja tertentu" (`GET /pakaian-dinas/satker-pilihan`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SatkerPilihan {
+    pub kode: String,
+    pub nama: String,
+    #[serde(default)]
+    pub wilayah_kode: Option<String>,
+    #[serde(default)]
+    pub wilayah_nama: Option<String>,
+    /// Kejaksaan Agung atau unit pusat (di luar semua Kejaksaan Tinggi).
+    #[serde(default)]
+    pub pusat: bool,
+}
+
+/// Satker untuk pemilih; `q` mencari pada nama dan kode. Dibatasi 100 baris dari server.
+#[cfg(target_arch = "wasm32")]
+pub async fn fetch_satker_pilihan(q: String) -> Result<Vec<SatkerPilihan>, crate::api::AppError> {
+    use crate::api::client::auth_get_json;
+    let mut url = "/api/v1/perlengkapan/pakaian-dinas/satker-pilihan?limit=100".to_string();
+    let q = q.trim();
+    if !q.is_empty() {
+        url.push_str(&format!(
+            "&q={}",
+            String::from(js_sys::encode_uri_component(q))
+        ));
+    }
+    let resp: ApiResponse<Vec<SatkerPilihan>> = auth_get_json(&url).await?;
+    Ok(resp.data)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn fetch_satker_pilihan(_q: String) -> Result<Vec<SatkerPilihan>, crate::api::AppError> {
+    Ok(vec![])
+}
+
 /// `GET /kebutuhan-bmn/wilayah` — daftar Kejaksaan Tinggi (#19).
 /// Dipakai bersama dgn Kebutuhan BMN; sumber `integrasi.v_satker_wilayah`.
 #[cfg(target_arch = "wasm32")]
@@ -491,57 +541,6 @@ pub async fn create_jenis_pakaian_dinas(
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn create_jenis_pakaian_dinas(
     _request: CreateJenisPakaianDinasRequest,
-) -> Result<ApiResponse<JenisPakaianDinas>, crate::api::AppError> {
-    Err(crate::api::AppError::Unknown(
-        "Server-side stub".to_string(),
-    ))
-}
-
-/// Badan `PUT .../jenis/{id}/pilihan-hijab`: hanya tanda hijab.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SetPilihanHijabJenisRequest {
-    pub ada_pilihan_hijab: bool,
-}
-
-/// Nyalakan/matikan pilihan hijab satu jenis (admin). Sengaja bukan PUT seluruh-catatan: itu menulis
-/// nama, keterangan, dan `is_active` juga (bawaannya `true`), sehingga saklar di daftar mengaktifkan
-/// kembali jenis yang dinonaktifkan di Master Data.
-#[cfg(target_arch = "wasm32")]
-pub async fn set_pilihan_hijab_jenis(
-    id: String,
-    ada_pilihan_hijab: bool,
-) -> Result<ApiResponse<JenisPakaianDinas>, crate::api::AppError> {
-    use crate::api::client::get_auth_token;
-    use gloo_net::http::Request;
-
-    let url = format!(
-        "/api/v1/perlengkapan/pakaian-dinas/jenis/{}/pilihan-hijab",
-        id
-    );
-    let token = get_auth_token().ok_or_else(|| {
-        crate::api::AppError::network("No authentication token found".to_string())
-    })?;
-
-    let resp = Request::put(&url)
-        .header("Authorization", &format!("Bearer {}", token))
-        .json(&SetPilihanHijabJenisRequest { ada_pilihan_hijab })?
-        .send()
-        .await?;
-
-    if !resp.ok() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(crate::api::AppError::from_status(status, &body));
-    }
-
-    let result: ApiResponse<JenisPakaianDinas> = resp.json().await?;
-    Ok(result)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub async fn set_pilihan_hijab_jenis(
-    _id: String,
-    _ada_pilihan_hijab: bool,
 ) -> Result<ApiResponse<JenisPakaianDinas>, crate::api::AppError> {
     Err(crate::api::AppError::Unknown(
         "Server-side stub".to_string(),
@@ -1527,16 +1526,10 @@ pub struct PengajuanPakaianItem {
     /// Ada gambar untuk spesifikasi kolom ini bila terisi (lihat `GambarReferensi`).
     #[serde(default)]
     pub gambar_versi: Option<String>,
-    /// Jenis pakaian kolom ini menawarkan pilihan hijab, dibekukan saat kampanye dibuat. Kolom
-    /// Berhijab ada hanya bila setidaknya satu kolom kampanye bertanda ini.
-    #[serde(default = "default_true")]
+    /// Tanda lama dari referensi jenis (V023), dibekukan saat kampanye dibuat. Tak dipakai lagi oleh
+    /// layar: hijab kini hanya lewat kolom referensi ukuran (V030 mematikan tandanya).
+    #[serde(default)]
     pub jenis_ada_pilihan_hijab: bool,
-}
-
-/// Kampanye menawarkan pilihan hijab bila setidaknya satu kolomnya berasal dari jenis yang
-/// menawarkannya. Cermin `ada_pilihan_hijab` di layanan: satu aturan untuk layar dan berkas.
-pub fn kampanye_ada_pilihan_hijab(pakaian: &[PengajuanPakaianItem]) -> bool {
-    pakaian.iter().any(|p| p.jenis_ada_pilihan_hijab)
 }
 
 impl PengajuanPakaianItem {

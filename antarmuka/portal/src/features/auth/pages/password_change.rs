@@ -8,8 +8,6 @@ use crate::utils::app_state::{use_api_client, use_app_state};
 use crate::utils::authenc_api::ChangePasswordRequest;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Password strength level
 #[derive(Clone, Copy, PartialEq)]
@@ -102,16 +100,6 @@ pub fn PasswordChangePage() -> impl IntoView {
     let (show_current, set_show_current) = signal(false);
     let (show_new, set_show_new) = signal(false);
 
-    let navigate = leptos_router::hooks::use_navigate();
-
-    // Track whether this component is still mounted so the timer callback
-    // inside spawn_local can skip navigation after the user left the page.
-    let mounted = Arc::new(AtomicBool::new(true));
-    let mounted_cleanup = Arc::clone(&mounted);
-    on_cleanup(move || {
-        mounted_cleanup.store(false, Ordering::SeqCst);
-    });
-
     let password_strength = Signal::derive(move || {
         let pw = new_password.get();
         if pw.is_empty() {
@@ -137,8 +125,6 @@ pub fn PasswordChangePage() -> impl IntoView {
     let handle_submit = move |ev: web_sys::SubmitEvent| {
         ev.prevent_default();
         let api = api.clone();
-        let nav = navigate.clone();
-        let is_mounted = mounted.clone();
         // `RwSignal` is `Copy`, so the render-time handle travels into the
         // async task without dragging the (already disposed) Owner along.
         let app_state = app_state;
@@ -155,7 +141,7 @@ pub fn PasswordChangePage() -> impl IntoView {
             match api.change_password(&req).await {
                 Ok(()) => {
                     set_success.set(Some(
-                        "Kata sandi berhasil diubah. Mengalihkan ke dashboard...".to_string(),
+                        "Kata sandi berhasil diubah. Mengalihkan ke halaman utama...".to_string(),
                     ));
                     set_current_password.set(String::new());
                     set_new_password.set(String::new());
@@ -216,21 +202,18 @@ pub fn PasswordChangePage() -> impl IntoView {
                         crate::utils::app_state::app_state_login(app_state, session);
                     }
 
-                    // Navigate to dashboard after a short delay so the user
-                    // sees the success message before being redirected.
-                    // Guard: if the component unmounted during the 1.5-second
-                    // timer (e.g. user navigated away), skip the navigation.
-                    gloo_timers::future::TimeoutFuture::new(1_500).await;
-                    if is_mounted.load(Ordering::SeqCst) {
-                        if let Some(target) =
-                            crate::features::auth::AuthService::take_post_login_redirect()
-                        {
-                            if let Some(window) = web_sys::window() {
-                                let _ = window.location().set_href(&target);
-                            }
-                        } else {
-                            nav("/dashboard", Default::default());
-                        }
+                    // Pesan sukses disimpan lintas halaman, lalu pengguna dialihkan. Memperbarui sinyal
+                    // sesi di atas membuat penjaga rute merender ulang dan MEMBONGKAR halaman ini, jadi
+                    // pesan di halaman ini bisa hilang tanpa
+                    // pengguna pernah tahu kata sandinya sudah berubah. Pengalihan penuh juga memuat
+                    // ulang token yang baru.
+                    crate::utils::catatan_sekali::simpan(
+                        "Kata sandi berhasil diubah. Anda sekarang masuk dengan kata sandi baru.",
+                    );
+                    let target = crate::features::auth::AuthService::take_post_login_redirect()
+                        .unwrap_or_else(|| "/portal/dashboard".to_string());
+                    if let Some(window) = web_sys::window() {
+                        let _ = window.location().set_href(&target);
                     }
                 }
                 Err(e) => set_error.set(Some(format!("Gagal mengubah kata sandi: {}", e))),

@@ -138,7 +138,8 @@ async fn jenis_menawarkan_hijab_secara_bawaan_dan_menyunting_tanpa_menyebut_tand
     let (app, _db, db_name) = setup_test_app().await;
     let server = TestServer::new(app);
 
-    // Tak disebut saat dibuat = menawarkan, persis perilaku sebelum V023.
+    // Tak disebut saat dibuat = TIDAK menawarkan: pertanyaan "Berhijab" bawaan dipensiunkan (V030), jadi
+    // jenis baru tak menghidupkannya kembali (bawaan sama dengan bawaan kolom di V030).
     let id = buat_jenis(&server, "PDH", None).await;
     let res = get(
         &server,
@@ -150,11 +151,18 @@ async fn jenis_menawarkan_hijab_secara_bawaan_dan_menyunting_tanpa_menyebut_tand
     .await;
     assert_eq!(
         res.json::<Value>()["data"]["ada_pilihan_hijab"],
-        json!(true)
+        json!(false)
     );
 
-    // Mematikannya, lalu menyunting nama TANPA menyebut tanda: tanda tak boleh kembali menyala
-    // (klien lama yang tak mengenal kolom ini akan menimpanya diam-diam).
+    // Menyalakannya secara tegas lalu mematikannya, dan menyunting nama TANPA menyebut tanda: tanda tak
+    // boleh berubah (klien lama yang tak mengenal kolom ini akan menimpanya diam-diam).
+    let d = ubah_jenis(
+        &server,
+        &id,
+        json!({"nama": "PDH", "is_active": true, "ada_pilihan_hijab": true}),
+    )
+    .await;
+    assert_eq!(d["ada_pilihan_hijab"], json!(true));
     let d = ubah_jenis(
         &server,
         &id,
@@ -422,6 +430,57 @@ async fn saklar_hijab_hanya_menulis_tandanya_dan_tak_mengaktifkan_kembali_jenis_
         res.status_code().is_client_error(),
         "badan tanpa tanda ditolak: {:?}",
         res.text()
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+/// V030 mematikan pertanyaan "Berhijab" bawaan pada kampanye yang sudah berjalan tanpa menghapus jawaban yang
+/// tersimpan. Mengubah ukuran sesudahnya tak boleh menimpa jawaban itu dengan "Tidak" (klien tak lagi
+/// mengirimnya).
+#[tokio::test]
+async fn a_size_edit_keeps_a_saved_hijab_answer_once_the_campaign_stops_offering_it() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let jenis = buat_jenis(&server, "PDH", Some(true)).await;
+    let (kampanye, pakaian) = buat_kampanye_jenis(&server, &jenis, "lama").await;
+    simpan(&server, &kampanye, &pakaian, true).await;
+    assert_eq!(
+        pegawai_p(&roster(&server, &kampanye, SATKER_B).await)["with_hijab"],
+        json!(true)
+    );
+
+    // Yang dilakukan V030 pada kampanye yang sudah ada.
+    let id: uuid::Uuid = kampanye.parse().unwrap();
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "UPDATE perlengkapan.pengajuan_pakaian_dinas_pakaian SET jenis_ada_pilihan_hijab = false
+              WHERE pengajuan_id = $1",
+            &[&id],
+        )
+        .await
+        .unwrap();
+
+    // Ukuran diubah dari L ke M; klien mengirim with_hijab=false karena tak lagi menampilkan pertanyaannya.
+    let res = put(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{kampanye}/satker/{SATKER_B}/pegawai/{NIP_P}"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_B,
+        json!({"with_hijab": false, "ukuran": [{"pakaian_id": pakaian, "ukuran": "M"}]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{}", res.text());
+    let p = pegawai_p(&roster(&server, &kampanye, SATKER_B).await);
+    assert_eq!(p["ukuran"][0]["ukuran"], json!("M"), "ukurannya berubah");
+    assert_eq!(
+        p["with_hijab"],
+        json!(true),
+        "jawaban hijab yang tersimpan tak ikut tertimpa: {p}"
     );
 
     teardown_test_db(&db_name).await;

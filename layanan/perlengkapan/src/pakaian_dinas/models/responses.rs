@@ -240,3 +240,16 @@ mod kesiapan_tests {
         assert!(!kesiapan_lengkap("lainnya", 0, 0, 0, 0));
     }
 }
+
+/// Satu satker untuk pemilih "satuan kerja tertentu" di form kampanye.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SatkerPilihan {
+    /// `kode_satker` MySIMKARI.
+    pub kode: String,
+    pub nama: String,
+    /// Kode Kejaksaan Tinggi penaung; `None` untuk Kejaksaan Agung dan unit pusat.
+    pub wilayah_kode: Option<String>,
+    pub wilayah_nama: Option<String>,
+    /// Kejaksaan Agung atau unit pusat (di luar semua Kejaksaan Tinggi).
+    pub pusat: bool,
+}

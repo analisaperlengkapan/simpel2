@@ -11,7 +11,9 @@
 pub mod audit;
 pub mod client_detail;
 pub mod clients;
+pub mod masa_peran;
 pub mod overview;
+pub mod peran_baris;
 pub mod roles;
 pub mod temp_password;
 pub mod user_detail;

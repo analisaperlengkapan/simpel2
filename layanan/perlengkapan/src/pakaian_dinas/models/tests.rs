@@ -55,6 +55,9 @@ fn test_pengajuan_is_open() {
         satker_diajukan: None,
         progres: None,
         roster_snapshot_at: None,
+        angkatan: vec![],
+        wilayah_ids: vec![],
+        kecualikan_pusat: false,
         is_open: true,
         periode: "terbuka".to_string(),
     };

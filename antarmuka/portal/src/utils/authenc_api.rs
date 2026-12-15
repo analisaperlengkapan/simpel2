@@ -29,6 +29,19 @@ pub enum AssignOutcome {
     Unchanged,
 }
 
+/// Satu peran milik pengguna beserta masa berlakunya (`GET /iam/users/{id}/role-grants`), termasuk
+/// yang sudah berakhir (`active: false`).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct RoleGrantInfo {
+    pub role_id: String,
+    pub role: String,
+    #[serde(default)]
+    pub valid_from: Option<String>,
+    #[serde(default)]
+    pub valid_until: Option<String>,
+    pub active: bool,
+}
+
 /// Login request body
 #[derive(Clone, Debug, Serialize)]
 pub struct LoginRequest {
@@ -344,6 +357,47 @@ pub struct AuditLogEntry {
     pub realm: Option<String>,
     pub timestamp: String,
     pub success: bool,
+}
+
+/// Isi permintaan penetapan peran. Mengubah masa berlaku peran yang SUDAH ada memakai mode `expiry_only`:
+/// server mempertahankan awal yang tersimpan di basis data dan memvalidasi masa berlaku baru terhadapnya dalam
+/// transaksi yang sama (salinan awal di layar bisa basi bila admin lain mengubah peran itu di tab lain).
+/// Penetapan baru tak membawa awal: `valid_until` saja (sementara), atau mode tambah-saja (permanen).
+pub fn assign_role_body(valid_until: Option<&str>, timpa: bool) -> serde_json::Value {
+    match (valid_until, timpa) {
+        (Some(batas), true) => serde_json::json!({ "mode": "expiry_only", "valid_until": batas }),
+        (None, true) => serde_json::json!({ "mode": "expiry_only" }),
+        (Some(batas), false) => serde_json::json!({ "valid_until": batas }),
+        (None, false) => serde_json::json!({ "mode": "add_only" }),
+    }
+}
+
+#[cfg(test)]
+mod assign_role_body_tests {
+    use super::assign_role_body;
+    use serde_json::json;
+
+    #[test]
+    fn editing_an_existing_grant_never_sends_a_start_date() {
+        assert_eq!(
+            assign_role_body(Some("2027-01-10T00:00:00Z"), true),
+            json!({"mode": "expiry_only", "valid_until": "2027-01-10T00:00:00Z"})
+        );
+        assert_eq!(
+            assign_role_body(None, true),
+            json!({"mode": "expiry_only"}),
+            "tanpa batas = permanen, awalnya tetap"
+        );
+    }
+
+    #[test]
+    fn a_new_grant_keeps_the_old_shapes() {
+        assert_eq!(
+            assign_role_body(Some("2027-01-10T00:00:00Z"), false),
+            json!({"valid_until": "2027-01-10T00:00:00Z"})
+        );
+        assert_eq!(assign_role_body(None, false), json!({"mode": "add_only"}));
+    }
 }
 
 /// Audit log query params
@@ -889,17 +943,35 @@ impl AuthencApiClient {
         Self::check_ok(resp).await
     }
 
-    /// Assign role to user
+    /// Daftar peran satu pengguna beserta masa berlakunya (permanen, sementara, terjadwal, berakhir).
+    #[cfg(target_arch = "wasm32")]
+    pub async fn iam_list_role_grants(&self, user_id: &str) -> Result<Vec<RoleGrantInfo>, String> {
+        let resp = self
+            .get(&format!("/api/v1/iam/users/{}/role-grants", user_id))
+            .await?;
+        Self::parse_response(resp).await
+    }
+
+    /// Tetapkan peran. `valid_until` = batas peran sementara (RFC 3339); `None` = permanen.
+    /// `timpa = false` hanya membuat peran yang belum ada (yang sudah ada, termasuk yang terjadwal,
+    /// tak diubah); `timpa = true` menulis ulang masanya, dipakai untuk mengubah permanen menjadi
+    /// sementara atau sebaliknya.
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_assign_role(
         &self,
         user_id: &str,
         role_id: &str,
+        valid_until: Option<&str>,
+        timpa: bool,
     ) -> Result<AssignOutcome, String> {
+        // Penetapan menulis ulang KEDUA tanggal. Mengubah masa berlaku tanpa mengirim awal yang sudah ada
+        // membuat peran yang dijadwalkan langsung aktif (awalnya jadi kosong); pemanggil meneruskan awal
+        // yang tersimpan lewat `valid_from`.
+        let badan = assign_role_body(valid_until, timpa);
         let resp = self
             .post(
                 &format!("/api/v1/iam/users/{}/roles/{}", user_id, role_id),
-                &serde_json::json!({ "mode": "add_only" }),
+                &badan,
             )
             .await?;
         let outcome = match resp.headers().get("x-role-assignment").as_deref() {
@@ -1239,8 +1311,18 @@ impl AuthencApiClient {
         Ok(())
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pub async fn iam_assign_role(&self, _uid: &str, _rid: &str) -> Result<AssignOutcome, String> {
+    pub async fn iam_assign_role(
+        &self,
+        _uid: &str,
+        _rid: &str,
+        _valid_until: Option<&str>,
+        _timpa: bool,
+    ) -> Result<AssignOutcome, String> {
         Ok(AssignOutcome::Activated)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn iam_list_role_grants(&self, _uid: &str) -> Result<Vec<RoleGrantInfo>, String> {
+        Ok(vec![])
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn iam_remove_role(&self, _uid: &str, _rid: &str) -> Result<(), String> {

@@ -9,11 +9,14 @@
 
 use crate::components::feedback::{ErrorBanner, LoadingPanel, SuccessBanner};
 use crate::components::layout::main_layout::MainLayout;
+use crate::features::admin::peran_baris::BarisPeran;
 use crate::features::admin::temp_password;
 use crate::features::admin::users::{TempCredential, TempPasswordPanel, changed};
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::async_load::load_value_once;
-use crate::utils::authenc_api::{AssignOutcome, IamUser, RoleInfo, UpdateUserRequest};
+use crate::utils::authenc_api::{
+    AssignOutcome, IamUser, RoleGrantInfo, RoleInfo, UpdateUserRequest,
+};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -80,6 +83,8 @@ pub fn UserDetailPage() -> impl IntoView {
     // so the assign/remove buttons can't double-fire.
     let (all_roles, set_all_roles) = signal(Vec::<RoleInfo>::new());
     let (role_busy, set_role_busy) = signal(false);
+    // Masa berlaku tiap peran pengguna ini (permanen, sementara, terjadwal, berakhir).
+    let (grants, set_grants) = signal(Vec::<RoleGrantInfo>::new());
 
     // Editable fields (synced from user signal on load)
     let (edit_email, set_edit_email) = signal(String::new());
@@ -105,6 +110,18 @@ pub fn UserDetailPage() -> impl IntoView {
         move || {
             let api = api.clone();
             let uid = user_id();
+            {
+                let api = api.clone();
+                let uid = uid.clone();
+                spawn_local(async move {
+                    match api.iam_list_role_grants(&uid).await {
+                        Ok(daftar) => set_grants.set(daftar),
+                        Err(e) => {
+                            set_error.set(Some(format!("Gagal memuat masa berlaku peran: {e}")))
+                        }
+                    }
+                });
+            }
             load_value_once(
                 move || {
                     let api = api.clone();
@@ -315,13 +332,12 @@ pub fn UserDetailPage() -> impl IntoView {
         });
     }
 
-    // Assign/remove a role, then reload the user so the assigned set
-    // reflects what the backend actually persisted. Callback so the view
-    // closures stay `Fn` (Callback is Copy).
-    let toggle_role = {
+    // Tetapkan/ubah masa berlaku, atau cabut, lalu muat ulang supaya layar menampilkan apa yang
+    // benar-benar disimpan server. Callback agar closure tampilan tetap `Fn` (Callback itu Copy).
+    let ubah_peran = {
         let api = api.clone();
         let load = load_user.clone();
-        Callback::new(move |(role_id, currently_assigned): (String, bool)| {
+        move |role_id: String, valid_until: Option<String>, timpa: bool, cabut: bool| {
             if role_busy.get_untracked() {
                 return;
             }
@@ -333,12 +349,13 @@ pub fn UserDetailPage() -> impl IntoView {
             set_role_busy.set(true);
             set_error.set(None);
             spawn_local(async move {
-                let result = if currently_assigned {
+                let result = if cabut {
                     api.iam_remove_role(&uid, &role_id)
                         .await
                         .map(|_| AssignOutcome::Activated)
                 } else {
-                    api.iam_assign_role(&uid, &role_id).await
+                    api.iam_assign_role(&uid, &role_id, valid_until.as_deref(), timpa)
+                        .await
                 };
                 match result {
                     Ok(AssignOutcome::Scheduled) => {
@@ -347,10 +364,12 @@ pub fn UserDetailPage() -> impl IntoView {
                         load();
                     }
                     Ok(_) => {
-                        set_success.set(Some(if currently_assigned {
+                        set_success.set(Some(if cabut {
                             "Peran berhasil dicabut".to_string()
+                        } else if valid_until.is_some() {
+                            "Peran sementara berhasil ditetapkan".to_string()
                         } else {
-                            "Peran berhasil ditetapkan".to_string()
+                            "Peran permanen berhasil ditetapkan".to_string()
                         }));
                         load();
                     }
@@ -358,8 +377,17 @@ pub fn UserDetailPage() -> impl IntoView {
                 }
                 set_role_busy.set(false);
             });
-        })
+        }
     };
+    let tetapkan_peran = {
+        let ubah = ubah_peran.clone();
+        Callback::new(
+            move |(role_id, valid_until, timpa): (String, Option<String>, bool)| {
+                ubah(role_id, valid_until, timpa, false)
+            },
+        )
+    };
+    let cabut_peran = Callback::new(move |role_id: String| ubah_peran(role_id, None, false, true));
 
     // Derived signals for user info (avoids FnOnce issue)
     let display_name = move || {
@@ -780,11 +808,11 @@ pub fn UserDetailPage() -> impl IntoView {
                                         <div class="flex items-center justify-between">
                                             <h4 class="font-medium text-gray-900">"Pemetaan Peran"</h4>
                                             <p class="text-xs text-gray-500">
-                                                "Perubahan berlaku pada login berikutnya"
+                                                "Perubahan berlaku pada login berikutnya. Peran sementara berakhir pukul 23.59 WIB pada tanggal yang dipilih."
                                             </p>
                                         </div>
                                         {move || {
-                                            let assigned = user_roles();
+                                            let daftar_grants = grants.get();
                                             let roles = all_roles.get();
                                             if roles.is_empty() {
                                                 view! {
@@ -802,38 +830,19 @@ pub fn UserDetailPage() -> impl IntoView {
                                                         {roles
                                                             .into_iter()
                                                             .map(|role| {
-                                                                let is_assigned = assigned.contains(&role.name);
-                                                                let role_id = role.id.clone();
+                                                                let catatan = daftar_grants
+                                                                    .iter()
+                                                                    .find(|g| g.role_id == role.id)
+                                                                    .cloned();
                                                                 view! {
-                                                                    <div
-                                                                        class="flex items-center justify-between px-4 py-3 bg-gray-50 rounded-lg"
-                                                                        data-role-name=role.name.clone()
-                                                                    >
-                                                                        <div class="flex items-center gap-3">
-                                                                            <span class="text-lg">"🛡"</span>
-                                                                            <div>
-                                                                                <span class="text-sm font-medium text-gray-900">
-                                                                                    {role.name.clone()}
-                                                                                </span>
-                                                                                <p class="text-xs text-gray-500">
-                                                                                    {role.description.clone().unwrap_or_default()}
-                                                                                </p>
-                                                                            </div>
-                                                                        </div>
-                                                                        <button
-                                                                            class=if is_assigned {
-                                                                                "px-3 py-1 text-sm rounded-lg border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50"
-                                                                            } else {
-                                                                                "px-3 py-1 text-sm rounded-lg border border-primary-200 text-primary-700 hover:bg-primary-50 disabled:opacity-50"
-                                                                            }
-                                                                            disabled=move || role_busy.get()
-                                                                            on:click=move |_| {
-                                                                                toggle_role.run((role_id.clone(), is_assigned))
-                                                                            }
-                                                                        >
-                                                                            {if is_assigned { "Cabut" } else { "Tetapkan" }}
-                                                                        </button>
-                                                                    </div>
+                                                                    <BarisPeran
+                                                                        peran=role
+                                                                        catatan=catatan
+                                                                        sibuk=role_busy
+                                                                        tetapkan=tetapkan_peran
+                                                                        cabut=cabut_peran
+                                                                        galat=set_error
+                                                                    />
                                                                 }
                                                             })
                                                             .collect::<Vec<_>>()}

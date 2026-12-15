@@ -94,6 +94,10 @@ pub enum AssignMode {
     #[default]
     Replace,
     AddOnly,
+    /// Edit the expiry of an EXISTING grant only: the start date in the database is kept (never restored from
+    /// a stale copy in a client), the new expiry is validated against it in the same transaction, and a missing
+    /// grant is a 404 instead of an insert. `valid_from` must not be sent with it.
+    ExpiryOnly,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -171,6 +175,63 @@ pub async fn list_roles(
     Ok(Json(roles))
 }
 
+/// The outcome of [`apply_expiry_only`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct ExpiryEdit {
+    /// The start date the grant has in the database (never one supplied by a client).
+    pub valid_from: Option<DateTime<Utc>>,
+    /// 1 when the expiry changed, 0 when the stored expiry already was the requested one.
+    pub rows_changed: u64,
+}
+
+/// Change only the expiry of an EXISTING grant, inside the caller's transaction.
+///
+/// The row is read under `FOR UPDATE`, the new expiry is validated against the start date the database holds
+/// NOW (a screen's copy can be stale: another administrator may have revoked a scheduled grant and assigned the
+/// role immediately in another tab), and only `valid_until` is written. A grant that no longer exists is a
+/// `not_found`, never an insert.
+pub async fn apply_expiry_only(
+    tx: &tokio_postgres::Transaction<'_>,
+    user_id: Uuid,
+    role_id: Uuid,
+    valid_until: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Result<ExpiryEdit, AuthencError> {
+    let row = tx
+        .query_opt(
+            "SELECT valid_from, valid_until FROM user_roles \
+             WHERE user_id = $1 AND role_id = $2 FOR UPDATE",
+            &[&user_id, &role_id],
+        )
+        .await
+        .map_err(|e| AuthencError::database(e.to_string()))?;
+    let Some(row) = row else {
+        return Err(AuthencError::not_found("role grant"));
+    };
+    let current_from: Option<DateTime<Utc>> = row.get("valid_from");
+    let current_until: Option<DateTime<Utc>> = row.get("valid_until");
+    RoleWindow {
+        valid_from: current_from,
+        valid_until,
+    }
+    .validate(now)
+    .map_err(|e| AuthencError::validation(e.to_string()))?;
+    let rows_changed = if current_until == valid_until {
+        0
+    } else {
+        tx.execute(
+            "UPDATE user_roles SET valid_until = $3 WHERE user_id = $1 AND role_id = $2",
+            &[&user_id, &role_id, &valid_until],
+        )
+        .await
+        .map_err(|e| AuthencError::database(e.to_string()))?
+    };
+    Ok(ExpiryEdit {
+        valid_from: current_from,
+        rows_changed,
+    })
+}
+
 /// POST /api/v1/iam/users/{user_id}/roles/{role_id} - Assign role to user
 ///
 /// The body is optional. Without `valid_until` the grant is permanent; with it
@@ -211,22 +272,30 @@ pub async fn assign_role_to_user(
     // Empty body (or `{}`) is a permanent grant: the original callers send no
     // body at all. Parsing `Bytes` rather than `Json` keeps that working
     // regardless of whether the caller set a Content-Type.
-    let (window, add_only) = if body.is_empty() {
-        (RoleWindow::default(), false)
+    let (window, mode) = if body.is_empty() {
+        (RoleWindow::default(), AssignMode::Replace)
     } else {
         let requested: AssignRoleBody = serde_json::from_slice(&body).map_err(|e| {
             crate::error::ApiError(AuthencError::validation(format!(
                 "Body permintaan tidak valid: {e}"
             )))
         })?;
+        if requested.mode == AssignMode::ExpiryOnly && requested.valid_from.is_some() {
+            return Err(crate::error::ApiError(AuthencError::validation(
+                "mode expiry_only tidak menerima valid_from: awal masa berlaku yang tersimpan dipertahankan"
+                    .to_string(),
+            )));
+        }
         (
             RoleWindow {
                 valid_from: requested.valid_from,
                 valid_until: requested.valid_until,
             },
-            requested.mode == AssignMode::AddOnly,
+            requested.mode,
         )
     };
+    let add_only = mode == AssignMode::AddOnly;
+    let expiry_only = mode == AssignMode::ExpiryOnly;
     window
         .validate(Utc::now())
         .map_err(|e| crate::error::ApiError(AuthencError::validation(e.to_string())))?;
@@ -253,22 +322,30 @@ pub async fn assign_role_to_user(
             .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
     }
 
-    // Upsert so re-assignment can widen, shorten, or clear a window. The
-    // `WHERE` on DO UPDATE keeps a repeat of the identical grant a no-op (zero
-    // rows), which is what makes the audit call below "changed only".
-    let inserted = tx
-        .execute(
+    // The start date the grant ends up with (audit and the scheduled/activated outcome read it).
+    let mut valid_from_final = window.valid_from;
+    let inserted = if expiry_only {
+        let edit = apply_expiry_only(&tx, user_id, role_id, window.valid_until, Utc::now())
+            .await
+            .map_err(crate::error::ApiError)?;
+        valid_from_final = edit.valid_from;
+        edit.rows_changed
+    } else {
+        // Upsert so re-assignment can widen, shorten, or clear a window. The `WHERE` on DO UPDATE keeps a
+        // repeat of the identical grant a no-op (zero rows), which is what makes the audit call below
+        // "changed only".
+        tx.execute(
             r#"
-            INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
-            VALUES ($1, $2, $3, $4)
-            ON CONFLICT (user_id, role_id) DO UPDATE
-            SET valid_from = EXCLUDED.valid_from,
-                valid_until = EXCLUDED.valid_until
-            WHERE (NOT $5
-                   OR (user_roles.valid_until IS NOT NULL AND user_roles.valid_until <= now()))
-              AND (user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
-                   OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until)
-            "#,
+                INSERT INTO user_roles (user_id, role_id, valid_from, valid_until)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (user_id, role_id) DO UPDATE
+                SET valid_from = EXCLUDED.valid_from,
+                    valid_until = EXCLUDED.valid_until
+                WHERE (NOT $5
+                       OR (user_roles.valid_until IS NOT NULL AND user_roles.valid_until <= now()))
+                  AND (user_roles.valid_from IS DISTINCT FROM EXCLUDED.valid_from
+                       OR user_roles.valid_until IS DISTINCT FROM EXCLUDED.valid_until)
+                "#,
             &[
                 &user_id,
                 &role_id,
@@ -278,9 +355,10 @@ pub async fn assign_role_to_user(
             ],
         )
         .await
-        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?;
+        .map_err(|e| crate::error::ApiError(AuthencError::database(e.to_string())))?
+    };
     let outcome = if inserted > 0 {
-        if window.valid_from.is_some_and(|start| start > Utc::now()) {
+        if valid_from_final.is_some_and(|start| start > Utc::now()) {
             "scheduled"
         } else {
             "activated"
@@ -322,7 +400,7 @@ pub async fn assign_role_to_user(
                     "role": role_name,
                     "role_id": role_id,
                     "self": user_id == admin.user_id,
-                    "valid_from": window.valid_from,
+                    "valid_from": valid_from_final,
                     "valid_until": window.valid_until,
                 }),
             },
