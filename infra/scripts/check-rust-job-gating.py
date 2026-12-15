@@ -82,7 +82,11 @@ ALWAYS_ON = {
 SHELL_CLASSIFIED = {"scannable"}
 # Extensions of files Trivy and Semgrep read for their answer: a deny-list that swallows one
 # of these would let a code or configuration change skip them.
-MUST_BE_SCANNED = ("rs", "ts", "js", "py", "sh", "yml", "yaml", "json", "toml", "sql", "conf", "tpl", "php", "html", "css")
+# Markdown and MDX are on it too, for a different reason: .gitleaks.toml exempts docs/**/*.md, README.md,
+# AGENTS.md, CHANGELOG.md and SCREAMING_CASE.md, so Trivy's secret scanner and Semgrep's p/secrets are the only
+# pull-request check that reads a credential pasted into them; skipping them leaves the leak to the push to main.
+MUST_BE_SCANNED = ("rs", "ts", "js", "py", "sh", "yml", "yaml", "json", "toml", "sql", "conf", "tpl", "php", "html",
+                   "css", "md", "mdx")
 # Repo files the gated jobs read that are not scripts (a rename makes this stale: say so).
 EXTRA_READS = {
     "helm": ["infra/lint/.kube-linter.yaml", "infra/helm/simpel/Chart.yaml", "infra/helm/simpel/values-production.yaml"],
@@ -350,7 +354,9 @@ def self_test(texts: dict[str, str], graph: dict) -> int:
            "security.yml", "    needs: changes\n    if: needs.changes.outputs.scannable == 'true'\n    runs-on: arc-simpel\n    timeout-minutes: 30\n    steps:\n      - uses: actions/checkout@v7\n      - name: Run Semgrep",
            "    runs-on: arc-simpel\n    timeout-minutes: 30\n    steps:\n      - uses: actions/checkout@v7\n      - name: Run Semgrep")
     expect("the deny-list starts swallowing yaml (the workflow itself)", "swallows",
-           "security.yml", "md|mdx|png|jpe?g", "md|mdx|ya?ml|png|jpe?g")
+           "security.yml", "(png|jpe?g", "(ya?ml|png|jpe?g")
+    expect("the deny-list starts swallowing markdown (gitleaks exempts docs, so this is the only PR-time secret check)",
+           "swallows `.md`", "security.yml", "(png|jpe?g", "(md|png|jpe?g")
     expect("an empty file list stops meaning scannable", "empty file list",
            "security.yml", '"true" if not files or any(', '"true" if any(')
     expect("the TOML fixer loses its gate", "`toml`",

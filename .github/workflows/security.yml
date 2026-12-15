@@ -39,8 +39,8 @@ jobs:
   # answer, and each costs ~7 runner-minutes on a pool that queues for hours.
   # The same holds for the rest: Helm Lint & kube-linter reads the chart and the
   # scripts its steps call (it used to take a runner, then find out INSIDE a step
-  # that there was nothing to lint); Trivy and Semgrep read code and configuration,
-  # not prose. Gitleaks is deliberately NOT gated (see its job).
+  # that there was nothing to lint); Trivy and Semgrep skip a pull request that
+  # changes only images, fonts and PDFs. Gitleaks is deliberately NOT gated (see its job).
   # Push to main, the daily schedule and workflow_dispatch are ALWAYS full: that
   # is where a newly published advisory against an unchanged lockfile is caught.
   # Gated per JOB, not with a workflow-level `paths:`: a filtered-out workflow
@@ -125,15 +125,21 @@ jobs:
             echo "rust-source=$([ "$full" = true ] || [ "${SOURCE:-false}" = true ] && echo true || echo false)"
             echo "helm=$([ "$full" = true ] || [ "${HELM:-false}" = true ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
-          # Trivy and Semgrep: anything that is not prose or an image. A DENY-list of what
-          # cannot change their answer, on purpose: a file type nobody thought of is
+          # Trivy and Semgrep: anything that is not an image, a font or a PDF. A DENY-list of
+          # what cannot change their answer, on purpose: a file type nobody thought of is
           # scanned, so the list costs minutes when it is stale, never coverage. Same
           # direction of doubt as everything above.
+          # Markdown is NOT on the list, although it cannot change a vulnerability or a
+          # misconfiguration finding: Trivy's secret scanner and Semgrep's p/secrets are the
+          # second pair of eyes for a pasted credential, and .gitleaks.toml exempts
+          # docs/**/*.md, README.md, AGENTS.md, CHANGELOG.md and SCREAMING_CASE.md, so for
+          # those files they are the only PR-time check. Skipping them would leave the leak
+          # to the push to main, after the merge. check-rust-job-gating.py holds this.
           scannable=true
           if [ "$full" != true ]; then
             scannable=$(printf '%s' "${ALL_FILES:-[]}" | python3 -c '
           import json, re, sys
-          NOT_SCANNED = re.compile(r"\.(md|mdx|png|jpe?g|gif|ico|webp|pdf|woff2?|ttf)$", re.I)
+          NOT_SCANNED = re.compile(r"\.(png|jpe?g|gif|ico|webp|pdf|woff2?|ttf)$", re.I)
           files = json.load(sys.stdin)
           # An empty list means the diff could not be read, not that nothing changed.
           print("true" if not files or any(not NOT_SCANNED.search(f) for f in files) else "false")

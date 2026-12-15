@@ -1509,13 +1509,17 @@ jobs:
           cargo test --profile ci ${{ matrix.packages }} --doc --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
+  # Every manual dispatch builds the six images, whatever `run_e2e` says: the Build Docker job this one
+  # replaced ran on every dispatch, so a dispatch with the suites off is still the way to ask "do the
+  # Dockerfiles build?". A dispatch is a `--full` scope (see `detect`), so all six are built. The suite jobs
+  # keep their own conditions: `run_e2e` still decides whether the browser and integration suites run.
   e2e-build-images:
     name: Build e2e images (once, shared)
     needs: [detect]
     if: |
       !cancelled() &&
       (
-        github.event.inputs.run_e2e == 'true' ||
+        github.event_name == 'workflow_dispatch' ||
         (
           (vars.E2E_PORTAL_ENABLED == 'true' ||
            vars.E2E_PERLENGKAPAN_ENABLED == 'true' ||
