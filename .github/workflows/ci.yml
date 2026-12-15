@@ -294,6 +294,17 @@ jobs:
       - name: The cheap CI Cargo profiles stay safe
         shell: bash
         run: python3 ./infra/scripts/check-ci-profiles.py
+      # The ARC runner image bakes one Rust toolchain and setup-rust copies it into each job
+      # instead of downloading it. When the image, the action's default or a workflow's
+      # `components:`/`targets:` drift apart nothing turns red: jobs silently install the
+      # toolchain again and CI is slow once more. This makes the drift loud, and keeps
+      # release builds on a toolchain they install themselves. The tests run the real step
+      # script against a stub toolchain (every reason to fall back) and mutate the guard's inputs.
+      - name: The runner image toolchain matches what CI asks for
+        shell: bash
+        run: |
+          python3 ./infra/scripts/check-rust-toolchain-pin.py
+          python3 ./infra/scripts/test_check_rust_toolchain_pin.py
       # Pull requests run only the Rust units and e2e suites a change can affect
       # (infra/scripts/ci-scope.py, derived from the crates' own dependency
       # graph). The two steps below keep that honest: the guard fails when a job

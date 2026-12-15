@@ -44,6 +44,65 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       curl wget git unzip xz-utils jq file ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
+# Toolchain Rust yang dipatok, dipanggang ke image (/opt/rust-toolchain).
+#
+# Runner ARC efemeral dan image ini dulu tak punya Rust, jadi SETIAP job Rust
+# mengunduh rustup + toolchain + komponen + target lewat jaringan yang lambat
+# (~0,6 MB/s dari runner): pada run CI 49557147097 langkah itu memakan 47 dari 293
+# menit-job, belum termasuk 109 menit pemulihan cache Swatinem. Sekarang aksi
+# `.github/actions/setup-rust` menyalin pohon ini ke RUSTUP_HOME/CARGO_HOME PRIBADI
+# milik job (isolasi per-job tidak berubah) dan hanya memasang yang kurang.
+#
+# Pohon ini milik root dan TIDAK ada di PATH: job berjalan sebagai `runner`, jadi
+# tak ada job yang bisa mengubahnya; yang ia ubah hanyalah salinannya sendiri.
+# Rilis (release.yml, promote.yml) tetap memasang toolchain-nya sendiri
+# (`baked-toolchain: 'false'`): yang dikirim ke produksi tidak dibangun dengan
+# toolchain yang datang dari image runner.
+#
+# Versi, komponen, dan target HARUS cocok dengan `toolchain` default aksi dan dengan
+# semua `components:`/`targets:` literal di workflow; `check-rust-toolchain-pin.py`
+# menegakkannya di CI. Kalau tak cocok aksi tetap jalan (memasang yang kurang),
+# hanya lebih lambat.
+#
+# rustup-init diverifikasi sha256-nya; komponen toolchain-nya diverifikasi rustup
+# terhadap manifest kanal lewat HTTPS, sama seperti yang selama ini terjadi di
+# setiap job. Menaikkan versi = ubah ARG di sini DAN default `toolchain` aksi,
+# lalu naikkan tag image di values-runner-set.yaml.
+ARG RUST_TOOLCHAIN=1.97.1
+ARG RUST_COMPONENTS="clippy rustfmt"
+ARG RUST_TARGETS="wasm32-unknown-unknown"
+ARG RUSTUP_VERSION=1.28.2
+ARG RUSTUP_INIT_SHA256=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c
+RUN set -eux; \
+    export RUSTUP_HOME=/opt/rust-toolchain/rustup CARGO_HOME=/opt/rust-toolchain/cargo; \
+    curl --proto '=https' --tlsv1.2 -fsSL \
+      "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init" \
+      -o /tmp/rustup-init; \
+    echo "${RUSTUP_INIT_SHA256}  /tmp/rustup-init" | sha256sum -c -; \
+    chmod 0755 /tmp/rustup-init; \
+    args=""; \
+    for c in ${RUST_COMPONENTS}; do args="${args} -c ${c}"; done; \
+    for t in ${RUST_TARGETS}; do args="${args} -t ${t}"; done; \
+    /tmp/rustup-init -y --no-modify-path --profile minimal \
+      --default-toolchain "${RUST_TOOLCHAIN}" ${args}; \
+    rm -f /tmp/rustup-init; \
+    PATH="${CARGO_HOME}/bin:${PATH}"; \
+    rustc --version; cargo --version; \
+    test "$(rustc --version | awk '{print $2}')" = "${RUST_TOOLCHAIN}"; \
+    for c in ${RUST_COMPONENTS}; do \
+      rustup component list --installed | grep -q "^${c}-"; \
+    done; \
+    for t in ${RUST_TARGETS}; do \
+      rustup target list --installed | grep -qx "${t}"; \
+    done; \
+    { echo "toolchain=${RUST_TOOLCHAIN}"; \
+      echo "components=${RUST_COMPONENTS}"; \
+      echo "targets=${RUST_TARGETS}"; \
+      echo "rustc=$(rustc -vV | sed -n 's/^commit-hash: //p')"; \
+    } > /opt/rust-toolchain/MANIFEST; \
+    cat /opt/rust-toolchain/MANIFEST; \
+    rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git" "${RUSTUP_HOME}/downloads" "${RUSTUP_HOME}/tmp"
+
 # Docker Compose v2 sebagai CLI plugin (#48).
 #
 # Sebelum ini, TUJUH job di ci.yml masing-masing mengunduh biner yang sama ke

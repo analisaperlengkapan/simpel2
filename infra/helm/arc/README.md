@@ -20,13 +20,38 @@ tidak divendor — kita hanya menyimpan values + skrip agar reproducible & ter-v
 
 Di atas `ghcr.io/actions/actions-runner`: toolchain build workspace (build-essential,
 pkg-config, protoc, libssl-dev, cmake, clang, perl), utilitas dasar (curl/wget/git/
-unzip/xz/jq/file), dan **Docker Compose v2** sebagai CLI plugin sistem.
+unzip/xz/jq/file), **Docker Compose v2** sebagai CLI plugin sistem, dan **toolchain
+Rust yang dipatok** (`/opt/rust-toolchain`, lihat di bawah).
 
 Compose dipanggang di sini (#48) karena sebelumnya **tujuh** job di `ci.yml`
 masing-masing mengunduh biner yang sama sebelum memakainya: tujuh unduhan per run,
 tujuh peluang gagal jaringan, dan tujuh tempat yang harus diingat saat versinya naik.
 Image ini hanya dibangun ulang saat berubah — itulah tempat yang tepat untuk
 kebutuhan yang tetap.
+
+#### Toolchain Rust di image (`/opt/rust-toolchain`)
+
+Runner efemeral tak membawa Rust, jadi dulu **setiap** job Rust mengunduh rustup +
+toolchain + komponen + target (pada run CI 49557147097: 47 dari 293 menit-job, plus 109
+menit pemulihan cache Swatinem yang TIDAK dicakup perubahan ini). Sekarang image membawa
+toolchain yang dipatok (versi/komponen/target = `ARG RUST_*` di Dockerfile), milik root dan
+tak ada di `PATH`. Aksi `.github/actions/setup-rust` (`use-baked-toolchain.sh`) menyalinnya ke
+`RUSTUP_HOME`/`CARGO_HOME` **pribadi** milik job — isolasi per-job lama tetap utuh, tak ada job
+yang menulis ke pohon bersama — lalu memeriksa versi, komponen, dan target yang diminta.
+
+- **Selalu ada jalan mundur.** Versi lain, komponen/target yang tak dipanggang, image lama,
+  salinan gagal, atau `rustc` tak jalan ⇒ aksi membersihkan home-nya dan memasang toolchain
+  seperti dulu (`used=false`, tercatat sebagai `::notice::`). Image yang usang atau belum
+  di-upgrade membuat CI lebih lambat, tak pernah merah — dan tak ada urutan merge/upgrade
+  yang salah.
+- **Rilis tak memakainya.** `release.yml` memanggil aksi dengan `baked-toolchain: 'false'`:
+  biner yang dikirim ke produksi dibangun dengan toolchain yang dipasang job itu sendiri.
+- **Penjaga:** `infra/scripts/check-rust-toolchain-pin.py` (job "Enforce Repo Invariants")
+  memerahkan CI bila versi Dockerfile ≠ default aksi, bila `components:`/`targets:` literal
+  di workflow tak ada di image, atau bila workflow rilis tak mematikan toolchain-di-image.
+  Tanpa itu drift hanya terlihat sebagai CI yang pelan lagi.
+- **Menaikkan versi Rust:** ubah `ARG RUST_TOOLCHAIN` DAN default `toolchain` aksi, naikkan tag
+  image (kedua tempat di `values-runner-set.yaml`), lalu ikuti prosedur upgrade di bawah.
 
 #### Paket ghcr harus TERTAUT ke repo (kalau tidak, CI tak bisa push)
 
