@@ -67,7 +67,7 @@ JOB_RE = re.compile(r"^ {2}([A-Za-z0-9_-]+):\s*$", re.M)
 
 # Jobs that run per unit / per suite and therefore MUST be gated on the decision.
 # Matched by id prefix so a new job in the family is caught the day it is added.
-# `build-docker` is deliberately absent: it is gated on the ref (main/schedule), and
+# `build-docker` is deliberately absent: it is gated on the ref (main/staging), and
 # `e2e-build-images` on the union of the suites that run.
 SCOPED_PREFIXES = ("test-", "build-antarmuka-", "build-backend", "clippy-", "e2e-")
 SCOPED_EXEMPT = {"build-docker", "e2e-build-images"}

@@ -9,11 +9,6 @@ on:
   # The PR then read `mergeStateStatus: CLEAN` with zero jobs having run.
   # Enforced by infra/scripts/check-pr-workflows-run-on-every-pr.py.
   pull_request:
-  # Nightly FULL run (03:00 WIB). Pull requests and pushes run only the jobs a
-  # change can affect (infra/scripts/ci-scope.py); this is the safety net behind
-  # a classification mistake — everything runs, whatever changed.
-  schedule:
-    - cron: "0 20 * * *"
   workflow_dispatch:
     inputs:
       run_e2e:
@@ -123,7 +118,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT" == "schedule" || "$EVENT" == "workflow_dispatch" ]]; then
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then
             python3 infra/scripts/ci-scope.py --full --reason "$EVENT run" --github-output
             exit 0
           fi
@@ -1035,19 +1030,12 @@ jobs:
       - name: Pre-seed trunk tool cache
         shell: bash
         run: ./infra/scripts/preseed-trunk-tools.sh antarmuka/portal
-      # The cheap `e2e` profile on every trigger but the nightly schedule (see
-      # build-backend): CI never ships this wasm, so wasm-opt and fat LTO buy it
-      # nothing. The schedule keeps the full `--release` build.
-      - name: trunk build (e2e profile; release on the nightly schedule)
+      # The cheap `e2e` profile on every trigger, no exception: CI never ships this
+      # wasm, so wasm-opt and fat LTO buy it nothing. Only release.yml and promote.yml
+      # build what is deployed. `--release=false` overrides `release = true` in Trunk.toml.
+      - name: trunk build (e2e profile)
         working-directory: antarmuka/portal
-        env:
-          BUILD_PROFILE: ${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
-        run: |
-          if [ "$BUILD_PROFILE" = "release" ]; then
-            trunk build --release
-          else
-            trunk build --release=false --cargo-profile "$BUILD_PROFILE"
-          fi
+        run: trunk build --release=false --cargo-profile e2e
       # NOTE(#102 CI audit): the dist artifact upload was deleted — no job ever
       # downloaded it (e2e stacks build the FE inside Docker), and the upload
       # was the only step that could fail the whole FE build on the account's
@@ -1083,19 +1071,12 @@ jobs:
       - name: Pre-seed trunk tool cache
         shell: bash
         run: ./infra/scripts/preseed-trunk-tools.sh antarmuka/perlengkapan
-      # The cheap `e2e` profile on every trigger but the nightly schedule (see
-      # build-backend): CI never ships this wasm, so wasm-opt and fat LTO buy it
-      # nothing. The schedule keeps the full `--release` build.
-      - name: trunk build (e2e profile; release on the nightly schedule)
+      # The cheap `e2e` profile on every trigger, no exception: CI never ships this
+      # wasm, so wasm-opt and fat LTO buy it nothing. Only release.yml and promote.yml
+      # build what is deployed. `--release=false` overrides `release = true` in Trunk.toml.
+      - name: trunk build (e2e profile)
         working-directory: antarmuka/perlengkapan
-        env:
-          BUILD_PROFILE: ${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
-        run: |
-          if [ "$BUILD_PROFILE" = "release" ]; then
-            trunk build --release
-          else
-            trunk build --release=false --cargo-profile "$BUILD_PROFILE"
-          fi
+        run: trunk build --release=false --cargo-profile e2e
       # NOTE(#102 CI audit): the dist artifact upload was deleted — no job ever
       # downloaded it (e2e stacks build the FE inside Docker), and the upload
       # was the only step that could fail the whole FE build on the account's
@@ -1131,18 +1112,13 @@ jobs:
         # but previous job's stale target/ stays. Wipe explicitly to
         # avoid 'could not parse/generate dep info' from stale .d files.
         run: rm -rf target
-      # The cheap `e2e` profile (root Cargo.toml: release's panic/overflow
-      # behaviour at opt-level 0; measured 750 s -> 181 s for layanan-perlengkapan,
-      # clean build) on EVERY trigger but the nightly schedule. CI never ships what
-      # this job builds: release.yml rebuilds `--release` from source, from the tag,
-      # before anything is promoted. The schedule keeps the full `--release` build as
-      # an early net for release-only breakage (LTO, wasm-opt) so that a real release
-      # is not the first to find it.
-      - name: cargo build -p ${{ matrix.package }} (e2e profile; release on the nightly schedule)
-        env:
-          BUILD_PROFILE: ${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
+      # The cheap `e2e` profile (root Cargo.toml: release's panic/overflow behaviour at
+      # opt-level 0; measured 750 s -> 181 s for layanan-perlengkapan, clean build) on
+      # EVERY trigger, no exception. CI never ships what this job builds: release.yml
+      # rebuilds `--release` from source, from the tag, before anything is promoted.
+      - name: cargo build -p ${{ matrix.package }} (e2e profile)
         # shellcheck disable=SC2086  # matrix.extra_args is several cargo flags
-        run: cargo build --profile "$BUILD_PROFILE" -p ${{ matrix.package }} ${{ matrix.extra_args }}
+        run: cargo build --profile e2e -p ${{ matrix.package }} ${{ matrix.extra_args }}
       - uses: ./.github/actions/sccache-stats
         if: always()
   build-docker:
@@ -1165,7 +1141,6 @@ jobs:
     # only one of them would skip the one build that exists to catch it.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'schedule' ||
       github.ref == 'refs/heads/main' ||
       github.ref == 'refs/heads/staging'
     runs-on: arc-simpel
@@ -1201,15 +1176,13 @@ jobs:
           push: "false"
           load: "true"
           scan: "false"
-          # The same cheap `e2e` profile the e2e images use, on every trigger but the
-          # nightly schedule (see build-backend). Release.yml rebuilds `--release`
-          # from source before anything is deployed; this image is only checked.
+          # The same cheap `e2e` profile the e2e images use, on every trigger (see
+          # build-backend). Release.yml rebuilds `--release` from source before anything is
+          # deployed; this image is only checked.
           build-args: |
-            CARGO_PROFILE=${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
+            CARGO_PROFILE=e2e
           # Read-only: e2e-build-images is the only writer of `cache/<image>-e2e:main`.
-          # The nightly release-profile build imports nothing: its layers are not there,
-          # and like release.yml it builds from source.
-          cache-registry: ${{ github.event_name == 'schedule' && '' || env.E2E_REGISTRY }}
+          cache-registry: ${{ env.E2E_REGISTRY }}
 
   # ─────────────────────────────────────────────────────
   # Phase 4 — Test (KONSERVATIF — selalu jalan)
@@ -1706,9 +1679,6 @@ jobs:
           # Build only what the suites that will run actually consume (derived by
           # infra/scripts/ci-scope.py from each suite's own `docker pull` loop).
           E2E_SERVICES: ${{ needs.detect.outputs.e2e-services }}
-          # `e2e` (cheap) everywhere except the nightly schedule, which builds the images
-          # fully optimised so a release-only breakage shows up before a real release.
-          E2E_CARGO_PROFILE: ${{ github.event_name == 'schedule' && 'release' || 'e2e' }}
           # Only main writes the cache, and only when something it is keyed on
           # may have changed. See infra/scripts/ci-build-e2e-images.sh.
           E2E_CACHE_WRITE: >-

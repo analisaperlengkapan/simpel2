@@ -55,9 +55,7 @@ inputs:
     description: >-
       host:port of the in-cluster registry that holds the BuildKit cache. The ref
       is `cache/<image>-e2e:main`: layers of the cheap `e2e` Cargo profile, written
-      by infra/scripts/ci-build-e2e-images.sh on main and only IMPORTED here. A
-      build of the `release` profile (the nightly schedule) must pass no registry:
-      its layers are not in that cache. Empty = no cache.
+      by infra/scripts/ci-build-e2e-images.sh on main and only IMPORTED here. Empty = no cache.
     required: false
     default: ''
 

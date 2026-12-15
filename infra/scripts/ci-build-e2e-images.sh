@@ -31,8 +31,6 @@
 #   E2E_CACHE_REPO    registry path holding the cache (default: cache); set
 #                     another one to try this script without touching CI's cache
 #   E2E_SERVICES      space-separated compose services to build (default: all six)
-#   E2E_CARGO_PROFILE `e2e` (default) or `release` (the nightly schedule); anything
-#                     but `e2e` builds from source and neither reads nor writes the cache
 set -euo pipefail
 
 : "${E2E_REGISTRY:?E2E_REGISTRY is required, e.g. 172.15.10.252:32000}"
@@ -51,16 +49,6 @@ declare -A CACHE_NAME=(
 
 read -r -a services <<<"${E2E_SERVICES:-authenc secreton layanan-integrasi layanan-perlengkapan perlengkapan portal}"
 
-# The Cargo profile the images build with, read by docker-compose.e2e.yml. `e2e` is
-# the cheap one; the nightly schedule passes `release` to catch release-only breakage
-# early. Those layers are not in the `-e2e` cache and must not be written into it, so
-# any other profile builds from source: no import, no export.
-PROFILE="${E2E_CARGO_PROFILE:-e2e}"
-export E2E_CARGO_PROFILE="$PROFILE"
-if [[ "$PROFILE" != "e2e" ]]; then
-  WRITE=false
-fi
-
 args=()
 for svc in "${services[@]}"; do
   name="${CACHE_NAME[$svc]:-}"
@@ -69,11 +57,9 @@ for svc in "${services[@]}"; do
     exit 2
   fi
   # `-e2e` names the Cargo profile of the layers in it. build-docker imports this same
-  # ref (it builds the same profile); a `release` build never touches it.
+  # ref (it builds the same profile).
   ref="${E2E_REGISTRY}/${CACHE_REPO}/${name}-e2e:main"
-  if [[ "$PROFILE" == "e2e" ]]; then
-    args+=(--set "${svc}.cache-from=type=registry,ref=${ref}")
-  fi
+  args+=(--set "${svc}.cache-from=type=registry,ref=${ref}")
   if [[ "$WRITE" == "true" ]]; then
     # ignore-error: a cache write is an optimisation and must never fail a build
     # whose content is correct (the registry being down is not a code defect).

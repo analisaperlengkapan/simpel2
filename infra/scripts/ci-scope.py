@@ -43,8 +43,8 @@ OUTPUTS (GitHub Actions `$GITHUB_OUTPUT`, one line each)
   e2e-images          space-separated image names e2e-build-images must build+push
   e2e-services        space-separated compose services for those images
 
-`full` is used for anything that is not a diff against a base: the nightly
-schedule and workflow_dispatch — the safety net behind a classification mistake.
+`full` is used for anything that is not a diff against a base: workflow_dispatch
+(run it by hand when a classification mistake is suspected) and an unknown diff.
 
 DEPENDENCIES
 ------------
@@ -305,7 +305,7 @@ def compute(
     workflow_text: str | None = None,
     reason_if_full: str = "no diff to scope against",
 ) -> dict:
-    """`changed=None` means "run everything" (schedule, dispatch, unknown diff)."""
+    """`changed=None` means "run everything" (dispatch, unknown diff)."""
     cfg = cfg or load_config(root)
     graph = graph or load_workspace(root)
     workflow_text = workflow_text if workflow_text is not None else (root / WORKFLOW_REL).read_text(encoding="utf-8")
@@ -481,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[2]))
     ap.add_argument("--changed-files", help="file with changed paths: a JSON array or one per line")
-    ap.add_argument("--full", action="store_true", help="run everything (schedule, dispatch)")
+    ap.add_argument("--full", action="store_true", help="run everything (dispatch)")
     ap.add_argument("--reason", default="no diff to scope against")
     ap.add_argument("--github-output", action="store_true", help="append outputs to $GITHUB_OUTPUT / $GITHUB_STEP_SUMMARY")
     ap.add_argument("--print", action="store_true", help="print the decision as a table")

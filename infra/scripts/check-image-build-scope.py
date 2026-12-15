@@ -24,13 +24,11 @@
    promoted and deployed. ci.yml may use the cache (its images are never
    deployed); release.yml must not.
 
-3. A CACHE THAT CI READS MUST HAVE A TRUSTED WRITER, AND ONE PROFILE.
-   CI builds the images with the cheap `e2e` Cargo profile (the nightly schedule
-   alone builds `release`). Their layers live in `cache/<image>-e2e:main`: written
-   only by infra/scripts/ci-build-e2e-images.sh on a trusted push to main, imported
-   by both that script and build-docker. A `release` build imports and exports
-   nothing, because its layers are not there and must not be written into a ref
-   the cheap profile reads. Before this, the e2e job stopped writing the ref
+3. A CACHE THAT CI READS MUST HAVE ONE TRUSTED WRITER.
+   CI builds every image with the cheap `e2e` Cargo profile, on every trigger. Their
+   layers live in `cache/<image>-e2e:main`: written only by
+   infra/scripts/ci-build-e2e-images.sh on a trusted push to main, imported by that
+   script and by build-docker. Before this, the e2e job stopped writing the ref
    build-docker imported, nothing refreshed it, and every push to main cooked the
    dependencies again with CI green.
 
@@ -154,7 +152,7 @@ def cache_writer_problems(ci_text: str, action_text: str, script_text: str) -> l
             "main-gated e2e script, or a pull request could write what main imports"
         )
 
-    # the e2e script is that writer: same ref, main-only gate, no cache for another profile
+    # the e2e script is that writer: same ref, main-only gate
     e2e_ref = re.search(r'ref="[^"]*/\$\{name\}([^"]*)"', script)
     if not e2e_ref:
         problems.append("::error file=infra/scripts/ci-build-e2e-images.sh::no cache `ref=` found: this guard measures nothing")
@@ -163,11 +161,6 @@ def cache_writer_problems(ci_text: str, action_text: str, script_text: str) -> l
             "::error file=infra/scripts/ci-build-e2e-images.sh::the e2e cache ref lost its `-e2e` suffix, so it no "
             "longer matches what build-docker imports"
         )
-    if 'PROFILE" == "e2e"' not in script or 'PROFILE" != "e2e"' not in script:
-        problems.append(
-            "::error file=infra/scripts/ci-build-e2e-images.sh::a non-`e2e` profile must neither import nor export "
-            "the `-e2e` cache (its layers are different)"
-        )
     gate = re.search(r"E2E_CACHE_WRITE:\s*>-?\s*\n?(.*?)\n\s{8}run:", ci_text, re.S)
     if not gate or "refs/heads/main" not in gate.group(1):
         problems.append(
@@ -175,12 +168,6 @@ def cache_writer_problems(ci_text: str, action_text: str, script_text: str) -> l
             "`github.ref == 'refs/heads/main'`"
         )
 
-    # build-docker's `release` (nightly) build imports no cache at all
-    if not re.search(r"cache-registry:\s*\$\{\{\s*github\.event_name == 'schedule' && ''", ci):
-        problems.append(
-            "::error file=.github/workflows/ci.yml::build-docker must pass an empty `cache-registry` on the "
-            "nightly schedule, where it builds the `release` profile the `-e2e` cache does not hold"
-        )
     return problems
 
 
@@ -272,8 +259,6 @@ def self_test(ci_text: str, filters_text: str, release_text: str, dockerfiles: d
            action=action_text + "\n        cache-to: type=registry,ref=x\n")
     expect("the e2e cache ref loses its -e2e suffix", "lost its `-e2e` suffix",
            script=script_text.replace("-e2e:main", ":main"))
-    expect("a release build starts using the -e2e cache", "must neither import nor export",
-           script=script_text.replace('"$PROFILE" == "e2e"', '"$PROFILE" == "x"').replace('"$PROFILE" != "e2e"', '"$PROFILE" != "x"'))
     gate = re.search(r"E2E_CACHE_WRITE:\s*>-?\s*\n?(.*?)\n\s{8}run:", ci_text, re.S)
     if gate:
         expect("E2E_CACHE_WRITE loses the main-only guard", "E2E_CACHE_WRITE is not limited",
@@ -281,8 +266,6 @@ def self_test(ci_text: str, filters_text: str, release_text: str, dockerfiles: d
     else:
         print("::error::self-test is stale: E2E_CACHE_WRITE not found in the expected form")
         failures += 1
-    expect("build-docker imports the cache on the nightly release build too", "empty `cache-registry`",
-           ci=ci_text.replace("cache-registry: ${{ github.event_name == 'schedule' && '' ||", "cache-registry: ${{"))
     return failures
 
 
