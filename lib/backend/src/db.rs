@@ -68,7 +68,8 @@ impl DbConfig {
     }
 }
 
-/// Session options every connection of the pool starts with: the URL's own `options` plus `-c jit=off`.
+/// Session options every connection of the pool starts with: `-c jit=off`, then the URL's own `options`
+/// exactly as they came.
 ///
 /// JIT stays off because these services run short queries, and the planner prices them as if they were
 /// long: `integrasi.v_satker_wilayah` is a recursive view whose estimated cost alone crosses
@@ -76,12 +77,16 @@ impl DbConfig {
 /// 11 ms (measured on staging with the campaign-list predicate: 3.0 s with JIT, 11 ms without). The
 /// compile is CPU the database does not have to spare once several requests arrive together, which is
 /// how `GET /pakaian-dinas/pengajuan?per_page=1` reached the 20 s timeout of the e2e suite at three
-/// workers. A `jit` the URL already sets is left as the URL says.
+/// workers.
+///
+/// Ours goes FIRST and the URL's stay byte for byte after it. PostgreSQL splits startup options on
+/// whitespace that is not escaped with a backslash, so trimming or re-joining the URL's value can move
+/// an escape (`application_name=x\ ` ends in an escaped space; trimmed, its backslash would escape the
+/// separator that follows and the next `-c` would become part of the value). Untouched, a `jit` the URL
+/// sets itself comes later and wins, since PostgreSQL applies the options in order.
 pub(crate) fn session_options(url_options: Option<&str>) -> String {
-    let existing = url_options.map(str::trim).filter(|o| !o.is_empty());
-    match existing {
-        Some(o) if o.contains("jit=") => o.to_string(),
-        Some(o) => format!("{o} -c jit=off"),
+    match url_options.filter(|o| !o.trim().is_empty()) {
+        Some(o) => format!("-c jit=off {o}"),
         None => "-c jit=off".to_string(),
     }
 }
@@ -408,20 +413,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn jit_is_off_unless_the_url_says_otherwise() {
+    fn jit_goes_first_and_the_url_options_follow_untouched() {
         assert_eq!(session_options(None), "-c jit=off");
         assert_eq!(session_options(Some("  ")), "-c jit=off");
-        // what the URL already carries is kept, with jit added after it
         assert_eq!(
             session_options(Some("-c search_path=perlengkapan,public")),
-            "-c search_path=perlengkapan,public -c jit=off"
+            "-c jit=off -c search_path=perlengkapan,public"
         );
-        // a URL that chose jit itself is not overridden
-        assert_eq!(session_options(Some("-c jit=on")), "-c jit=on");
+        // a URL that chose jit itself comes later, and PostgreSQL applies the last one
+        assert_eq!(session_options(Some("-c jit=on")), "-c jit=off -c jit=on");
+        // an escaped trailing space belongs to the value: nothing may be trimmed off it
+        assert_eq!(
+            session_options(Some("-c application_name=perlengkapan\\ ")),
+            "-c jit=off -c application_name=perlengkapan\\ "
+        );
     }
 
     #[test]
-    fn the_connection_keeps_the_url_options_and_adds_jit_off() {
+    fn the_connection_keeps_the_url_options_after_jit_off() {
         let cfg = connection_config(
             "postgres://u:p@localhost:5432/d?options=-c%20search_path%3Dperlengkapan",
         )
@@ -429,7 +438,17 @@ mod tests {
         .expect("config");
         assert_eq!(
             cfg.get_options(),
-            Some("-c search_path=perlengkapan -c jit=off")
+            Some("-c jit=off -c search_path=perlengkapan")
+        );
+        // the URL parser decodes `%5C%20` to a backslash and a space: both must reach the server
+        let escaped = connection_config(
+            "postgres://u:p@localhost:5432/d?options=-c%20application_name%3Dperlengkapan%5C%20",
+        )
+        .get_pg_config()
+        .expect("config");
+        assert_eq!(
+            escaped.get_options(),
+            Some("-c jit=off -c application_name=perlengkapan\\ ")
         );
         let without_options = connection_config("postgres://u:p@localhost:5432/d")
             .get_pg_config()
