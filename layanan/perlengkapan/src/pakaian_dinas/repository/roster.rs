@@ -456,8 +456,14 @@ impl PakaianDinasRepository {
         )?;
         // Pilihan hijab hanya tersimpan bila kampanye ini menawarkannya (V023): klien yang masih
         // mengirim `with_hijab: true` untuk kampanye tanpa pilihan itu tak membuat jawaban gaib.
-        let with_hijab =
-            request.with_hijab && kampanye_punya_hijab(&tx, pengajuan_satker_id).await?;
+        // Kampanye yang TIDAK lagi menawarkannya (V030 mematikan pertanyaan bawaan) tak boleh menimpa jawaban
+        // yang sudah tersimpan: `None` = pertahankan nilai tersimpan pada pembaruan, `false` hanya untuk baris
+        // baru. Menulis `false` di sini menghapus jawaban "Ya" pegawai tiap ukurannya diubah.
+        let with_hijab: Option<bool> = if kampanye_punya_hijab(&tx, pengajuan_satker_id).await? {
+            Some(request.with_hijab)
+        } else {
+            None
+        };
 
         let pegawai_row = tx
             .query_opt(
@@ -477,7 +483,8 @@ impl PakaianDinasRepository {
                     r#"
                     UPDATE perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
                     SET nama = $2, pangkat = $3, jabatan = $4, eselon = $5,
-                        jenis_kelamin = $6, gol_kd = $7, jenis = $8, with_hijab = $9
+                        jenis_kelamin = $6, gol_kd = $7, jenis = $8,
+                        with_hijab = COALESCE($9, with_hijab)
                     WHERE id = $1
                     "#,
                     &[
@@ -515,7 +522,7 @@ impl PakaianDinasRepository {
                         &jk,
                         &gol_kd,
                         &jenis,
-                        &with_hijab,
+                        &with_hijab.unwrap_or(false),
                     ],
                 )
                 .await
@@ -554,7 +561,7 @@ impl PakaianDinasRepository {
             // kampanye saat dibuat) ikut dibaca di sini untuk memeriksa nilainya.
             let milik = tx
                 .query_opt(
-                    "SELECT spesifikasi_nama, spesifikasi_ukuran_group
+                    "SELECT spesifikasi_nama, spesifikasi_ukuran_group, subspesifikasi_gender
                      FROM perlengkapan.pengajuan_pakaian_dinas_pakaian
                      WHERE id = $1 AND pengajuan_id = $2",
                     &[&item.pakaian_id, &pengajuan_id],
@@ -566,6 +573,20 @@ impl PakaianDinasRepository {
                 })?;
             let nama_kolom: String = milik.get("spesifikasi_nama");
             let grup_kolom: String = milik.get("spesifikasi_ukuran_group");
+            // Kolom khusus satu gender (mis. Hijab) hanya berlaku untuk gender itu: aturan yang sama dengan
+            // layar, impor Excel, dan laporan. Tanpa ini klien yang menyimpan langsung bisa menulis jawaban
+            // untuk pegawai yang kolomnya tidak berlaku.
+            let gender_kolom: Option<String> =
+                milik.try_get("subspesifikasi_gender").ok().flatten();
+            if let Some(g) = gender_kolom.as_deref()
+                && matches!(g, "L" | "P")
+                && g != jk
+            {
+                return Err(bad_request(&format!(
+                    "{nama_kolom}: kolom ini tidak berlaku untuk pegawai {}",
+                    if jk == "L" { "laki-laki" } else { "perempuan" }
+                )));
+            }
             // Aturan yang sama dengan profil: pilihan harus dari daftar grupnya, teks dibatasi
             // panjangnya. Grup yang sudah tak ada (kolom kampanye lama) dilewati, bukan ditolak:
             // kampanye itu sah ketika dibuat.
@@ -690,7 +711,8 @@ impl PakaianDinasRepository {
         let orang: HashMap<&str, &RosterPegawai> =
             roster.pegawai.iter().map(|p| (p.nip.as_str(), p)).collect();
         // `with_hijab` pada baris yang berubah bisa berasal dari saran profil (bukan dari berkas):
-        // pada kampanye tanpa pilihan hijab ia tak boleh tertulis sebagai jawaban.
+        // pada kampanye tanpa pilihan hijab ia tak boleh tertulis sebagai jawaban, dan jawaban yang sudah
+        // tersimpan dipertahankan (`None`).
         let hijab_berlaku = ada_pilihan_hijab(&roster.pakaian);
         for p in &periksa.diubah {
             let Some(identitas) = orang.get(p.nip.as_str()) else {
@@ -700,7 +722,7 @@ impl PakaianDinasRepository {
                 &tx,
                 roster.pengajuan_satker_id,
                 identitas,
-                p.with_hijab && hijab_berlaku,
+                hijab_berlaku.then_some(p.with_hijab),
                 &p.ukuran,
             )
             .await?;
@@ -922,7 +944,7 @@ async fn tulis_ukuran_pegawai(
     tx: &tokio_postgres::Transaction<'_>,
     pengajuan_satker_id: Uuid,
     p: &RosterPegawai,
-    with_hijab: bool,
+    with_hijab: Option<bool>,
     ukuran: &[(Uuid, String)],
 ) -> AppResult<()> {
     let ada = tx
@@ -940,7 +962,8 @@ async fn tulis_ukuran_pegawai(
             tx.execute(
                 "UPDATE perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
                  SET nama = $2, pangkat = $3, jabatan = $4, eselon = $5,
-                     jenis_kelamin = $6, gol_kd = $7, jenis = $8, with_hijab = $9
+                     jenis_kelamin = $6, gol_kd = $7, jenis = $8,
+                     with_hijab = COALESCE($9, with_hijab)
                  WHERE id = $1",
                 &[
                     &id,
@@ -975,7 +998,7 @@ async fn tulis_ukuran_pegawai(
                     &jk,
                     &p.gol_kd,
                     &p.jenis,
-                    &with_hijab,
+                    &with_hijab.unwrap_or(false),
                 ],
             )
             .await

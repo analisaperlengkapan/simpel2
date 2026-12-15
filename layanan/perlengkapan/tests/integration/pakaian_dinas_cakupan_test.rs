@@ -1,0 +1,462 @@
+//! Cakupan kampanye pakaian dinas yang dinamis (V032): semua satker, satu atau lebih wilayah hukum
+//! Kejaksaan Tinggi, atau satuan kerja tertentu, dan di semuanya boleh mengecualikan Kejaksaan
+//! Agung dan unit pusat (satker di luar semua Kejaksaan Tinggi, wilayah SIMAN 0199).
+
+use crate::common::{setup_test_app, teardown_test_db};
+use axum_test::TestServer;
+use serde_json::{Value, json};
+
+const ADMIN: &str = "00000000-0000-0000-0000-000000000003";
+const OPERATOR: &str = "00000000-0000-0000-0000-000000000001";
+const PUSAT: &str = "00000000-0000-0000-0000-000000000002";
+const SATKER_A: &str = "SKR001";
+const SATKER_C: &str = "SKR003";
+/// Satker pusat: tak punya Kejaksaan Tinggi di atasnya.
+const KEJAGUNG: &str = "00";
+
+type Headers = Vec<(reqwest::header::HeaderName, reqwest::header::HeaderValue)>;
+
+fn headers(role: &str, user: &str, satker: &str) -> Headers {
+    vec![
+        (
+            reqwest::header::HeaderName::from_static("x-user-id"),
+            reqwest::header::HeaderValue::from_str(user).unwrap(),
+        ),
+        (
+            reqwest::header::HeaderName::from_static("x-user-role"),
+            reqwest::header::HeaderValue::from_str(role).unwrap(),
+        ),
+        (
+            reqwest::header::HeaderName::from_static("x-satker-id"),
+            reqwest::header::HeaderValue::from_str(satker).unwrap(),
+        ),
+        (
+            reqwest::header::HeaderName::from_static("authorization"),
+            reqwest::header::HeaderValue::from_str(&format!(
+                "Bearer mock::{}::{}::{}",
+                role, user, satker
+            ))
+            .unwrap(),
+        ),
+    ]
+}
+
+async fn get(
+    server: &TestServer,
+    path: &str,
+    role: &str,
+    user: &str,
+    satker: &str,
+) -> axum_test::TestResponse {
+    let mut req = server.get(path);
+    for (k, v) in headers(role, user, satker) {
+        req = req.add_header(k, v);
+    }
+    req.await
+}
+
+async fn post(
+    server: &TestServer,
+    path: &str,
+    role: &str,
+    user: &str,
+    satker: &str,
+    body: Value,
+) -> axum_test::TestResponse {
+    let mut req = server.post(path).json(&body);
+    for (k, v) in headers(role, user, satker) {
+        req = req.add_header(k, v);
+    }
+    req.await
+}
+
+/// Jenis dan spesifikasi yang dipakai kampanye. Mengembalikan `(jenis_id, spesifikasi_id)`.
+async fn siapkan_pakaian(server: &TestServer) -> (String, String) {
+    let res = post(
+        server,
+        "/pakaian-dinas/jenis",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({"nama": "PDH", "deskripsi": "Pakaian Dinas Harian", "is_active": true}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "buat jenis: {:?}", res.text());
+    let jenis_id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let res = post(
+        server,
+        "/pakaian-dinas/spesifikasi",
+        "admin",
+        ADMIN,
+        SATKER_A,
+        json!({
+            "jenis_pakaian_dinas_id": jenis_id,
+            "nama": "Pakaian Dinas",
+            "gender": "SEMUA",
+            "ukuran_group": "BAJU",
+            "is_active": true
+        }),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "buat spesifikasi: {:?}", res.text());
+    let spesifikasi_id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    (jenis_id, spesifikasi_id)
+}
+
+/// Kampanye dengan badan bebas (lingkup menentukan sisanya).
+async fn buat(
+    server: &TestServer,
+    jenis_id: &str,
+    spesifikasi_id: &str,
+    lingkup: Value,
+) -> axum_test::TestResponse {
+    let hari = chrono::Utc::now().date_naive();
+    let mut badan = json!({
+        "nama": "Kebutuhan Pakaian Dinas",
+        "tgl_mulai": (hari - chrono::Duration::days(30)).to_string(),
+        "tgl_selesai": (hari + chrono::Duration::days(300)).to_string(),
+        "is_reguler": true,
+        "tahun": 2026,
+        "jenis_pakaian_dinas_id": jenis_id,
+        "spesifikasi_ids": [spesifikasi_id],
+    });
+    for (k, v) in lingkup.as_object().unwrap() {
+        badan[k] = v.clone();
+    }
+    post(
+        server,
+        "/pakaian-dinas/pengajuan",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+        badan,
+    )
+    .await
+}
+
+/// Semua nilai `satker_id` di sebuah jawaban, di kedalaman mana pun.
+fn kumpulkan_satker(v: &Value, hasil: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m {
+                if (k == "satker_id" || k == "kode_satker")
+                    && let Some(s) = x.as_str()
+                {
+                    hasil.push(s.to_string());
+                }
+                kumpulkan_satker(x, hasil);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| kumpulkan_satker(x, hasil)),
+        _ => {}
+    }
+}
+
+async fn satker_kampanye(server: &TestServer, id: &str) -> Vec<String> {
+    let res = get(
+        server,
+        &format!("/pakaian-dinas/pengajuan/{id}/satker"),
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    let mut daftar = Vec::new();
+    kumpulkan_satker(&res.json::<Value>(), &mut daftar);
+    daftar.sort();
+    daftar.dedup();
+    daftar
+}
+
+/// Apakah operator satker `satker` melihat kampanye `id` di daftarnya.
+async fn terlihat_oleh(server: &TestServer, id: &str, satker: &str) -> bool {
+    let res = get(
+        server,
+        "/pakaian-dinas/pengajuan",
+        "operator_satker",
+        OPERATOR,
+        satker,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    res.text().contains(id)
+}
+
+/// Kejaksaan Agung beserta seorang pegawai: satker tanpa Kejaksaan Tinggi di atasnya.
+async fn tambah_kejagung(db: &layanan_perlengkapan::shared::db::Database) {
+    let client = db.pool().get().await.unwrap();
+    client
+        .execute(
+            "INSERT INTO integrasi.mysimkari_satker (kode_satker, nama_satker, wilayah, tipe_satker, api_id, parent_id)
+             VALUES ('00', 'KEJAKSAAN AGUNG', 'II', 'Kejaksaan Agung', 'api-00', NULL)
+             ON CONFLICT (kode_satker) DO NOTHING",
+            &[],
+        )
+        .await
+        .unwrap();
+    client
+        .execute(
+            "INSERT INTO integrasi.mysimkari_pegawai (nip, nama, satker_id, nama_satker, jabatan, jk)
+             VALUES ('197001012000011001', 'Pegawai Pusat', 'api-00', 'KEJAKSAAN AGUNG', 'Jaksa', 'L')",
+            &[],
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn one_wilayah_keeps_the_old_behaviour_and_hides_the_campaign_from_other_regions() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (jenis, spek) = siapkan_pakaian(&server).await;
+
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "wilayah", "wilayah_id": "KJT01"}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let data = res.json::<Value>()["data"].clone();
+    let id = data["id"].as_str().unwrap();
+    assert_eq!(data["wilayah_ids"], json!(["KJT01"]));
+    let satker = satker_kampanye(&server, id).await;
+    assert!(
+        satker.contains(&"SKR001".to_string()) && satker.contains(&"SKR002".to_string()),
+        "{satker:?}"
+    );
+    assert!(
+        !satker.contains(&SATKER_C.to_string()),
+        "SKR003 ada di wilayah lain: {satker:?}"
+    );
+    assert!(terlihat_oleh(&server, id, SATKER_A).await);
+    assert!(
+        !terlihat_oleh(&server, id, SATKER_C).await,
+        "operator wilayah lain tak melihatnya"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn several_wilayah_are_one_campaign_seen_by_each_of_them() {
+    let (app, _db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    let (jenis, spek) = siapkan_pakaian(&server).await;
+
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "wilayah", "wilayah_ids": ["KJT02", "KJT01", "KJT01"]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let data = res.json::<Value>()["data"].clone();
+    let id = data["id"].as_str().unwrap();
+    assert_eq!(
+        data["wilayah_ids"],
+        json!(["KJT01", "KJT02"]),
+        "dirapikan dan tanpa ganda: {data}"
+    );
+    let satker = satker_kampanye(&server, id).await;
+    for kode in ["SKR001", "SKR002", "SKR003"] {
+        assert!(
+            satker.contains(&kode.to_string()),
+            "{kode} ada di salah satu wilayah: {satker:?}"
+        );
+    }
+    // Pembatas akses mengikuti daftar satker yang dijabarkan: dua wilayah, dua-duanya melihat.
+    assert!(terlihat_oleh(&server, id, SATKER_A).await);
+    assert!(terlihat_oleh(&server, id, SATKER_C).await);
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn all_satker_except_kejaksaan_agung_leaves_out_every_satker_without_a_kejati() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tambah_kejagung(&db).await;
+    let (jenis, spek) = siapkan_pakaian(&server).await;
+
+    let semua = buat(&server, &jenis, &spek, json!({"pilihan_satker": "semua"})).await;
+    assert_eq!(semua.status_code(), 201, "{:?}", semua.text());
+    let id_semua = semua.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        satker_kampanye(&server, &id_semua)
+            .await
+            .contains(&KEJAGUNG.to_string()),
+        "tanpa pengecualian, Kejaksaan Agung ikut"
+    );
+
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "semua", "kecualikan_pusat": true}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let data = res.json::<Value>()["data"].clone();
+    assert_eq!(data["kecualikan_pusat"], json!(true));
+    let id = data["id"].as_str().unwrap();
+    let satker = satker_kampanye(&server, id).await;
+    assert!(
+        !satker.contains(&KEJAGUNG.to_string()),
+        "Kejaksaan Agung dikecualikan: {satker:?}"
+    );
+    for kode in ["SKR001", "SKR002", "SKR003"] {
+        assert!(
+            satker.contains(&kode.to_string()),
+            "{kode} tetap ikut: {satker:?}"
+        );
+    }
+    assert!(
+        terlihat_oleh(&server, id, SATKER_C).await,
+        "satker di bawah Kejati melihatnya"
+    );
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn chosen_satker_can_be_narrowed_too_and_a_scope_with_nobody_left_is_refused() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tambah_kejagung(&db).await;
+    let (jenis, spek) = siapkan_pakaian(&server).await;
+
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "sebagian", "satker_ids": ["SKR001", "00"], "kecualikan_pusat": true}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        satker_kampanye(&server, &id).await,
+        vec!["SKR001".to_string()]
+    );
+
+    // Hanya satker pusat yang dipilih, lalu pusat dikecualikan: tak ada yang tersisa.
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "sebagian", "satker_ids": ["00"], "kecualikan_pusat": true}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 400, "{:?}", res.text());
+    assert!(res.text().contains("dikecualikan"), "{:?}", res.text());
+
+    // Wilayah yang tak dikenal ditolak dengan namanya, bukan menghasilkan kampanye kosong.
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "wilayah", "wilayah_ids": ["KJT01", "TAK-ADA"]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 400, "{:?}", res.text());
+    assert!(res.text().contains("TAK-ADA"), "{:?}", res.text());
+
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn the_satker_picker_marks_pusat_filters_and_is_for_the_campaign_author_only() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tambah_kejagung(&db).await;
+
+    let res = get(
+        &server,
+        "/pakaian-dinas/satker-pilihan",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    let daftar = res.json::<Value>()["data"].clone();
+    let cari = |kode: &str| {
+        daftar
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["kode"] == kode)
+            .cloned()
+    };
+    assert_eq!(
+        cari("00").unwrap()["pusat"],
+        json!(true),
+        "Kejaksaan Agung ditandai pusat"
+    );
+    assert_eq!(cari("SKR001").unwrap()["pusat"], json!(false));
+    assert_eq!(cari("SKR001").unwrap()["wilayah_kode"], json!("KJT01"));
+
+    let res = get(
+        &server,
+        "/pakaian-dinas/satker-pilihan?q=uji%20c",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+    )
+    .await;
+    let hit: Vec<String> = res.json::<Value>()["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["kode"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        hit,
+        vec!["SKR003".to_string()],
+        "pencarian pada nama, tak peka huruf"
+    );
+    let res = get(
+        &server,
+        "/pakaian-dinas/satker-pilihan?wilayah=KJT02",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+    )
+    .await;
+    let hit: Vec<String> = res.json::<Value>()["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["kode"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(hit, vec!["KJT02".to_string(), "SKR003".to_string()]);
+
+    let res = get(
+        &server,
+        "/pakaian-dinas/satker-pilihan",
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 403, "operator bukan pembuat kampanye");
+    let _ = ADMIN;
+
+    teardown_test_db(&db_name).await;
+}

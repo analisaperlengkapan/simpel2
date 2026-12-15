@@ -71,6 +71,18 @@ pub fn validate_scope_satker(
     wilayah_id: Option<&str>,
     satker_ids: Option<&[String]>,
 ) -> Result<(), AppError> {
+    validate_scope_satker_banyak(pilihan_satker, wilayah_id, None, satker_ids)
+}
+
+/// Seperti [`validate_scope_satker`], dengan daftar wilayah (satu atau lebih Kejaksaan Tinggi).
+pub fn validate_scope_satker_banyak(
+    pilihan_satker: &str,
+    wilayah_id: Option<&str>,
+    wilayah_ids: Option<&[String]>,
+    satker_ids: Option<&[String]>,
+) -> Result<(), AppError> {
+    let ada_wilayah = wilayah_id.is_some_and(|w| !w.trim().is_empty())
+        || wilayah_ids.is_some_and(|ws| ws.iter().any(|w| !w.trim().is_empty()));
     match pilihan_satker {
         "all" | "semua" => Ok(()),
         "sebagian" => {
@@ -83,7 +95,7 @@ pub fn validate_scope_satker(
             }
         }
         "wilayah" => {
-            if wilayah_id.is_none_or(|w| w.trim().is_empty()) {
+            if !ada_wilayah {
                 Err(bad_request(
                     "Wilayah harus dipilih jika pilihan satker = 'wilayah'",
                 ))
@@ -507,13 +519,24 @@ impl PakaianDinasService {
         }
 
         // Validate scope satker (#19: tambah opsi "wilayah").
-        validate_scope_satker(
+        validate_scope_satker_banyak(
             &request.pilihan_satker,
             request.wilayah_id.as_deref(),
+            request.wilayah_ids.as_deref(),
             request.satker_ids.as_deref(),
         )?;
 
         self.repository.create_pengajuan(request, user_id).await
+    }
+
+    /// Satker untuk pemilih "satuan kerja tertentu" (lihat repositori).
+    pub async fn list_satker_pilihan(
+        &self,
+        q: Option<&str>,
+        wilayah: Option<&str>,
+        batas: i64,
+    ) -> AppResult<Vec<SatkerPilihan>> {
+        self.repository.list_satker_pilihan(q, wilayah, batas).await
     }
 
     pub async fn delete_pengajuan(&self, id: Uuid) -> AppResult<()> {
@@ -1894,6 +1917,17 @@ mod tests {
     fn scope_all_and_semua_ok_without_extras() {
         assert!(validate_scope_satker("all", None, None).is_ok());
         assert!(validate_scope_satker("semua", None, None).is_ok());
+    }
+
+    #[test]
+    fn scope_wilayah_accepts_one_or_several_wilayah() {
+        let dua = vec!["02".to_string(), "10".to_string()];
+        assert!(validate_scope_satker_banyak("wilayah", None, Some(&dua), None).is_ok());
+        assert!(validate_scope_satker_banyak("wilayah", Some("02"), None, None).is_ok());
+        assert!(validate_scope_satker_banyak("wilayah", None, Some(&[]), None).is_err());
+        assert!(
+            validate_scope_satker_banyak("wilayah", None, Some(&["  ".to_string()]), None).is_err()
+        );
     }
 
     #[test]

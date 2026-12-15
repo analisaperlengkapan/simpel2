@@ -1171,3 +1171,100 @@ async fn kampanye_tanpa_pilihan_hijab_tak_menjadikan_saran_profil_sebuah_jawaban
 
     teardown_test_db(&db_name).await;
 }
+
+/// Berkas unduhan SEBELUM V030 masih membawa kolom "Berhijab" yang terisi. Kolom itu dipensiunkan: berkas
+/// tak ditolak, ukuran yang valid tersimpan, dan jawaban hijab yang sudah tersimpan tak tertimpa.
+#[tokio::test]
+async fn a_workbook_downloaded_before_the_hijab_column_was_retired_still_imports() {
+    let (app, db, db_name) = setup_test_app().await;
+    tambah_pegawai_satker_a(&db).await;
+    let klien = db.pool().get().await.unwrap();
+    let server = TestServer::new(app);
+    let (pengajuan_id, pakaian) = buat_kampanye(&server).await;
+
+    // Jawaban "Ya" tersimpan selagi kampanye masih menawarkan pertanyaannya.
+    let r = put(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/pegawai/{NIP_Z}"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+        json!({"with_hijab": true, "ukuran": [{"pakaian_id": pakaian, "ukuran": "S"}]}),
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    let lama = unduh(&server, &pengajuan_id).await;
+    assert_eq!(
+        lama.baris[0].sel[3], "Berhijab (Y/T)",
+        "templat sebelum V030"
+    );
+    let isi_lama = isi_hijab(&lama, NIP_Z, "Y");
+    let isi_lama: Vec<Vec<String>> = isi_lama
+        .into_iter()
+        .enumerate()
+        .map(|(i, mut sel)| {
+            if i > 0 && sel.first().map(String::as_str) == Some(NIP_Z) {
+                sel.resize(5, String::new());
+                sel[4] = "L".to_string();
+            }
+            sel
+        })
+        .collect();
+
+    // V030 pada kampanye yang sudah ada.
+    let id: uuid::Uuid = pengajuan_id.parse().unwrap();
+    klien
+        .execute(
+            "UPDATE perlengkapan.pengajuan_pakaian_dinas_pakaian SET jenis_ada_pilihan_hijab = false
+              WHERE pengajuan_id = $1",
+            &[&id],
+        )
+        .await
+        .unwrap();
+
+    let r = unggah(
+        &server,
+        &pengajuan_id,
+        SATKER_A,
+        "operator_satker",
+        OPERATOR,
+        &berkas(&lama, &isi_lama),
+        "file",
+    )
+    .await;
+    let hasil = r.json::<Value>()["data"].clone();
+    assert_eq!(
+        hasil["diterapkan"],
+        true,
+        "berkas lama tak ditolak: {hasil} / {}",
+        r.text()
+    );
+    assert_eq!(
+        ukuran_tersimpan(&server, &pengajuan_id, NIP_Z)
+            .await
+            .as_deref(),
+        Some("L"),
+        "ukuran yang valid tersimpan"
+    );
+    let dibaca = get(
+        &server,
+        &format!("/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{SATKER_A}/pegawai"),
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await
+    .json::<Value>()["data"]["pegawai"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["nip"] == NIP_Z)
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        dibaca["with_hijab"], true,
+        "jawaban hijab tersimpan tak tertimpa oleh impor: {dibaca}"
+    );
+
+    teardown_test_db(&db_name).await;
+}

@@ -3741,7 +3741,7 @@ test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () 
     };
   }
 
-  const kepala = (judul: string) => ["NIP", "Nama", "Jenis Kelamin", "Berhijab (Y/T)", judul];
+  const kepala = (judul: string) => ["NIP", "Nama", "Jenis Kelamin", judul];
 
   test("the file comes down as a real spreadsheet named for the satker", async ({ page, request }) => {
     const { halaman } = await siapkan(request);
@@ -3799,8 +3799,8 @@ test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () 
     const berkas = buatXlsx(
       [
         kepala(judul),
-        [NIP, "", "", "", "UKURAN-NGAWUR"],
-        ["199999999999999999", "", "", "", "L"],
+        [NIP, "", "", "UKURAN-NGAWUR"],
+        ["199999999999999999", "", "", "L"],
       ],
       { penanda },
     );
@@ -3835,7 +3835,7 @@ test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () 
     await page.goto(halaman, { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
 
-    const berkas = buatXlsx([kepala(judul), [NIP, "", "", "", ukuranSah]], { penanda });
+    const berkas = buatXlsx([kepala(judul), [NIP, "", "", ukuranSah]], { penanda });
     const unggah = () =>
       page.getByTestId("berkas-excel").setInputFiles({
         name: "isi.xlsx",
@@ -3886,7 +3886,7 @@ test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () 
     await page.getByTestId("berkas-excel").setInputFiles({
       name: "isi.xlsx",
       mimeType: "application/octet-stream",
-      buffer: buatXlsx([kepala(judul), [NIP, "", "", "", ukuranSah]], { penanda }),
+      buffer: buatXlsx([kepala(judul), [NIP, "", "", ukuranSah]], { penanda }),
     });
     await expect(pilihan, "the table is locked from the moment the upload starts").toBeDisabled();
     await expect(pilihan.selectOption(ukuranLain, { timeout: 700 })).rejects.toThrow();
@@ -3910,7 +3910,7 @@ test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () 
     await page.getByTestId("berkas-excel").setInputFiles({
       name: "buatan-sendiri.xlsx",
       mimeType: "application/octet-stream",
-      buffer: buatXlsx([kepala(judul), [NIP, "", "", "", ukuranSah]]),
+      buffer: buatXlsx([kepala(judul), [NIP, "", "", ukuranSah]]),
     });
     const hasil = page.getByTestId("excel-hasil");
     await expect(hasil).toHaveAttribute("data-diterapkan", "false", { timeout: 20000 });
@@ -3929,7 +3929,7 @@ test.describe("Pakaian Dinas — Excel: unduh, isi di luar, unggah kembali", () 
     const { halaman, judul, ukuranSah, baca, penanda } = await siapkan(request);
     await page.goto(halaman, { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
-    const besar = buatXlsx([kepala(judul), [NIP, "", "", "", ukuranSah]], {
+    const besar = buatXlsx([kepala(judul), [NIP, "", "", ukuranSah]], {
       penanda,
       ganjalByte: 1_600_000,
     });

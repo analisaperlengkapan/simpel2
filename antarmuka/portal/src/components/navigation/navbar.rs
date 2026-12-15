@@ -30,6 +30,13 @@ pub fn Navbar(
     use std::rc::Rc;
     let on_logout_rc = Rc::new(on_logout);
     let (mobile_open, set_mobile_open) = signal(false);
+    // Drawer mobile menutupi layar sempit: tutup setiap rute berubah, apa pun cara navigasinya
+    // (tautan menu, tombol kembali, tautan di isi halaman), bukan hanya saat butir menu diklik.
+    let location_path = leptos_router::hooks::use_location().pathname;
+    Effect::new(move |_| {
+        let _ = location_path.get();
+        set_mobile_open.set(false);
+    });
     let quick_links = topbar_items(user_session.as_ref());
     let menu_sections = resolve_menu_sections(user_session.as_ref());
     let destination_allowed = notification_destination_allowed();
@@ -100,7 +107,12 @@ pub fn Navbar(
                                             .into_iter()
                                             .take(4)
                                             .map(|item| {
-                                                let class = topbar_link_class(item.href);
+                                                let href = item.href;
+                                                let location_path = leptos_router::hooks::use_location().pathname;
+                                                let class = move || {
+                                                    let _ = location_path.get();
+                                                    topbar_link_class(href)
+                                                };
                                                 view! {
                                                     <a href=item.href class=class>
                                                         {item.label}
@@ -277,8 +289,15 @@ pub fn Navbar(
             // Mobile Navigation Drawer
             <div class=move || {
                 format!(
-                    "lg:hidden border-t border-white/10 bg-navy-800 dark:bg-navy-900 transition-all duration-300 overflow-hidden {}",
-                    if mobile_open.get() { "max-h-screen opacity-100" } else { "max-h-0 opacity-0" },
+                    "lg:hidden border-t border-white/10 bg-navy-800 dark:bg-navy-900 transition-all duration-300 {}",
+                    // Terbuka: setinggi layar dikurangi bilah atas dan BISA DIGULIR. Dulu `max-h-screen`
+                    // dengan `overflow-hidden`: isi yang lebih tinggi dari layar HP terpotong dan
+                    // butir menu di bawahnya tak bisa dijangkau.
+                    if mobile_open.get() {
+                        "max-h-[calc(100dvh-4rem)] overflow-y-auto opacity-100"
+                    } else {
+                        "max-h-0 overflow-hidden opacity-0"
+                    },
                 )
             }>
                 <div class="container mx-auto px-4 py-4 space-y-1">
@@ -363,10 +382,15 @@ pub fn Navbar(
 fn MobileMenuItem(item: PortalMenuItem, set_mobile_open: WriteSignal<bool>) -> impl IntoView {
     let has_children = !item.children.is_empty();
     let children = item.children.clone();
-    let class = if current_path().starts_with(item.href) {
-        "flex items-center gap-3 px-4 py-2.5 rounded-xl text-white bg-white/10 transition-all duration-200 font-medium".to_string()
-    } else {
-        "flex items-center gap-3 px-4 py-2.5 rounded-xl text-navy-100 hover:text-white hover:bg-white/10 transition-all duration-200".to_string()
+    let pathname = leptos_router::hooks::use_location().pathname;
+    let href = item.href;
+    let class = move || {
+        let _ = pathname.get();
+        if current_path().starts_with(href) {
+            "flex items-center gap-3 px-4 py-2.5 rounded-xl text-white bg-white/10 transition-all duration-200 font-medium".to_string()
+        } else {
+            "flex items-center gap-3 px-4 py-2.5 rounded-xl text-navy-100 hover:text-white hover:bg-white/10 transition-all duration-200".to_string()
+        }
     };
 
     view! {

@@ -40,8 +40,7 @@ use crate::api::pakaian_dinas::{
     PengajuanPakaianItem, PengajuanSatkerAktivitas, RosterPegawai, RosterPengisian,
     SimpanUkuranPegawaiRequest, UkuranPegawaiItem, ValidatorActionRequest, catat_ekspor_roster,
     fetch_master_ukuran, fetch_pakaian_satker_aktivitas, fetch_roster_pengisian,
-    kampanye_ada_pilihan_hijab, keluarkan_pegawai_dari_pengajuan, process_validator_action,
-    simpan_ukuran_pegawai,
+    keluarkan_pegawai_dari_pengajuan, process_validator_action, simpan_ukuran_pegawai,
 };
 use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::components::workflow_ui::{ActionTone, ConfirmDialog};
@@ -1153,40 +1152,22 @@ fn baca_isian(terlihat: &IsianTerlihat, nip: &str) -> Option<IsiBaris> {
     })
 }
 
-/// Kolom "Berhijab" ada hanya untuk yang bisa mengisi, bila kampanye memuat pakaian dari jenis yang
-/// menawarkan pilihan hijab (diatur di referensi jenis), dan bila ada pegawai perempuan.
-fn ada_kolom_hijab(
-    dapat_diubah: bool,
-    pakaian: &[PengajuanPakaianItem],
-    pegawai: &[RosterPegawai],
-) -> bool {
-    dapat_diubah
-        && kampanye_ada_pilihan_hijab(pakaian)
-        && pegawai
-            .iter()
-            .any(|p| p.jenis_kelamin.eq_ignore_ascii_case("P"))
-}
-
 /// Siapa saja yang masuk berkas, menurut layar: pegawai aktif, lalu yang dikeluarkan HANYA bila
-/// pemanggil boleh melihat daftarnya (yang lain tak melihatnya, jadi tak menerimanya). Kembaliannya
-/// juga memuat apakah kolom Berhijab ada, dan itu mengikuti tabel di layar, yaitu pegawai aktif saja:
-/// satu-satunya perempuan yang dikeluarkan tak boleh memunculkan kolom yang tak ada di layar.
+/// pemanggil boleh melihat daftarnya (yang lain tak melihatnya, jadi tak menerimanya).
 fn bahan_ekspor(
     aktif: &[RosterPegawai],
     dikeluarkan: &[RosterPegawai],
     dapat_diubah: bool,
-    pakaian: &[PengajuanPakaianItem],
-) -> (Vec<RosterPegawai>, bool) {
-    let semua = aktif
+) -> Vec<RosterPegawai> {
+    aktif
         .iter()
         .chain(dikeluarkan.iter().filter(|_| dapat_diubah))
         .cloned()
-        .collect();
-    (semua, ada_kolom_hijab(dapat_diubah, pakaian, aktif))
+        .collect()
 }
 
 /// Tanda "tidak ada yang perlu diisi" di sel mana pun, di layar DAN di berkas: kolom pakaian milik
-/// gender lain, pilihan hijab bagi pria, dan seluruh isian pegawai yang dikeluarkan. Satu tanda untuk
+/// gender lain dan seluruh isian pegawai yang dikeluarkan. Satu tanda untuk
 /// keduanya supaya tak berpisah; sel yang KOSONG berarti ukuran yang masih harus dikumpulkan.
 const TAK_BERLAKU: &str = "\u{2014}";
 const STATUS_AKTIF: &str = "Aktif";
@@ -1212,7 +1193,6 @@ fn tabel_ekspor(
     judul: &str,
     pegawai: &[RosterPegawai],
     pakaian: &[PengajuanPakaianItem],
-    kolom_hijab: bool,
     kueri: &str,
     baca: impl Fn(&str) -> Option<IsiBaris>,
 ) -> TabelEkspor {
@@ -1222,9 +1202,6 @@ fn tabel_ekspor(
         .map(str::to_string)
         .collect();
     kolom.extend(pakaian.iter().map(|i| i.judul()));
-    if kolom_hijab {
-        kolom.push("Berhijab".to_string());
-    }
     if ada_keluar {
         kolom.push("Status".to_string());
     }
@@ -1244,9 +1221,6 @@ fn tabel_ekspor(
         if p.dikeluarkan {
             // Tak punya isian untuk dikumpulkan: tanda yang sama dengan sel yang tak berlaku.
             sel.extend(pakaian.iter().map(|_| TAK_BERLAKU.to_string()));
-            if kolom_hijab {
-                sel.push(TAK_BERLAKU.to_string());
-            }
             sel.push(status_pegawai(p).to_string());
         } else {
             // Tanpa baris hidup (tak seharusnya terjadi), pakai isi di server daripada membuang pegawainya.
@@ -1265,14 +1239,6 @@ fn tabel_ekspor(
                     TAK_BERLAKU.to_string()
                 }
             }));
-            if kolom_hijab {
-                let perempuan = p.jenis_kelamin.eq_ignore_ascii_case("P");
-                sel.push(match (perempuan, isi.hijab) {
-                    (false, _) => TAK_BERLAKU.to_string(),
-                    (true, true) => "Ya".to_string(),
-                    (true, false) => "Tidak".to_string(),
-                });
-            }
             if ada_keluar {
                 sel.push(status_pegawai(p).to_string());
             }
@@ -1351,7 +1317,7 @@ fn daftar_pegawai(
     let keluar_tersembunyi = Memo::new(move |_| pencarian.is_active() && cocok_keluar.get() == 0);
     let judul_ekspor = format!("Ukuran pakaian dinas {}", aksi.satker_kode);
     // Yang diekspor = yang dihitung kotak cari = yang tampil (lihat `bahan_ekspor`).
-    let (untuk_ekspor, kolom_hijab) = bahan_ekspor(&aktif, &dikeluarkan, dapat_diubah, &pakaian);
+    let untuk_ekspor = bahan_ekspor(&aktif, &dikeluarkan, dapat_diubah);
     let pakaian_ekspor = pakaian.clone();
     let terlihat = aksi.terlihat.clone();
     let ambil_ekspor = Callback::new(move |()| {
@@ -1359,7 +1325,6 @@ fn daftar_pegawai(
             &judul_ekspor,
             &untuk_ekspor,
             &pakaian_ekspor,
-            kolom_hijab,
             &pencarian.query().get_untracked(),
             |nip| baca_isian(&terlihat, nip),
         )
@@ -1515,9 +1480,6 @@ fn tabel(
     aksi: AksiRoster,
     terisi: RwSignal<HashMap<String, bool>>,
 ) -> AnyView {
-    // Pilihan hijab hanya ada untuk perempuan, dan hanya untuk yang mengisi: bagi pembaca kolom itu
-    // hanya akan menampilkan saran profil seolah-olah sudah dipilih.
-    let kolom_hijab = ada_kolom_hijab(dapat_diubah, &pakaian, &pegawai);
     let kepala = pakaian.iter().map(|item| kepala_kolom(item)).collect_view();
     view! {
         <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
@@ -1531,7 +1493,6 @@ fn tabel(
                             <th class=KEPALA_NAMA>"Nama / NIP"</th>
                             <th class=KEPALA_JABATAN>"Jabatan / Pangkat"</th>
                             {kepala}
-                            {kolom_hijab.then(|| view! { <th class=KEPALA>"Berhijab"</th> })}
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-tinta/[0.04]">
@@ -1544,7 +1505,6 @@ fn tabel(
                                         pakaian=pakaian.clone()
                                         daftar=daftar_ukuran.clone()
                                         dapat_diubah=dapat_diubah
-                                        kolom_hijab=kolom_hijab
                                         aksi=aksi.clone()
                                         terisi=terisi
                                     />
@@ -1961,11 +1921,9 @@ fn BarisPegawai(
     pakaian: Vec<PengajuanPakaianItem>,
     daftar: DaftarUkuran,
     dapat_diubah: bool,
-    kolom_hijab: bool,
     aksi: AksiRoster,
     terisi: RwSignal<HashMap<String, bool>>,
 ) -> impl IntoView {
-    let perempuan = p.jenis_kelamin.eq_ignore_ascii_case("P");
     let nilai_server = p
         .ukuran
         .iter()
@@ -2237,7 +2195,6 @@ fn BarisPegawai(
         let nip = p.nip.clone();
         move || terisi.with(|m| m.get(&nip).copied().unwrap_or(false))
     };
-    let aria_hijab = format!("Berhijab — {}", p.nama);
     let aria_keluarkan = format!("Keluarkan {} dari pengajuan", p.nama);
     // Di layar sempit kolom jabatan disembunyikan (lebarnya dibutuhkan kolom isian); isinya pindah
     // ke bawah NIP.
@@ -2417,32 +2374,6 @@ fn BarisPegawai(
                 </p>
             </td>
             {sel_ukuran}
-            {kolom_hijab
-                .then(|| {
-                    view! {
-                        <td class="px-3 py-2 align-top">
-                            {if perempuan {
-                                view! {
-                                    <input
-                                        type="checkbox"
-                                        data-testid="ukuran-hijab"
-                                        aria-label=aria_hijab
-                                        class="focus-ring h-4 w-4 disabled:opacity-60"
-                                        prop:disabled=move || !boleh.get()
-                                        prop:checked=move || hijab.get()
-                                        on:change=move |ev| {
-                                            hijab.set(event_target_checked(&ev));
-                                            simpan.run(());
-                                        }
-                                    />
-                                }
-                                    .into_any()
-                            } else {
-                                view! { <span class="text-xs text-slate-600">{TAK_BERLAKU}</span> }.into_any()
-                            }}
-                        </td>
-                    }
-                })}
         </tr>
     }
 }
@@ -2516,7 +2447,7 @@ mod isian_langsung_tests {
 
     use super::{
         Antrean, Bentrok, DaftarUkuran, IsiBaris, JejakDraf, KirimBaris, KunciRoster, Penerbangan,
-        TabelEkspor, Titipan, ada_kolom_hijab, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai,
+        TabelEkspor, Titipan, ada_pekerjaan_tertinggal, aksi_daftar_boleh_mulai,
         ambil_titipan_jika_segar, bahan_ekspor, bahan_pegawai, bangun_permintaan,
         baris_boleh_menulis, catatan_bentrok, ditolak_sebelum_commit, matches_all, pilihan_kolom,
         pulihkan_draf, roster_masih_menyimpan_sekarang, search_terms, status_ikut_dicari,
@@ -2548,44 +2479,6 @@ mod isian_langsung_tests {
         let mut k = item("h2", "BAJU", None);
         k.jenis_ada_pilihan_hijab = false;
         vec![k]
-    }
-
-    #[test]
-    fn the_hijab_column_follows_whether_the_campaign_offers_it() {
-        let campur = vec![
-            orang("11", "Budi", "L", None),
-            orang("22", "Sari", "P", None),
-        ];
-        assert!(ada_kolom_hijab(true, &hijab_ada(), &campur));
-        assert!(
-            !ada_kolom_hijab(true, &hijab_tidak(), &campur),
-            "jenis yang tak menawarkan hijab: tak ada kolom walau ada perempuan"
-        );
-        assert!(
-            !ada_kolom_hijab(true, &[], &campur),
-            "tanpa kolom pakaian sama sekali tak ada yang menawarkannya"
-        );
-        let mut gabungan = hijab_tidak();
-        gabungan.extend(hijab_ada());
-        assert!(
-            ada_kolom_hijab(true, &gabungan, &campur),
-            "satu jenis yang menawarkannya di antara yang lain cukup"
-        );
-    }
-
-    #[test]
-    fn the_export_has_no_hijab_column_when_the_campaign_does_not_offer_it() {
-        let campur = vec![
-            orang("11", "Budi", "L", None),
-            orang("22", "Sari", "P", None),
-        ];
-        let (semua, kolom) = bahan_ekspor(&campur, &[], true, &hijab_tidak());
-        assert!(!kolom, "layar dan berkas memakai aturan yang sama");
-        let tabel = tabel_ekspor("x", &semua, &hijab_tidak(), kolom, "", |_| {
-            Some(isi_baris(&[], true))
-        });
-        assert!(!tabel.kolom.iter().any(|k| k == "Berhijab"));
-        assert_eq!(tabel.baris[0].len(), tabel.kolom.len());
     }
 
     fn peta(pasangan: &[(&str, &str)]) -> HashMap<String, String> {
@@ -3510,7 +3403,7 @@ mod isian_langsung_tests {
             orang("11", "Budi Santoso", "L", Some("Jaksa")),
             orang("22", "Sari Dewi", "P", None),
         ];
-        let t = tabel_ekspor("Ukuran", &semua, &[a.clone(), b.clone()], true, "", |nip| {
+        let t = tabel_ekspor("Ukuran", &semua, &[a.clone(), b.clone()], "", |nip| {
             Some(match nip {
                 "11" => isi_baris(&[("a", "L"), ("b", "32")], false),
                 _ => isi_baris(&[("a", "M")], true),
@@ -3518,21 +3411,14 @@ mod isian_langsung_tests {
         });
         assert_eq!(
             t.kolom,
-            [
-                "Nama",
-                "NIP",
-                "Jabatan",
-                "Pangkat",
-                &a.judul(),
-                &b.judul(),
-                "Berhijab"
-            ]
+            ["Nama", "NIP", "Jabatan", "Pangkat", &a.judul(), &b.judul(),]
         );
-        assert_eq!(
-            t.baris[0],
-            ["Budi Santoso", "11", "Jaksa", "", "L", "32", "—"]
+        assert!(
+            !t.kolom.iter().any(|k| k == "Berhijab"),
+            "hijab hanya lewat kolom referensi, tak ada kolom Berhijab bawaan"
         );
-        assert_eq!(t.baris[1], ["Sari Dewi", "22", "", "", "M", "", "Ya"]);
+        assert_eq!(t.baris[0], ["Budi Santoso", "11", "Jaksa", "", "L", "32"]);
+        assert_eq!(t.baris[1], ["Sari Dewi", "22", "", "", "M", ""]);
     }
 
     #[test]
@@ -3544,7 +3430,7 @@ mod isian_langsung_tests {
         }];
         let a = item("a", "BAJU", None);
         // Di server M; di layar operator sudah mengubahnya jadi XL dan belum sempat tersimpan.
-        let t = tabel_ekspor("x", &[p], &[a], false, "", |_| {
+        let t = tabel_ekspor("x", &[p], &[a], "", |_| {
             Some(isi_baris(&[("a", "XL")], false))
         });
         assert_eq!(t.baris[0][4], "XL");
@@ -3559,63 +3445,15 @@ mod isian_langsung_tests {
         ];
         let baca = |_: &str| Some(isi_baris(&[], false));
         let a = item("a", "BAJU", None);
-        let semua_baris = tabel_ekspor("x", &semua, &[a.clone()], false, "", baca);
-        let budi = tabel_ekspor("x", &semua, &[a.clone()], false, "budi", baca);
-        let analis = tabel_ekspor("x", &semua, &[a.clone()], false, "ANALIS", baca);
-        let tak_ada = tabel_ekspor("x", &semua, &[a], false, "zzz", baca);
+        let semua_baris = tabel_ekspor("x", &semua, &[a.clone()], "", baca);
+        let budi = tabel_ekspor("x", &semua, &[a.clone()], "budi", baca);
+        let analis = tabel_ekspor("x", &semua, &[a.clone()], "ANALIS", baca);
+        let tak_ada = tabel_ekspor("x", &semua, &[a], "zzz", baca);
         assert_eq!(semua_baris.baris.len(), 3);
         assert_eq!(budi.baris.len(), 2);
         assert!(budi.baris.iter().all(|b| b[0].starts_with("Budi")));
         assert_eq!(analis.baris.len(), 1);
         assert!(tak_ada.baris.is_empty());
-    }
-
-    #[test]
-    fn the_hijab_column_follows_the_screen_and_is_a_dash_for_men() {
-        let semua = vec![
-            orang("11", "Budi", "L", None),
-            orang("22", "Sari", "P", None),
-        ];
-        let a = item("a", "BAJU", None);
-        let dengan = tabel_ekspor("x", &semua, &[a.clone()], true, "", |_| {
-            Some(isi_baris(&[], true))
-        });
-        assert_eq!(dengan.kolom.last().map(String::as_str), Some("Berhijab"));
-        assert_eq!(
-            dengan.baris[0].last().map(String::as_str),
-            Some("—"),
-            "pria: layar menampilkan tanda tak berlaku, bukan sel kosong, walau hijab=true"
-        );
-        assert_eq!(dengan.baris[1].last().map(String::as_str), Some("Ya"));
-        let tidak = tabel_ekspor("x", &semua, &[a.clone()], true, "", |_| {
-            Some(isi_baris(&[], false))
-        });
-        assert_eq!(tidak.baris[1].last().map(String::as_str), Some("Tidak"));
-        let tanpa = tabel_ekspor("x", &semua, &[a], false, "", |_| Some(isi_baris(&[], true)));
-        assert!(!tanpa.kolom.iter().any(|k| k == "Berhijab"));
-        assert_eq!(tanpa.baris[0].len(), tanpa.kolom.len());
-    }
-
-    #[test]
-    fn the_hijab_column_exists_only_for_someone_who_can_fill_and_only_with_women_listed() {
-        let pria = vec![orang("11", "Budi", "L", None)];
-        let campur = vec![
-            orang("11", "Budi", "L", None),
-            orang("22", "Sari", "p", None),
-        ];
-        assert!(
-            ada_kolom_hijab(true, &hijab_ada(), &campur),
-            "bisa mengisi dan ada perempuan"
-        );
-        assert!(
-            !ada_kolom_hijab(false, &hijab_ada(), &campur),
-            "pembaca tak melihat kolomnya, jadi ekspor pun tidak"
-        );
-        assert!(
-            !ada_kolom_hijab(true, &hijab_ada(), &pria),
-            "tanpa perempuan tak ada kolomnya"
-        );
-        assert!(!ada_kolom_hijab(true, &hijab_ada(), &[]));
     }
 
     #[test]
@@ -3628,7 +3466,7 @@ mod isian_langsung_tests {
         ];
         // Server dan layar sama-sama menyimpan "M" untuk rok milik Budi (data lama): tak berlaku, jadi
         // tak boleh bocor ke berkas.
-        let t = tabel_ekspor("x", &semua, &[baju, rok], false, "", |nip| {
+        let t = tabel_ekspor("x", &semua, &[baju, rok], "", |nip| {
             Some(match nip {
                 "11" => isi_baris(&[("a", "L"), ("b", "M")], false),
                 _ => isi_baris(&[("a", "S")], false),
@@ -3660,7 +3498,7 @@ mod isian_langsung_tests {
             dikeluarkan("33", "Nurul Hidayah", "P"),
         ];
         let baca = |nip: &str| (nip == "11").then(|| isi_baris(&[("a", "L")], false));
-        let t = tabel_ekspor("x", &semua, &[a], true, "nurul", baca);
+        let t = tabel_ekspor("x", &semua, &[a], "nurul", baca);
         assert_eq!(
             t.baris.len(),
             1,
@@ -3669,7 +3507,7 @@ mod isian_langsung_tests {
         assert_eq!(t.kolom.last().map(String::as_str), Some("Status"));
         assert_eq!(
             t.baris[0],
-            ["Nurul Hidayah", "33", "Analis", "", "—", "—", "Dikeluarkan"]
+            ["Nurul Hidayah", "33", "Analis", "", "—", "Dikeluarkan"]
         );
     }
 
@@ -3682,7 +3520,7 @@ mod isian_langsung_tests {
             orang("22", "Dewi Lestari", "P", None),
         ];
         let baca = |nip: &str| (nip != "33").then(|| isi_baris(&[("a", "L")], false));
-        let t = tabel_ekspor("x", &semua, &[a], false, "santoso", baca);
+        let t = tabel_ekspor("x", &semua, &[a], "santoso", baca);
         assert_eq!(t.baris.len(), 2);
         // Urutan layar: tabel pegawai aktif dulu, daftar dikeluarkan di bawahnya.
         assert_eq!(t.baris[0][0], "Budi Santoso");
@@ -3706,11 +3544,11 @@ mod isian_langsung_tests {
         let baca = |_: &str| Some(isi_baris(&[], false));
         // Pencarian yang hanya menemukan Budi tetap membawa kolom Status: bentuk berkas tak berubah
         // menurut kata kuncinya.
-        let budi = tabel_ekspor("x", &ada_keluar, &[a.clone()], false, "budi", baca);
+        let budi = tabel_ekspor("x", &ada_keluar, &[a.clone()], "budi", baca);
         assert_eq!(budi.kolom.last().map(String::as_str), Some("Status"));
         assert_eq!(budi.baris[0].last().map(String::as_str), Some("Aktif"));
         // Tanpa yang dikeluarkan, kolomnya tak ada (ratusan baris "Aktif" hanya noise).
-        let polos = tabel_ekspor("x", &tanpa_keluar, &[a], false, "", baca);
+        let polos = tabel_ekspor("x", &tanpa_keluar, &[a], "", baca);
         assert!(!polos.kolom.iter().any(|k| k == "Status"));
         assert_eq!(polos.baris[0].len(), polos.kolom.len());
     }
@@ -3721,30 +3559,15 @@ mod isian_langsung_tests {
         let keluar = vec![dikeluarkan("33", "Nurul", "P")];
         let nip = |v: &[RosterPegawai]| v.iter().map(|p| p.nip.clone()).collect::<Vec<_>>();
         assert_eq!(
-            nip(&bahan_ekspor(&aktif, &keluar, true, &hijab_ada()).0),
+            nip(&bahan_ekspor(&aktif, &keluar, true)),
             ["11", "33"],
             "penyunting: aktif dulu, lalu yang dikeluarkan"
         );
         assert_eq!(
-            nip(&bahan_ekspor(&aktif, &keluar, false, &hijab_ada()).0),
+            nip(&bahan_ekspor(&aktif, &keluar, false)),
             ["11"],
             "pembaca tak melihat daftar itu di layar, jadi tak menerimanya"
         );
-    }
-
-    #[test]
-    fn the_hijab_column_follows_the_screen_table_not_the_excluded_list() {
-        let keluar = vec![dikeluarkan("33", "Nurul", "P")];
-        let hanya_pria = vec![orang("11", "Budi", "L", None)];
-        assert!(
-            !bahan_ekspor(&hanya_pria, &keluar, true, &hijab_ada()).1,
-            "satu-satunya perempuan dikeluarkan: tabel di layar tak punya kolomnya"
-        );
-        let campur = vec![
-            orang("11", "Budi", "L", None),
-            orang("22", "Sari", "P", None),
-        ];
-        assert!(bahan_ekspor(&campur, &keluar, true, &hijab_ada()).1);
     }
 
     fn nama_baris(t: &TabelEkspor) -> Vec<String> {
@@ -3764,7 +3587,6 @@ mod isian_langsung_tests {
                 "x",
                 &semua,
                 std::slice::from_ref(&a),
-                false,
                 kueri,
                 baca,
             ))
@@ -3794,26 +3616,13 @@ mod isian_langsung_tests {
             "x",
             std::slice::from_ref(&budi),
             std::slice::from_ref(&a),
-            false,
             "aktif",
             baca,
         );
         assert!(polos.baris.is_empty());
         // Pembaca tak menerima daftar yang dikeluarkan (lihat `bahan_ekspor`): kolomnya tak ada pula.
-        let (untuk_pembaca, _) = bahan_ekspor(
-            &[budi],
-            &[dikeluarkan("33", "Nurul", "P")],
-            false,
-            &hijab_ada(),
-        );
-        let pembaca = tabel_ekspor(
-            "x",
-            &untuk_pembaca,
-            std::slice::from_ref(&a),
-            false,
-            "aktif",
-            baca,
-        );
+        let untuk_pembaca = bahan_ekspor(&[budi], &[dikeluarkan("33", "Nurul", "P")], false);
+        let pembaca = tabel_ekspor("x", &untuk_pembaca, std::slice::from_ref(&a), "aktif", baca);
         assert!(pembaca.baris.is_empty());
     }
 
@@ -3851,7 +3660,7 @@ mod isian_langsung_tests {
         let baca = |nip: &str| (nip != "33").then(|| isi_baris(&[], false));
         for dapat_diubah in [true, false] {
             let dicari = status_ikut_dicari(dapat_diubah, keluar.len());
-            let (untuk_berkas, _) = bahan_ekspor(&aktif, &keluar, dapat_diubah, &hijab_ada());
+            let untuk_berkas = bahan_ekspor(&aktif, &keluar, dapat_diubah);
             for kueri in [
                 "",
                 "dikeluarkan",
@@ -3874,7 +3683,6 @@ mod isian_langsung_tests {
                     "x",
                     &untuk_berkas,
                     std::slice::from_ref(&a),
-                    false,
                     kueri,
                     baca,
                 ));
@@ -3894,7 +3702,7 @@ mod isian_langsung_tests {
             ukuran: "M".to_string(),
         }];
         let a = item("a", "BAJU", None);
-        let t = tabel_ekspor("x", &[p], &[a], false, "", |_| None);
+        let t = tabel_ekspor("x", &[p], &[a], "", |_| None);
         assert_eq!(t.baris.len(), 1);
         assert_eq!(t.baris[0][4], "M");
     }

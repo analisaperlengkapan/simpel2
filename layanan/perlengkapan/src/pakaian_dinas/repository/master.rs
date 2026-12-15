@@ -79,7 +79,9 @@ impl PakaianDinasRepository {
                 r#"
                 INSERT INTO perlengkapan.ms_jenis_pakaian_dinas
                     (id, nama, deskripsi, is_active, created_at, updated_at, ada_pilihan_hijab)
-                VALUES ($1, $2, $3, $4, $5, $5, COALESCE($6, true))
+                -- Pertanyaan "Berhijab" bawaan sudah dipensiunkan (V030): bawaan jenis baru sama dengan bawaan kolom
+                -- di migrasi itu, bukan `true`.
+                VALUES ($1, $2, $3, $4, $5, $5, COALESCE($6, false))
                 RETURNING id, nama, deskripsi, is_active, created_at, updated_at, ada_pilihan_hijab
                 "#,
                 &[
