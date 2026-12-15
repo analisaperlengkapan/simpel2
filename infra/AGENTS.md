@@ -230,8 +230,8 @@ Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
   benar-benar dijalankannya (pin, atau `global.imageTag` produksi di tag itu).
 - **Job `plan` di `release.yml`** menjalankan perencana, MENOLAK rilis bila `values-release-pins.yaml` di
   komit tag tidak sama dengan rencana, lalu menyaring matriks build. Katalog image (satu-satunya daftar) ada di
-  job itu. `build-backend`/`build-frontend` (tarball lampiran rilis) hanya jalan bila ada image terkait yang
-  dibangun.
+  job itu. Rilis tidak lagi membangun tarball biner/frontend terpisah: lampiran rilis hanya SBOM per image dan
+  changelog, sehingga kode dikompilasi sekali (di Dockerfile), bukan dua kali.
 - **Berkas pin** `infra/helm/simpel/values-release-pins.yaml` dipakai BERSAMA oleh staging dan produksi
   (`pipeline.py` dan `verify-images.sh` menambahkannya setelah values lingkungan), jadi keduanya menyusun
   image yang sama. Image yang tak dibangun dipin ke tag final yang sudah ada, dengan digest yang sama;

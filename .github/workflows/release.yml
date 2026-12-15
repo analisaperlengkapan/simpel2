@@ -140,8 +140,6 @@ jobs:
       affected: ${{ steps.plan.outputs.affected }}
       matrix: ${{ steps.plan.outputs.matrix }}
       any: ${{ steps.plan.outputs.any }}
-      backend: ${{ steps.plan.outputs.backend }}
-      frontend: ${{ steps.plan.outputs.frontend }}
       reuse: ${{ steps.plan.outputs.reuse }}
       baseline: ${{ steps.plan.outputs.baseline }}
     steps:
@@ -177,127 +175,6 @@ jobs:
           set -euo pipefail
           python3 infra/scripts/release-plan.py plan --github --check-images --exclude-tag "v${VERSION}"
           python3 infra/scripts/release-plan.py check --exclude-tag "v${VERSION}"
-
-  build-backend:
-    name: Build Backend Binaries
-    needs: [validate, plan]
-    if: needs.plan.outputs.backend == 'true'
-    runs-on: arc-simpel
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          clean: true
-      - uses: ./.github/actions/setup-rust
-        with:
-          targets: x86_64-unknown-linux-gnu
-          cache-key: release-backend-${{ needs.validate.outputs.version }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: cargo build --release (workspace)
-        run: cargo build --workspace --release --target x86_64-unknown-linux-gnu --exclude lib-ui --exclude portal-microfrontend --exclude perlengkapan-microfrontend
-      - name: Package binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release-artifacts
-          dir=target/x86_64-unknown-linux-gnu/release
-          if [ -d "$dir" ]; then
-            find "$dir" -maxdepth 1 -type f -executable \
-              ! -name "*.d" ! -name "*.so" ! -name "*.dylib" ! -name "build-script-*" \
-              -exec cp {} release-artifacts/ \;
-          fi
-          cd release-artifacts
-          if compgen -G "*" >/dev/null; then
-            # `--` ends option parsing so a binary whose name begins with `-`
-            # is archived as a file rather than eaten as a tar flag.
-            tar czf "../simpelv2-backend-${{ needs.validate.outputs.version }}.tar.gz" -- *
-          fi
-          cd ..
-          if [ -f "simpelv2-backend-${{ needs.validate.outputs.version }}.tar.gz" ]; then
-            sha256sum "simpelv2-backend-${{ needs.validate.outputs.version }}.tar.gz" > "simpelv2-backend-${{ needs.validate.outputs.version }}.tar.gz.sha256"
-          fi
-      - name: Upload backend artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: backend-artifacts
-          path: |
-            simpelv2-backend-${{ needs.validate.outputs.version }}.tar.gz
-            simpelv2-backend-${{ needs.validate.outputs.version }}.tar.gz.sha256
-          retention-days: 30
-
-  build-frontend:
-    name: Build Microfrontends
-    needs: [validate, plan]
-    if: needs.plan.outputs.frontend == 'true'
-    runs-on: arc-simpel
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          clean: true
-      - uses: ./.github/actions/setup-rust
-        with:
-          targets: wasm32-unknown-unknown
-          cache-key: release-frontend-${{ needs.validate.outputs.version }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install Trunk
-        shell: bash
-        run: |
-          if ! command -v trunk &>/dev/null; then
-            mkdir -p "$HOME/.local/bin"
-            curl -LsSf "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" \
-              | tar -xzf- -C "$HOME/.local/bin/"
-            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          fi
-
-      - name: Install wasm-bindgen-cli
-        shell: bash
-        run: |
-          # Trunk butuh wasm-bindgen-cli untuk post-process .wasm.
-          # Versi WAJIB sama persis dengan yang dipakai cargo build (di-bake ke
-          # .wasm). Cargo.toml hanya menyatakan constraint (`= "0.2.118"`) —
-          # resolver bisa pilih versi patch lebih baru di Cargo.lock. CLI yang
-          # mismatch akan gagal post-process dengan error samar:
-          #   "error spawning cargo build artifacts task: No such file or directory"
-          # Ambil exact version dari Cargo.lock.
-          WBG_VERSION=$(awk '/^name = "wasm-bindgen"$/{getline; print}' Cargo.lock | grep -oP '"\K[0-9.]+(?=")' | head -1)
-          if [ -z "$WBG_VERSION" ]; then
-            echo "::error::Failed to extract wasm-bindgen version from Cargo.lock"
-            exit 1
-          fi
-          echo "Cargo.lock resolved wasm-bindgen = $WBG_VERSION"
-          if ! command -v wasm-bindgen &>/dev/null || ! wasm-bindgen --version 2>/dev/null | grep -q "^wasm-bindgen $WBG_VERSION$"; then
-            cargo install wasm-bindgen-cli --version "$WBG_VERSION" --locked
-          fi
-          wasm-bindgen --version
-      - name: Build microfrontends
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release-frontend
-          for module in portal perlengkapan; do
-            # Same single-shot trunk tool downloads as the CI frontend jobs, and
-            # here a lost connection discards the release artifact itself. The
-            # script reads each version from Trunk.toml [tools] / Cargo.lock.
-            ./infra/scripts/preseed-trunk-tools.sh "antarmuka/$module"
-            (cd "antarmuka/$module" && trunk build --release)
-            cp -r "antarmuka/$module/dist" "release-frontend/$module"
-          done
-      - name: Package frontend artifacts
-        shell: bash
-        run: |
-          # `--` ends option parsing (see the backend archive step above).
-          (cd release-frontend && tar czf "../simpelv2-frontend-${{ needs.validate.outputs.version }}.tar.gz" -- *)
-          sha256sum "simpelv2-frontend-${{ needs.validate.outputs.version }}.tar.gz" \
-            > "simpelv2-frontend-${{ needs.validate.outputs.version }}.tar.gz.sha256"
-      - name: Upload frontend artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: frontend-artifacts
-          path: |
-            simpelv2-frontend-${{ needs.validate.outputs.version }}.tar.gz
-            simpelv2-frontend-${{ needs.validate.outputs.version }}.tar.gz.sha256
-          retention-days: 30
 
   build-docker:
     name: Build & Sign Image (${{ matrix.image.name }})
@@ -537,7 +414,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, plan, build-backend, build-frontend, build-docker]
+    needs: [validate, plan, build-docker]
     # A build job the plan skipped is `skipped`, not failed: publish runs when nothing failed or was cancelled.
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: arc-simpel
@@ -641,16 +518,8 @@ jobs:
             echo "gh attestation verify oci://${REGISTRY}/${OWNER}/${IMAGE_PREFIX}-layanan-authenc:v${VERSION} --owner ${OWNER}"
             echo '```'
             echo
-            echo "## Artifacts (binaries + SBOM)"
+            echo "## SBOM"
             echo
-            if compgen -G "release-input/backend-artifacts/simpelv2-backend-*.tar.gz" >/dev/null; then
-              echo "Tarball binary: \`simpelv2-backend-${VERSION}.tar.gz\` (semua binary backend, target x86_64-linux-gnu)"
-              echo
-            fi
-            if compgen -G "release-input/frontend-artifacts/simpelv2-frontend-*.tar.gz" >/dev/null; then
-              echo "Tarball frontend: \`simpelv2-frontend-${VERSION}.tar.gz\` (portal + perlengkapan WASM/HTML/CSS)"
-              echo
-            fi
             echo "SBOM CycloneDX per image dilampirkan sebagai \`sbom-<image>.cdx.json\`."
             echo
             if [ -n "$PREV_TAG" ]; then
@@ -671,8 +540,6 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           find release-input -type f \( \
-            -name 'simpelv2-backend-*.tar.gz*' -o \
-            -name 'simpelv2-frontend-*.tar.gz*' -o \
             -name 'sbom-*.cdx.json' -o \
             -name 'CHANGELOG_RELEASE.md' \
           \) -exec cp {} release-assets/ \;
