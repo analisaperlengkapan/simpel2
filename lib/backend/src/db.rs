@@ -68,10 +68,40 @@ impl DbConfig {
     }
 }
 
+/// Session options every connection of the pool starts with: the URL's own `options` plus `-c jit=off`.
+///
+/// JIT stays off because these services run short queries, and the planner prices them as if they were
+/// long: `integrasi.v_satker_wilayah` is a recursive view whose estimated cost alone crosses
+/// `jit_above_cost` (100000), so a query that reads it spent 1.7-3.0 s compiling with LLVM to run for
+/// 11 ms (measured on staging with the campaign-list predicate: 3.0 s with JIT, 11 ms without). The
+/// compile is CPU the database does not have to spare once several requests arrive together, which is
+/// how `GET /pakaian-dinas/pengajuan?per_page=1` reached the 20 s timeout of the e2e suite at three
+/// workers. A `jit` the URL already sets is left as the URL says.
+pub(crate) fn session_options(url_options: Option<&str>) -> String {
+    let existing = url_options.map(str::trim).filter(|o| !o.is_empty());
+    match existing {
+        Some(o) if o.contains("jit=") => o.to_string(),
+        Some(o) => format!("{o} -c jit=off"),
+        None => "-c jit=off".to_string(),
+    }
+}
+
+/// The connection settings of the pool, before any pool sizing.
+fn connection_config(url: &str) -> Config {
+    let mut pg_config = Config::new();
+    // `Config.options` overrides the URL's own, so the URL's are read first and carried over.
+    let url_options = url
+        .parse::<tokio_postgres::Config>()
+        .ok()
+        .and_then(|c| c.get_options().map(str::to_owned));
+    pg_config.options = Some(session_options(url_options.as_deref()));
+    pg_config.url = Some(url.to_string());
+    pg_config
+}
+
 /// Create a standardized PostgreSQL connection pool
 pub fn create_postgres_pool(config: DbConfig) -> Result<Pool> {
-    let mut pg_config = Config::new();
-    pg_config.url = Some(config.url);
+    let mut pg_config = connection_config(&config.url);
 
     // Configure pool settings
     let mut pool_config = deadpool_postgres::PoolConfig::new(config.max_size);
@@ -376,6 +406,36 @@ impl Pagination {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jit_is_off_unless_the_url_says_otherwise() {
+        assert_eq!(session_options(None), "-c jit=off");
+        assert_eq!(session_options(Some("  ")), "-c jit=off");
+        // what the URL already carries is kept, with jit added after it
+        assert_eq!(
+            session_options(Some("-c search_path=perlengkapan,public")),
+            "-c search_path=perlengkapan,public -c jit=off"
+        );
+        // a URL that chose jit itself is not overridden
+        assert_eq!(session_options(Some("-c jit=on")), "-c jit=on");
+    }
+
+    #[test]
+    fn the_connection_keeps_the_url_options_and_adds_jit_off() {
+        let cfg = connection_config(
+            "postgres://u:p@localhost:5432/d?options=-c%20search_path%3Dperlengkapan",
+        )
+        .get_pg_config()
+        .expect("config");
+        assert_eq!(
+            cfg.get_options(),
+            Some("-c search_path=perlengkapan -c jit=off")
+        );
+        let without_options = connection_config("postgres://u:p@localhost:5432/d")
+            .get_pg_config()
+            .expect("config");
+        assert_eq!(without_options.get_options(), Some("-c jit=off"));
+    }
 
     #[test]
     fn test_query_builder() {
