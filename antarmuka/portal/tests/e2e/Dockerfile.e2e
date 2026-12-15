@@ -13,12 +13,15 @@
 # infra/scripts/e2e-runner-image.sh: pulled from mcr.microsoft.com it took ~15 minutes
 # per job (834 MB at under 1 MB/s), from the mirror it takes seconds. The script
 # accepts a copy only if BOTH its layers hash to PLAYWRIGHT_LAYERS_SHA256 (sha256 of the
-# RootFS layer list: the file system) AND its image id is PLAYWRIGHT_CONFIG_ID or the pinned
-# digest above (the config: ENTRYPOINT, CMD, ENV, user), so the unauthenticated registry
+# RootFS layer list: the file system) AND its image id is one of three content digests: the
+# config (PLAYWRIGHT_CONFIG_ID: ENTRYPOINT, CMD, ENV, user), the linux/amd64 manifest
+# (PLAYWRIGHT_MANIFEST_ID: what a daemon with the containerd image store reports for a copy that was pushed
+# to the mirror as a single platform) or the index above, so the unauthenticated registry
 # cannot change what the suite runs on. Bump all of these lines with the Playwright version.
 ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.60.0-jammy@sha256:e1529a04087193966ea15d4a1617345bdaa0791690a24ab2c42b65f9ce5b2cdc
 ARG PLAYWRIGHT_LAYERS_SHA256=00d534cb87c521ae37386de2de4c06ed20ba01fcf7943e6134c724846c02e1ce
 ARG PLAYWRIGHT_CONFIG_ID=sha256:e3adad058e56acb5fe34aa65dd17be8a87f2ddd3c85f2232598816d2836d3409
+ARG PLAYWRIGHT_MANIFEST_ID=sha256:9b80f22fa7c2a899e3722c890807484710cb68870830d156268d7fb60bbdeeef
 FROM ${PLAYWRIGHT_IMAGE}
 
 # Do not inherit how the base starts: the runner is exactly `npx playwright test ...` (CMD below,

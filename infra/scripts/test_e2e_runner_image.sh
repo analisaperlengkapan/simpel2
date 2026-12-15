@@ -16,6 +16,7 @@ cat > "$WORK/Dockerfile.e2e" <<DOCKERFILE
 ARG PLAYWRIGHT_IMAGE=mcr.example/playwright:v9.9.9-jammy@sha256:0000
 ARG PLAYWRIGHT_LAYERS_SHA256=$WANT
 ARG PLAYWRIGHT_CONFIG_ID=sha256:cfg
+ARG PLAYWRIGHT_MANIFEST_ID=sha256:manifest
 FROM \${PLAYWRIGHT_IMAGE}
 DOCKERFILE
 
@@ -99,6 +100,20 @@ if run_case "mirror index id" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_ID=sha256:0000
   expect_log "mirror index id" "docker build --build-arg PLAYWRIGHT_IMAGE=playwright-e2e-base:local"
 fi
 
+# 2d. A copy pushed to the mirror as a single platform reports the digest of the linux/amd64 manifest: accepted,
+#     and nothing is pulled from MCR.
+if run_case "mirror platform manifest" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_ID=sha256:manifest; then
+  reject_log "mirror platform manifest" "docker pull mcr.example"
+  reject_log "mirror platform manifest" "docker push"
+  expect_log "mirror platform manifest" "docker build --build-arg PLAYWRIGHT_IMAGE=playwright-e2e-base:local"
+fi
+
+# 2e. The manifest of another platform (not the pinned one) is refused like any other unknown id.
+if run_case "mirror other manifest" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_ID=sha256:arm64manifest; then
+  expect_log "mirror other manifest" "docker rmi reg:5000/mirror/playwright"
+  expect_log "mirror other manifest" "docker pull mcr.example/playwright:v9.9.9-jammy@sha256:0000"
+fi
+
 # 3. An empty mirror: MCR, then the mirror is fed for the next job.
 if run_case "mirror empty" 0 E2E_REGISTRY=reg:5000 FAKE_MIRROR_PULL=fail; then
   expect_log "mirror empty" "docker pull mcr.example"
@@ -133,11 +148,28 @@ if env PATH="$WORK/bin:$PATH" FAKE_LOG="$WORK/log" bash "$SCRIPT" t "$WORK/Docke
   echo "FAIL missing config id: expected a failure"; failures=$((failures + 1))
 fi
 
+# 7b. A Dockerfile that pins the config but not the platform manifest is an error too.
+sed '/PLAYWRIGHT_MANIFEST_ID/d' "$WORK/Dockerfile.e2e" > "$WORK/Dockerfile.nomanifest"
+if env PATH="$WORK/bin:$PATH" FAKE_LOG="$WORK/log" bash "$SCRIPT" t "$WORK/Dockerfile.nomanifest" "$WORK" > "$WORK/out" 2>&1; then
+  echo "FAIL missing manifest id: expected a failure"; failures=$((failures + 1))
+fi
+
 # 7. A Dockerfile without the pins is an error, not a silent unpinned build.
 printf 'FROM scratch\n' > "$WORK/Dockerfile.nopin"
 if env PATH="$WORK/bin:$PATH" FAKE_LOG="$WORK/log" bash "$SCRIPT" t "$WORK/Dockerfile.nopin" "$WORK" > "$WORK/out" 2>&1; then
   echo "FAIL missing pins: expected a failure"; failures=$((failures + 1))
 fi
+
+# 8. The real Dockerfiles declare every pin the script needs, and the two apps agree on them.
+REPO="$(cd "$HERE/../.." && pwd)"
+for arg in PLAYWRIGHT_IMAGE PLAYWRIGHT_LAYERS_SHA256 PLAYWRIGHT_CONFIG_ID PLAYWRIGHT_MANIFEST_ID; do
+  a="$(sed -nE "s/^ARG $arg=(.*)\$/\\1/p" "$REPO/antarmuka/perlengkapan/tests/e2e/Dockerfile.e2e" | head -n1)"
+  b="$(sed -nE "s/^ARG $arg=(.*)\$/\\1/p" "$REPO/antarmuka/portal/tests/e2e/Dockerfile.e2e" | head -n1)"
+  if [ -z "$a" ] || [ "$a" != "$b" ]; then
+    echo "FAIL real Dockerfiles: $arg is missing or differs between the two apps ('$a' vs '$b')"
+    failures=$((failures + 1))
+  fi
+done
 
 if [ "$failures" -ne 0 ]; then
   echo "test_e2e_runner_image: $failures failure(s)"

@@ -11,9 +11,11 @@
 # holds after the pull (not from anything the registry claims):
 #   - the hash of its RootFS layer list equals PLAYWRIGHT_LAYERS_SHA256 from the Dockerfile (the file
 #     system: layer diff IDs are content hashes);
-#   - its image id is PLAYWRIGHT_CONFIG_ID (classic image store: the digest of the config JSON, so
-#     ENTRYPOINT, CMD, ENV and user are covered) or the pinned digest of PLAYWRIGHT_IMAGE (containerd
-#     image store: the digest of the index, which hashes the manifests, which hash the config).
+#   - its image id is one of three content digests, each of which hashes the config and the layers:
+#       PLAYWRIGHT_CONFIG_ID    classic image store: the digest of the config JSON (ENTRYPOINT, CMD, ENV, user);
+#       PLAYWRIGHT_MANIFEST_ID  containerd image store, a copy pushed to the mirror as a single platform: the
+#                               digest of the linux/amd64 manifest (it names that config and those layers);
+#       PLAYWRIGHT_IMAGE's own  containerd image store, pulled from MCR: the digest of the index.
 # Layers alone are not enough: a copy with the right file system and a different config could make the
 # runner exit 0 without running the suite. A mirror copy that fails is ignored and the base is pulled
 # from MCR, which must pass the same checks or the script fails. This is an e2e runner, not a
@@ -37,10 +39,11 @@ arg_default() { sed -nE "s/^ARG $1=(.*)\$/\\1/p" "$DOCKERFILE" | head -n1; }
 BASE_REF="$(arg_default PLAYWRIGHT_IMAGE)"
 WANT_LAYERS="$(arg_default PLAYWRIGHT_LAYERS_SHA256)"
 WANT_CONFIG_ID="$(arg_default PLAYWRIGHT_CONFIG_ID)"
+WANT_MANIFEST_ID="$(arg_default PLAYWRIGHT_MANIFEST_ID)"
 WANT_INDEX_ID=""
 case "$BASE_REF" in *@sha256:*) WANT_INDEX_ID="sha256:${BASE_REF##*@sha256:}" ;; esac
-if [ -z "$BASE_REF" ] || [ -z "$WANT_LAYERS" ] || [ -z "$WANT_CONFIG_ID" ] || [ -z "$WANT_INDEX_ID" ]; then
-  echo "::error::$DOCKERFILE must declare ARG PLAYWRIGHT_IMAGE (pinned by digest), PLAYWRIGHT_LAYERS_SHA256 and PLAYWRIGHT_CONFIG_ID"
+if [ -z "$BASE_REF" ] || [ -z "$WANT_LAYERS" ] || [ -z "$WANT_CONFIG_ID" ] || [ -z "$WANT_MANIFEST_ID" ] || [ -z "$WANT_INDEX_ID" ]; then
+  echo "::error::$DOCKERFILE must declare ARG PLAYWRIGHT_IMAGE (pinned by digest), PLAYWRIGHT_LAYERS_SHA256, PLAYWRIGHT_CONFIG_ID and PLAYWRIGHT_MANIFEST_ID"
   exit 1
 fi
 
@@ -50,7 +53,7 @@ base_matches() {
   got="$("$DOCKER" image inspect -f '{{json .RootFS.Layers}}' "$1" 2>/dev/null | tr -d '\n' | sha256sum | cut -d' ' -f1)"
   [ "$got" = "$WANT_LAYERS" ] || return 1
   id="$("$DOCKER" image inspect -f '{{.Id}}' "$1" 2>/dev/null | tr -d '\n')"
-  [ "$id" = "$WANT_CONFIG_ID" ] || [ "$id" = "$WANT_INDEX_ID" ]
+  [ "$id" = "$WANT_CONFIG_ID" ] || [ "$id" = "$WANT_MANIFEST_ID" ] || [ "$id" = "$WANT_INDEX_ID" ]
 }
 
 # `mcr.microsoft.com/playwright:v1.60.0-jammy@sha256:...` -> `v1.60.0-jammy`
