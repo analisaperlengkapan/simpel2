@@ -23,6 +23,17 @@ the failure this guard exists to catch (review of #1120: cargo-audit ran
 install-cargo-audit.sh and check-audit-ignores-live.py, and neither was in the filter,
 while this guard passed because it listed only retry-dependency-check.py).
 
+The same mechanism now covers the other jobs that used to take a runner on every pull
+request: Helm Lint & kube-linter, Semgrep and Trivy (security.yml) and the TOML, Markdown
+and whitespace fixers (autofix.yml), and the crate scoping of the Rust fixer
+(infra/scripts/autofix-rust-scope.py). Two more promises, both caught here:
+
+  * every job of those two workflows is either GATED or named in ALWAYS_ON with the reason
+    it never is, so a new job cannot join them ungated by accident (and gitleaks, the
+    secret safety net, stays ungated on purpose);
+  * the scoping script's excluded crates are the ones the workflow excludes, and
+    `cleanup-runner` stays `always()` (a failed fixer is still cleaned up after).
+
 STDLIB ONLY (the ARC runner image has no PyYAML); workflows are scanned as text.
 """
 
@@ -43,8 +54,40 @@ ci_scope = cs.ci_scope
 
 # workflow file -> {gated job id: the filter it is gated on}
 GATES = {
-    "security.yml": {"cargo-audit": "rust-deps", "cargo-deny": "rust-deps", "verus-verify": "rust-source"},
-    "autofix.yml": {"rust": "rust"},
+    "security.yml": {
+        "cargo-audit": "rust-deps",
+        "cargo-deny": "rust-deps",
+        "verus-verify": "rust-source",
+        "helm-lint": "helm",
+        "semgrep": "scannable",
+        "trivy-fs": "scannable",
+    },
+    "autofix.yml": {"rust": "rust", "toml": "toml", "markdown": "markdown", "whitespace": "whitespace"},
+}
+# Jobs that are deliberately NOT gated, with the reason. A job in neither table fails the guard.
+ALWAYS_ON = {
+    "security.yml": {
+        "changes": "it is the gate",
+        "gitleaks": "the secret safety net: runs on every pull request and every push to main, whatever changed",
+        "security-summary": "aggregates the others; a skipped gated job counts as passed there",
+    },
+    "autofix.yml": {
+        "guard": "anti-loop check, shallow checkout, decides nothing about files",
+        "changes": "it is the gate",
+        "patch-for-fork": "runs only for pull requests from forks, where no fixer can push",
+        "cleanup-runner": "always() cleanup after whatever ran",
+    },
+}
+# Filters that are a shell classification in the `changes` step, not a paths-filter block.
+SHELL_CLASSIFIED = {"scannable"}
+# Extensions of files Trivy and Semgrep read for their answer: a deny-list that swallows one
+# of these would let a code or configuration change skip them.
+MUST_BE_SCANNED = ("rs", "ts", "js", "py", "sh", "yml", "yaml", "json", "toml", "sql", "conf", "tpl", "php", "html", "css")
+# Repo files the gated jobs read that are not scripts (a rename makes this stale: say so).
+EXTRA_READS = {
+    "helm": ["infra/lint/.kube-linter.yaml", "infra/helm/simpel/Chart.yaml", "infra/helm/simpel/values-production.yaml"],
+    "scannable": ["infra/lint/trivy.yaml", ".gitleaks.toml"],
+    "markdown": ["infra/lint/.markdownlint.jsonc"],
 }
 # Files the gated jobs read that must exist (a rename makes this list stale: say so).
 MUST_EXIST = {
@@ -81,6 +124,8 @@ def filters_of(text: str) -> dict[str, list[str]]:
 def reads(filter_name: str, graph: dict) -> set[str]:
     """What the jobs gated on `filter_name` read, derived from the repository."""
     paths = {p for p in MUST_EXIST.get(filter_name, [])}
+    if filter_name not in ("rust-deps", "rust-source", "rust"):
+        return paths
     paths |= {f"{info['dir']}/Cargo.toml" for info in graph.values()}
     paths.add("Cargo.toml")
     if filter_name == "rust-source":
@@ -103,15 +148,55 @@ def reads(filter_name: str, graph: dict) -> set[str]:
 
 
 SCRIPT_REF = re.compile(r"infra/scripts/[A-Za-z0-9_.-]+\.(?:py|sh)")
+QUOTED_SCRIPT = re.compile(r"""["']([A-Za-z0-9_.-]+\.(?:py|sh))["']""")
 ACTION_REF = re.compile(r"\./\.github/actions/([A-Za-z0-9_-]+)")
 
 
 def invoked_by(job_body: str) -> set[str]:
-    """Repo files a job's own steps call: scripts under infra/scripts and local actions."""
+    """Repo files a job's own steps call: scripts under infra/scripts and local actions, plus the
+    sibling scripts those load by name (check-release-manifest.py loads release-plan.py)."""
     code = "\n".join(ln for ln in job_body.splitlines() if not ln.lstrip().startswith("#"))
     out = set(SCRIPT_REF.findall(code))
     out |= {f".github/actions/{name}/action.yml" for name in ACTION_REF.findall(code)}
+    for script in sorted(out):
+        path = ROOT / script
+        if script.startswith("infra/scripts/") and path.is_file():
+            for name in QUOTED_SCRIPT.findall(path.read_text(encoding="utf-8", errors="ignore")):
+                if (ROOT / "infra" / "scripts" / name).is_file() and name != path.name:
+                    out.add(f"infra/scripts/{name}")
     return out
+
+
+def required_patterns(job_body: str, flt: str) -> set[str]:
+    """Patterns an extension-driven fixer's filter must contain, DERIVED from its own command."""
+    code = "\n".join(ln for ln in job_body.splitlines() if not ln.lstrip().startswith("#"))
+    out: set[str] = set()
+    if flt == "toml" and re.search(r"\btaplo fmt\b", code):
+        out.add("**/*.toml")
+    if flt == "markdown":
+        out |= {f"**/*.{e}" for e in re.findall(r"'\*\*/\*\.(\w+)'", code)}
+        out |= set(re.findall(r"--config /workdir/(\S+)", code))
+    if flt == "whitespace":
+        out |= {f"**/*.{e}" for e in re.findall(r"-name '\*\.(\w+)'", code)}
+    return out
+
+
+def scannable_problems(changes_body: str, err, job: str, reads_paths: set[str]) -> None:
+    """The `scannable` classification: a deny-list of extensions that cannot change a scan."""
+    m = re.search(r'NOT_SCANNED\s*=\s*re\.compile\(r"([^"]+)"', changes_body)
+    if not m:
+        err("the `changes` scope step has no NOT_SCANNED deny-list: the `scannable` output decides nothing")
+        return
+    rx = re.compile(m.group(1), re.I)
+    for ext in MUST_BE_SCANNED:
+        if rx.search(f"x/file.{ext}"):
+            err(f"the NOT_SCANNED deny-list swallows `.{ext}`: a pull request that changes only such a file would "
+                f"skip `{job}`, which reads it")
+    for path in sorted(reads_paths):
+        if rx.search(path):
+            err(f"the NOT_SCANNED deny-list swallows `{path}`, which `{job}` reads")
+    if '"true" if not files' not in changes_body:
+        err("an empty file list must resolve to scannable=true (the diff could not be read, not nothing changed)")
 
 
 def check(texts: dict[str, str], graph: dict, exists=lambda p: (ROOT / p).exists()) -> list[str]:
@@ -143,6 +228,10 @@ def check(texts: dict[str, str], graph: dict, exists=lambda p: (ROOT / p).exists
                 err(f"job `{job}` does not `needs: changes`: its gate would read an output that does not exist")
             if f"needs.changes.outputs.{flt}" not in cs.job_if(body):
                 err(f"job `{job}` is not gated on needs.changes.outputs.{flt}: it would run on every pull request")
+            if flt in SHELL_CLASSIFIED:
+                own = {f".github/workflows/{wf}"} | set(EXTRA_READS.get(flt, [])) | invoked_by(body)
+                scannable_problems(scope, err, job, {p for p in own if exists(p)})
+                continue
             patterns = filters.get(flt)
             if not patterns:
                 err(f"filter `{flt}` (gate of `{job}`) is missing from the `changes` job")
@@ -151,13 +240,52 @@ def check(texts: dict[str, str], graph: dict, exists=lambda p: (ROOT / p).exists
             for must in MUST_EXIST.get(flt, []):
                 if not exists(must):
                     err(f"`{must}` no longer exists; update MUST_EXIST in check-rust-job-gating.py")
-            for path in sorted(reads(flt, graph) | invoked_by(body) | {f".github/workflows/{wf}"}):
+            for want in sorted(required_patterns(body, flt)):
+                if want not in patterns:
+                    err(f"`{job}` works on `{want}`, but the `{flt}` filter has no such pattern: a pull request that "
+                        "changes only such a file would skip the fixer that exists to fix it")
+            reads_all = reads(flt, graph) | set(EXTRA_READS.get(flt, [])) | invoked_by(body) | {f".github/workflows/{wf}"}
+            for path in sorted(reads_all):
                 if exists(path) and not any(rx.match(path) for rx in compiled):
                     err(f"`{job}` reads `{path}`, but no pattern of the `{flt}` filter matches it: a pull request that "
                         "changes only that file would skip the job that depends on it")
 
+    for wf, allowed in ALWAYS_ON.items():
+        file = f".github/workflows/{wf}"
+        jobs_only = texts[wf].split("\njobs:", 1)[1]
+        for job in cs.job_bodies(jobs_only):
+            if job not in GATES[wf] and job not in allowed:
+                problems.append(
+                    f"::error file={file}::job `{job}` has neither a gate nor a written exception: add it to GATES "
+                    "(and gate it on the `changes` job) or to ALWAYS_ON in check-rust-job-gating.py, with the reason"
+                )
+        for job in allowed:
+            if job not in cs.job_bodies(jobs_only):
+                problems.append(f"::error file={file}::ALWAYS_ON names `{job}`, which no longer exists")
+
+    auto = texts["autofix.yml"]
+    abodies = cs.job_bodies(auto)
+    excluded_in_wf = set(re.findall(r"--exclude ([A-Za-z0-9_-]+)", abodies.get("rust", "")))
+    spec = importlib.util.spec_from_file_location("autofix_rust_scope", ROOT / "infra" / "scripts" / "autofix-rust-scope.py")
+    ars = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ars)  # type: ignore[union-attr]
+    if excluded_in_wf != set(ars.EXCLUDED_CRATES):
+        problems.append(
+            "::error file=.github/workflows/autofix.yml::the crates `cargo fix` excludes "
+            f"({sorted(excluded_in_wf)}) differ from EXCLUDED_CRATES in autofix-rust-scope.py "
+            f"({sorted(ars.EXCLUDED_CRATES)}): the scoper would skip or fix the wrong crates"
+        )
+    if "autofix-rust-scope.py" not in abodies.get("rust", ""):
+        problems.append("::error file=.github/workflows/autofix.yml::the rust job no longer scopes the semantic fixers")
+    cleanup = abodies.get("cleanup-runner", "")
+    if "always()" not in cs.job_if(cleanup):
+        problems.append("::error file=.github/workflows/autofix.yml::cleanup-runner is no longer `always()`: a failed fixer would not be cleaned up after")
+
     sec = texts["security.yml"]
     summary = cs.job_bodies(sec).get("security-summary", "")
+    for job in GATES["security.yml"]:
+        if not re.search(rf"^\s*-\s*{re.escape(job)}\s*$", summary, re.M):
+            problems.append(f"::error file=.github/workflows/security.yml::security-summary does not `needs: {job}`: its result would never be read")
     if not re.search(r"^\s*-\s*changes\s*$", summary, re.M):
         problems.append("::error file=.github/workflows/security.yml::security-summary does not `needs: changes`")
     blocking = re.search(r'BLOCKING="([^"]*)"', summary)
@@ -171,6 +299,11 @@ def check(texts: dict[str, str], graph: dict, exists=lambda p: (ROOT / p).exists
 
 def self_test(texts: dict[str, str], graph: dict) -> int:
     failures = 0
+    # The crate scoper has its own table of cases and mutants; run them here so CI does.
+    spec = importlib.util.spec_from_file_location("autofix_rust_scope_st", ROOT / "infra" / "scripts" / "autofix-rust-scope.py")
+    ars_st = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ars_st)  # type: ignore[union-attr]
+    failures += ars_st.self_test(graph)
 
     def expect(description: str, needle: str, wf: str, old: str, new: str) -> None:
         nonlocal failures
@@ -205,6 +338,36 @@ def self_test(texts: dict[str, str], graph: dict) -> int:
            "security.yml", 'if [ "$EVENT" != "pull_request" ]', 'if [ "$EVENT" = "never" ]')
     expect("the Rust autofixer loses its gate", "`rust`",
            "autofix.yml", " && needs.changes.outputs.rust == 'true'\n", "\n")
+    expect("a helm script drops out of the helm filter", "check-netpol-service-ports.py",
+           "security.yml", "              - 'infra/scripts/check-netpol-service-ports.py'\n", "")
+    expect("the script check-release-manifest loads drops out of the helm filter", "release-plan.py",
+           "security.yml", "              - 'infra/scripts/release-plan.py'\n", "")
+    expect("the kube-linter config drops out of the helm filter", ".kube-linter.yaml",
+           "security.yml", "              - 'infra/lint/.kube-linter.yaml'\n", "")
+    expect("helm-lint loses its gate", "helm-lint",
+           "security.yml", "    if: needs.changes.outputs.helm == 'true'\n", "    if: true\n")
+    expect("semgrep loses its gate", "semgrep",
+           "security.yml", "    needs: changes\n    if: needs.changes.outputs.scannable == 'true'\n    runs-on: arc-simpel\n    timeout-minutes: 30\n    steps:\n      - uses: actions/checkout@v7\n      - name: Run Semgrep",
+           "    runs-on: arc-simpel\n    timeout-minutes: 30\n    steps:\n      - uses: actions/checkout@v7\n      - name: Run Semgrep")
+    expect("the deny-list starts swallowing yaml (the workflow itself)", "swallows",
+           "security.yml", "md|mdx|png|jpe?g", "md|mdx|ya?ml|png|jpe?g")
+    expect("an empty file list stops meaning scannable", "empty file list",
+           "security.yml", '"true" if not files or any(', '"true" if any(')
+    expect("the TOML fixer loses its gate", "`toml`",
+           "autofix.yml", " && needs.changes.outputs.toml == 'true'\n", "\n")
+    expect("the Markdown filter loses markdownlint's own config", ".markdownlint.jsonc",
+           "autofix.yml", "              - 'infra/lint/.markdownlint.jsonc'\n", "")
+    expect("the whitespace filter loses sql", "*.sql",
+           "autofix.yml", "              - '**/*.sql'\n", "")
+    expect("cleanup-runner stops being always()", "always()",
+           "autofix.yml", "      always() && (contains(needs.*.result, 'success') ||", "      (contains(needs.*.result, 'success') ||")
+    expect("a new job joins the workflow ungated", "neither a gate nor a written exception",
+           "security.yml", "  security-summary:\n    name: Security Summary\n",
+           "  brand-new-scan:\n    name: Brand new scan\n    runs-on: arc-simpel\n    steps:\n      - run: echo hi\n\n  security-summary:\n    name: Security Summary\n")
+    expect("the scoper and the workflow disagree about the excluded crates", "EXCLUDED_CRATES",
+           "autofix.yml", "--exclude portal-microfrontend", "--exclude some-other-crate")
+    expect("the security summary stops reading helm-lint", "security-summary does not `needs: helm-lint`",
+           "security.yml", "      - gitleaks\n      - helm-lint\n", "      - gitleaks\n")
     return failures
 
 
@@ -220,7 +383,8 @@ def main() -> int:
         print(f"\n{len(problems)} Rust job gating problem(s) found.", file=sys.stderr)
         return 1
     verus = sorted(p for p in reads("rust-source", graph) if p.endswith(".rs") and "verus!" in (ROOT / p).read_text(errors="ignore"))
-    print(f"Rust job gating is consistent: {sum(len(g) for g in GATES.values())} gated jobs, "
+    print(f"Job gating is consistent: {sum(len(g) for g in GATES.values())} gated jobs "
+          f"({sum(len(a) for a in ALWAYS_ON.values())} always-on, each with a reason), "
           f"{len(graph)} crates, {len(verus)} Verus source(s) covered by the filters.")
     return 0
 
