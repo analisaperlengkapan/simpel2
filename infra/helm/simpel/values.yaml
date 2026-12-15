@@ -3,6 +3,7 @@
 # Override per env via:
 #   helm upgrade --install simpel infra/helm/simpel \
 #     -f infra/helm/simpel/values-staging.yaml \
+#     -f infra/helm/simpel/values-release-pins.yaml \
 #     --namespace simpelv2-staging --create-namespace
 #
 # Production: pakai values-production.yaml. Untuk credential, render terpisah

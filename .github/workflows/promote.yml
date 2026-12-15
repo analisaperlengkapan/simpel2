@@ -40,6 +40,8 @@ jobs:
       deployments: read
     outputs:
       source_tag: ${{ steps.guard.outputs.source_tag }}
+      images: ${{ steps.promoted.outputs.images }}
+      any: ${{ steps.promoted.outputs.any }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,11 +60,20 @@ jobs:
           python3 -I infra/scripts/deploy/pipeline.py promote-guard --tag "$TAG" --repo "$REPO" | tee guard.out
           echo "source_tag=$(tail -n1 guard.out)" >> "$GITHUB_OUTPUT"
 
+      # A selective release did not rebuild every image: the ones it pinned (values-release-pins.yaml at
+      # this commit, the same file the rc was deployed from) keep the final tag they already have and have
+      # no rc tag to re-tag. Everything else is re-tagged exactly as before.
+      - name: Images this promotion re-tags
+        id: promoted
+        shell: bash
+        run: python3 -I infra/scripts/release-plan.py promoted --github | tee -a "$GITHUB_OUTPUT"
+
   promote-images:
     name: Re-tag (${{ matrix.image }})
     runs-on: arc-simpel
     timeout-minutes: 120
     needs: guard
+    if: needs.guard.outputs.any == 'true'
     permissions:
       contents: read
       packages: write
@@ -70,13 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image:
-          - antarmuka-portal
-          - antarmuka-perlengkapan
-          - layanan-authenc
-          - layanan-integrasi
-          - layanan-perlengkapan
-          - layanan-secreton
+        image: ${{ fromJson(needs.guard.outputs.images) }}
     steps:
       - name: Setup Buildx
         uses: docker/setup-buildx-action@v4
@@ -131,6 +136,8 @@ jobs:
   deploy-production:
     name: Deploy to production (after approval), verify, roll back on failure
     needs: [guard, promote-images]
+    # promote-images is skipped (not failed) when every image is pinned and nothing needs re-tagging.
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.promote-images.result != 'failure' && needs.promote-images.result != 'cancelled' }}
     runs-on: arc-simpel
     timeout-minutes: 120
     concurrency:

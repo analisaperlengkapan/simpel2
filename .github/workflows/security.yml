@@ -661,8 +661,8 @@ jobs:
           fi
           for c in "${charts[@]}"; do
             if [ "$c" = "infra/helm/simpel" ]; then
-              helm lint "$c" -f "$c/values-staging.yaml"
-              helm lint "$c" -f "$c/values-production.yaml"
+              helm lint "$c" -f "$c/values-staging.yaml" -f "$c/values-release-pins.yaml"
+              helm lint "$c" -f "$c/values-production.yaml" -f "$c/values-release-pins.yaml"
             else
               helm lint "$c"
             fi
@@ -682,15 +682,22 @@ jobs:
             exit 1
           fi
           echo "OK: tak ada storageClassName literal di values chart simpel."
+      # The pins file (selective release) must change ONLY the image references of the images it names:
+      # rendered with and without it, every other line is identical, and each pinned image renders at its pin.
+      - name: Release pins render only the pinned images differently
+        if: steps.filter.outputs.helm == 'true'
+        run: python3 ./infra/scripts/check-release-manifest.py --render
       - name: Render manifests (staging + production + chart cluster-scoped)
         if: steps.filter.outputs.helm == 'true'
         run: |
           set -euo pipefail
           mkdir -p rendered
           helm template simpel infra/helm/simpel \
-            -f infra/helm/simpel/values-staging.yaml > rendered/staging.yaml
+            -f infra/helm/simpel/values-staging.yaml \
+            -f infra/helm/simpel/values-release-pins.yaml > rendered/staging.yaml
           helm template simpel infra/helm/simpel \
-            -f infra/helm/simpel/values-production.yaml > rendered/production.yaml
+            -f infra/helm/simpel/values-production.yaml \
+            -f infra/helm/simpel/values-release-pins.yaml > rendered/production.yaml
           for c in $(find infra/helm -mindepth 2 -maxdepth 2 -name Chart.yaml -printf '%h\n' | sort); do
             [ "$c" = "infra/helm/simpel" ] && continue
             helm template "$(basename "$c")" "$c" > "rendered/$(basename "$c").yaml"
@@ -722,9 +729,11 @@ jobs:
             for v in true false; do
               helm template simpel infra/helm/simpel \
                 -f "infra/helm/simpel/values-$profil.yaml" \
+                -f "infra/helm/simpel/values-release-pins.yaml" \
                 --set config.activeRoleEnforcement="$v" > "$d/flag-$profil-$v.yaml"
               helm template simpel infra/helm/simpel \
                 -f "infra/helm/simpel/values-$profil.yaml" \
+                -f "infra/helm/simpel/values-release-pins.yaml" \
                 --set config.rustLog="$v" > "$d/log-$profil-$v.yaml"
             done
             python3 -I infra/scripts/check-config-rollout.py --tanpa-gulir=secreton "$d/flag-$profil-true.yaml" "$d/flag-$profil-false.yaml" AUTHENC_ACTIVE_ROLE_ENFORCEMENT
@@ -879,6 +888,7 @@ jobs:
           for f in staging production; do
             helm template simpel infra/helm/simpel \
               -f "infra/helm/simpel/values-${f}.yaml" \
+              -f "infra/helm/simpel/values-release-pins.yaml" \
               --set backendConfig.grpcTls.enabled=true \
               --set backendConfig.grpcAllowInsecure=false \
               | docker run --rm -i mikefarah/yq:4.44.3 -o=json eval-all '[.]' \
@@ -929,6 +939,7 @@ jobs:
           for f in staging production; do
             helm template simpel infra/helm/simpel \
               -f "infra/helm/simpel/values-${f}.yaml" \
+              -f "infra/helm/simpel/values-release-pins.yaml" \
               --set secrets.bootstrap=true \
               --set secrets.postgresCredentials.password=bootstrap-only \
               --set secrets.secretonJwtSecret=0000000000000000000000000000000000000000000000000000000000000000 \
