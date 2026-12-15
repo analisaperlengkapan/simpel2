@@ -39,3 +39,43 @@ location ~ ^{{ .awalan }}/manifest\.webmanifest$ {
     expires 0;
 }
 {{- end -}}
+
+
+{{- /* Peta penerimaan Brotli (tingkat http). WASM adalah >99% byte yang diunduh, dan image nginx tak punya
+       modul Brotli: Dockerfile membuat `.wasm.br` dan `.wasm.gz`, nginx menegosiasikannya sendiri.
+       `$terima_br` bernilai 1 hanya bila klien mencantumkan `br`. Penolakan eksplisit (`br;q=0`) harus
+       menang atas aturan umum di bawahnya: regex pertama yang cocok yang berlaku. */ -}}
+{{- define "simpel.nginx.petaBrotli" -}}
+map $http_accept_encoding $terima_br {
+    default 0;
+    "~*(^|[\s,])br\s*;\s*q=0(\.0*)?\s*(,|$)" 0;
+    "~*(^|[\s,])br\s*(;|,|$)" 1;
+}
+{{- end -}}
+
+{{- /* Argumen: dict "xss" <nilai X-XSS-Protection>. `.wasm.br` hanya untuk dialihkan nginx (internal), dan
+       hanya dipilih bila berkasnya ada: build tanpa .br tidak pernah mengiklankan pengodean yang tak
+       diterapkan. Tanpa .br, `gzip_static` memakai `.wasm.gz`, lalu gzip dinamis. */ -}}
+{{- define "simpel.nginx.lokasiWasm" -}}
+location ~* \.wasm\.br$ {
+    internal;
+    default_type application/wasm;
+    gzip off;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+    add_header Content-Encoding "br";
+    add_header Vary "Accept-Encoding";
+    {{- include "simpel.nginx.headerKeamanan" . | nindent 4 }}
+}
+
+location ~* \.wasm$ {
+    set $layani_br "";
+    if ($terima_br) { set $layani_br "1"; }
+    if (!-f $request_filename.br) { set $layani_br ""; }
+    if ($layani_br) { rewrite ^(.*)$ $1.br last; }
+    gzip_static on;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+    {{- include "simpel.nginx.headerKeamanan" . | nindent 4 }}
+}
+{{- end -}}
