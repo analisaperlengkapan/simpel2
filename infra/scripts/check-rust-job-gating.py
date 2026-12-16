@@ -57,7 +57,7 @@ GATES = {
     "security.yml": {
         "cargo-audit": "rust-deps",
         "cargo-deny": "rust-deps",
-        "verus-verify": "rust-source",
+        "verus-verify": "verus",
         "helm-lint": "helm",
         "semgrep": "scannable",
         "trivy-fs": "scannable",
@@ -96,7 +96,6 @@ EXTRA_READS = {
 # Files the gated jobs read that must exist (a rename makes this list stale: say so).
 MUST_EXIST = {
     "rust-deps": ["Cargo.lock", "deny.toml", ".cargo/audit.toml", "infra/scripts/retry-dependency-check.py"],
-    "rust-source": ["Cargo.lock"],
     "rust": ["Cargo.lock", "infra/scripts/check-cargo-versioning.py"],
 }
 
@@ -125,24 +124,37 @@ def filters_of(text: str) -> dict[str, list[str]]:
     return out
 
 
-def reads(filter_name: str, graph: dict) -> set[str]:
+def verus_reads() -> set[str]:
+    """What `verus-verify` reads, derived from the repository: every file with a `verus!` block, and the source a
+    proof is named after (`<dir>/verus/<x>_proof.rs` proves `<dir>/src/<x>.rs`, by the convention in
+    lib/crypto/verus/README.md). Verus runs per file, outside cargo: no manifest or lockfile is an input."""
+    paths: set[str] = set()
+    for f in ROOT.rglob("*.rs"):
+        rel = f.relative_to(ROOT).as_posix()
+        if "/target/" in f"/{rel}" or "/node_modules/" in f"/{rel}":
+            continue
+        try:
+            if "verus!" not in f.read_text(encoding="utf-8", errors="ignore"):
+                continue
+        except OSError:
+            continue
+        paths.add(rel)
+        m = re.match(r"^(.*)/verus/(.+)_proof\.rs$", rel)
+        if m and (ROOT / m.group(1) / "src" / f"{m.group(2)}.rs").is_file():
+            paths.add(f"{m.group(1)}/src/{m.group(2)}.rs")
+    return paths
+
+
+def reads(filter_name: str, graph: dict, verus_inputs=None) -> set[str]:
     """What the jobs gated on `filter_name` read, derived from the repository."""
     paths = {p for p in MUST_EXIST.get(filter_name, [])}
-    if filter_name not in ("rust-deps", "rust-source", "rust"):
+    if filter_name == "verus":
+        return paths | (verus_inputs or verus_reads)()
+    if filter_name not in ("rust-deps", "rust"):
         return paths
     paths |= {f"{info['dir']}/Cargo.toml" for info in graph.values()}
     paths.add("Cargo.toml")
-    if filter_name == "rust-source":
-        for f in ROOT.rglob("*.rs"):
-            rel = f.relative_to(ROOT).as_posix()
-            if "/target/" in f"/{rel}" or "/node_modules/" in f"/{rel}":
-                continue
-            try:
-                if "verus!" in f.read_text(encoding="utf-8", errors="ignore"):
-                    paths.add(rel)
-            except OSError:
-                pass
-    if filter_name in ("rust", "rust-source"):
+    if filter_name == "rust":
         for info in graph.values():
             for entry in ("src/lib.rs", "src/main.rs"):
                 if (ROOT / info["dir"] / entry).is_file():
@@ -203,7 +215,7 @@ def scannable_problems(changes_body: str, err, job: str, reads_paths: set[str]) 
         err("an empty file list must resolve to scannable=true (the diff could not be read, not nothing changed)")
 
 
-def check(texts: dict[str, str], graph: dict, exists=lambda p: (ROOT / p).exists()) -> list[str]:
+def check(texts: dict[str, str], graph: dict, exists=lambda p: (ROOT / p).exists(), verus_inputs=None) -> list[str]:
     problems: list[str] = []
     for wf, gated in GATES.items():
         text = texts[wf]
@@ -248,7 +260,7 @@ def check(texts: dict[str, str], graph: dict, exists=lambda p: (ROOT / p).exists
                 if want not in patterns:
                     err(f"`{job}` works on `{want}`, but the `{flt}` filter has no such pattern: a pull request that "
                         "changes only such a file would skip the fixer that exists to fix it")
-            reads_all = reads(flt, graph) | set(EXTRA_READS.get(flt, [])) | invoked_by(body) | {f".github/workflows/{wf}"}
+            reads_all = reads(flt, graph, verus_inputs) | set(EXTRA_READS.get(flt, [])) | invoked_by(body) | {f".github/workflows/{wf}"}
             for path in sorted(reads_all):
                 if exists(path) and not any(rx.match(path) for rx in compiled):
                     err(f"`{job}` reads `{path}`, but no pattern of the `{flt}` filter matches it: a pull request that "
@@ -301,6 +313,28 @@ def check(texts: dict[str, str], graph: dict, exists=lambda p: (ROOT / p).exists
     return problems
 
 
+# A proof and the source it is named after, as the Verus mutants below see them. They are injected, not read from
+# the checkout, so removing the one real proof (or renaming it) cannot turn a mutation check into a false failure:
+# the mutants test the guard, and the guard is tested against a fixture that always has a proof to lose.
+VERUS_FIXTURE = {"lib/crypto/verus/shamir_proof.rs", "lib/crypto/src/shamir.rs"}
+VERUS_FIXTURE_FILTER = """            verus:
+              - '**/verus/**'
+              - 'lib/crypto/src/shamir.rs'
+              - '.github/workflows/security.yml'
+              - '.github/actions/setup-rust/**'
+"""
+
+
+def verus_fixture_texts(texts: dict[str, str]) -> dict[str, str]:
+    """`texts` with the `verus` filter block replaced by the one the fixture proof is covered by."""
+    sec = texts["security.yml"]
+    block = re.search(r"^ {12}verus:\n(?: {14}.*\n)+", sec, re.M)
+    out = dict(texts)
+    if block:
+        out["security.yml"] = sec[:block.start()] + VERUS_FIXTURE_FILTER + sec[block.end():]
+    return out
+
+
 def self_test(texts: dict[str, str], graph: dict) -> int:
     failures = 0
     # The crate scoper has its own table of cases and mutants; run them here so CI does.
@@ -309,15 +343,19 @@ def self_test(texts: dict[str, str], graph: dict) -> int:
     spec.loader.exec_module(ars_st)  # type: ignore[union-attr]
     failures += ars_st.self_test(graph)
 
-    def expect(description: str, needle: str, wf: str, old: str, new: str) -> None:
+    def expect(description: str, needle: str, wf: str, old: str, new: str, fixture: bool = False) -> None:
         nonlocal failures
-        if texts[wf].count(old) < 1:
+        base = verus_fixture_texts(texts) if fixture else texts
+        if base[wf].count(old) < 1:
             print(f"::error::self-test is stale: `{old[:50]}` not found in {wf}")
             failures += 1
             return
-        mutated = dict(texts)
-        mutated[wf] = texts[wf].replace(old, new, 1)
-        if any(needle in p for p in check(mutated, graph)):
+        mutated = dict(base)
+        mutated[wf] = base[wf].replace(old, new, 1)
+        kwargs = {}
+        if fixture:
+            kwargs = {"exists": lambda p: p in VERUS_FIXTURE or (ROOT / p).exists(), "verus_inputs": lambda: VERUS_FIXTURE}
+        if any(needle in p for p in check(mutated, graph, **kwargs)):
             print(f"  ok   detects: {description}")
         else:
             print(f"::error::self-test FAILED — guard did not detect: {description}")
@@ -329,8 +367,19 @@ def self_test(texts: dict[str, str], graph: dict) -> int:
            "security.yml", "              - 'infra/scripts/install-cargo-audit.sh'\n", "")
     expect("cargo-audit's ignore checker drops out of rust-deps", "check-audit-ignores-live.py",
            "security.yml", "              - 'infra/scripts/check-audit-ignores-live.py'\n", "")
-    expect("a Verus source is no longer matched by rust-source", ".rs",
-           "security.yml", "              - '**/*.rs'\n", "")
+    clean = check(verus_fixture_texts(texts), graph, exists=lambda p: p in VERUS_FIXTURE or (ROOT / p).exists(),
+                  verus_inputs=lambda: VERUS_FIXTURE)
+    if any("verus" in p for p in clean):
+        print("::error::self-test FAILED — the Verus fixture is not clean before it is mutated:", *clean, sep="\n  ")
+        failures += 1
+    expect("a proof file is no longer matched by the verus filter", "shamir_proof.rs",
+           "security.yml", "              - '**/verus/**'\n", "", fixture=True)
+    expect("the source a proof is named after drops out of the verus filter", "src/shamir.rs",
+           "security.yml", "              - 'lib/crypto/src/shamir.rs'\n", "", fixture=True)
+    expect("the toolchain action drops out of the verus filter", "setup-rust",
+           "security.yml", "              - '.github/actions/setup-rust/**'\n            helm:", "            helm:", fixture=True)
+    expect("verus-verify is gated on every Rust change again", "outputs.verus",
+           "security.yml", "    if: needs.changes.outputs.verus == 'true'\n", "    if: needs.changes.outputs.rust-deps == 'true'\n")
     expect("cargo-deny loses its gate", "cargo-deny",
            "security.yml", "  cargo-deny:\n    name: cargo-deny\n    needs: changes\n    if: needs.changes.outputs.rust-deps == 'true'\n",
            "  cargo-deny:\n    name: cargo-deny\n    needs: changes\n    if: true\n")
@@ -388,7 +437,7 @@ def main() -> int:
     if problems:
         print(f"\n{len(problems)} Rust job gating problem(s) found.", file=sys.stderr)
         return 1
-    verus = sorted(p for p in reads("rust-source", graph) if p.endswith(".rs") and "verus!" in (ROOT / p).read_text(errors="ignore"))
+    verus = sorted(p for p in reads("verus", graph) if p.endswith("_proof.rs") or "verus!" in (ROOT / p).read_text(errors="ignore"))
     print(f"Job gating is consistent: {sum(len(g) for g in GATES.values())} gated jobs "
           f"({sum(len(a) for a in ALWAYS_ON.values())} always-on, each with a reason), "
           f"{len(graph)} crates, {len(verus)} Verus source(s) covered by the filters.")
