@@ -18,7 +18,7 @@
  *   - the validator-action endpoint is role-gated.
  */
 import { readFileSync } from "node:fs";
-import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import * as zlib from "zlib";
 import { tokenFor, storageStatePath, PERLENGKAPAN_API_URL } from "./helpers/real-auth";
 import { reachable } from "./helpers/page-load";
@@ -862,6 +862,27 @@ async function kampanyeBaru(
   expect(row, `the campaign materialises a row for ${SATKER_REVISI}`).toBeTruthy();
   expect(row!.aktivitas_id).toBe(1000);
   return { pengajuanId, rowId: row!.id, pusat };
+}
+
+/**
+ * The jenis table shows 20 rows a page, ordered by name, and staging keeps every row an earlier run
+ * created (`admin-audit-log` adds an `E2E <token>` jenis on each run), so a seeded row such as PDH
+ * drifts onto a later page: on 2026-12-16 v0.1.7-rc5 found it gone from page 1 and rolled staging
+ * back, while rc4 — one run earlier — still saw it. Walk the pages instead of assuming the first.
+ */
+async function barisJenis(page: Page, nama: string): Promise<Locator> {
+  const baris = page
+    .locator("tbody tr")
+    .filter({ has: page.getByRole("cell", { name: nama, exact: true }) });
+  const selanjutnya = page.getByRole("button", { name: "Selanjutnya", exact: true });
+  for (let halaman = 1; halaman <= 50; halaman++) {
+    // The page counter is rendered with the rows, so waiting for it waits for that page's data.
+    await expect(page.getByText(`Halaman ${halaman} dari`)).toBeVisible({ timeout: 20000 });
+    if (await baris.count()) return baris.first();
+    if (await selanjutnya.isDisabled()) break;
+    await selanjutnya.click();
+  }
+  return baris.first();
 }
 
 test.describe("Pakaian Dinas — pusat returns a satker to wilayah, wilayah answers", () => {
@@ -2770,8 +2791,10 @@ test.describe("Pakaian Dinas — a refused jenis delete says why", () => {
     page.on("dialog", (d) => d.accept());
     await page.setViewportSize({ width: 1280, height: 300 });
     await page.goto(`${BASE}/pakaian-dinas/jenis`, { waitUntil: "domcontentloaded" });
-    const row = page.locator("tr", { has: page.getByText("PDH", { exact: true }) });
-    await expect(row).toBeVisible({ timeout: 20000 });
+    const row = await barisJenis(page, "PDH");
+    await expect(row, "the seeded PDH jenis, on whichever page it sits").toBeVisible({
+      timeout: 20000,
+    });
     await row.getByTitle("Hapus").click();
 
     const banner = page.getByTestId("action-error");
