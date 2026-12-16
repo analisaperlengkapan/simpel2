@@ -874,6 +874,39 @@ mod tests {
     }
 
     #[test]
+    fn a_template_for_the_largest_satker_comes_back_untouched() {
+        // Kejaksaan Agung: 5.649 pegawai untuk PDH dan PDU-I 2027; unggahan yang tak diubah harus lolos dan
+        // tak menulis apa pun. Ujung atas: tepat sebanyak yang batas baris izinkan (judul ikut dihitung).
+        use crate::pakaian_dinas::xlsx_ukuran::{
+            MAKS_BARIS, baca_lembar, baca_penanda, buat_template,
+        };
+        for n in [5_649usize, MAKS_BARIS - 1] {
+            let mut d = dunia();
+            let baju = d.baju.clone();
+            d.roster.pegawai = (0..n)
+                .map(|i| {
+                    let nip = format!("19{i:016}");
+                    pegawai(
+                        &nip,
+                        if i % 2 == 0 { "L" } else { "P" },
+                        vec![UkuranPegawaiItem {
+                            pakaian_id: baju.id,
+                            ukuran: "M".to_string(),
+                        }],
+                    )
+                })
+                .collect();
+            let bytes = buat_template(&d.roster, &d.aturan).expect("templat");
+            let lembar = baca_lembar(&bytes).expect("templat sebesar itu terbaca");
+            assert_eq!(lembar.len(), n + 1, "judul + satu baris per pegawai");
+            let h = periksa_impor(&lembar, baca_penanda(&bytes).as_ref(), &d.roster, &d.aturan);
+            assert_eq!(h.galat_total, 0, "n={n}: {:?}", h.galat);
+            assert_eq!(h.baris_dibaca, n);
+            assert_eq!(h.diubah.len(), 0, "tak diubah, tak ada yang ditulis");
+        }
+    }
+
+    #[test]
     fn an_untouched_template_with_a_garment_called_nama_is_accepted() {
         // Pakaian bernama "Nama" bertabrakan dengan judul tetap "Nama": berkas unduhan yang tak
         // diubah ditolak sebagai "judul ganda".

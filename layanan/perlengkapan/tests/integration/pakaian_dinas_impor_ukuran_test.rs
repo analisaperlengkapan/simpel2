@@ -1268,3 +1268,108 @@ async fn a_workbook_downloaded_before_the_hijab_column_was_retired_still_imports
 
     teardown_test_db(&db_name).await;
 }
+
+// ── satker besar: Kejaksaan Agung punya 5.649 pegawai ───────────────────────────────────────────────────────────
+// Unduh, isi, unggah untuk satker sebesar itu pernah berhenti di "Berkas memuat lebih dari 5000 baris".
+
+/// Tambahkan `jumlah` pegawai ke satker `SKR001` SEBELUM kampanye dibuat (daftar pegawai dibekukan saat dibuat).
+async fn tambah_banyak_pegawai_satker_a(
+    db: &layanan_perlengkapan::shared::db::Database,
+    jumlah: i64,
+) {
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.mysimkari_pegawai (nip, nama, satker_id, nama_satker, jabatan, jk)
+             SELECT '1970' || lpad(g::text, 14, '0'), 'Pegawai Besar ' || g, 'api-skr001',
+                    'KEJAKSAAN NEGERI UJI A', 'Staf', CASE WHEN g % 2 = 0 THEN 'L' ELSE 'P' END
+               FROM generate_series(1, $1::bigint) g",
+            &[&jumlah],
+        )
+        .await
+        .unwrap();
+}
+
+/// Templat dengan kolom pakaian pertama diisi `ukuran` untuk SETIAP pegawai.
+fn isi_semua(templat: &[BarisLembar], ukuran: &str) -> Vec<Vec<String>> {
+    templat
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let mut sel = b.sel.clone();
+            if i > 0 {
+                sel.resize(NAMA_KOLOM_PAKAIAN + 1, String::new());
+                sel[NAMA_KOLOM_PAKAIAN] = ukuran.to_string();
+            }
+            sel
+        })
+        .collect()
+}
+
+async fn satker_besar_unduh_isi_unggah(jumlah: i64) {
+    let (app, db, db_name) = setup_test_app().await;
+    tambah_banyak_pegawai_satker_a(&db, jumlah).await;
+    let server = TestServer::new(app);
+    let (pengajuan_id, _pakaian) = buat_kampanye(&server).await;
+
+    let t = std::time::Instant::now();
+    let templat = unduh(&server, &pengajuan_id).await;
+    let unduhan = t.elapsed();
+    assert!(
+        templat.len() as i64 > jumlah,
+        "templat memuat setiap pegawai: {} baris untuk {jumlah} pegawai",
+        templat.len()
+    );
+
+    let terisi = berkas(&templat, &isi_semua(&templat, "L"));
+    let t = std::time::Instant::now();
+    let r = unggah(
+        &server,
+        &pengajuan_id,
+        SATKER_A,
+        "operator_satker",
+        OPERATOR,
+        &terisi,
+        "file",
+    )
+    .await;
+    let unggahan = t.elapsed();
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    let hasil = r.json::<Value>()["data"].clone();
+    assert_eq!(hasil["diterapkan"], true, "{}", hasil["galat"]);
+    assert!(
+        hasil["pegawai_diperbarui"].as_i64().unwrap() >= jumlah,
+        "{hasil}"
+    );
+    eprintln!(
+        "SATKER BESAR: {jumlah} pegawai, berkas {} KiB, unduh {unduhan:?}, unggah dan simpan {unggahan:?}",
+        terisi.len() / 1024
+    );
+    // nginx menunggu jawaban paling lama 60 detik; ruang yang lega untuk mesin yang lebih lambat
+    assert!(
+        unggahan < std::time::Duration::from_secs(20),
+        "unggah {unggahan:?}"
+    );
+
+    // Mengunggah berkas yang sama lagi tidak mengubah apa pun.
+    let r = unggah(
+        &server,
+        &pengajuan_id,
+        SATKER_A,
+        "operator_satker",
+        OPERATOR,
+        &terisi,
+        "file",
+    )
+    .await;
+    assert_eq!(r.status_code(), 200, "{}", r.text());
+    assert_eq!(r.json::<Value>()["data"]["pegawai_diperbarui"], 0);
+    teardown_test_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn satker_dengan_5649_pegawai_bisa_diunduh_diisi_dan_diunggah_kembali() {
+    satker_besar_unduh_isi_unggah(5_649).await;
+}

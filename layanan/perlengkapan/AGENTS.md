@@ -895,3 +895,14 @@ Saat `secretonAuth.enabled=true` di Helm values:
 ---
 
 > **Catatan Akhir**: Layanan Perlengkapan adalah service kritis untuk operasional BMN Kejaksaan RI. Pastikan semua perubahan melalui code review dan testing yang menyeluruh sebelum deployment ke production.
+
+## Excel pengisian Pakaian Dinas: satker besar
+
+Unggahan Excel (`pakaian_dinas/excel`) dibatasi `MAKS_BARIS` = 20.000 baris (judul ikut dihitung), `MAKS_TOTAL_TEKS`
+16 MiB (anggaran teks seluruh sel setelah string bersama dikembangkan; tumbuh sebanding dengan batas baris), dan
+2 MiB berkas (layar dan server; berkas 5.649 pegawai hanya ±130 KiB). Satker terbesar, Kejaksaan Agung, punya 5.649
+pegawai pada kampanye PDH/PDU-I 2027: batas lama 5.000 menolaknya dengan "Berkas memuat lebih dari 5000 baris".
+Penulisan hasil impor memakai `tulis_ukuran_banyak` (beberapa pernyataan `unnest`, bukan beberapa pernyataan per
+pegawai): 5.649 pegawai dari 19 detik menjadi 1,4 detik, sedangkan proksi menunggu paling lama 60 detik dan transaksi
+memegang kunci baris satker. Jangan mengembalikannya ke penulisan per pegawai. Tes: `satker_dengan_5649_pegawai_...`
+di `tests/integration/pakaian_dinas_impor_ukuran_test.rs`.
