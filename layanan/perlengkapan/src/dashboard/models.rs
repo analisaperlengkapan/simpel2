@@ -96,7 +96,7 @@ pub struct BottleneckInfo {
 }
 
 /// Asset utilization from SIMAN
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct AssetUtilization {
     pub total_assets: i64,
     pub assets_in_good_condition: i64,

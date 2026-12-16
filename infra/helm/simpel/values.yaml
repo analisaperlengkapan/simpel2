@@ -284,9 +284,14 @@ postgres:
   # Biaya: sesaat butuh ruang PVC sebesar dump-nya.
   veleroBackupHook:
     enabled: true
+  # CPU limit 4 (was 1). Measured on the staging postgres container (cgroup cpu.stat, 33 days of uptime): 140 701 of
+  # 2 871 087 scheduling periods throttled, 40 503 s (11 hours) spent waiting for quota. The heavy aggregates over
+  # 624 533 assets run as a leader plus two parallel workers, which a limit of one core serves one at a time, and every
+  # other query of every service shares the same core. The request stays small: this is headroom for bursts, not a
+  # reservation. Changing it recreates the postgres pod once at the next upgrade.
   resources:
     requests: { cpu: 250m, memory: 512Mi }
-    limits:   { cpu: "1",  memory: 2Gi }
+    limits:   { cpu: "4",  memory: 2Gi }
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 999
