@@ -8,9 +8,7 @@ use crate::features::auth::{AuthService, UserSession};
 use crate::features::profile::page::PegawaiAvatar;
 use crate::utils::perlengkapan_access::notification_destination_allowed;
 use leptos::prelude::*;
-use lib_ui::components::{
-    AvatarSize, BrandedLogo, BrandedLogoSize, GlobalSearchBar, LogoSurface, NotificationBell,
-};
+use lib_ui::components::{AvatarSize, GlobalSearchBar, NotificationBell};
 
 /// Main navigation bar with navy/gold Kejaksaan RI branding
 #[component]
@@ -81,16 +79,23 @@ pub fn Navbar(
                 <div class="flex items-center justify-between h-16 gap-3">
                     // Brand
                     <div class="flex items-center space-x-4 shrink-0">
-                        <a href="/portal" class="flex items-center space-x-3 group">
-                            <BrandedLogo size=BrandedLogoSize::Small surface=LogoSurface::Dark />
-                            <div class="hidden md:block whitespace-nowrap">
-                                <h1 class="text-white text-lg font-bold tracking-tight leading-tight">
-                                    "Portal " <span class="text-gold-400">"SIMPEL"</span>
-                                </h1>
-                                <p class="text-navy-200 text-xs font-medium leading-tight">
-                                    "Kejaksaan Agung RI"
-                                </p>
-                            </div>
+                        // Logo SIMPEL v2 yang sama dengan header Perlengkapan (berkas untuk permukaan gelap: bilah ini
+                        // selalu biru tua) dan kata "Portal". Berkas tetap, bukan alamat yang bisa diisi: logo dari
+                        // alamat yang salah dulu jatuh menjadi huruf "K" di bilah ini.
+                        <a
+                            href="/portal"
+                            class="flex items-center gap-3 group no-underline"
+                            data-testid="logo-portal"
+                        >
+                            <img
+                                src="/portal/assets/simpel-logo-kecil.png"
+                                alt="SIMPEL v2"
+                                data-testid="logo-gambar"
+                                class="block h-9 w-auto"
+                            />
+                            <h1 class="hidden md:block whitespace-nowrap text-white text-lg font-semibold tracking-tight">
+                                "Portal"
+                            </h1>
                         </a>
                     </div>
 
