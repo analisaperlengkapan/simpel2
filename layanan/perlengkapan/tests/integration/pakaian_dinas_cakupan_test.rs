@@ -556,8 +556,21 @@ async fn the_satker_picker_shows_the_kemenkeu_code_and_offers_00_only_when_00501
         .await
         .unwrap();
     pasangkan_siman(&db, "005016", "006010199005016000KP").await;
+    // Sisa tarikan lama yang tak pernah hilang: tak ditawarkan, di pemilih maupun di wilayah Kejaksaan Agung.
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.mysimkari_satker (kode_satker, nama_satker, wilayah, tipe_satker, api_id, parent_id)
+             VALUES ('0100000', 'KEJAKSAAN AGUNG REPUBLIK INDONESIA', 'II', 'Kejaksaan Agung', 'api-0100000', NULL)",
+            &[],
+        )
+        .await
+        .unwrap();
     let daftar = pilihan(&server, "").await;
     let cari = |kode: &str| daftar.iter().find(|s| s["kode"] == kode).cloned();
+    assert!(cari("0100000").is_none(), "0100000 tidak ditawarkan");
     assert!(cari("00").is_none(), "00 tidak lagi ditawarkan");
     let jam = cari("005016").expect("005016 ditawarkan");
     assert_eq!(jam["kode_kemenkeu"], json!("005016"));
@@ -694,6 +707,33 @@ async fn kejaksaan_agung_is_a_wilayah_in_the_list_and_resolves_to_the_satker_wit
         satker.contains(&"005016".to_string()) && !satker.contains(&"00".to_string()),
         "{satker:?}"
     );
+    // Sisa tarikan lama 0100000 ikut tersembunyi dari wilayah Kejaksaan Agung.
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.mysimkari_satker (kode_satker, nama_satker, wilayah, tipe_satker, api_id, parent_id)
+             VALUES ('0100000', 'KEJAKSAAN AGUNG REPUBLIK INDONESIA', 'II', 'Kejaksaan Agung', 'api-0100000', NULL)
+             ON CONFLICT (kode_satker) DO NOTHING",
+            &[],
+        )
+        .await
+        .unwrap();
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "wilayah", "wilayah_ids": ["pusat"]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let satker = satker_kampanye(&server, &id).await;
+    assert!(!satker.contains(&"0100000".to_string()), "{satker:?}");
 
     teardown_test_db(&db_name).await;
 }

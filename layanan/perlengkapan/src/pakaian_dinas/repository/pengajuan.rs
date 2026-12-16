@@ -667,6 +667,7 @@ impl PakaianDinasRepository {
                     AND NOT EXISTS (SELECT 1 FROM integrasi.v_satker_wilayah w WHERE w.kode_satker = s.kode_satker)
                     AND NOT (s.kode_satker = '00' AND EXISTS (
                             SELECT 1 FROM integrasi.mysimkari_satker x WHERE x.kode_satker = '005016'))
+                    AND s.kode_satker <> '0100000'
                   ORDER BY s.kode_satker",
                 &[],
             )
@@ -761,6 +762,10 @@ impl PakaianDinasRepository {
                 // yang dipasangkan ke beberapa kode SIMAN memakai yang terverifikasi lebih dulu. Satker pusat yang
                 // kodenya MySIMKARI-nya sudah 6 digit (005016) tanpa pasangan memakai kodenya sendiri.
                 //
+                // `0100000` (KEJAKSAAN AGUNG REPUBLIK INDONESIA) tidak ditawarkan: baris sisa tarikan MySIMKARI 2026-08-25
+                // yang tak pernah muncul lagi (tanpa pegawai, tanpa pasangan SIMAN, tanpa aset). Tarikan hanya menambah
+                // dan memperbarui baris, tak pernah menghapusnya, jadi baris itu tak bisa hilang dengan sendirinya.
+                //
                 // `00` (KEJAKSAAN AGUNG) tidak ditawarkan bila `005016` (Jaksa Agung Muda Bidang Pembinaan) ada:
                 // keduanya satu satker (keputusan pemilik sistem, 2026-12-16), dan pegawai Kejaksaan Agung yang
                 // tak masuk unit mana pun memang dikumpulkan di 005016 (aturan `penampung`, integrasi 014).
@@ -779,6 +784,7 @@ impl PakaianDinasRepository {
                   WHERE s.kode_satker IS NOT NULL AND btrim(s.kode_satker) <> ''
                     AND NOT (s.kode_satker = '00' AND EXISTS (
                             SELECT 1 FROM integrasi.mysimkari_satker x WHERE x.kode_satker = '005016'))
+                    AND s.kode_satker <> '0100000'
                     AND ($1::text IS NULL OR s.nama_satker ILIKE $1 OR s.kode_satker ILIKE $1
                          OR COALESCE(k.kode, '') ILIKE $1)
                     AND ($2::text IS NULL OR w.wilayah_code = $2)
