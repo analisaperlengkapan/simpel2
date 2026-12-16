@@ -101,12 +101,9 @@ impl BankAsetRepository {
         filter: ListFilter,
         scope: &AsetScope,
     ) -> AppResult<(Vec<BankAsetItem>, i64)> {
-        let client = self
-            .pool
-            .get()
-            .await
-            .map_err(|e| AppError::Internal(format!("DB conn: {}", e)))?;
-
+        // NO connection is held while the cache looks for another: `cached` checks one out for the data version,
+        // and a request that holds a slot while it waits for a second one can deadlock the pool (50 slots) when
+        // enough of them arrive together. The count takes its own connection on a miss; the page takes one after.
         let mut conditions: Vec<String> = Vec::new();
         let mut params: Vec<BoxedParam> = Vec::new();
 
@@ -138,6 +135,11 @@ impl BankAsetRepository {
             &self.pool,
             format!("bank_aset:hitungan:{scope:?}:{:?}", filter.f),
             || async {
+                let client = self
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| AppError::Internal(format!("DB conn: {}", e)))?;
                 client
                     .query_one(&count_sql, &count_params)
                     .await
@@ -185,6 +187,11 @@ impl BankAsetRepository {
             .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
             .collect();
 
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| AppError::Internal(format!("DB conn: {}", e)))?;
         let rows = client
             .query(&list_sql, &list_params)
             .await

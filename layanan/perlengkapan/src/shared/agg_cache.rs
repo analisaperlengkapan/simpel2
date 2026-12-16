@@ -31,6 +31,8 @@ use tokio::sync::Mutex as AsyncMutex;
 const MAX_ENTRIES: usize = 512;
 /// The longest a value is served whatever its version says.
 const MAX_AGE: Duration = Duration::from_secs(600);
+/// The longest reading the data version may take before the caller goes on without the cache.
+const VERSION_WAIT: Duration = Duration::from_secs(2);
 
 struct Slot {
     version: String,
@@ -104,6 +106,14 @@ pub fn global() -> &'static AggCache {
 /// database name: one process can talk to several (the integration tests build one per test), and two
 /// databases must never share a stored value just because their counters happen to match.
 pub async fn data_version(pool: &Pool) -> Option<String> {
+    // Bounded: a pool that has no slot to spare must cost the caller a moment, not the 30 s checkout timeout.
+    tokio::time::timeout(VERSION_WAIT, read_version(pool))
+        .await
+        .ok()
+        .flatten()
+}
+
+async fn read_version(pool: &Pool) -> Option<String> {
     let client = pool.get().await.ok()?;
     let row = client
         .query_one(

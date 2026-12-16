@@ -170,7 +170,9 @@ pub async fn fetch_gap_analysis(
     scope: &SatkerScope,
     aset_scope: &AsetScope,
 ) -> Result<Vec<GapAnalysisResult>, AppError> {
-    let client = db_pool.get().await?;
+    // The connection is scoped to the campaign query below and is back in the pool before the cached SIMAN side
+    // is fetched: that call checks out its own (the data version, then the aggregate on a miss), and a request that
+    // held this one meanwhile could deadlock the pool.
 
     // Requested items live on `..._satker_barang` (nama / kode_barang / jumlah);
     // the year filter has to climb to the campaign. Aggregated per kode_barang so
@@ -218,7 +220,10 @@ pub async fn fetch_gap_analysis(
         GROUP BY b.kode_barang
     "#
     );
-    let requested = client.query(query.as_str(), &as_refs(&params)).await?;
+    let requested = {
+        let client = db_pool.get().await?;
+        client.query(query.as_str(), &as_refs(&params)).await?
+    };
 
     // The SIMAN side reads every asset: cached while the SIMAN data is unchanged (see `shared::agg_cache`),
     // for all codes at once, so it is one scan per change of data and not one per request.
