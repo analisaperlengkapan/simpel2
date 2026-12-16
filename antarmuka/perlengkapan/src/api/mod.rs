@@ -15,6 +15,7 @@ pub mod notifikasi;
 pub mod pakaian_dinas;
 pub mod pemakaian_bmn;
 pub mod penghapusan_bmn;
+pub mod profil;
 pub mod rbac;
 pub mod workflow;
 

@@ -152,3 +152,63 @@ test.describe('Profile menu — nothing is offered that the server would refuse'
     await expect(page.locator('[data-testid^="role-pilihan-"]'), 'nothing to switch to').toHaveCount(0);
   });
 });
+
+test.describe('Profile menu — the employee photo', () => {
+  test.use({ storageState: storageStatePath('operator_a') });
+
+  // The photo is kepegawaian data. The frontend may not read it from authenc (only the Portal IAM console may call
+  // authenc), so Perlengkapan reads it through its own backend: GET /api/v1/perlengkapan/profil/foto returns `foto`
+  // (a MySIMKARI FILE NAME) for the NIP in the validated token. The Portal already shows the same photo in its bar;
+  // the Perlengkapan profile button used to show a fixed icon whatever the user.
+  const fotoProfil = (foto: string | null) => async (route: import('@playwright/test').Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: { foto }, message: 'ok' }),
+    });
+  };
+
+  test('an employee with a photo sees it on the profile button and in the menu header', async ({ page }) => {
+    await page.route('**/api/v1/perlengkapan/profil/foto', fotoProfil('uji-foto.jpg'));
+    // The picture itself is not under test (the media host is another origin): answer with a 1x1 image.
+    await page.route('**/app-storage/pegawai/images/**', (route) =>
+      route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
+      }),
+    );
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    const tombol = profil(page);
+    await expect(tombol.locator('img')).toHaveAttribute('src', /app-storage\/pegawai\/images\/uji-foto\.jpg$/, { timeout: 15000 });
+    await tombol.click();
+    await expect(page.getByTestId('daftar-role')).toBeVisible();
+    await expect(page.locator('[role="menu"] img').first()).toHaveAttribute('src', /uji-foto\.jpg$/);
+  });
+
+  test('an employee without a photo keeps the icon', async ({ page }) => {
+    await page.route('**/api/v1/perlengkapan/profil/foto', fotoProfil(null));
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    const tombol = profil(page);
+    await expect(tombol).toBeVisible();
+    await expect(tombol.locator('img')).toHaveCount(0);
+    await expect(tombol.locator('svg')).toHaveCount(1);
+  });
+
+  test('a failing profile call does not break the button', async ({ page }) => {
+    await page.route('**/api/v1/perlengkapan/profil/foto', (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, message: 'boom' }),
+      }),
+    );
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    const tombol = profil(page);
+    await expect(tombol).toBeVisible();
+    await expect(tombol.locator('img')).toHaveCount(0);
+    await expect(tombol.locator('svg')).toHaveCount(1);
+  });
+});

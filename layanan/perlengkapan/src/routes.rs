@@ -704,6 +704,10 @@ pub fn create_routes(state: AppState) -> Router {
             "/integrasi/circuit-status",
             get(crate::shared::health::integrasi_circuit_status),
         )
+        // ============ Profil pemanggil ============
+        // The profile menu's photo. Kepegawaian data, read through this service
+        // (the microfrontend may not call Authenc); the NIP comes from the token.
+        .route("/profil/foto", get(crate::profil::get_foto_profil))
         // ============ Cross-module audit trail (BPK-ready) ============
         // Reads perlengkapan.audit_log (every module's AuditSink events). Pull a
         // single record's full history via ?entity=<type>&resource_id=<id>.
