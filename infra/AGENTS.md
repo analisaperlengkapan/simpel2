@@ -49,11 +49,30 @@ Infrastruktur SIMPEL berfokus pada **Keamanan Tingkat Tinggi (Zero-Trust)** dan 
 
 Urutan baku:
 
-1. **Tag `vX.Y.Z-rcN`** → `release.yml` membangun dan menandatangani image (semver immutable, SBOM + provenance), lalu job `deploy-staging` men-deploy-nya ke `simpelv2-staging` **otomatis** lewat `infra/scripts/deploy/pipeline.py`: `pg_dump` dulu, `helm upgrade`, rollout + smoke + tiap container memakai tag ini, suite e2e Playwright, pemindaian log semua pod, dan **`helm rollback` otomatis ke revisi sebelumnya bila ada yang gagal** (exit 1 = pulih dan terverifikasi; exit 3 = perlu orang, nama dump dicetak). Job berjalan di GitHub Environment `staging`; hasilnya tercatat sebagai _deployment_ GitHub.
-2. **Gagal?** Perbaiki, naikkan RC, ulang dari (1). RC yang gagal tak pernah dipromosikan.
-3. **Tag `vX.Y.Z` (tanpa `-rc`)** = keputusan pemilik untuk merilis RC yang lolos staging ke production. `promote.yml` memeriksa dulu bahwa tag itu berada di commit RC yang deployment staging-nya adalah yang **terbaru** dan **sukses** (RC yang lebih baru di staging, deploy staging yang gagal, atau tag liar menolak di sini sebelum apa pun disentuh), lalu me-_retag_ image **yang sama** (digest identik, **tanpa rebuild**) dan menandatanganinya.
-4. **Deploy PRODUCTION** berjalan di GitHub Environment `production`, yang **menunggu persetujuan pemilik** sebelum job dimulai, lalu pipeline yang sama dengan staging (tanpa fixture dan tanpa e2e berautentikasi): upgrade, verifikasi, rollback otomatis. **Hanya upgrade**: instalasi PERTAMA production tetap bootstrap manual (RUNBOOK §1), dan pipeline menolak bila rilis Helm-nya belum ada. GitHub Release baru terbit setelah production terverifikasi.
-5. Kredensial deploy (token ber-umur milik ServiceAccount `release-deployer`, chart `infra/helm/deploy-access`) disimpan sebagai secret **environment**, hanya terbaca job bertag; runner pull request tetap tanpa token. Dipasang/diperbarui dengan `infra/scripts/buat-kredensial-deploy.sh`; `deploy-check.yml` membuktikan sambungannya tanpa deploy apa pun.
+1. **Klik `Prepare Release`** (`prepare-release.yml`) → workflow menghitung `vX.Y.Z-rcN` berikutnya, mengubah `imageTag` staging (rc) dan production (final) dalam satu commit, membuat `values-release-pins.yaml` dari riwayat deployment production + registri (`release-plan.py pins --write`) dan memeriksanya (`release-plan.py check`), lalu membuka PR bump dengan GitHub App token dan mengaktifkan auto-merge. PR itu **satu-satunya** tempat komposisi rilis direview; auto-merge tetap menunggu required checks dan CODEOWNERS.
+2. **Merge PR bump** → `tag-on-merge.yml` membuat tag `vX.Y.Z-rcN` di commit merge dengan App token (tag dari `GITHUB_TOKEN` tidak memicu workflow). Tag itu memicu `release.yml`: bangun dan tanda tangani image yang berubah (semver immutable, SBOM + provenance), lalu job `deploy-staging` men-deploy-nya ke `simpelv2-staging` **otomatis** lewat `infra/scripts/deploy/pipeline.py`: `pg_dump` dulu, `helm upgrade`, rollout + smoke + tiap container memakai tag ini, suite e2e Playwright, pemindaian log semua pod, dan **`helm rollback` otomatis ke revisi sebelumnya bila ada yang gagal** (exit 1 = pulih dan terverifikasi; exit 3 = perlu orang, nama dump dicetak). Job berjalan di GitHub Environment `staging`; hasilnya tercatat sebagai _deployment_ GitHub.
+3. **Gagal?** Perbaiki, klik `Prepare Release` lagi untuk `rc(N+1)`. RC yang gagal tak pernah dipromosikan.
+4. **Staging hijau** → `release.yml` men-dispatch `promote.yml` pada **ref tag rc** (bukan `main`), sehingga workflow dan kode deploy yang dipakai production adalah yang diuji. `promote.yml` memeriksa bahwa rc itu adalah deployment staging **terbaru** dan **sukses**; kalau tidak, ia menolak sebelum apa pun disentuh.
+5. **Approval dulu, tag kemudian.** Job `production` berjalan di GitHub Environment `production` dan **menunggu persetujuan pemilik**. Setelah disetujui, ia **memeriksa ulang** riwayat staging (approval bisa lama), me-_retag_ image **yang sama** (digest identik, **tanpa rebuild**), menandatanganinya, **membuat tag final `vX.Y.Z`** di commit rc, lalu deploy production lewat pipeline yang sama (tanpa fixture dan tanpa e2e berautentikasi): upgrade, verifikasi, rollback otomatis. **Hanya upgrade**: instalasi PERTAMA production tetap bootstrap manual (RUNBOOK §1). GitHub Release baru terbit setelah production terverifikasi. **Tidak ada jalur tag final manual**: `promote.yml` tidak lagi dipicu `push: tags`, dan tag final tidak pernah dibuat sebelum approval.
+6. Kredensial deploy (token ber-umur milik ServiceAccount `release-deployer`, chart `infra/helm/deploy-access`) disimpan sebagai secret **environment**, hanya terbaca job bertag; runner pull request tetap tanpa token. Dipasang/diperbarui dengan `infra/scripts/buat-kredensial-deploy.sh`; `deploy-check.yml` membuktikan sambungannya tanpa deploy apa pun.
+
+**Prasyarat konfigurasi sekali-jalan (tanpa ini, alur satu-klik tidak jalan):**
+
+- GitHub App `simpel-release-bot` dengan izin **Contents: read/write** dan **Pull requests: read/write**,
+  dipasang di repo; secret `RELEASE_APP_ID` + `RELEASE_APP_PRIVATE_KEY`. App token dipakai untuk membuka
+  PR bump dan mendorong tag rc; `GITHUB_TOKEN` tidak memicu workflow lain.
+- Environment `production` harus mengizinkan deployment dari tag `v*-rc*`, karena job approval-first
+  berjalan pada **ref tag rc** (tag final belum ada). Bila policy-nya hanya `vX.Y.Z`, tambahkan pola
+  `v*-rc*` atau buat environment `production-promote` dengan reviewer dan secret yang sama.
+- Auto-merge repo harus aktif. CODEOWNERS/required review tetap menahan PR bump sampai disetujui.
+  Aktifkan **Require branches to be up to date before merging**. `auto-update-release-bump.yml` memperbarui
+  PR bump yang tertinggal setiap kali main bergerak, lalu menjalankan `release-plan.py pins --write`,
+  `check`, dan `check-release-manifest.py` pada branch itu, sehingga pin yang berubah karena main ikut
+  diperbarui. CI `enforce-versioning` menjalankan `release-plan.py check` untuk setiap PR `release/*`;
+  check itu menjadi syarat merge. Kalau PR bump benar-benar konflik dengan main, workflow itu gagal dan
+  `Prepare Release` harus dijalankan ulang untuk rc berikutnya.
+- Ruleset tag (jika ada) harus mengizinkan App membuat `v*-rc*` dan `promote.yml` membuat `vX.Y.Z`;
+  tag protection yang hanya mengizinkan manusia akan menggagalkan langkah tag.
 
 **Pemeriksaan asap produksi harus menuju alamat yang TERJANGKAU runner.** `BASE_URL` produksi
 (`https://simpel.kejaksaan.go.id`) hanyalah nama publik: ia ter-resolve ke perangkat di depan klaster, dari dalam klaster
@@ -215,8 +234,8 @@ SATU tempat = "conductor" terjadwal, bukan tersebar di logika deploy):
 | Lajur | Kadens | Aksi | Namespace | Tag | Gagal-uji |
 |------|--------|------|-----------|-----|-----------|
 | **Nightly** | tiap push ke `main` (run malam `ci.yml` dihapus atas keputusan pengguna; penuh lewat `workflow_dispatch`) | per-push = gerbang lantai-CI (blocking, `main` selalu buildable) | — (TIDAK deploy) | — | gate merah = blokir merge / notifikasi |
-| **Beta (RC)** | `schedule:` ~2 minggu (conductor cut `vX.Y.Z-rcN` dari `main`) | `release.yml` build digest **D** sekali (cosign+SBOM+Trivy) → Velero backup → `helm upgrade` staging by-digest → uji komprehensif **+ destruktif** | `simpelv2-staging` | `vX.Y.Z-rcN` | **auto `helm rollback` staging** + TIDAK ada RC baru + notifikasi; retry manual dlm masa toleransi ≤1 minggu; tak sukses → tertunda ke periode berikut (alami: tak ada cut sukses = tak ada rilis) |
-| **Stable** | `schedule:` ~triwulan (conductor buka issue/dispatch promote) | `promote.yml` promote **digest D yang SAMA** (tanpa rebuild) → `helm upgrade` prod → uji komprehensif **non-destruktif** | `simpelv2-production` | `vX.Y.Z` (final, dibuat **TERAKHIR**) | **IMMEDIATE auto `helm rollback` prod** (DB restore = last-resort; expand/contract membuat rollback app tanpa restore) + TIDAK buat tag stable + toleransi ≤1 minggu → tak sukses → tunda triwulan berikut |
+| **Beta (RC)** | `Prepare Release` (satu klik; bisa dijadwalkan ~2 minggu) | buka PR bump → merge membuat `vX.Y.Z-rcN` → `release.yml` build digest **D** sekali (cosign+SBOM+Trivy) → Velero backup → `helm upgrade` staging by-digest → uji komprehensif **+ destruktif** | `simpelv2-staging` | `vX.Y.Z-rcN` | **auto `helm rollback` staging** + TIDAK ada RC baru + notifikasi; retry dengan `Prepare Release` untuk rc berikutnya; tak sukses → tertunda ke periode berikut |
+| **Stable** | setelah staging hijau (approval-gated) | `promote.yml` promote **digest D yang SAMA** (tanpa rebuild), membuat tag final **setelah approval** → `helm upgrade` prod → uji komprehensif **non-destruktif** | `simpelv2-production` | `vX.Y.Z` (final, dibuat **SETELAH approval**) | **IMMEDIATE auto `helm rollback` prod** (DB restore = last-resort; expand/contract membuat rollback app tanpa restore) + TIDAK buat tag stable + toleransi ≤1 minggu → tak sukses → tunda periode berikut |
 
 #### Rilis selektif: hanya image yang berubah yang dibangun dan di-deploy
 
@@ -245,29 +264,37 @@ Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
   image yang sama. Image yang tak dibangun dipin ke tag final yang sudah ada, dengan digest yang sama;
   Helm hanya me-restart layanan yang tag-nya berubah. Kosong (`{}`) = rilis penuh, seperti dulu.
 - **Promote** (`promote.yml`) hanya me-retag image yang TIDAK dipin (`release-plan.py promoted`).
-- **PR bump**: setelah mengubah `imageTag` staging (rc) dan produksi (final), buat berkas pin dari masukan
-  TERVERIFIKASI dan komit hasilnya di PR yang sama. Baseline = tag final terjangkau terbaru yang deployment
-  GitHub `production`-nya berstatus success (tag final hanya memicu promosi, bukan bukti promosi berhasil), dan
-  image baseline harus ada di registri. Dua cara: (a) lokal, setelah `gh auth login` (akses repo) dan
-  `docker login ghcr.io` (read:packages): `python3 infra/scripts/release-plan.py pins --write`; (b) dispatch
-  workflow `Release Plan` pada cabang bump dan komit artefak `release-pins`. Berkas itu disalin APA ADANYA: daftar
-  image yang dibangun ditentukan perencana, bukan perkiraan siapa pun tentang "hanya frontend yang berubah"
-  (v0.1.7-rc1 menambah dua pin dengan tangan dan job `plan` menolak tag itu sebelum membangun apa pun). "Tidak bisa memverifikasi"
-  (repo, token, API, login registri) adalah GALAT yang tidak menyentuh berkas; hanya catatan yang terbaca dan
-  memang tak berisi rilis yang berhasil menulis `{}` (bangun semua) dengan sengaja. Penjaga
-  `check-release-manifest.py` (job `enforce-versioning`, dan `--render` di job Helm) menuntut pin hanya ke
-  tag final yang LEBIH LAMA dari tag produksi, rc staging dan tag produksi satu versi, dan render Helm yang
-  hanya berubah di image yang dipin.
+- **PR bump otomatis**: `prepare-release.yml` (satu klik) mengubah `imageTag` staging (rc) dan produksi
+  (final), lalu membuat berkas pin dari masukan TERVERIFIKASI dan mengommitnya di PR yang sama. Selama PR
+  terbuka, `auto-update-release-bump.yml` memperbarui branch dari `main`, menjalankan ulang
+  `pins --write --keep-baseline`, `check`, dan `check-release-manifest.py`, lalu mengommit pin yang
+  berubah; konflik = ulangi `Prepare Release`. CI `enforce-versioning` juga menjalankan
+  `release-plan.py check` pada setiap PR `release/*`, jadi pin basi tidak bisa lolos ke tag.
+  `Prepare Release` mencatat baseline terverifikasi di berkas pin (`# baseline: vX.Y.Z`); `check`, `plan`,
+  dan `pins --keep-baseline` membacanya kembali, sehingga rilis production yang terbit saat PR masih
+  terbuka tidak menggeser plan di balik check yang sudah hijau. Baseline harus final, terjangkau, dan
+  deployment `production`-nya success. Deployment pada ref `vX.Y.Z-rcN` dipetakan ke tag final di commit
+  yang sama dan hanya dihitung bila GitHub Release sudah terbit; `bootstrap=true` (tag + image, tanpa
+  deploy) tidak pernah menjadi baseline. Image baseline harus ada di registri.
+  Workflow memakai `release-plan.py pins --write` (login GHCR + `deployments: read` sudah tersedia di
+  runner); tidak ada lagi langkah menyalin artefak dari workflow lain. Berkas itu disalin APA ADANYA:
+  daftar image yang dibangun ditentukan perencana, bukan perkiraan siapa pun tentang "hanya frontend yang
+  berubah" (v0.1.7-rc1 menambah dua pin dengan tangan dan job `plan` menolak tag itu sebelum membangun
+  apa pun). "Tidak bisa memverifikasi" (repo, token, API, login registri) adalah GALAT yang tidak menyentuh
+  berkas; hanya catatan yang terbaca dan memang tak berisi rilis yang berhasil menulis `{}` (bangun semua)
+  dengan sengaja. Penjaga `check-release-manifest.py` (job `enforce-versioning`, dan `--render` di job Helm)
+  menuntut pin hanya ke tag final yang LEBIH LAMA dari tag produksi, rc staging dan tag produksi satu
+  versi, dan render Helm yang hanya berubah di image yang dipin.
 - Belum dikerjakan: verifikasi staging terskala (suite e2e yang terdampak saja). Staging tetap menjalankan
   suite penuh.
 
 Prinsip yang ditegakkan (selain "Alur deploy WAJIB" di atas):
 
 - **Build-once / promote-digest:** RC build digest D; prod pakai D identik, tanpa rebuild.
-- **Tag IMMUTABLE, tak pernah dihapus:** tag final `vX.Y.Z` adalah keputusan merilis dan
-  sekaligus pemicu `promote.yml`; GitHub Release-nya baru terbit setelah prod terverifikasi.
-  Gagal di prod = rollback otomatis + fix-forward dengan versi baru (tag final yang gagal
-  dibiarkan tanpa Release).
+- **Tag IMMUTABLE, tak pernah dihapus:** tag final `vX.Y.Z` **dibuat oleh `promote.yml` setelah
+  approval**, bukan didorong manual; tidak ada `push: tags` yang memicunya. GitHub Release baru terbit
+  setelah prod terverifikasi. Gagal di prod = rollback otomatis + fix-forward dengan versi baru (tag final
+  yang gagal dibiarkan tanpa Release).
 - **Auto-rollback = YA; auto-bikin-stable = TIDAK.** Kegagalan uji staging/prod →
   `helm rollback` otomatis (deterministik). Tapi **menerbitkan stable baru WAJIB
   human-gate** (GitHub Environment required reviewers) — `simpel.kejaksaan.go.id`

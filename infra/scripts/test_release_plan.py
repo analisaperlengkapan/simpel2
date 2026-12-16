@@ -8,9 +8,12 @@ git functions so no tag has to exist.
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("release_plan", ROOT / "infra" / "scripts" / "release-plan.py")
@@ -449,8 +452,9 @@ class ChangesThatCannotReachAnImage(unittest.TestCase):
         self.assertEqual(p["affected"], ["antarmuka-portal"])
 
 
-def fake_github(deployments: dict[str, list[tuple[int, str]]]):
-    """A GitHub API stand-in. `deployments` maps a ref to its runs, NEWEST FIRST, as (id, status state)."""
+def fake_github(deployments: dict[str, list[tuple[int, str]]], releases=()):
+    """A GitHub API stand-in. `deployments` maps a ref to its runs, NEWEST FIRST, as (id, status state).
+    `releases` is the set of tags with a published GitHub Release."""
     flat = []
     states = {}
     for ref, runs in deployments.items():
@@ -458,10 +462,16 @@ def fake_github(deployments: dict[str, list[tuple[int, str]]]):
             flat.append((dep_id, ref))
             states[dep_id] = state
     flat.sort(reverse=True)  # the API lists the newest deployment first
+    published = set(releases)
 
     def get(path: str):
         if "/deployments?environment=production" in path:
             return [{"id": i, "ref": ref} for i, ref in flat]
+        if "/releases/tags/" in path:
+            tag = path.rsplit("/", 1)[1]
+            if tag in published:
+                return {"tag_name": tag}
+            raise RuntimeError(f"GitHub API /repos/o/r/releases/tags/{tag}: HTTP 404")
         dep_id = int(path.split("/deployments/")[1].split("/")[0])
         return [{"state": states[dep_id]}]
 
@@ -491,6 +501,25 @@ def no_tools(cmd, **kw):
 def answering(stdout: str, code: int = 0, stderr: str = ""):
     out = type("Done", (), {"returncode": code, "stdout": stdout, "stderr": stderr})
     return lambda cmd, **kw: out()
+
+
+class TagLookup(unittest.TestCase):
+    def test_annotated_and_lightweight_tags_at_the_same_commit_are_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = lambda *args: subprocess.run(  # noqa: E731
+                ["git", *args], cwd=root, check=True, capture_output=True, text=True
+            )
+            run("init", "-q")
+            run("config", "user.email", "test@example.com")
+            run("config", "user.name", "test")
+            (root / "f").write_text("x", encoding="utf-8")
+            run("add", "f")
+            run("commit", "-qm", "c")
+            sha = run("rev-parse", "HEAD").stdout.strip()
+            run("tag", "-a", "v0.1.8", "-m", "annotated")
+            run("tag", "v0.1.7")
+            self.assertEqual(rp.final_tags_at(sha, root), {"v0.1.8", "v0.1.7"})
 
 
 class VerifiedBaseline(unittest.TestCase):
@@ -525,6 +554,46 @@ class VerifiedBaseline(unittest.TestCase):
         get = fake_github({"v0.1.7": [(72, "failure"), (71, "success")], "v0.1.6": [(60, "success")]})
         self.assertEqual(rp.production_succeeded_tags("o/r", get), {"v0.1.6"})
 
+    def test_a_successful_rc_deployment_verifies_the_final_tag_at_the_same_commit(self):
+        get = fake_github({"v0.1.8-rc1": [(81, "success")]}, releases={"v0.1.8"})
+        ok = rp.production_succeeded_tags(
+            "o/r",
+            get,
+            sha_fn=lambda ref, root: "sha-8",
+            tags_at=lambda sha, root: {"v0.1.8"} if sha == "sha-8" else set(),
+        )
+        self.assertEqual(ok, {"v0.1.8"})
+        self.assertEqual(
+            rp.latest_final_tag("HEAD", None, ROOT, verified=ok.__contains__, tags_fn=self.tags),
+            "v0.1.8",
+        )
+
+    def test_a_bootstrap_rc_success_without_a_release_is_not_a_baseline(self):
+        get = fake_github({"v0.1.8-rc1": [(81, "success")]})  # tag + images, no deploy, no release
+        ok = rp.production_succeeded_tags(
+            "o/r",
+            get,
+            sha_fn=lambda ref, root: "sha-8",
+            tags_at=lambda sha, root: {"v0.1.8"},
+        )
+        self.assertEqual(ok, set())
+
+    def test_a_failed_rc_deployment_does_not_verify_its_final_tag(self):
+        get = fake_github({"v0.1.8-rc1": [(81, "failure")]}, releases={"v0.1.8"})
+        ok = rp.production_succeeded_tags(
+            "o/r",
+            get,
+            sha_fn=lambda ref, root: "sha-8",
+            tags_at=lambda sha, root: {"v0.1.8"},
+        )
+        self.assertEqual(ok, set())
+
+    def test_a_legacy_final_ref_success_still_counts(self):
+        self.assertEqual(
+            rp.production_succeeded_tags("o/r", fake_github({"v0.1.8": [(80, "success")]})),
+            {"v0.1.8"},
+        )
+
     def test_an_unverifiable_environment_means_no_baseline(self):
         self.assertIsNone(rp.latest_final_tag("HEAD", None, ROOT, verified=None, tags_fn=self.tags))
 
@@ -534,10 +603,34 @@ class VerifiedBaseline(unittest.TestCase):
 
     def test_an_explicit_baseline_is_verified_too(self):
         tag, note = rp.resolve_baseline(
-            Args(baseline="v0.1.7"), "o/r", ROOT, get=fake_github({"v0.1.7": [(70, "failure")]}), env={}
+            Args(baseline="v0.1.6"), "o/r", ROOT, get=fake_github({"v0.1.6": [(60, "failure")]}), env={}
         )
         self.assertIsNone(tag)
         self.assertIn("no successful production deployment", note)
+
+    def test_a_recorded_baseline_is_used_instead_of_a_newer_release(self):
+        get = fake_github({"v0.1.6": [(60, "success")], "v0.1.7": [(70, "success")]})
+        tag, note = rp.resolve_baseline(
+            Args(), "o/r", ROOT, get=get, env={}, forced_baseline="v0.1.6"
+        )
+        self.assertEqual(tag, "v0.1.6")
+        self.assertIn("verified against", note)
+
+    def test_a_recorded_baseline_must_be_reachable_and_not_the_tag_being_released(self):
+        get = fake_github({"v0.1.6": [(60, "success")]})
+        tag, note = rp.resolve_baseline(
+            Args(), "o/r", ROOT, get=get, env={}, forced_baseline="v0.1.6",
+            ancestor_fn=lambda *args: False,
+        )
+        self.assertIsNone(tag)
+        self.assertIn("not reachable", note)
+        a = Args()
+        a.exclude_tag = "v0.1.6"
+        tag, note = rp.resolve_baseline(
+            a, "o/r", ROOT, get=get, env={}, forced_baseline="v0.1.6"
+        )
+        self.assertIsNone(tag)
+        self.assertIn("tag being released", note)
 
     def test_a_baseline_image_missing_from_the_registry_is_built(self):
         gone = {("layanan-authenc", "v0.1.6")}
@@ -550,10 +643,12 @@ class VerifiedBaseline(unittest.TestCase):
 class PinsFile(unittest.TestCase):
     def test_render_and_parse_round_trip(self):
         reuse = {"antarmuka-portal": "v0.1.6", "layanan-integrasi": "v0.1.5"}
-        text = rp.render_pins(reuse, KEYS)
+        text = rp.render_pins(reuse, KEYS, "v0.1.5")
+        self.assertIn("# baseline: v0.1.5\n", text)
         self.assertIn("portal:\n  image:\n    tag: v0.1.6\n", text)
         self.assertIn("layananIntegrasi:\n  image:\n    tag: v0.1.5\n", text)
         self.assertEqual(rp.parse_pins(text, KEYS), reuse)
+        self.assertEqual(rp.parse_baseline(text), "v0.1.5")
 
     def test_an_empty_plan_renders_an_empty_mapping(self):
         text = rp.render_pins({}, KEYS)
@@ -570,6 +665,51 @@ class PinsFile(unittest.TestCase):
 
     def test_the_committed_pins_file_parses(self):
         self.assertIsInstance(rp.committed_pins(ROOT), dict)
+
+
+class RecordedBaseline(unittest.TestCase):
+    def args(self, cmd="check"):
+        return type(
+            "A",
+            (),
+            {
+                "cmd": cmd,
+                "target": "HEAD",
+                "repo": "o/r",
+                "baseline": None,
+                "exclude_tag": None,
+                "check_images": False,
+                "no_verify": False,
+                "keep_baseline": False,
+            },
+        )()
+
+    def test_check_uses_the_baseline_recorded_in_the_pins(self):
+        captured = {}
+
+        def fake_resolve(a, repo, root, **kw):
+            captured.update(kw)
+            return "v0.1.6", "verified"
+
+        with (
+            mock.patch.object(rp, "committed_baseline", return_value="v0.1.6"),
+            mock.patch.object(rp, "resolve_baseline", side_effect=fake_resolve),
+            mock.patch.object(rp, "require_repo", return_value="o/r"),
+            mock.patch.object(rp, "registry_probe", return_value=None),
+            mock.patch.object(rp, "make_plan", return_value={"baseline": "v0.1.6", "reuse": {}}),
+        ):
+            rp.build_plan(self.args(), get=lambda path: [])
+        self.assertEqual(captured["forced_baseline"], "v0.1.6")
+
+    def test_an_unusable_recorded_baseline_fails_instead_of_building_everything(self):
+        with (
+            mock.patch.object(rp, "committed_baseline", return_value="v0.1.6"),
+            mock.patch.object(rp, "resolve_baseline", return_value=(None, "not reachable")),
+            mock.patch.object(rp, "require_repo", return_value="o/r"),
+            mock.patch.object(rp, "registry_probe", return_value=None),
+        ):
+            with self.assertRaises(rp.PlanError):
+                rp.build_plan(self.args(), get=lambda path: [])
 
 
 class Catalogue(unittest.TestCase):

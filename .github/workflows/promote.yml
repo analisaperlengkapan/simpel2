@@ -1,23 +1,34 @@
-# promote.yml — a FINAL tag (vX.Y.Z, no -rc) means "release the release candidate that passed
-# staging to production". Nothing is rebuilt: the final tag points at the commit of that rc, its images
-# are the rc's images re-tagged with the identical digest, and the deploy is the same pipeline staging
-# used (infra/scripts/deploy/pipeline.py), now against production.
+# promote.yml — approval-first promotion of a release candidate to production.
 #
-#   guard             the tag sits on the commit of an rc whose staging deployment is the NEWEST one and
-#                     succeeded (GitHub's deployment history; a newer rc on staging, a failed or missing
-#                     staging deploy, or a stray tag refuses here, before anything is touched)
-#   promote-images    re-tag each image from the rc's tag, verify the digest is identical, sign it
-#   deploy-production runs in the `production` GitHub Environment: the job waits for the owner's
-#                     approval, then upgrades (never installs: the first production install is the manual
-#                     bootstrap in infra/helm/RUNBOOK.md), verifies, and rolls back on failure
+# A FINAL tag (vX.Y.Z, no -rc) is created HERE, by the job that the owner approves. It is never pushed by
+# hand: this workflow has no `push: tags` trigger, so a stray final tag cannot deploy anything. The normal
+# path is `release.yml` dispatching this workflow on the rc tag ref after staging passed:
+#
+#   guard             the rc is the NEWEST staging deployment and it succeeded (GitHub's deployment history;
+#                     a newer rc on staging, a failed or missing staging deploy, or a non-rc ref refuses here)
+#   production        runs in the `production` GitHub Environment and waits for the owner's approval. AFTER
+#                     approval it re-checks the guard (staging may have moved on while waiting), re-tags each
+#                     image from the rc's tag with the identical digest, signs it, creates the final tag, then
+#                     upgrades (never installs: the first production install is the manual bootstrap in
+#                     infra/helm/RUNBOOK.md), verifies, and rolls back on failure.
 #   publish-release   the GitHub Release, only after production verified
+#
+# One job holds `environment: production` on purpose: the environment secret is readable only by a job that
+# declares it, and approval is per job. Splitting tag/retag from deploy would ask the owner twice.
+#
+# `bootstrap=true` is the first-install exception: it creates the final tag and images but skips the deploy
+# (the first install is the manual RUNBOOK §1). It still needs the production approval.
 
 name: Promote Release
 
 on:
-  push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: "First production install only: create the final tag and images, skip the deploy (RUNBOOK §1)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,7 +43,7 @@ env:
 
 jobs:
   guard:
-    name: The tag is the release candidate that passed staging
+    name: The rc tag is the release candidate that passed staging
     runs-on: arc-simpel
     timeout-minutes: 15
     permissions:
@@ -40,24 +51,40 @@ jobs:
       deployments: read
     outputs:
       source_tag: ${{ steps.guard.outputs.source_tag }}
+      target_tag: ${{ steps.pair.outputs.target_tag }}
       images: ${{ steps.promoted.outputs.images }}
       any: ${{ steps.promoted.outputs.any }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
 
-      - name: Check the tag against the staging deployment history
+      - name: Resolve the rc/final tag pair
+        id: pair
+        shell: bash
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]; then
+            echo "target_tag=${REF%-rc*}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::promote.yml must run on an rc tag ref (vX.Y.Z-rcN); got '$REF'"
+            exit 2
+          fi
+
+      - name: Check the rc against the staging deployment history
         id: guard
         shell: bash
         env:
-          TAG: ${{ github.ref_name }}
+          SOURCE_TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # tee, not a bare `| tail`: the reason for a refusal must stay in the log.
-          python3 -I infra/scripts/deploy/pipeline.py promote-guard --tag "$TAG" --repo "$REPO" | tee guard.out
+          python3 -I infra/scripts/deploy/pipeline.py promote-guard --source-tag "$SOURCE_TAG" --repo "$REPO" | tee guard.out
           echo "source_tag=$(tail -n1 guard.out)" >> "$GITHUB_OUTPUT"
 
       # A selective release did not rebuild every image: the ones it pinned (values-release-pins.yaml at
@@ -68,22 +95,40 @@ jobs:
         shell: bash
         run: python3 -I infra/scripts/release-plan.py promoted --github | tee -a "$GITHUB_OUTPUT"
 
-  promote-images:
-    name: Re-tag (${{ matrix.image }})
-    runs-on: arc-simpel
-    timeout-minutes: 120
+  production:
+    name: "Production (after approval): retag, tag, deploy, verify, roll back"
     needs: guard
-    if: needs.guard.outputs.any == 'true'
+    runs-on: arc-simpel
+    timeout-minutes: 180
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: ${{ vars.BASE_URL }}
     permissions:
-      contents: read
+      contents: write
       packages: write
       id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ${{ fromJson(needs.guard.outputs.images) }}
+      deployments: read
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.guard.outputs.source_tag }}
+          fetch-depth: 0
+
+      # Approval can wait for hours or days. Staging may have moved on since the pre-approval guard, so
+      # the authoritative check runs here, before the final tag exists.
+      - name: Re-check that staging has not moved on while waiting for approval
+        shell: bash
+        env:
+          SOURCE_TAG: ${{ needs.guard.outputs.source_tag }}
+          REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I infra/scripts/deploy/pipeline.py promote-guard --source-tag "$SOURCE_TAG" --repo "$REPO"
+
       - name: Setup Buildx
+        if: needs.guard.outputs.any == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Login to GHCR
@@ -93,66 +138,66 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify source image exists
-        shell: bash
-        env:
-          SOURCE_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:${{ needs.guard.outputs.source_tag }}
-        run: docker manifest inspect "$SOURCE_IMAGE"
-
-      - name: Re-tag image (no rebuild)
-        shell: bash
-        env:
-          SOURCE_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:${{ needs.guard.outputs.source_tag }}
-          TARGET_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:${{ github.ref_name }}
-        run: |
-          docker buildx imagetools create --tag "$TARGET_IMAGE" "$SOURCE_IMAGE"
-
-      - name: Verify digest identik
-        shell: bash
-        env:
-          SOURCE_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:${{ needs.guard.outputs.source_tag }}
-          TARGET_IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:${{ github.ref_name }}
-          IMAGE_NAME: ${{ matrix.image }}
-        run: |
-          SOURCE_DIGEST=$(docker manifest inspect "$SOURCE_IMAGE" \
-            | jq -r '.config.digest // .manifests[0].digest')
-          TARGET_DIGEST=$(docker manifest inspect "$TARGET_IMAGE" \
-            | jq -r '.config.digest // .manifests[0].digest')
-          if [ "$SOURCE_DIGEST" != "$TARGET_DIGEST" ]; then
-            echo "::error::Digest mismatch! source=$SOURCE_DIGEST target=$TARGET_DIGEST"
-            exit 1
-          fi
-          echo "OK $IMAGE_NAME: digest identik ($SOURCE_DIGEST)"
-
       - name: Install cosign
         uses: sigstore/cosign-installer@v3
 
-      - name: Sign target tag (cosign keyless)
+      - name: Re-tag the changed images (no rebuild), verify digest, sign
+        if: needs.guard.outputs.any == 'true'
         shell: bash
         env:
-          IMAGE: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${{ matrix.image }}:${{ github.ref_name }}
-        run: cosign sign --yes "$IMAGE"
+          IMAGES: ${{ needs.guard.outputs.images }}
+          SOURCE_TAG: ${{ needs.guard.outputs.source_tag }}
+          TARGET_TAG: ${{ needs.guard.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          while read -r image; do
+            src="${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${image}:${SOURCE_TAG}"
+            dst="${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_PREFIX }}-${image}:${TARGET_TAG}"
+            docker manifest inspect "$src" > /dev/null
+            docker buildx imagetools create --tag "$dst" "$src"
+            source_digest=$(docker manifest inspect "$src" | jq -r '.config.digest // .manifests[0].digest')
+            target_digest=$(docker manifest inspect "$dst" | jq -r '.config.digest // .manifests[0].digest')
+            if [ "$source_digest" != "$target_digest" ]; then
+              echo "::error::Digest mismatch for ${image}: source=${source_digest} target=${target_digest}"
+              exit 1
+            fi
+            cosign sign --yes "$dst"
+            echo "OK ${image}: digest identik (${source_digest})"
+          done < <(jq -r '.[]' <<< "$IMAGES")
 
-  deploy-production:
-    name: Deploy to production (after approval), verify, roll back on failure
-    needs: [guard, promote-images]
-    # promote-images is skipped (not failed) when every image is pinned and nothing needs re-tagging.
-    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.promote-images.result != 'failure' && needs.promote-images.result != 'cancelled' }}
-    runs-on: arc-simpel
-    timeout-minutes: 120
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    environment:
-      name: production
-      url: ${{ vars.BASE_URL }}
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - uses: actions/checkout@v7
+      - name: Verify every image is signed by this repository
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ needs.guard.outputs.target_tag }}
+        run: ./infra/scripts/deploy/verify-images.sh infra/helm/simpel/values-production.yaml "$TARGET_TAG" promote
+
+      # The final tag is created only after every image exists and verifies. If the deploy below fails,
+      # the tag stays and the release is fixed forward with a new version — the same rule as before.
+      - name: Create the final tag
+        shell: bash
+        env:
+          SOURCE_TAG: ${{ needs.guard.outputs.source_tag }}
+          TARGET_TAG: ${{ needs.guard.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          current=$(git rev-list -n 1 "$SOURCE_TAG")
+          if git rev-parse -q --verify "refs/tags/$TARGET_TAG" > /dev/null; then
+            existing=$(git rev-list -n 1 "$TARGET_TAG")
+            if [ "$existing" != "$current" ]; then
+              echo "::error::$TARGET_TAG already exists at ${existing:0:8}, not at ${current:0:8}"
+              exit 1
+            fi
+            echo "tag $TARGET_TAG already exists at the same commit; this is a retry"
+          else
+            git config user.name "simpel-release-bot"
+            git config user.email "simpel-release-bot@users.noreply.github.com"
+            git tag -a "$TARGET_TAG" -m "Release $TARGET_TAG (promoted from $SOURCE_TAG; approved in run $GITHUB_RUN_ID)"
+            git push origin "$TARGET_TAG"
+          fi
 
       - name: Cluster access
+        if: ${{ !inputs.bootstrap }}
         uses: ./.github/actions/cluster-access
         with:
           server: ${{ vars.KUBE_SERVER }}
@@ -160,23 +205,15 @@ jobs:
           token: ${{ secrets.KUBE_TOKEN }}
           namespace: simpelv2-production
 
-      - name: Install cosign
-        uses: sigstore/cosign-installer@v3
-
-      - name: Verify every image is signed by this repository
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./infra/scripts/deploy/verify-images.sh infra/helm/simpel/values-production.yaml "${{ github.ref_name }}" promote
-
       # Production gets the rollouts, the pod and image checks, the smoke over HTTP and the log scan. It does
       # not get the authenticated e2e suite: that suite reseeds fixtures and logs in as fixture users, which
       # production must never hold. A read-only synthetic account would allow an authenticated check; that
       # is a decision about a real account in production, not something this job invents.
       - name: Deploy, verify, scan the logs
+        if: ${{ !inputs.bootstrap }}
         shell: bash
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.guard.outputs.target_tag }}
           BASE_URL: ${{ vars.BASE_URL }}
           SMOKE_URL: ${{ vars.SMOKE_URL }}
         run: |
@@ -202,7 +239,8 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [deploy-production]
+    needs: [guard, production]
+    if: ${{ needs.production.result == 'success' && !inputs.bootstrap }}
     runs-on: arc-simpel
     timeout-minutes: 15
     permissions:
@@ -211,8 +249,8 @@ jobs:
       - name: Create the release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref_name }}
-          name: SIMPEL ${{ github.ref_name }}
+          tag_name: ${{ needs.guard.outputs.target_tag }}
+          name: SIMPEL ${{ needs.guard.outputs.target_tag }}
           generate_release_notes: true
           prerelease: false
         env:

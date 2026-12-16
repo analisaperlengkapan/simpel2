@@ -24,45 +24,40 @@ guardrails; the values/specifics live there.
 
 ## Flow
 
-> **Automated since 2026-11-20** (`infra/AGENTS.md` → "Alur deploy WAJIB"): pushing `vX.Y.Z-rcN` builds and
-> deploys to staging with verification and automatic rollback; pushing `vX.Y.Z` on the commit of the rc that
-> passed staging promotes it and deploys production after the owner approves. The steps below are the same
-> ones done by hand; use them when the pipeline itself is broken, and read `infra/scripts/deploy/pipeline.py`
-> for what is verified.
+> **Automated and approval-first** (`infra/AGENTS.md` → "Alur deploy WAJIB"): `Prepare Release` opens the
+> bump PR; merging it creates `vX.Y.Z-rcN`, which builds and deploys staging with verification and automatic
+> rollback. If staging passes, `release.yml` dispatches `promote.yml` on the rc tag ref; the production job
+> waits for the owner's approval and only then creates `vX.Y.Z`, re-tags the identical digest, and deploys.
+> **There is no manual final-tag path.** The steps below are the procedure, not a second way to release;
+> read `infra/scripts/deploy/pipeline.py` for what is verified.
 
-0. **Bump PR first** — set `global.imageTag` in `values-staging.yaml` (rc) and `values-production.yaml`
-   (final) in one PR, then generate the pins file and commit the result (needs verified inputs, see below):
-   the release builds only the images a change can alter and pins the rest in
-   `infra/helm/simpel/values-release-pins.yaml` (shared by both environments). The `plan` job of `release.yml`
-   refuses a tag whose committed pins differ from the plan. See `infra/AGENTS.md` → "Rilis selektif".
-   Generating the pins needs the same inputs the tag job uses: the production deployment record and the
-   registry. Locally: `gh auth login` (repo access) and `docker login ghcr.io` (read:packages), then
-   `python3 infra/scripts/release-plan.py pins --write`. It FAILS, and leaves the file alone, when it cannot
-   verify (no repo, no token, no registry login); only a record that was read and holds no promoted release
-   writes the deliberate empty `{}` (build everything). Or dispatch the `Release Plan` workflow on the bump
-   branch and commit its `release-pins` artifact.
-1. **Build & push** — push git tag `vX.Y.Z-rcN` → `release.yml` builds+pushes the changed
-   images (immutable digest) + cosign + SBOM/provenance + Trivy.
-2. **Deploy STAGING** — `helm upgrade --install simpel infra/helm/simpel -f
-   infra/helm/simpel/values-staging.yaml -f infra/helm/simpel/values-release-pins.yaml -f <secrets-carry> -n simpelv2-staging
-   --timeout 20m`. The tag lives in `values-staging.yaml`, not in a `--set`.
-   `<secrets-carry>` is derived, never hand-written, and never committed:
-   `helm get values simpel -n simpelv2-<env> -o json | jq '{secrets: .secrets}'`.
-   It carries the 24 `secrets.*` values supplied at bootstrap that the repo
-   values file does not hold. Not `--reuse-values` — that also preserves values
-   you *deleted* from the repo file, which is the drift mechanism itself.
-   `--timeout 20m` because helm's default 5m is shorter than the migration hook
-   Job's `activeDeadlineSeconds: 1800` (staging revision 6 failed in that gap).
-   See the header of `values-staging.yaml` for what was measured.
-3. **Test STAGING** — smoke + Playwright e2e + `cargo test` against staging. Fail →
-   fix, bump `-rc(N+1)`, back to (1). Destructive tests stay on staging.
-4. **Promote** — `gh workflow run promote.yml` (re-tag `vX.Y.Z-rcN` → `vX.Y.Z`,
-   same digest, no rebuild). Verify source↔target digest identik per image.
-5. **Deploy PRODUCTION** — `helm upgrade --install simpel infra/helm/simpel -f
-   infra/helm/simpel/values-production.yaml -f infra/helm/simpel/values-release-pins.yaml -n simpelv2-production` with the final
-   tag (`infra/helm/deploy.sh production`). RC retag to final = the "lulus termasuk
-   di prod" certification — only after staging AND prod tests pass.
-6. **Test PRODUCTION** — smoke + non-destructive e2e. Regression → rollback (below).
+0. **Prepare release candidate** — Actions → **Prepare Release** → Run workflow. Choose a base `version`
+   (e.g. `0.1.8`) or a `bump` from the latest final tag; `rc` is optional. The workflow records the rc in
+   `values-staging.yaml` and the final tag in `values-production.yaml`, generates
+   `infra/helm/simpel/values-release-pins.yaml` from the production deployment record + registry
+   (`release-plan.py pins --write`), opens the bump PR with a GitHub App token, and enables auto-merge. The
+   PR still waits for required checks and CODEOWNERS. The pins file records the verified baseline; `check`
+   and the tagged build reuse it, so a production release published while the PR is open cannot move the
+   plan under a green check. If `main` moves while it is open, `auto-update-release-bump.yml` updates the
+   branch, regenerates and verifies `values-release-pins.yaml` against that baseline, and CI's
+   `release-plan.py check` is a merge requirement; a real conflict means re-run Prepare Release for the
+   next rc.
+1. **Merge the bump PR** — `tag-on-merge.yml` creates and pushes `vX.Y.Z-rcN` at the merge commit with the
+   App token. `release.yml` builds the changed images (immutable digest, cosign, SBOM/provenance, Trivy) and
+   deploys staging.
+2. **Staging is automatic** — `deploy-staging` runs `pipeline.py`: `pg_dump`, `helm upgrade`, rollout/smoke,
+   e2e, log scan, and `helm rollback` on failure. Fail → fix, run **Prepare Release** again for `rc(N+1)`.
+   Destructive tests stay on staging.
+3. **Promote is automatic after staging** — `release.yml` dispatches `promote.yml` on the rc tag ref.
+   `promote.yml` verifies that rc is the newest successful staging deployment, then waits for the
+   `production` Environment approval.
+4. **Approval first, then tag** — after approval, the production job re-checks staging, re-tags the images
+   rc → final (same digest, no rebuild), signs them, creates the final tag at the rc commit, deploys
+   production with the same pipeline (smoke, no authenticated e2e), rolls back on failure, and publishes the
+   GitHub Release. Do not run `helm upgrade` to production by hand and do not create the final tag by hand.
+5. **Production verification** — the pipeline runs the rollouts, pod/image checks, smoke over HTTP and the
+   log scan; a regression rolls back automatically. A failed production release is fixed forward with a new
+   version.
 
 Pre-flight: `helm lint infra/helm/simpel -f infra/helm/simpel/values-<env>.yaml -f infra/helm/simpel/values-release-pins.yaml`
 and render-diff (`infra/helm/deploy.sh <env> template`) before upgrading. Render
