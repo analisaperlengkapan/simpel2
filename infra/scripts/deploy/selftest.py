@@ -289,6 +289,12 @@ def run(script: Path) -> int:
     print("log scan rules")
     check(bool(pl.scan_text("thread 'main' panicked at src/x.rs:1")), "a panic is denied")
     check(bool(pl.scan_text("FATAL:  the database system is starting up")), "FATAL is denied")
+    check(not pl.scan_text("2026-12-16 17:04:55.889 UTC [60426] FATAL:  connection to client lost"),
+          "a client that dropped its socket is allowed (rc3 rolled back on one)")
+    check(bool(pl.scan_text('FATAL:  password authentication failed for user "postgres"')),
+          "a FATAL that is not a client leaving is still denied")
+    check(len(pl.allowed_text("FATAL:  connection to client lost")) == 1 and not pl.allowed_text("FATAL: boom"),
+          "the allow list reports exactly the lines it dropped")
     check(bool(pl.scan_text("token=" + fake_jwt())), "a JWT-shaped token is denied")
     check(bool(pl.scan_text("scheduled data fetch every 15m")), "the integrasi server scheduler line is denied")
     check(not pl.scan_text("ERROR validation failed for user 42"), "an ordinary ERROR line is not a failure")
@@ -545,6 +551,15 @@ def run(script: Path) -> int:
                         "a leaked token": "auth header " + fake_jwt()}.items():
         p, calls = e.run_env("staging", "v0.1.0-rc52", base_scenario(kubectl=[{"match": ["logs"], "out": line + "\n"}]))
         check(p.returncode == 1 and "helm rollback" in calls, f"{label} in a pod log rolls the deploy back")
+    # v0.1.7-rc3: a green 316-spec suite was rolled back on ONE line of this shape. Postgres reports the CLIENT
+    # leaving (a browser that walked away from a request, a pod this upgrade terminated), not a fault of its
+    # own, so the deploy passes — and the scan still prints the line, so a flood of them stays visible.
+    disconnect = base_scenario(kubectl=[{"match": ["logs"], "out": "2026-12-16 17:04:55.889 UTC [60426] FATAL:  connection to client lost\n"}])
+    p, calls = e.run_env("staging", "v0.1.0-rc52", disconnect)
+    check(p.returncode == 0 and "helm rollback" not in calls,
+          "a client that dropped its socket does not fail the deploy", p.stdout[-400:])
+    check("allowed (postgres reporting a client that dropped its socket)" in p.stdout,
+          "...and the scan still reports the line it allowed", p.stdout[-400:])
 
     print("S8b devin review of #1127: the failure paths")
     # a command that outlives its timeout is a failure of the step, and the step has changed the cluster

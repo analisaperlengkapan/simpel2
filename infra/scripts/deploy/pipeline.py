@@ -124,9 +124,18 @@ LOG_DENY = [
         "the integrasi server running its own scheduler (rc44: it hit the real API every 15 minutes)",
     ),
 ]
-# Lines matching these are dropped BEFORE the deny list is applied. Empty on purpose: add an
-# entry only with the reason, in this file, next to the incident it excuses.
-LOG_ALLOW: list[tuple[re.Pattern, str]] = []
+# Lines matching these are dropped BEFORE the deny list is applied. Add an entry only with the reason, in
+# this file, next to the incident it excuses; the scan prints every line it dropped, so an entry here can
+# hide one line but never a flood.
+LOG_ALLOW: list[tuple[re.Pattern, str]] = [
+    # v0.1.7-rc3: the 316-spec suite passed and the deploy rolled back on ONE line of this shape. Postgres
+    # writes it when a client's socket disappears mid-statement: here a browser navigating away from a
+    # request the backend was still serving (axum drops the handler, the pool closes that connection), or a
+    # pod this upgrade terminated. It reports the CLIENT leaving, not a fault of the server, so it is not
+    # what this list exists to catch (a broken probe, a database that is not there, a shutdown). Every other
+    # FATAL still fails the deploy.
+    (re.compile(r"FATAL:\s+connection to client lost"), "postgres reporting a client that dropped its socket"),
+]
 
 EXIT_OK, EXIT_ROLLED_BACK, EXIT_REFUSED, EXIT_MANUAL = 0, 1, 2, 3
 
@@ -611,6 +620,18 @@ def scan_text(text: str) -> list[tuple[str, str]]:
     return hits
 
 
+def allowed_text(text: str) -> list[tuple[str, str]]:
+    """What the allow list dropped. The scan logs these, so an entry in LOG_ALLOW makes a line survivable
+    without making it invisible: a crash-looping client shows up as a stream of them in the deploy log."""
+    hits = []
+    for line in text.splitlines():
+        for pat, why in LOG_ALLOW:
+            if pat.search(line):
+                hits.append((why, scrub(line)))
+                break
+    return hits
+
+
 def normalise(line: str) -> str:
     line = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<uuid>", line)
     line = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z?", "<ts>", line)
@@ -701,6 +722,8 @@ def logscan(env: str, since: str) -> list[str]:
         out = proc.stdout or ""
         for why, line in scan_text(out):
             problems.append(f"{name}: {why}: {line}")
+        for why, line in allowed_text(out):
+            log(f"logscan: {name}: allowed ({why}): {line}")
         for line in out.splitlines():
             if re.search(r"\bERROR\b", line):
                 k = normalise(line)
