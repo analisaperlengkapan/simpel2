@@ -4,9 +4,7 @@
 
 use crate::components::floating::Popover;
 use crate::components::icon::AppIcon;
-use crate::hooks::use_notifications::{
-    Notification, NotificationCategory, SyncState, use_notifications,
-};
+use crate::hooks::use_notifications::{Notification, SyncState, use_notifications};
 use crate::utils::notification_url::resolve_action_url;
 use leptos::prelude::*;
 use leptos_node_ref::AnyNodeRef;
@@ -349,31 +347,27 @@ fn NotificationRow(
     }
 }
 
-/// Notification list component
+/// The full inbox: ONE list of the signed-in user's notifications, newest first, unread ones marked "Baru".
 ///
-/// Displays a list of notifications with filtering and actions.
-/// Can be used in a dedicated notifications page.
+/// The inbox is the same one the Perlengkapan app shows (both read `/api/v1/perlengkapan/notifikasi`), so a
+/// handover raised there appears here and in the bell, and reading it in either place reads it in both. There is
+/// no category filter: the services raise their notifications as category `info` (4 330 of 4 331 rows on staging),
+/// so Info, Peringatan, Error and Sukses filtered a list that never had more than one kind in it. The inbox is
+/// fetched again when the page opens, so what was raised since the app loaded is there.
+///
+/// The summary and "Tandai semua dibaca" follow the inbox-wide unread count
+/// (`/notifikasi/unread-count`), not the unread rows on this page: the page holds the newest 50, and an
+/// unread row older than that must still offer the action that clears it.
 ///
 /// # Example
-/// ```rust
-/// use lib_ui::components::NotificationList;
-/// use leptos::prelude::*;
-///
+/// ```rust,ignore
 /// #[component]
 /// pub fn NotificationsPage() -> impl IntoView {
-///     view! {
-///         <div class="container mx-auto p-4">
-///             <h1>"Notifikasi"</h1>
-///             <NotificationList />
-///         </div>
-///     }
+///     view! { <NotificationList /> }
 /// }
 /// ```
 #[component]
 pub fn NotificationList(
-    /// Optional: Show category filter buttons
-    #[prop(optional)]
-    show_filters: bool,
     /// Whether a notification's resolved destination may be opened. `None`
     /// keeps every stored link.
     #[prop(optional)]
@@ -381,142 +375,46 @@ pub fn NotificationList(
 ) -> impl IntoView {
     let notif_ctx = use_notifications();
     let destination_allowed = StoredValue::new(destination_allowed);
-    let (filter, set_filter) = signal(None::<NotificationCategory>);
 
-    let filtered_notifications = move || {
-        let notifs = notif_ctx.notifications.get();
-        match filter.get() {
-            Some(cat) => notifs
-                .into_iter()
-                .filter(|n| n.category == cat)
-                .collect::<Vec<_>>(),
-            None => notifs,
-        }
-    };
-
-    let mark_all_as_read = move |_| {
-        notif_ctx.mark_all_as_read();
-    };
+    // The page may be opened long after the app loaded: ask the server again.
+    Effect::new(move |_| notif_ctx.refresh());
 
     view! {
         <div class="space-y-4">
-            // Filter and Actions
-            {show_filters
-                .then(|| {
-                    view! {
-                        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-4">
-                            <div class="flex flex-col md:flex-row items-start md:items-center justify-between space-y-4 md:space-y-0">
-                                // Category filters
-                                <div class="flex flex-wrap gap-2">
-                                    <button
-                                        on:click=move |_| set_filter.set(None)
-                                        class=move || {
-                                            format!(
-                                                "px-4 py-2 rounded-lg font-medium transition-colors {}",
-                                                if filter.get().is_none() {
-                                                    "bg-blue-600 text-white"
-                                                } else {
-                                                    "bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600"
-                                                },
-                                            )
-                                        }
-                                    >
-                                        "Semua"
-                                    </button>
-                                    <button
-                                        on:click=move |_| {
-                                            set_filter.set(Some(NotificationCategory::Info))
-                                        }
-                                        class=move || {
-                                            format!(
-                                                "px-4 py-2 rounded-lg font-medium transition-colors {}",
-                                                if filter.get() == Some(NotificationCategory::Info) {
-                                                    "bg-blue-600 text-white"
-                                                } else {
-                                                    "bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600"
-                                                },
-                                            )
-                                        }
-                                    >
-                                        "ℹ️ Info"
-                                    </button>
-                                    <button
-                                        on:click=move |_| {
-                                            set_filter.set(Some(NotificationCategory::Warning))
-                                        }
-                                        class=move || {
-                                            format!(
-                                                "px-4 py-2 rounded-lg font-medium transition-colors {}",
-                                                if filter.get() == Some(NotificationCategory::Warning) {
-                                                    "bg-yellow-600 text-white"
-                                                } else {
-                                                    "bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600"
-                                                },
-                                            )
-                                        }
-                                    >
-                                        "⚠️ Peringatan"
-                                    </button>
-                                    <button
-                                        on:click=move |_| {
-                                            set_filter.set(Some(NotificationCategory::Error))
-                                        }
-                                        class=move || {
-                                            format!(
-                                                "px-4 py-2 rounded-lg font-medium transition-colors {}",
-                                                if filter.get() == Some(NotificationCategory::Error) {
-                                                    "bg-red-600 text-white"
-                                                } else {
-                                                    "bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600"
-                                                },
-                                            )
-                                        }
-                                    >
-                                        "❌ Error"
-                                    </button>
-                                    <button
-                                        on:click=move |_| {
-                                            set_filter.set(Some(NotificationCategory::Success))
-                                        }
-                                        class=move || {
-                                            format!(
-                                                "px-4 py-2 rounded-lg font-medium transition-colors {}",
-                                                if filter.get() == Some(NotificationCategory::Success) {
-                                                    "bg-green-600 text-white"
-                                                } else {
-                                                    "bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-600"
-                                                },
-                                            )
-                                        }
-                                    >
-                                        "✅ Sukses"
-                                    </button>
-                                </div>
+            <div class="flex items-center justify-between">
+                <p class="text-sm text-gray-600 dark:text-gray-400" data-testid="notifikasi-ringkas">
+                    {move || {
+                        let belum = notif_ctx.unread_count();
+                        if belum == 0 {
+                            "Semua sudah dibaca".to_string()
+                        } else {
+                            format!("{belum} belum dibaca")
+                        }
+                    }}
+                </p>
+                <Show when=move || notif_ctx.unread_count() != 0>
+                    <button
+                        type="button"
+                        on:click=move |_| notif_ctx.mark_all_as_read()
+                        class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
+                    >
+                        "Tandai semua dibaca"
+                    </button>
+                </Show>
+            </div>
 
-                                // Mark all as read button
-                                <button
-                                    on:click=mark_all_as_read
-                                    class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
-                                >
-                                    "Tandai Semua Dibaca"
-                                </button>
-                            </div>
-                        </div>
-                    }
-                })} // Notifications list
-            <div class="space-y-4">
+            <div class="space-y-3">
                 {move || {
-                    let notifs = filtered_notifications();
+                    let notifs = notif_ctx.notifications.get();
                     if notifs.is_empty() {
-                        // Honest empty states: "unavailable" (inbox unreachable)
-                        // is distinct from "genuinely no notifications".
+                        // "Unavailable" (inbox unreachable) is not "nothing was raised".
                         let unavailable = notif_ctx.sync_state.get()
                             == crate::hooks::use_notifications::SyncState::Unavailable;
-                        // Honest empty states: "unavailable" (inbox unreachable)
-                        // is distinct from "genuinely no notifications".
                         view! {
                             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-12 text-center">
-                                <div class="text-6xl mb-4">"🔔"</div>
+                                <div class="text-5xl mb-4" aria-hidden="true">
+                                    "🔔"
+                                </div>
                                 <h3 class="text-xl font-bold text-gray-900 dark:text-white mb-2">
                                     {if unavailable {
                                         "Notifikasi tidak tersedia"
@@ -528,7 +426,7 @@ pub fn NotificationList(
                                     {if unavailable {
                                         "Layanan notifikasi sedang tidak dapat dihubungi"
                                     } else {
-                                        "Anda tidak memiliki notifikasi saat ini"
+                                        "Pemberitahuan dari Perlengkapan (serah-terima, menunggu pemeriksaan, tiket bantuan) tampil di sini dan di lonceng, dan status dibacanya sama di kedua aplikasi."
                                     }}
                                 </p>
                             </div>
@@ -551,77 +449,68 @@ pub fn NotificationList(
                                         })
                                     })
                                 });
-                                let color_classes = notif.category.color_classes();
-                                let icon = notif.category.icon();
 
                                 view! {
-                                    <div class=format!(
-                                        "bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 transition-all hover:shadow-lg {}",
-                                        if !notif.read { "border-l-4 border-blue-600" } else { "" },
-                                    )>
-                                        <div class="flex items-start space-x-4">
-                                            <div class=format!(
-                                                "flex-shrink-0 p-3 rounded-lg {}",
-                                                color_classes,
-                                            )>
-                                                <AppIcon icon=icon size=20 />
-                                            </div>
-                                            <div class="flex-1 min-w-0">
-                                                <div class="flex items-center justify-between mb-2">
-                                                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
-                                                        {notif.title.clone()}
-                                                    </h3>
-                                                    {(!notif.read)
-                                                        .then(|| {
+                                    <div
+                                        data-testid="notifikasi-baris"
+                                        class=format!(
+                                            "bg-white dark:bg-gray-800 rounded-lg shadow-md p-5 {}",
+                                            if !notif.read { "border-l-4 border-blue-600" } else { "" },
+                                        )
+                                    >
+                                        <div class="flex items-center justify-between mb-1">
+                                            <h3 class="text-base font-semibold text-gray-900 dark:text-white">
+                                                {notif.title.clone()}
+                                            </h3>
+                                            {(!notif.read)
+                                                .then(|| {
+                                                    view! {
+                                                        <span class="ml-2 px-2 py-0.5 bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300 text-xs font-semibold rounded-full">
+                                                            "Baru"
+                                                        </span>
+                                                    }
+                                                })}
+                                        </div>
+                                        <p class="text-gray-600 dark:text-gray-400 mb-3">
+                                            {notif.message.clone()}
+                                        </p>
+                                        <div class="flex items-center justify-between">
+                                            <p class="text-sm text-gray-500 dark:text-gray-500">
+                                                {crate::utils::formatters::format_iso_local(&notif.timestamp)}
+                                            </p>
+                                            <div class="flex items-center gap-4">
+                                                {move || {
+                                                    href
+                                                        .get()
+                                                        .map(|href| {
+                                                            let open_id = open_id.clone();
                                                             view! {
-                                                                <span class="ml-2 px-2 py-1 bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300 text-xs font-semibold rounded-full">
-                                                                    "Baru"
-                                                                </span>
-                                                            }
-                                                        })}
-                                                </div>
-                                                <p class="text-gray-600 dark:text-gray-400 mb-3">
-                                                    {notif.message.clone()}
-                                                </p>
-                                                <div class="flex items-center justify-between">
-                                                    <p class="text-sm text-gray-500 dark:text-gray-500">
-                                                        {crate::utils::formatters::format_iso_local(&notif.timestamp)}
-                                                    </p>
-                                                    <div class="flex items-center gap-4">
-                                                        {move || {
-                                                            href
-                                                                .get()
-                                                                .map(|href| {
-                                                                    let open_id = open_id.clone();
-                                                                    view! {
-                                                                        <a
-                                                                            href=href
-                                                                            on:click=move |_| {
-                                                                                notif_ctx.mark_as_read(&open_id);
-                                                                            }
-                                                                            class="text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                                                                        >
-                                                                            "Buka"
-                                                                        </a>
+                                                                <a
+                                                                    href=href
+                                                                    on:click=move |_| {
+                                                                        notif_ctx.mark_as_read(&open_id);
                                                                     }
-                                                                })
-                                                        }}
-                                                        {(!notif.read)
-                                                            .then(|| {
-                                                                view! {
-                                                                    <button
-                                                                        type="button"
-                                                                        on:click=move |_| {
-                                                                            notif_ctx.mark_as_read(&notif_id);
-                                                                        }
-                                                                        class="text-sm text-blue-600 dark:text-blue-400 hover:underline"
-                                                                    >
-                                                                        "Tandai dibaca"
-                                                                    </button>
+                                                                    class="text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                                                                >
+                                                                    "Buka"
+                                                                </a>
+                                                            }
+                                                        })
+                                                }}
+                                                {(!notif.read)
+                                                    .then(|| {
+                                                        view! {
+                                                            <button
+                                                                type="button"
+                                                                on:click=move |_| {
+                                                                    notif_ctx.mark_as_read(&notif_id);
                                                                 }
-                                                            })}
-                                                    </div>
-                                                </div>
+                                                                class="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+                                                            >
+                                                                "Tandai dibaca"
+                                                            </button>
+                                                        }
+                                                    })}
                                             </div>
                                         </div>
                                     </div>

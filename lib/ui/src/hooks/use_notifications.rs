@@ -117,13 +117,22 @@ pub struct NotificationContext {
     pub notifications: RwSignal<Vec<Notification>>,
     /// Inbox synchronisation state
     pub sync_state: RwSignal<SyncState>,
+    /// Unread count for the WHOLE inbox, as reported by `/notifikasi/unread-count`.
+    ///
+    /// The list above is only the newest page (50 rows), so counting unread rows in it is
+    /// wrong when every row on that page has been read but older ones have not. `None`
+    /// means the count endpoint has not answered yet (or is unreachable); callers then
+    /// fall back to counting the loaded page rather than claiming the inbox is empty.
+    pub unread_total: RwSignal<Option<usize>>,
 }
 
 impl NotificationContext {
-    /// Get unread notification count
+    /// Get the inbox-wide unread notification count
     pub fn unread_count(&self) -> usize {
-        self.notifications
-            .with(|notifs| notifs.iter().filter(|n| !n.read).count())
+        self.unread_total.get().unwrap_or_else(|| {
+            self.notifications
+                .with(|notifs| notifs.iter().filter(|n| !n.read).count())
+        })
     }
 
     /// Mark notification as read (optimistic local update + persist).
@@ -133,11 +142,21 @@ impl NotificationContext {
     /// route of the portal). An ordinary `fetch` still in flight at that moment may be cancelled by
     /// the browser, which left the notification unread on the server.
     pub fn mark_as_read(&self, id: &str) {
+        let was_unread = self
+            .notifications
+            .with_untracked(|notifs| notifs.iter().any(|n| n.id == id && !n.read));
         self.notifications.update(|notifs| {
             if let Some(notif) = notifs.iter_mut().find(|n| n.id == id) {
                 notif.read = true;
             }
         });
+        if was_unread {
+            self.unread_total.update(|total| {
+                if let Some(total) = total {
+                    *total = total.saturating_sub(1);
+                }
+            });
+        }
 
         #[cfg(target_arch = "wasm32")]
         {
@@ -155,6 +174,8 @@ impl NotificationContext {
                 notif.read = true;
             }
         });
+        // The bulk update drains the whole inbox, not only the loaded page.
+        self.unread_total.set(Some(0));
 
         #[cfg(target_arch = "wasm32")]
         {
@@ -171,8 +192,9 @@ impl NotificationContext {
         {
             let notifications = self.notifications;
             let sync_state = self.sync_state;
+            let unread_total = self.unread_total;
             leptos::task::spawn_local(async move {
-                fetch_inbox(notifications, sync_state).await;
+                fetch_inbox(notifications, sync_state, unread_total).await;
             });
         }
     }
@@ -206,10 +228,12 @@ pub fn use_notifications() -> NotificationContext {
     // Create new context
     let notifications = RwSignal::new(Vec::new());
     let sync_state = RwSignal::new(SyncState::Loading);
+    let unread_total = RwSignal::new(None);
 
     let ctx = NotificationContext {
         notifications,
         sync_state,
+        unread_total,
     };
 
     // Initial inbox fetch
@@ -217,7 +241,7 @@ pub fn use_notifications() -> NotificationContext {
     {
         Effect::new(move |_| {
             leptos::task::spawn_local(async move {
-                fetch_inbox(notifications, sync_state).await;
+                fetch_inbox(notifications, sync_state, unread_total).await;
             });
         });
     }
@@ -331,11 +355,19 @@ async fn authed_keepalive(method: &str, url: &str) -> Result<(), ()> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_inbox(notifications: RwSignal<Vec<Notification>>, sync_state: RwSignal<SyncState>) {
+async fn fetch_inbox(
+    notifications: RwSignal<Vec<Notification>>,
+    sync_state: RwSignal<SyncState>,
+    unread_total: RwSignal<Option<usize>>,
+) {
     #[derive(Deserialize)]
     struct ListWrap {
         data: Vec<NotifikasiWire>,
     }
+
+    // Count first, so the summary is known before the page renders. Fetching it afterwards leaves a
+    // window where a read clicked against the fallback page count is undone by the late answer.
+    fetch_unread_total(unread_total).await;
 
     let url = format!("{}?limit=50&offset=0&unread_only=false", NOTIFIKASI_API);
     match authed_request(gloo::net::http::Method::GET, &url).await {
@@ -347,5 +379,107 @@ async fn fetch_inbox(notifications: RwSignal<Vec<Notification>>, sync_state: RwS
             Err(_) => sync_state.set(SyncState::Unavailable),
         },
         Err(()) => sync_state.set(SyncState::Unavailable),
+    }
+}
+
+/// Fetch the inbox-wide unread count (`GET /notifikasi/unread-count`).
+///
+/// This is the only honest source for "how many are unread": the list holds one page, so
+/// an older unread row is invisible to it. A failed fetch leaves the previous value (or
+/// `None`, so callers fall back to the page) instead of reporting zero.
+#[cfg(target_arch = "wasm32")]
+async fn fetch_unread_total(unread_total: RwSignal<Option<usize>>) {
+    #[derive(Deserialize)]
+    struct CountWrap {
+        data: CountData,
+    }
+
+    #[derive(Deserialize)]
+    struct CountData {
+        count: i64,
+    }
+
+    let url = format!("{}/unread-count", NOTIFIKASI_API);
+    let Ok(resp) = authed_request(gloo::net::http::Method::GET, &url).await else {
+        return;
+    };
+    let Ok(wrap) = resp.json::<CountWrap>().await else {
+        return;
+    };
+    unread_total.set(Some(wrap.data.count.max(0) as usize));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reactive values need an owner to live in; tests have no component.
+    fn with_owner<T>(f: impl FnOnce() -> T) -> T {
+        let owner = Owner::new();
+        owner.set();
+        f()
+    }
+
+    fn notif(id: &str, read: bool) -> Notification {
+        Notification {
+            id: id.to_string(),
+            title: String::new(),
+            message: String::new(),
+            category: NotificationCategory::Info,
+            priority: NotificationPriority::Normal,
+            action_url: None,
+            timestamp: String::new(),
+            read,
+        }
+    }
+
+    fn context(page: Vec<Notification>, unread_total: Option<usize>) -> NotificationContext {
+        NotificationContext {
+            notifications: RwSignal::new(page),
+            sync_state: RwSignal::new(SyncState::Ready),
+            unread_total: RwSignal::new(unread_total),
+        }
+    }
+
+    /// The bug: 50 read rows on the page, one unread row in the whole inbox.
+    #[test]
+    fn the_summary_uses_the_inbox_wide_count_not_the_page() {
+        with_owner(|| {
+            let page = (0..50).map(|i| notif(&format!("p{i}"), true)).collect();
+            let ctx = context(page, Some(1));
+            assert_eq!(ctx.unread_count(), 1);
+        });
+    }
+
+    #[test]
+    fn without_a_count_the_page_is_the_fallback() {
+        with_owner(|| {
+            let ctx = context(vec![notif("a", false), notif("b", true)], None);
+            assert_eq!(ctx.unread_count(), 1);
+        });
+    }
+
+    #[test]
+    fn reading_a_row_decrements_the_inbox_wide_count_once() {
+        with_owner(|| {
+            let ctx = context(vec![notif("a", false), notif("b", false)], Some(7));
+            ctx.mark_as_read("a");
+            assert_eq!(ctx.unread_count(), 6);
+            ctx.mark_as_read("a");
+            assert_eq!(
+                ctx.unread_count(),
+                6,
+                "an already-read row is not counted twice"
+            );
+        });
+    }
+
+    #[test]
+    fn bulk_read_clears_the_inbox_wide_count() {
+        with_owner(|| {
+            let ctx = context(vec![notif("a", true)], Some(1));
+            ctx.mark_all_as_read();
+            assert_eq!(ctx.unread_count(), 0);
+        });
     }
 }

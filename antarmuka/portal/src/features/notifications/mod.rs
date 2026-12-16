@@ -1,6 +1,6 @@
 //! Notifications history page
 //!
-//! Full page view of all user notifications
+//! Full page view of all user notifications: one list, the same inbox as the bell and the Perlengkapan app
 
 use crate::components::layout::MainLayout;
 use crate::utils::perlengkapan_access::notification_destination_allowed;
@@ -24,8 +24,8 @@ pub fn NotificationsPage() -> impl IntoView {
                     </p>
                 </div>
 
-                // Use shared NotificationList component with filters
-                <NotificationList show_filters=true destination_allowed=destination_allowed />
+                // One list, the same inbox the Perlengkapan app shows
+                <NotificationList destination_allowed=destination_allowed />
             </div>
         </MainLayout>
     }
