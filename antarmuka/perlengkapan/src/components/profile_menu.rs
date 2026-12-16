@@ -1,6 +1,7 @@
 //! Profile Menu — avatar dropdown with identity, admin link, and logout.
 
 use super::role_identity::RoleIdentity;
+use crate::api::profil::fetch_foto_profil;
 use crate::components::feature_access::use_features;
 use crate::components::session_authz::use_authz;
 use crate::features::auth::{AuthService, UserSession};
@@ -10,7 +11,9 @@ use leptos_node_ref::AnyNodeRef;
 use leptos_router::components::A;
 use lib_core::authz::{Capability, Feature, FeatureSet};
 use lib_ui::components::floating::Popover;
+use lib_ui::components::foto_pegawai_url;
 use lib_ui::components::icon::AppIcon;
+use lib_ui::components::optimized_image::{Avatar, AvatarSize};
 use phosphor_leptos::{GEAR, SIGN_OUT, USER};
 
 /// Pengaturan opens Master Data. It is shown only when the role can open that
@@ -48,6 +51,14 @@ pub fn ProfileMenu() -> impl IntoView {
             .unwrap_or_else(|| "-".to_string())
     };
 
+    // Foto pegawai (data kepegawaian yang sama dengan yang ditampilkan Portal); ikon bila tak ada atau gagal dimuat.
+    let foto = LocalResource::new(|| async { fetch_foto_profil().await.ok().flatten() });
+    let foto_url = move || {
+        foto.get()
+            .flatten()
+            .and_then(|nama_berkas| foto_pegawai_url(Some(nama_berkas.as_str())))
+    };
+
     view! {
         // ── Avatar trigger ────────────────────────────────────
         <button
@@ -59,9 +70,27 @@ pub fn ProfileMenu() -> impl IntoView {
             aria-haspopup="menu"
             aria-expanded=move || is_open.get().to_string()
         >
-            <span style="color: rgb(var(--gold-400)); display: inline-flex;">
-                <AppIcon icon=USER size=14 />
-            </span>
+            {move || match foto_url() {
+                Some(url) => {
+                    view! {
+                        <Avatar
+                            src=url
+                            name=display_name()
+                            size=AvatarSize::Small
+                            class="block h-full w-full".to_string()
+                        />
+                    }
+                        .into_any()
+                }
+                None => {
+                    view! {
+                        <span style="color: rgb(var(--gold-400)); display: inline-flex;">
+                            <AppIcon icon=USER size=14 />
+                        </span>
+                    }
+                        .into_any()
+                }
+            }}
         </button>
 
         // ── Floating panel ────────────────────────────────────
@@ -78,9 +107,27 @@ pub fn ProfileMenu() -> impl IntoView {
             <div style="padding: 20px; border-bottom: 1px solid rgb(var(--tinta) / 0.06);">
                 <div style="display: flex; align-items: center; gap: 14px;">
                     <div style="width: 48px; height: 48px; border-radius: 50%; background: linear-gradient(135deg, #d4a843, #facc15); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                        <span style="color: #0f172a; display: inline-flex;">
-                            <AppIcon icon=USER size=20 />
-                        </span>
+                        {move || match foto_url() {
+                            Some(url) => {
+                                view! {
+                                    <Avatar
+                                        src=url
+                                        name=display_name()
+                                        size=AvatarSize::Large
+                                        class="block h-full w-full".to_string()
+                                    />
+                                }
+                                    .into_any()
+                            }
+                            None => {
+                                view! {
+                                    <span style="color: #0f172a; display: inline-flex;">
+                                        <AppIcon icon=USER size=20 />
+                                    </span>
+                                }
+                                    .into_any()
+                            }
+                        }}
                     </div>
                     <div>
                         <div style="font-size: 0.9rem; font-weight: 700; color: rgb(var(--slate-200));">

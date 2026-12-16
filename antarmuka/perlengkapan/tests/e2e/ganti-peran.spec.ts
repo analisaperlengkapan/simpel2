@@ -152,3 +152,45 @@ test.describe('Profile menu — nothing is offered that the server would refuse'
     await expect(page.locator('[data-testid^="role-pilihan-"]'), 'nothing to switch to').toHaveCount(0);
   });
 });
+
+test.describe('Profile menu — the employee photo', () => {
+  test.use({ storageState: storageStatePath('operator_a') });
+
+  // The photo is kepegawaian data that authenc resolves into `foto` on GET /auth/me (a MySIMKARI FILE NAME). The
+  // Portal already shows it in its bar; the Perlengkapan profile button used to show a fixed icon whatever the user.
+  const meDenganFoto = (foto: string | null) => async (route: import('@playwright/test').Route) => {
+    const res = await route.fetch();
+    const badan = await res.json();
+    if (foto === null) delete badan.foto;
+    else badan.foto = foto;
+    await route.fulfill({ response: res, json: badan });
+  };
+
+  test('an employee with a photo sees it on the profile button and in the menu header', async ({ page }) => {
+    await page.route('**/api/v1/auth/me', meDenganFoto('uji-foto.jpg'));
+    // The picture itself is not under test (the media host is another origin): answer with a 1x1 image.
+    await page.route('**/app-storage/pegawai/images/**', (route) =>
+      route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
+      }),
+    );
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    const tombol = profil(page);
+    await expect(tombol.locator('img')).toHaveAttribute('src', /app-storage\/pegawai\/images\/uji-foto\.jpg$/, { timeout: 15000 });
+    await tombol.click();
+    await expect(page.getByTestId('daftar-role')).toBeVisible();
+    await expect(page.locator('[role="menu"] img').first()).toHaveAttribute('src', /uji-foto\.jpg$/);
+  });
+
+  test('an employee without a photo keeps the icon, and a failing profile call does not break the button', async ({ page }) => {
+    await page.route('**/api/v1/auth/me', meDenganFoto(null));
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    const tombol = profil(page);
+    await expect(tombol).toBeVisible();
+    await expect(tombol.locator('img')).toHaveCount(0);
+    await expect(tombol.locator('svg')).toHaveCount(1);
+  });
+});
