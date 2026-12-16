@@ -7,12 +7,6 @@
 authenc:
   image:
     tag: v0.1.6
-layananIntegrasi:
-  image:
-    tag: v0.1.6
-layananPerlengkapan:
-  image:
-    tag: v0.1.6
 secreton:
   image:
     tag: v0.1.6
