@@ -250,7 +250,9 @@ Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
   GitHub `production`-nya berstatus success (tag final hanya memicu promosi, bukan bukti promosi berhasil), dan
   image baseline harus ada di registri. Dua cara: (a) lokal, setelah `gh auth login` (akses repo) dan
   `docker login ghcr.io` (read:packages): `python3 infra/scripts/release-plan.py pins --write`; (b) dispatch
-  workflow `Release Plan` pada cabang bump dan komit artefak `release-pins`. "Tidak bisa memverifikasi"
+  workflow `Release Plan` pada cabang bump dan komit artefak `release-pins`. Berkas itu disalin APA ADANYA: daftar
+  image yang dibangun ditentukan perencana, bukan perkiraan siapa pun tentang "hanya frontend yang berubah"
+  (v0.1.7-rc1 menambah dua pin dengan tangan dan job `plan` menolak tag itu sebelum membangun apa pun). "Tidak bisa memverifikasi"
   (repo, token, API, login registri) adalah GALAT yang tidak menyentuh berkas; hanya catatan yang terbaca dan
   memang tak berisi rilis yang berhasil menulis `{}` (bangun semua) dengan sengaja. Penjaga
   `check-release-manifest.py` (job `enforce-versioning`, dan `--render` di job Helm) menuntut pin hanya ke
