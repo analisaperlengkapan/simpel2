@@ -370,6 +370,7 @@ impl PakaianDinasRepository {
                       FROM integrasi.mysimkari_pegawai p
                       JOIN integrasi.mysimkari_satker ms ON ms.api_id = p.satker_id
                      WHERE ms.kode_satker = $1
+                       AND p.status_pegawai = 'aktif'
                        AND ($2::text[] IS NULL OR substring(p.nip FROM 9 FOR 6) = ANY($2))
                        AND (cardinality($3::uuid[]) = 0 OR EXISTS (
                              SELECT 1 FROM perlengkapan.ms_spesifikasi_pakaian_dinas s

@@ -785,6 +785,21 @@ async fn kejaksaan_agung_is_a_wilayah_in_the_list_and_resolves_to_the_satker_wit
         )
         .await
         .unwrap();
+    // Sinkronisasi menyimpan pegawai yang hilang dari tarikan sebagai nonaktif untuk audit.
+    // Rekonsiliasi tidak memindahkan mereka, jadi mereka tak boleh menahan kampanye selamanya.
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.mysimkari_pegawai
+                 (nip, nama, satker_id, nama_satker, jabatan, jk, status_pegawai)
+             VALUES ('197001012000011002', 'Pegawai Pusat Nonaktif', 'api-00',
+                     'KEJAKSAAN AGUNG', 'Jaksa', 'L', 'nonaktif')",
+            &[],
+        )
+        .await
+        .unwrap();
     let res = buat(
         &server,
         &jenis,
@@ -795,7 +810,7 @@ async fn kejaksaan_agung_is_a_wilayah_in_the_list_and_resolves_to_the_satker_wit
     assert_eq!(
         res.status_code(),
         400,
-        "pegawai yang masih di 00 harus menahan kampanye: {:?}",
+        "pegawai aktif yang masih di 00 harus menahan kampanye: {:?}",
         res.text()
     );
     assert!(
@@ -804,7 +819,8 @@ async fn kejaksaan_agung_is_a_wilayah_in_the_list_and_resolves_to_the_satker_wit
         res.text()
     );
 
-    // Rekonsiliasi memindahkan pegawai ke unitnya. Kampanye pusat kini memuat 005016, bukan 00.
+    // Rekonsiliasi memindahkan pegawai aktif ke unitnya. Pegawai nonaktif tetap di 00, tetapi
+    // rekonsiliasi memang tak pernah memindahkannya, jadi ia tak boleh menahan kampanye.
     db.pool()
         .get()
         .await
