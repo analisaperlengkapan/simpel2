@@ -787,7 +787,25 @@ global:
   # What staging must show for this candidate: 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3 (the CI run of
   # #1267 took 8 minutes for both phases), no account of the fixture users disabled, and the first MySIMKARI pull
   # reconciling accounts (production impact measured read-only: 1 account disabled, 17 moved, 0 without a roster row).
-  imageTag: v0.1.6-rc2
+  #
+  # v0.1.6-rc2 failed staging twice at the e2e suite (3 workers, unchanged), and the cause was not the application's
+  # logic but PostgreSQL's JIT. `integrasi.v_satker_wilayah` is a recursive view whose estimated cost alone crosses
+  # `jit_above_cost`, so every query that read it compiled with LLVM first: the campaign-list visibility predicate took
+  # 3.0 s with JIT and 11 ms without (measured on the staging database; 1.7 s against 16 ms for the v0.1.5 shape). With
+  # three workers asking together `GET /pakaian-dinas/pengajuan?per_page=1` passed 20 s. First run: 2 failed
+  # (`pakaian-workflow.spec.ts` 1431, 1456), 310 passed; second run: those two plus `dashboard-berjenjang.spec.ts` 81 and
+  # 114 (not measured one by one, the same cause is likely), 308 passed; the 48 exclusive specs passed both times.
+  #
+  # v0.1.6-rc3 REPLACES rc2 as the candidate and is the one release that goes to PRODUCTION as `v0.1.6`. It holds rc2 plus
+  #   * Perlengkapan (all services built on lib-backend): every pool connection starts with `-c jit=off`, ahead of the
+  #     URL's own options which follow untouched (#1269);
+  #   * CI/CD, none of it in the images: the release no longer builds the backend and microfrontend tarballs that nothing
+  #     consumed (about 40 minutes each in the rc2 run), CI drops its duplicate compile jobs, security and autofix are
+  #     selective, and the runner image carries the Rust toolchain (#1268; the runner image itself is not rebuilt yet).
+  # The release plan against v0.1.5 is a full build again (the baseline is v0.1.5, pins stay `{}`).
+  # What staging must show for this candidate: the same 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3, and
+  # the four specs above passing.
+  imageTag: v0.1.6-rc3
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
