@@ -859,8 +859,8 @@ global:
   # committed values-release-pins.yaml also pinned layanan-integrasi and layanan-perlengkapan to v0.1.6, while #1281
   # and #1283 (both merged before the bump) change those two services. Nothing was built or deployed.
   #
-  # v0.1.7-rc2 = the same commit with the pins the Release Plan workflow generated (authenc and secreton only), and is
-  # the deploy candidate that goes on to PRODUCTION as `v0.1.7` once staging passes. 5 changes after v0.1.6:
+  # v0.1.7-rc2 = the same commit with the pins the Release Plan workflow generated (authenc and secreton only).
+  # 5 changes after v0.1.6:
   #   * Portal: the header shows the SIMPEL v2 logo and the word Portal, not a "K" badge (#1282); the inbox page is one
   #     simple list of the same inbox the bell and Perlengkapan read (#1284, shared `lib/ui` notifications);
   #   * Perlengkapan: the installed app is named SIMPEL and its splash shows the SIMPEL v2 logo (#1285); the profile
@@ -873,7 +873,20 @@ global:
   # values-release-pins.yaml.
   # What staging must show for this candidate: the full e2e suite passing with E2E_WORKERS=3, the post-suite log scan
   # passing, migration integrasi 017 applied, and only the four rebuilt images restarted.
-  imageTag: v0.1.7-rc2
+  #
+  # v0.1.7-rc2 FAILED staging on one e2e spec of 316 (`pakaian-cakupan.spec.ts`, "KEJAKSAAN AGUNG is not offered when
+  # the data has no central target"): 315 passed, and the pipeline rolled the release back to v0.1.6-rc6 (Helm
+  # revision 93). The spec was wrong, not the application: it assumed the roster holds no central target satker
+  # besides the hidden `0100000`, which is true on the seed-only CI stack and false on staging, where the real roster
+  # carries 18 central satker and the server correctly offers KEJAKSAAN AGUNG as a wilayah (#1281).
+  #
+  # v0.1.7-rc3 = rc2 plus that spec fixed (a test file, not in an image; the application code is rc2's). The spec now
+  # asks `GET /pakaian-dinas/wilayah-pilihan` what the server offers and requires the form to show exactly that list,
+  # so it holds whether or not the roster has a central target. It is the deploy candidate that goes on to PRODUCTION
+  # as `v0.1.7` once staging passes.
+  # What staging must show for this candidate: the full e2e suite (316 specs) passing with E2E_WORKERS=3, the
+  # post-suite log scan passing, migration integrasi 017 applied, and only the four rebuilt images restarted.
+  imageTag: v0.1.7-rc3
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
