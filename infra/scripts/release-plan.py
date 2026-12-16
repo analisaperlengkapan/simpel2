@@ -316,24 +316,71 @@ def release_relevant_cargo(text: str) -> dict | None:
     return data
 
 
-def _code_lines(block: list[str]) -> list[str]:
-    return [ln.rstrip() for ln in block if ln.strip() and not ln.lstrip().startswith("#")]
+BLOCK_SCALAR_RE = re.compile(r"(?:^|[\s:-])[|>][+-]?\d?[+-]?\s*$")
+
+
+def _strip_comment(line: str) -> str:
+    """`line` without a trailing YAML comment. A `#` starts one only at the start of the line or after
+    whitespace, and never inside a quoted scalar (`"a # b"`, `'a # b'`); `foo#bar` and `${{ '#' }}` are code."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'" and (i == 0 or not line[i - 1].isalnum()):
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i].rstrip()
+    return line.rstrip()
+
+
+def structural_lines(text: str) -> list[str]:
+    """The workflow's lines as YAML sees them: comments (whole-line and trailing) and blank lines dropped, EXCEPT
+    inside a block scalar (`run: |`, `script: >`), where every character, `#` and blank line included, is the value
+    and so stays. A block scalar ends at the first non-blank line that is not indented deeper than the line that
+    opened it. Without PyYAML (the runner image has none) this is a line scanner, not a parser; what it cannot
+    classify it keeps, so the only error it can make is to call two equal workflows different."""
+    out: list[str] = []
+    block_indent: int | None = None
+    keep_trailing = False
+    for raw in text.splitlines():
+        indent = len(raw) - len(raw.lstrip(" "))
+        if block_indent is not None:
+            if not raw.strip() or indent > block_indent:
+                out.append(raw.rstrip())
+                continue
+            block_indent = None
+            # blank lines after the last line of a clipped or stripped scalar are not part of its value
+            while out and not out[-1] and not keep_trailing:
+                out.pop()
+        line = _strip_comment(raw)
+        if not line.strip():
+            continue
+        out.append(line)
+        if BLOCK_SCALAR_RE.search(line):
+            keep_trailing = "+" in line.rsplit(" ", 1)[-1]
+            # the key sits after a list dash: `      - run: |` opens a scalar whose lines are indented past `run`
+            block_indent = indent + (2 if line.lstrip().startswith("- ") else 0)
+    while out and not out[-1] and not keep_trailing:
+        out.pop()
+    return out
 
 
 def release_relevant_workflow(text: str) -> list[str] | None:
     """release.yml as an image sees it: the top-level `env:` block and the image build job, without comments or
-    blank lines. None when either cannot be found (the workflow changed shape: cannot tell)."""
-    lines = text.splitlines()
+    blank lines (structurally: see `structural_lines`). None when either cannot be found (the workflow changed
+    shape: cannot tell)."""
+    lines = structural_lines(text)
     env: list[str] | None = None
     job: list[str] | None = None
     for i, line in enumerate(lines):
         if line == "env:":
-            end = next((j for j in range(i + 1, len(lines)) if lines[j] and not lines[j].startswith((" ", "#"))), len(lines))
-            env = _code_lines(lines[i + 1:end])
+            end = next((j for j in range(i + 1, len(lines)) if lines[j] and not lines[j].startswith(" ")), len(lines))
+            env = lines[i + 1:end]
         if line == f"  {BUILD_JOB}:":
-            end = next((j for j in range(i + 1, len(lines)) if re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[j])
-                        or (lines[j] and not lines[j].startswith((" ", "#")))), len(lines))
-            job = _code_lines(lines[i + 1:end])
+            end = next((j for j in range(i + 1, len(lines)) if re.match(r"^  [A-Za-z0-9_-]+:$", lines[j])
+                        or (lines[j] and not lines[j].startswith(" "))), len(lines))
+            job = lines[i + 1:end]
     if not env or not job:
         return None
     # WHICH images the job builds (`needs`, `if`, the matrix) is the plan's decision, not a way of building one;
@@ -341,7 +388,7 @@ def release_relevant_workflow(text: str) -> list[str] | None:
     # table, read from wherever the workflow keeps it (the matrix before the plan, `IMAGE_CATALOGUE` after).
     selection = re.compile(r"^(?: {4}(?:needs|if):| {6}matrix:| {8}image:\s*$| {10}-\s*\{\s*name:)")
     job = [ln for ln in job if not selection.match(ln)]
-    table = sorted(set(CATALOG_RE.findall(text)))
+    table = sorted(set(CATALOG_RE.findall("\n".join(lines))))
     if not table:
         return None
     return env + [f"--- {BUILD_JOB} ---"] + job + ["--- catalogue ---"] + [" | ".join(row) for row in table]

@@ -170,11 +170,18 @@ jobs:
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       # a comment
+      - name: Setup
+        with:
+          driver-opts: |
+            image=moby/buildkit:latest
+
+            network=host
       - name: Build
         uses: docker/build-push-action@v7
         with:
           file: ${{ matrix.image.dockerfile }}
           platforms: linux/amd64
+          labels: "org.example=a # b"
 @@STEP@@
       - name: Attest
         if: github.event.repository.visibility == 'public'
@@ -248,12 +255,46 @@ class ChangesThatCannotReachAnImage(unittest.TestCase):
         ):
             self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES, after)
 
+    def test_comments_do_not_count_wherever_they_are(self):
+        before = workflow()
+        for after in (
+            before.replace("platforms: linux/amd64", "platforms: linux/amd64 # ARC runs amd64"),
+            before.replace("  build-docker:\n", "  build-docker:   # the image build\n"),
+            before.replace("  publish:\n", "  publish:   # after the build\n"),
+            before.replace("\nenv:\n", "\nenv:  # shared\n"),
+            before.replace("needs: [validate, plan]", "needs: [validate, plan]  # the plan decides"),
+            before.replace('tier: "Microfrontend" }', 'tier: "Microfrontend" } # label only'),
+            before.replace("    steps:\n", "    steps:\n      # a whole-line comment\n\n"),
+            before.replace("file: ${{ matrix.image.dockerfile }}", "file: ${{ matrix.image.dockerfile }}  # per image"),
+        ):
+            self.assertEqual(affected_by(rp.RELEASE_REL, before, after), [], after)
+
+    def test_a_hash_that_is_data_counts(self):
+        before = workflow()
+        for after in (
+            before.replace('"org.example=a # b"', '"org.example=a # c"'),
+            before.replace("network=host", "network=host # not a comment: this is the value"),
+            before.replace("image=moby/buildkit:latest\n\n", "image=moby/buildkit:latest\n# a line of the value\n"),
+            before.replace("image=moby/buildkit:latest\n\n", "image=moby/buildkit:latest\n"),
+            before.replace('tier: "Microfrontend"', 'tier: "Micro # frontend"'),
+        ):
+            self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES, after)
+
+    def test_a_change_after_a_block_scalar_is_still_seen(self):
+        # the job used to be cut at the first blank line inside a block scalar, so nothing after it was compared
+        before = workflow()
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, before.replace("linux/amd64", "linux/arm64")), NAMES)
+        self.assertIn("          platforms: linux/amd64", rp.release_relevant_workflow(before))
+
     def test_a_workflow_that_changed_shape_builds_everything(self):
         before = workflow()
         self.assertEqual(affected_by(rp.RELEASE_REL, before, before.replace("  build-docker:", "  build-images:")), NAMES)
 
     def test_the_real_workflow_and_manifest_of_this_checkout_parse(self):
-        self.assertIsNotNone(rp.release_relevant_workflow((ROOT / rp.RELEASE_REL).read_text(encoding="utf-8")))
+        real = rp.release_relevant_workflow((ROOT / rp.RELEASE_REL).read_text(encoding="utf-8"))
+        self.assertIsNotNone(real)
+        # the whole build job is compared, down to the step that names the platform
+        self.assertTrue(any("platforms:" in ln for ln in real), "the comparison stops before the build step")
         self.assertIsNotNone(rp.release_relevant_cargo((ROOT / "Cargo.toml").read_text(encoding="utf-8")))
 
     def test_the_other_changes_of_the_same_release_still_count(self):
