@@ -867,7 +867,8 @@ global:
   #     button shows the employee's photo (#1283, read through the new `GET /api/v1/profil/foto`);
   #   * Perlengkapan backend: the campaign form lists KEJAKSAAN AGUNG as a wilayah, shows one kind of satker code, and
   #     merges 00 into 005016 (#1281, migration integrasi 017).
-  # No chart change. The release plan builds antarmuka-portal, antarmuka-perlengkapan, layanan-integrasi and
+  # Migration: integrasi 017 (data only, no schema change: deletes the orphan satker `0100000` only when nothing refers
+  # to it). No chart change. The release plan builds antarmuka-portal, antarmuka-perlengkapan, layanan-integrasi and
   # layanan-perlengkapan; authenc and secreton stay pinned to `v0.1.6` (same digest, no restart), see
   # values-release-pins.yaml.
   # What staging must show for this candidate: the full e2e suite passing with E2E_WORKERS=3, the post-suite log scan
