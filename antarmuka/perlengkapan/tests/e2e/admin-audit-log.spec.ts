@@ -259,20 +259,32 @@ test.describe('Admin audit log shows the real trail', () => {
   // Choosing a facet fetches immediately. On page 2, a role with fewer than a
   // page of matches used to be requested against page 2: the server counted the
   // matches but returned no rows, and the empty table hid the pager.
+  //
+  // Everything this test counts is rows it wrote itself, found by one token in their text. It used to look for a
+  // role with fewer than a page of rows in the WHOLE trail: true on CI's empty database, false on staging, whose
+  // trail only grows (v0.1.6-rc5 failed there with `system` at 26 rows, the smallest role). The e2e seed now starts
+  // CI with more than a page of rows for every role (seed-perlengkapan-workflow.sql section 11), so a version that
+  // leans on the trail being short fails in CI too.
   test('choosing a role on page 2 returns to page 1 with the matching rows', async ({
     page,
     request,
   }) => {
     const operatorToken = await tokenFor(request, 'operator_b');
     const adminToken = await tokenFor(request, 'admin');
-    const stamp = Date.now();
+    // One word (the search matches each typed word), unique to this run.
+    const token = `hlmperan${Date.now()}`;
+    const milik = (filter = '') =>
+      request.get(`${API}/audit?q=${token}&per_page=1${filter}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
 
+    // 26 ticket creations (more than one page of 25) ...
     const tickets = await Promise.all(
       Array.from({ length: 26 }, (_, i) =>
         request.post(`${API}/bantuan/tiket`, {
           headers: { Authorization: `Bearer ${operatorToken}` },
           data: {
-            subject: `E2E halaman peran ${stamp}-${i}`,
+            subject: `E2E ${token} ${i}`,
             description: 'Baris untuk mengisi halaman kedua audit.',
             priority: 'low',
           },
@@ -281,34 +293,27 @@ test.describe('Admin audit log shows the real trail', () => {
     );
     for (const res of tickets) expect(res.ok(), await res.text()).toBeTruthy();
 
-    // Ticket audits are dispatched asynchronously; wait until page 2 exists.
-    await expect
-      .poll(
-        async () => {
-          const res = await request.get(`${API}/audit?per_page=1`, {
-            headers: { Authorization: `Bearer ${adminToken}` },
-          });
-          return (await res.json()).total as number;
-        },
-        { timeout: 20000 },
-      )
-      .toBeGreaterThan(25);
-
-    // The roles in the trail come from rows that carry the role their writer acted under. Ticket audits
-    // may not, and when this project runs alone against a fresh database nothing else has written one,
-    // so make sure one row certainly names its role: an administrator creating a type of Pakaian Dinas.
-    // (The first CI run of the role-from-the-trail version failed on an empty list; the cause turned
-    // out to be reading `roles` from the top of the answer instead of from `data`, not an empty trail.)
+    // ... and one row that certainly names its role: an administrator creating a type of Pakaian Dinas (ticket
+    // audits may carry no role). Its message holds the name, so the same token finds it.
     const jenis = await request.post(`${API}/pakaian-dinas/jenis`, {
       headers: { Authorization: `Bearer ${adminToken}` },
-      data: { nama: `E2E peran ${stamp}`, is_active: true },
+      data: { nama: `E2E ${token}`, is_active: true },
     });
     expect(jenis.ok(), await jenis.text()).toBeTruthy();
 
-    // Precondition for the regression: the chosen role must fit on one page. The role is CHOSEN from
-    // what the trail holds now, not hard-coded: "admin" fit when this test was written, but every
-    // module that writes to the trail adds admin rows (a full run holds 30+), so a fixed role turns
-    // this into a test of the other specs' leftovers. The least-used role is the one that fits.
+    // Ticket audits are dispatched asynchronously; wait until all 27 of ours are in the trail.
+    let ours = 0;
+    await expect
+      .poll(
+        async () => {
+          ours = (await (await milik()).json()).total as number;
+          return ours;
+        },
+        { timeout: 20000 },
+      )
+      .toBeGreaterThanOrEqual(27);
+
+    // The role to choose: the least-used one AMONG OUR ROWS, which is at most the administrator's single row.
     const facetRes = await request.get(`${API}/audit/facets`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
@@ -318,20 +323,22 @@ test.describe('Admin audit log shows the real trail', () => {
     expect(roles.length, 'the trail lists at least one role').toBeGreaterThan(0);
     const hitungan: { role: string; total: number }[] = [];
     for (const role of roles) {
-      const res = await request.get(`${API}/audit?actor_role=${encodeURIComponent(role)}&per_page=1`, {
-        headers: { Authorization: `Bearer ${adminToken}` },
-      });
+      const res = await milik(`&actor_role=${encodeURIComponent(role)}`);
       expect(res.ok(), await res.text()).toBeTruthy();
       hitungan.push({ role, total: (await res.json()).total as number });
     }
     const terkecil = hitungan.filter((h) => h.total > 0).sort((x, y) => x.total - y.total)[0];
     expect(
       terkecil && terkecil.total < 25,
-      `some role must match fewer than one page of rows; counts: ${JSON.stringify(hitungan)}`,
+      `one of our rows must carry a role that fewer than a page of them carry; counts: ${JSON.stringify(hitungan)}`,
     ).toBeTruthy();
 
+    // Our rows on the page: more than one page of them.
     await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
     await expect(total(page)).toHaveText(/^[1-9]\d*$/, { timeout: 20000 });
+    await page.getByPlaceholder(/ringkasan/i).fill(token);
+    await page.getByRole('button', { name: 'Terapkan' }).click();
+    await expect(total(page)).toHaveText(String(ours), { timeout: 20000 });
     await expect(
       page.getByLabel('Peran', { exact: true }).locator(`option[value="${terkecil.role}"]`),
     ).toHaveCount(1, { timeout: 20000 });

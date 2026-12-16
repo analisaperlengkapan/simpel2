@@ -43,6 +43,12 @@ Unit Tests dan Integration Tests berada di dalam *crate* masing-masing, bukan di
     dbsimpelv2). Hitungan persis (operator=2/2, wilayah=4, pusat=5) hanya berlaku
     di stack CI (DB kosong + seed ini); di staging (snapshot nyata) pakai
     invarian isolasi per-baris, bukan hitungan absolut.
+  - Data yang tumbuh di staging (jejak audit, notifikasi, tiket) tak pernah
+    dikosongkan, jadi spek tidak boleh bergantung pada "jumlahnya masih kecil".
+    Hitung hanya baris yang ditulis spek itu sendiri (cari dengan token unik
+    per-run). Seed e2e bagian 11 memberi CI jejak audit >1 halaman untuk setiap
+    peran, supaya spek yang bergantung pada jejak pendek gagal di CI, bukan di
+    staging (kegagalan v0.1.6-rc5, `admin-audit-log.spec.ts:262`).
   - Fixtures/expected-scope per-peran di-pusat-kan di
     `helpers/real-auth.ts` (`TEST_USERS`) — perbarui seiring perubahan seed/role.
 - **Guard (RoleGate/SatkerGate) per-peran:** `auth.setup.ts` login tiap peran
