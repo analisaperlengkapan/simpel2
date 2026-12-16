@@ -915,7 +915,20 @@ global:
   # creates the final tag.
   # What staging must show for this candidate: the same 364 specs passing, the log scan clean, migration integrasi
   # 017 applied, and only the four rebuilt images restarted.
-  imageTag: v0.1.7-rc5
+  #
+  # v0.1.7-rc5 FAILED staging and rolled back to rc4, on a spec that is not about this release: `pakaian-workflow`
+  # 2763 expects the seeded `PDH` row on the first page of `/pakaian-dinas/jenis`, and that table shows 20 rows a page
+  # ordered by name while staging keeps every row an earlier run created — `admin-audit-log` adds an `E2E <token>`
+  # jenis on each run, all of them sorting before PDH. rc4 passed with PDH on page 1; rc4's own run added the row
+  # that pushed it to page 2, so rc5 and its re-run failed at the same place, deterministically. The fix is in the
+  # spec: it now walks the pages until the row is on screen.
+  #
+  # v0.1.7-rc6 = rc5 plus that spec fix (a test file, not an image; the application code is still rc2's). A published
+  # tag is never moved, so the fix rides a new rc. It is the deploy candidate for PRODUCTION as `v0.1.7`: a green
+  # staging run dispatches promote.yml, which waits for the `production` approval and only then creates the final tag.
+  # What staging must show for this candidate: the same 364 specs passing, the log scan clean, migration integrasi
+  # 017 applied, and only the four rebuilt images restarted.
+  imageTag: v0.1.7-rc6
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
