@@ -4,6 +4,7 @@ mod common;
 mod integration {
     mod admin_rbac_revision_test;
     mod admin_sync_status_test;
+    mod agg_cache_siman_test;
     mod audit_trail_test;
     mod bank_aset_dashboard_breakdown_test;
     mod bank_aset_filter_options_test;

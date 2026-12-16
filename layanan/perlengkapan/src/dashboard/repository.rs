@@ -1,6 +1,7 @@
 // Dashboard repository for database queries
 
 use crate::dashboard::models::*;
+use crate::shared::agg_cache;
 use crate::shared::error::AppError;
 // Which half of `integrasi.siman_aset` the SIMAN ingest actually writes, and in
 // what format. Shared with bank_aset and pemakaian_bmn so a fix in one place
@@ -169,7 +170,9 @@ pub async fn fetch_gap_analysis(
     scope: &SatkerScope,
     aset_scope: &AsetScope,
 ) -> Result<Vec<GapAnalysisResult>, AppError> {
-    let client = db_pool.get().await?;
+    // The connection is scoped to the campaign query below and is back in the pool before the cached SIMAN side
+    // is fetched: that call checks out its own (the data version, then the aggregate on a miss), and a request that
+    // held this one meanwhile could deadlock the pool.
 
     // Requested items live on `..._satker_barang` (nama / kode_barang / jumlah);
     // the year filter has to climb to the campaign. Aggregated per kode_barang so
@@ -202,73 +205,108 @@ pub async fn fetch_gap_analysis(
     // predicates occupy the earlier placeholders.
     let mut params: Vec<BoxedParam> = Vec::new();
     let req_scope = scope_and(scope, "ps.satker_id", &mut params);
-    let good_scope = aset_and(aset_scope, &mut params);
-    params.push(Box::new(limit));
-    let limit_idx = params.len();
 
+    // The requested side is small and changes as campaigns are edited: always read fresh.
     let query = format!(
         r#"
-        WITH requested AS (
-            SELECT b.kode_barang,
-                   MIN(b.nama) AS nama_barang,
-                   SUM(b.jumlah)::bigint AS standard_quantity
-            FROM perlengkapan.pengajuan_kebutuhan_bmn_satker_barang b
-            JOIN perlengkapan.pengajuan_kebutuhan_bmn_satker ps ON ps.id = b.pengajuan_satker_id
-            JOIN perlengkapan.pengajuan_kebutuhan_bmn p ON p.id = ps.pengajuan_id
-            WHERE p.tahun = EXTRACT(YEAR FROM CURRENT_DATE)::int
-              AND b.kode_barang IS NOT NULL{req_scope}
-            GROUP BY b.kode_barang
-        ),
-        good AS (
-            -- Both sides are normalised, but only the REQUEST side is load-
-            -- bearing today: `kd_brg` holds undotted digits in 624 528 of
-            -- 624 533 rows, so stripping dots here is a no-op and reverting it
-            -- does NOT turn the test red (unlike the other three halves, which
-            -- do). It is kept anyway rather than trimmed as dead weight,
-            -- because dotted values HAVE occurred in this column — 5 rows on
-            -- staging carry them — so this defends against a format the column
-            -- has actually held, not a hypothetical one.
-            SELECT replace({kode_barang}, '.', '') AS kb,
-                   COUNT(*)::bigint AS good_count
-            FROM integrasi.siman_aset
-            -- see fetch_asset_utilization: `kondisi` alone is NULL in every
-            -- environment fed by ur_kondisi, which silently made every gap
-            -- equal to the full requested quantity.
-            WHERE {kondisi_baik}{good_scope}
-            GROUP BY 1
-        )
-        SELECT
-            r.kode_barang,
-            r.nama_barang,
-            r.standard_quantity,
-            COALESCE(g.good_count, 0) AS existing_good_quantity,
-            r.standard_quantity - COALESCE(g.good_count, 0) AS gap
-        FROM requested r
-        LEFT JOIN good g ON g.kb = replace(r.kode_barang, '.', '')
-        ORDER BY gap DESC
-        LIMIT ${limit_idx}
-    "#,
-        kode_barang = ASSET_KODE_BARANG_SQL,
-        kondisi_baik = ASSET_KONDISI_BAIK_PREDICATE
+        SELECT b.kode_barang,
+               MIN(b.nama) AS nama_barang,
+               SUM(b.jumlah)::bigint AS standard_quantity
+        FROM perlengkapan.pengajuan_kebutuhan_bmn_satker_barang b
+        JOIN perlengkapan.pengajuan_kebutuhan_bmn_satker ps ON ps.id = b.pengajuan_satker_id
+        JOIN perlengkapan.pengajuan_kebutuhan_bmn p ON p.id = ps.pengajuan_id
+        WHERE p.tahun = EXTRACT(YEAR FROM CURRENT_DATE)::int
+          AND b.kode_barang IS NOT NULL{req_scope}
+        GROUP BY b.kode_barang
+    "#
     );
+    let requested = {
+        let client = db_pool.get().await?;
+        client.query(query.as_str(), &as_refs(&params)).await?
+    };
 
-    let rows = client.query(query.as_str(), &as_refs(&params)).await?;
+    // The SIMAN side reads every asset: cached while the SIMAN data is unchanged (see `shared::agg_cache`),
+    // for all codes at once, so it is one scan per change of data and not one per request.
+    let good = fetch_good_by_kode(db_pool, aset_scope).await?;
 
-    let gap_analysis: Vec<GapAnalysisResult> = rows
+    let mut gap_analysis: Vec<GapAnalysisResult> = requested
         .into_iter()
-        .map(|row| GapAnalysisResult {
-            kode_barang: row.get("kode_barang"),
-            nama_barang: row.get("nama_barang"),
+        .map(|row| {
+            let kode_barang: String = row.get("kode_barang");
             // SUM()/COUNT() are int8; the DTO fields are i32, so read as i64 and
             // narrow explicitly. Reading an int8 column straight into i32 panics
             // (the same trap as MysimkariPegawai::id in #94).
-            standard_quantity: row.get::<_, i64>("standard_quantity") as i32,
-            existing_good_quantity: row.get::<_, i64>("existing_good_quantity") as i32,
-            gap: row.get::<_, i64>("gap") as i32,
+            let standard_quantity = row.get::<_, i64>("standard_quantity");
+            let existing = good
+                .get(&normalise_kode(&kode_barang))
+                .copied()
+                .unwrap_or(0);
+            GapAnalysisResult {
+                kode_barang,
+                nama_barang: row.get("nama_barang"),
+                standard_quantity: standard_quantity as i32,
+                existing_good_quantity: existing as i32,
+                gap: (standard_quantity - existing) as i32,
+            }
         })
         .collect();
+    // Largest gap first (what `ORDER BY gap DESC LIMIT n` did in SQL); the code breaks ties so two requests agree.
+    gap_analysis.sort_by(|a, b| {
+        b.gap
+            .cmp(&a.gap)
+            .then_with(|| a.kode_barang.cmp(&b.kode_barang))
+    });
+    gap_analysis.truncate(usize::try_from(limit).unwrap_or(0));
 
     Ok(gap_analysis)
+}
+
+/// The undotted form both sides of the gap join are compared in.
+fn normalise_kode(kode: &str) -> String {
+    kode.replace('.', "")
+}
+
+/// Assets in good condition per (undotted) item code, within the caller's SIMAN scope.
+///
+/// Both sides are normalised, but only the REQUEST side is load-bearing today: `kd_brg` holds undotted digits in
+/// 624 528 of 624 533 rows, so stripping dots here is a no-op and reverting it does NOT turn the test red
+/// (unlike the other three halves, which do). It is kept anyway rather than trimmed as dead weight, because
+/// dotted values HAVE occurred in this column (5 rows on staging carry them), so this defends against a format
+/// the column has actually held, not a hypothetical one.
+///
+/// The condition is `ur_kondisi`-aware: `kondisi` alone is NULL in every environment fed by `ur_kondisi`, which
+/// silently made every gap equal to the full requested quantity (see `fetch_asset_utilization`).
+async fn fetch_good_by_kode(
+    db_pool: &Pool,
+    aset_scope: &AsetScope,
+) -> Result<HashMap<String, i64>, AppError> {
+    agg_cache::cached(
+        db_pool,
+        format!("dashboard:baik_per_kode:{aset_scope:?}"),
+        || async {
+            let client = db_pool.get().await?;
+            let mut params: Vec<BoxedParam> = Vec::new();
+            let good_scope = aset_and(aset_scope, &mut params);
+            let query = format!(
+                r#"
+            SELECT replace({kode_barang}, '.', '') AS kb,
+                   COUNT(*)::bigint AS good_count
+            FROM integrasi.siman_aset
+            WHERE {kondisi_baik}{good_scope}
+            GROUP BY 1
+        "#,
+                kode_barang = ASSET_KODE_BARANG_SQL,
+                kondisi_baik = ASSET_KONDISI_BAIK_PREDICATE
+            );
+            let rows = client.query(query.as_str(), &as_refs(&params)).await?;
+            Ok::<_, AppError>(
+                rows.into_iter()
+                    .map(|row| (row.get::<_, String>("kb"), row.get::<_, i64>("good_count")))
+                    .collect(),
+            )
+        },
+    )
+    .await
 }
 
 /// Fetch pakaian dinas metrics
@@ -497,8 +535,20 @@ pub async fn fetch_workflow_metrics(
     })
 }
 
-/// Fetch asset utilization from SIMAN data
+/// Fetch asset utilization from SIMAN data, cached while the SIMAN data is unchanged (it reads every asset).
 pub async fn fetch_asset_utilization(
+    db_pool: &Pool,
+    aset_scope: &AsetScope,
+) -> Result<AssetUtilization, AppError> {
+    agg_cache::cached(
+        db_pool,
+        format!("dashboard:utilisasi:{aset_scope:?}"),
+        || fetch_asset_utilization_uncached(db_pool, aset_scope),
+    )
+    .await
+}
+
+async fn fetch_asset_utilization_uncached(
     db_pool: &Pool,
     aset_scope: &AsetScope,
 ) -> Result<AssetUtilization, AppError> {

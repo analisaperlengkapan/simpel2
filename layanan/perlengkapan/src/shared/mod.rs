@@ -23,6 +23,7 @@
 //! - [`rate_limit`] — token-bucket per-IP rate limiter middleware.
 
 pub mod actor;
+pub mod agg_cache;
 pub mod audit;
 pub mod break_glass;
 pub mod cache;

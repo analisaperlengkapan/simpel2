@@ -895,3 +895,14 @@ Saat `secretonAuth.enabled=true` di Helm values:
 ---
 
 > **Catatan Akhir**: Layanan Perlengkapan adalah service kritis untuk operasional BMN Kejaksaan RI. Pastikan semua perubahan melalui code review dan testing yang menyeluruh sebelum deployment ke production.
+
+## Cache agregat SIMAN (`shared/agg_cache.rs`)
+
+Agregat atas `integrasi.siman_aset` (analitik dan sebaran Bank Aset, opsi filter, hitungan daftar, utilisasi dan sisi
+"baik" analisis kesenjangan di dasbor) membaca seluruh tabel (0,2-2,3 detik) dan dulu dihitung ulang tiap permintaan.
+Kini disimpan selama VERSI datanya sama: penghitung per tabel di `integrasi.data_versi` (pemicu tingkat-pernyataan,
+migrasi integrasi 016; naik bersama commit penulisnya) ditambah relfilenode `mv_satker_code_map_auto`. Bukan TTL; umur
+maksimum 10 menit hanya jaring pengaman. Aturan: kuncinya memuat scope DAN filter lengkap pemanggil (jangan pernah
+membuang salah satunya: itu kebocoran lintas-scope); versi dibaca SEBELUM menghitung; versi yang tak terbaca (migrasi 016
+belum ada) = tanpa cache; galat tak disimpan. JANGAN memegang koneksi pool saat memanggil `cached` (versi data memakai koneksinya sendiri, agregat yang meleset satu lagi): permintaan yang memegang satu slot sambil menunggu slot kedua bisa membuntukan pool 50 slot. Ambil koneksi di dalam closure (hanya saat meleset) dan setelah `cached` kembali; pembacaan versi dibatasi 2 detik, lalu jalan tanpa cache. Menambah agregat baru yang membaca tabel lain? Tambahkan tabelnya ke pemicu
+di migrasi baru, atau agregat itu bisa basi. Tes: `tests/integration/agg_cache_siman_test.rs`.
