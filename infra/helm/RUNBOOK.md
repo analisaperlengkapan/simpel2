@@ -33,13 +33,13 @@
 > Prasyarat sekali: `infra/scripts/buat-kredensial-deploy.sh` (kredensial + GitHub Environments) dan install
 > production pertama secara manual (§1). Bagian 0.1-0.5 di bawah adalah ringkasan alur otomatis; jangan
 > membuat tag final dengan tangan.
-
+>
 > **Prasyarat Environment `production`:** izinkan deployment dari tag `v*-rc*`. Job approval-first
 > berjalan pada ref tag rc (tag final belum ada), jadi policy yang hanya mengizinkan `vX.Y.Z` akan
 > memblokirnya. Alternatif: environment `production-promote` dengan reviewer dan secret yang sama.
 > Secret `RELEASE_APP_ID` + `RELEASE_APP_PRIVATE_KEY` (GitHub App dengan Contents dan Pull requests
 > read/write) juga wajib ada agar PR bump dan tag rc memicu workflow.
-
+>
 > **Batas rollback otomatis.** `helm rollback` hanya aman karena migrasi bersifat aditif (expand/contract).
 > Rilis dengan migrasi destruktif butuh restore dump manual: dump pra-upgrade ada di volume postgres
 > (`/var/lib/postgresql/data/pre-upgrade/<env>-<tag>-<waktu>.dump`, 3 terbaru), namanya dicetak pipeline
