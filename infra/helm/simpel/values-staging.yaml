@@ -855,15 +855,19 @@ global:
   #
   # v0.1.6-rc6 passed staging and was promoted to PRODUCTION as `v0.1.6` (2026-12-16).
   #
-  # v0.1.7-rc1 = main at the bump commit, 3 changes after v0.1.6 (the deploy candidate that goes on to PRODUCTION as
-  # `v0.1.7` once staging passes), all in the two frontends:
+  # v0.1.7-rc1 = main at the bump commit, 5 changes after v0.1.6 (the deploy candidate that goes on to PRODUCTION as
+  # `v0.1.7` once staging passes):
   #   * Portal: the header shows the SIMPEL v2 logo and the word Portal, not a "K" badge (#1282); the inbox page is one
   #     simple list of the same inbox the bell and Perlengkapan read (#1284, shared `lib/ui` notifications);
-  #   * Perlengkapan: the installed app is named SIMPEL and its splash shows the SIMPEL v2 logo (#1285).
-  # No migrations, no chart change. The release plan builds antarmuka-portal and antarmuka-perlengkapan only; the four
-  # services stay pinned to `v0.1.6` (same digest, no restart), see values-release-pins.yaml.
+  #   * Perlengkapan: the installed app is named SIMPEL and its splash shows the SIMPEL v2 logo (#1285); the profile
+  #     button shows the employee's photo, as the Portal bar does (#1283); the campaign form lists KEJAKSAAN AGUNG as a
+  #     wilayah, shows one kind of satker code, and merges 00 into 005016 (#1281).
+  # Migration: integrasi 017 (data only, no schema change: deletes the orphan satker `0100000` only when nothing refers
+  # to it). No chart change. The release plan builds antarmuka-portal, antarmuka-perlengkapan, layanan-integrasi and
+  # layanan-perlengkapan; authenc and secreton stay pinned to `v0.1.6` (same digest, no restart), see
+  # values-release-pins.yaml.
   # What staging must show for this candidate: the full e2e suite passing with E2E_WORKERS=3, the post-suite log scan
-  # passing, only the two frontend pods restarted.
+  # passing, migration integrasi 017 applied, and the authenc and secreton pods not restarted.
   imageTag: v0.1.7-rc1
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
