@@ -235,6 +235,49 @@ test.describe('Portal — notification bell', () => {
     await expect(page.getByRole('link', { name: 'Buka' })).toHaveCount(1);
   });
 
+  // The inbox page is ONE list of the same inbox the bell and the Perlengkapan app read. The old page had
+  // category filters (Info, Peringatan, Error, Sukses) over a list in which nearly every row is `info`.
+  test('the inbox page is one simple list with no category filters', async ({ page }) => {
+    const read = await stubInbox(page);
+    await loginViaUi(page, OPERATOR_USER, getCaptchaAnswer);
+    await page.goto('/portal/notifications');
+
+    await expect(page.getByTestId('notifikasi-baris')).toHaveCount(2, { timeout: 15000 });
+    await expect(page.getByTestId('notifikasi-ringkas')).toHaveText('2 belum dibaca');
+    for (const gone of ['Info', 'Peringatan', 'Error', 'Sukses']) {
+      await expect(page.getByRole('button', { name: new RegExp(gone) })).toHaveCount(0);
+    }
+
+    // Reading one row is a call to the shared inbox (so Perlengkapan sees it read too), and the summary follows.
+    await page
+      .getByTestId('notifikasi-baris')
+      .filter({ hasText: 'Pemberitahuan tanpa tujuan' })
+      .getByRole('button', { name: 'Tandai dibaca' })
+      .click();
+    await expect(page.getByTestId('notifikasi-ringkas')).toHaveText('1 belum dibaca');
+    await expect.poll(() => read).toEqual(['a0000000-0000-4000-8000-000000000002']);
+
+    await page.getByRole('button', { name: 'Tandai semua dibaca' }).click();
+    await expect(page.getByTestId('notifikasi-ringkas')).toHaveText('Semua sudah dibaca');
+    await expect(page.getByRole('button', { name: 'Tandai semua dibaca' })).toHaveCount(0);
+  });
+
+  test('the inbox page asks the server again when it opens', async ({ page }) => {
+    let lists = 0;
+    await stubInbox(page);
+    // Count the list calls on top of the stub (the later route wins).
+    await page.route(/\/api\/v1\/perlengkapan\/notifikasi\?/, async (route: Route) => {
+      lists += 1;
+      await route.fallback();
+    });
+    await loginViaUi(page, OPERATOR_USER, getCaptchaAnswer);
+    await expect(bell(page)).toHaveAttribute('aria-label', /belum dibaca/, { timeout: 15000 });
+    const sebelum = lists;
+    await page.goto('/portal/notifications');
+    await expect(page.getByTestId('notifikasi-baris')).toHaveCount(2, { timeout: 15000 });
+    expect(lists, 'opening the page fetched the inbox again').toBeGreaterThan(sebelum);
+  });
+
   // The matrix decides what the Portal offers: a notification that points at a screen the role may not
   // open is a button that only marks it read, never a link to a page that would answer "Akses Ditolak".
   test('a destination the role may not open is not offered as a link', async ({ page }) => {
