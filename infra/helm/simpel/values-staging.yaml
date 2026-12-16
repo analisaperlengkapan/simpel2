@@ -805,7 +805,23 @@ global:
   # The release plan against v0.1.5 is a full build again (the baseline is v0.1.5, pins stay `{}`).
   # What staging must show for this candidate: the same 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3, and
   # the four specs above passing.
-  imageTag: v0.1.6-rc3
+  #
+  # v0.1.6-rc3 failed staging once, on one spec of 312 (3 workers): `bankaset-analitik-workflow.spec.ts` 176, the Bank Aset
+  # search for "Toyota" did not narrow the list within 20 s. 311 passed in 7.1 minutes and the 48 exclusive specs passed;
+  # the four specs that failed in rc2 all passed, so jit=off held. The search is five `ILIKE '%q%'` ORed over 624 533
+  # rows with nothing to serve it: 2.4-2.9 s for ONE query on the idle database (a parallel seq scan), and the page asks
+  # for several like it at once.
+  #
+  # v0.1.6-rc4 REPLACES rc3 as the candidate and is the one release that goes to PRODUCTION as `v0.1.6`. It holds rc3 plus
+  #   * integrasi migration 015: five GIN trigram indexes on the searched columns of `integrasi.siman_aset` (additive,
+  #     idempotent; about 10 s to build, during which writes to that table wait). The search takes 6-8 ms (#1273);
+  #   * CI/CD, none of it in the images: the Verus job runs only when a proof, the source it is named after or its
+  #     toolchain action changes (#1271), and the release plan builds an image only when what it is built from changed
+  #     (#1272: Cargo.toml and release.yml count only when their release-relevant content differs).
+  # The release plan against v0.1.5 is a full build (every Dockerfile changed since; the baseline is v0.1.5, pins `{}`).
+  # What staging must show for this candidate: the same 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3, with
+  # `bankaset-analitik-workflow.spec.ts` 176 passing, and migration 015 applied (five `idx_siman_aset_*_trgm` indexes).
+  imageTag: v0.1.6-rc4
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
