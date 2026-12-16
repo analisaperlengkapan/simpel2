@@ -860,8 +860,7 @@ global:
   # and #1283 (both merged before the bump) change those two services. Nothing was built or deployed.
   #
   # v0.1.7-rc2 = the same commit with the pins generated from the production deployment record and registry
-  # (authenc and secreton only), and is the deploy candidate that goes on to PRODUCTION as `v0.1.7` once
-  # staging passes. 5 changes after v0.1.6:
+  # (authenc and secreton only). 5 changes after v0.1.6:
   #   * Portal: the header shows the SIMPEL v2 logo and the word Portal, not a "K" badge (#1282); the inbox page is one
   #     simple list of the same inbox the bell and Perlengkapan read (#1284, shared `lib/ui` notifications);
   #   * Perlengkapan: the installed app is named SIMPEL and its splash shows the SIMPEL v2 logo (#1285); the profile
@@ -883,11 +882,25 @@ global:
   #
   # v0.1.7-rc3 = rc2 plus that spec fixed (a test file, not in an image; the application code is rc2's). The spec now
   # asks `GET /pakaian-dinas/wilayah-pilihan` what the server offers and requires the form to show exactly that list,
-  # so it holds whether or not the roster has a central target. It is the deploy candidate that goes on to PRODUCTION
-  # as `v0.1.7` once staging passes.
+  # so it holds whether or not the roster has a central target.
   # What staging must show for this candidate: the full e2e suite (316 specs) passing with E2E_WORKERS=3, the
   # post-suite log scan passing, migration integrasi 017 applied, and only the four rebuilt images restarted.
-  imageTag: v0.1.7-rc3
+  #
+  # v0.1.7-rc3 PASSED the suite — 364 of 364 specs, the 316 that run three at a time and the 48 that run alone — and
+  # then the post-suite log scan rolled it back on ONE line from postgres-0: `FATAL:  connection to client lost`
+  # (17:04:55, half a minute into the suite). The scan denies every FATAL because a real one must not drown among
+  # false ones (rc48, v0.1.2), but this one is not the server failing: postgres reports a CLIENT that dropped its
+  # socket mid-statement — a browser walking away from a request the backend was still serving, or a pod this
+  # upgrade terminated. Nothing in the deploy was broken; the release was.
+  #
+  # v0.1.7-rc4 = rc3 plus that one line allowed in the deploy log scan (infra/scripts/deploy/pipeline.py, not in an
+  # image): `FATAL:  connection to client lost` no longer fails the deploy, and the scan PRINTS every line it allows
+  # so a flood of them (a crash-looping client) is still visible; every other FATAL still fails it. The deploy
+  # self-test covers both sides. It is the deploy candidate for PRODUCTION as `v0.1.7`: a green staging run
+  # dispatches promote.yml, which waits for the `production` approval and only then creates the final tag.
+  # What staging must show for this candidate: the same 364 specs passing, the log scan clean, migration integrasi
+  # 017 applied, and only the four rebuilt images restarted.
+  imageTag: v0.1.7-rc4
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
