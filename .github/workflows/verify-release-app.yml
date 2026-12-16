@@ -4,6 +4,8 @@ name: Verify Release App
 # Removed after the one-time verification; the real workflows are prepare-release.yml
 # and tag-on-merge.yml.
 on:
+  push:
+    branches: [ci/one-click-release-flow]
   workflow_dispatch:
 
 permissions:
