@@ -384,8 +384,10 @@ def _structural(text: str) -> list[tuple[str, bool, int | None]] | None:
     Without PyYAML (the runner image has none) this is a line scanner, not a parser, so it must be wrong only one
     way: it may keep a comment (two equal workflows then differ and everything is built), and must never cut data.
     Where it cannot tell, it says so: a quote still open at the end of the file returns None, and the caller
-    treats the workflow as changed. (infra/scripts/test_release_plan.py checks it against PyYAML when that is
-    installed: the structural lines must load to the same data as the original.)"""
+    treats the workflow as changed. (infra/scripts/release_plan_pyyaml_probe.py holds it to PyYAML's answer on every workflow and a seeded
+    sample of hostile quoting; it is a developer tool, because a CI script may not import PyYAML. Run it after
+    touching this scanner.)
+    """
     out: list[tuple[str, bool, int | None]] = []
     block_indent: int | None = None
     block_col: int | None = None

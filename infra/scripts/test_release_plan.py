@@ -8,7 +8,6 @@ git functions so no tag has to exist.
 from __future__ import annotations
 
 import importlib.util
-import random
 import sys
 import unittest
 from pathlib import Path
@@ -379,67 +378,6 @@ class ChangesThatCannotReachAnImage(unittest.TestCase):
         self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES)
         self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
 
-    def test_the_structural_lines_load_to_the_same_data_as_the_original(self):
-        """Against PyYAML where it is installed (the runner image has none): cutting a comment must never change
-        what a document says. Every workflow of this repository, then a seeded sample of hostile quoting."""
-        try:
-            import yaml
-        except ModuleNotFoundError:
-            self.skipTest("PyYAML is not installed")
-        texts = [p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github" / "workflows").glob("*.yml"))]
-        texts += [
-            'a: "echo \\"x # y\\"; n 30"  # c\nb: 1\n',
-            'a: "one\n  # two 30"  # c\nb: 1\n',
-            "a: 'it''s # x 30'  # c\nb: 1\n",
-            'a: "back \\\\"  # a real comment\nb: "q # r"\n',
-            'a: "line \\\n  # still the value"\nb: 1\n',
-            "a: |\n  keep # this  \n\n    and this\nb: 1 # but not this\n",
-            "a: [\"x # y\", 'p # q', z]  # c\n",
-        ]
-        rng = random.Random(20261216)
-        words = ["a", "b # c", "x#y", "sed -i s/65/30/ f", "# lead", "it's", 'say "hi"', "tail #", "p \\ q", "\\", " # "]
-        dq = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
-        sq = lambda t: "'" + t.replace("'", "''") + "'"
-
-        def scalar(indent):
-            kind, w, w2, pad = rng.choice(["dq", "sq", "plain", "dqml", "sqml", "block", "flow"]), rng.choice(words), rng.choice(words), " " * (indent + 2)
-            return {
-                "dq": lambda: dq(w + " " + w2), "sq": lambda: sq(w + " " + w2), "plain": lambda: rng.choice(["plain", "50%", "a:b"]),
-                "dqml": lambda: dq(w + " " + w2)[:-1] + "\n" + pad + dq(w2 + " # z")[1:],
-                "sqml": lambda: sq(w + " " + w2)[:-1] + "\n" + pad + sq(w2 + " # z")[1:],
-                "block": lambda: "|\n" + pad + "line # one " + w + "  \n\n" + pad + "  indented # two\n" + pad + "end",
-                "flow": lambda: "[" + dq(w) + ", " + sq(w2) + ", x]",
-            }[kind]()
-
-        def build(depth=0, indent=0):
-            lines = []
-            for k in range(rng.randint(1, 4)):
-                key = rng.choice(["a", "run", "with", "if", "needs"]) + str(k)
-                if depth < 2 and rng.random() < 0.35:
-                    lines += [" " * indent + key + ":" + rng.choice(["", "  # note"])] + build(depth + 1, indent + 2)
-                else:
-                    sc = scalar(indent)
-                    lines.append(" " * indent + key + ": " + sc + ("" if sc.startswith("|") else rng.choice(["", "  # note", " # it's \"x\""])))
-                if rng.random() < 0.2:
-                    lines.append(rng.choice(["", "  # whole line", "# top"]))
-            return lines
-
-        texts += ["\n".join(build()) + "\n" for _ in range(600)]
-        checked = 0
-        for text in texts:
-            try:
-                original = yaml.safe_load(text)
-            except yaml.YAMLError:
-                continue
-            kept = rp.structural_lines(text)
-            self.assertIsNotNone(kept, text)
-            self.assertEqual(yaml.safe_load("\n".join(kept) + "\n"), original, text)
-            canonical = rp.canonical_lines(text)
-            self.assertIsNotNone(canonical, text)
-            self.assertEqual(yaml.safe_load("\n".join(canonical) + "\n"), original, "canonical: " + text)
-            checked += 1
-        self.assertGreater(checked, 500)
-
     def test_an_escaped_space_at_the_end_of_a_quoted_line_is_part_of_the_value(self):
         """`\\` then a newline joins the lines (`somedir`); `\\` then a space keeps the space (`some  dir`)."""
         def step(text: str) -> str:
@@ -448,13 +386,6 @@ class ChangesThatCannotReachAnImage(unittest.TestCase):
         a, b = workflow(extra_step=joined), workflow(extra_step=spaced)
         self.assertNotEqual(rp.release_relevant_workflow(a), rp.release_relevant_workflow(b))
         self.assertEqual(affected_by(rp.RELEASE_REL, a, b), NAMES)
-        try:
-            import yaml
-        except ModuleNotFoundError:
-            return
-        # the two really are different strings to YAML (what the test above stands on)
-        self.assertEqual(yaml.safe_load(joined.replace("      - name: Prepare", "name: Prepare").replace("\n        run:", "\nrun:"))["run"], "somedir")
-        self.assertEqual(yaml.safe_load(spaced.replace("      - name: Prepare", "name: Prepare").replace("\n        run:", "\nrun:"))["run"], "some  dir")
 
     def test_explicit_indentation_is_read_from_its_header_not_from_the_first_line(self):
         run = "      - name: Write\n        run: |2\n{body}"
