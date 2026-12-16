@@ -759,4 +759,39 @@ ON CONFLICT (id) DO UPDATE SET
 -- one column list. Goes with the contract migration.
 SELECT perlengkapan.sync_izin_pemakaian_compat(id) FROM perlengkapan.izin_pemakaian_bmn;
 
+-- ----------------------------------------------------------------------------
+-- 11. perlengkapan: an audit trail as long as a database that has lived.
+--     CI starts from an empty trail; staging keeps every row every run ever
+--     wrote. A spec that only passes while the trail is short is green in CI
+--     and red on staging, which is how v0.1.6-rc5 failed: the admin audit spec
+--     needed some role with fewer than one page (25) of rows, and on staging
+--     the smallest role, `system`, had 26.
+--     So the trail starts with more than a page of rows for every role key the
+--     application knows (lib/core/src/authz.rs ROLE_CATALOG) plus `system`,
+--     and a spec that leans on the trail being short fails in CI first.
+--     The rows are a past day's helpdesk ticket creations (values the trail
+--     already holds, so no new module, entity or action appears in the
+--     dropdowns), have no actor id (no one's "Aktivitas Saya" shows them), and
+--     keep fixed ids derived from role and number, so reapplying adds nothing.
+-- ----------------------------------------------------------------------------
+INSERT INTO perlengkapan.audit_log
+  (id, occurred_at, actor_user_id, actor_username, actor_role, action, action_name,
+   resource_type, resource_id, module, success, message)
+SELECT md5('e2e-jejak-lama:' || peran || ':' || n)::uuid,
+       timestamptz '2026-01-15 03:00:00+00' + make_interval(mins => n),
+       NULL,
+       'e2e-jejak-lama',
+       peran,
+       'create',
+       'tiket.create',
+       'tiket',
+       NULL,
+       'bantuan',
+       true,
+       'subject=E2E jejak lama ' || peran || ' ' || n
+FROM unnest(ARRAY['admin', 'superadmin', 'admin_pusat', 'validator_pusat', 'validator_wilayah',
+                  'approver_satker', 'validator_satker', 'operator_satker', 'system']) AS peran,
+     generate_series(1, 30) AS n
+ON CONFLICT (id) DO NOTHING;
+
 COMMIT;
