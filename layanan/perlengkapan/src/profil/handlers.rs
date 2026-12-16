@@ -15,23 +15,16 @@ pub struct FotoProfil {
 
 /// GET /profil/foto — the caller's own employee photo (a MySIMKARI file name).
 ///
-/// The NIP comes from the validated token, so this cannot read anyone else's
-/// photo and needs no satker scope.
+/// Resolved from the stable user id, not the token's NIP: the NIP claim is a
+/// snapshot from login, and after an IAM NIP correction it still names the
+/// former employee. This mirrors authenc's `/auth/me`, which reads the user row
+/// by id and only then resolves the photo. It also means this needs no satker
+/// scope — the identity row is the caller's own.
 pub async fn get_foto_profil(
     State(pool): State<Pool>,
     claims: Claims,
 ) -> AppResult<Json<ApiResponse<FotoProfil>>> {
-    let foto = match claims
-        .nip
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-    {
-        Some(nip) => repository::foto_pegawai(&pool, nip).await?,
-        // An authenticated account need not be tied to an employee row; it
-        // simply has no photo.
-        None => None,
-    };
+    let foto = repository::foto_pegawai_pengguna(&pool, claims.user_id).await?;
     Ok(Json(ApiResponse::success(
         FotoProfil { foto },
         "Foto profil berhasil diambil".to_string(),

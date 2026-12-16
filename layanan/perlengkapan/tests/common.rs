@@ -86,8 +86,17 @@ pub async fn setup_test_db() -> (Database, String) {
         let client = db.pool().get().await.unwrap();
         client
             .batch_execute(
+                // Only the columns this suite reads are mirrored here. `nip`
+                // and the account flags come from the owner's DDL
+                // (`authenc/migrations/001_baseline.sql`); a stub that omits a
+                // column production queries certifies a query that cannot run.
                 "CREATE SCHEMA IF NOT EXISTS authenc; \
-                 CREATE TABLE IF NOT EXISTS authenc.users (id uuid PRIMARY KEY); \
+                 CREATE TABLE IF NOT EXISTS authenc.users ( \
+                     id uuid PRIMARY KEY, \
+                     nip character varying(50), \
+                     enabled boolean NOT NULL DEFAULT true, \
+                     deleted_at timestamp with time zone \
+                 ); \
                  CREATE SCHEMA IF NOT EXISTS integrasi;",
             )
             .await
