@@ -466,7 +466,11 @@ mod tests {
             ctx.mark_as_read("a");
             assert_eq!(ctx.unread_count(), 6);
             ctx.mark_as_read("a");
-            assert_eq!(ctx.unread_count(), 6, "an already-read row is not counted twice");
+            assert_eq!(
+                ctx.unread_count(),
+                6,
+                "an already-read row is not counted twice"
+            );
         });
     }
 
