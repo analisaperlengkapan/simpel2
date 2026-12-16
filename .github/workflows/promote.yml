@@ -165,6 +165,15 @@ jobs:
             echo "OK ${image}: digest identik (${source_digest})"
           done < <(jq -r '.[]' <<< "$IMAGES")
 
+      # verify-images.sh renders the chart with `helm template` to learn which images it composes, and the
+      # helm that Cluster access installs comes LATER in this job (it is skipped on bootstrap). v0.1.7-rc4's
+      # promotion died here: `helm: command not found` made the render empty, and the script refused to
+      # deploy "0 simpelv2 image(s)" — after the images had been re-tagged and signed.
+      - name: Install Helm (the verification below renders the chart)
+        uses: azure/setup-helm@v5
+        with:
+          version: v3.20.2
+
       - name: Verify every image is signed by this repository
         shell: bash
         env:
