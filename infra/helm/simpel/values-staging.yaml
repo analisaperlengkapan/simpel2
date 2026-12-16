@@ -821,7 +821,25 @@ global:
   # The release plan against v0.1.5 is a full build (every Dockerfile changed since; the baseline is v0.1.5, pins `{}`).
   # What staging must show for this candidate: the same 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3, with
   # `bankaset-analitik-workflow.spec.ts` 176 passing, and migration 015 applied (five `idx_siman_aset_*_trgm` indexes).
-  imageTag: v0.1.6-rc4
+  #
+  # v0.1.6-rc4 failed staging at the check after the e2e suite, not at a test: 312 parallel and 48 exclusive specs all
+  # passed, but `run-e2e-checked.sh` compared 360 reported results with the 353 listed tests. With E2E_WORKERS above 1 the
+  # `setup` project (7 tests) runs in both phases, so the plain list undercounts; the step after it (the post-suite log
+  # scan) never ran on rc4.
+  #
+  # v0.1.6-rc5 REPLACES rc4 as the candidate and is the one release that goes to PRODUCTION as `v0.1.6`. It holds rc4 plus
+  #   * the staging e2e check lists the tests per phase, as `run-phases.sh` runs them, and sums them (#1277; not in an image);
+  #   * integrasi migration 016: an index on `siman_aset (updated_at DESC)` and the `integrasi.data_versi` row counter with
+  #     statement-level triggers; perlengkapan V035 drops three exact duplicate indexes on the Pakaian Dinas roster; a
+  #     read-through cache for the Bank Aset and dashboard aggregates keyed by scope, filter and data version (#1275);
+  #   * chart: the postgres CPU limit goes from 1 to 4, so the postgres pod is recreated ONCE on this upgrade (#1275);
+  #   * Perlengkapan: the Pakaian Dinas Excel import takes up to 20 000 rows (was 5 000) and writes the result as sets,
+  #     5 649 pegawai in 1.2-1.4 s instead of 19 s (#1276).
+  # The release plan is a full build (pins `{}`; `release-plan.py check`: "0 reused, 6 built").
+  # What staging must show for this candidate: the same 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3,
+  # the e2e check accepting them, the post-suite log scan passing, migrations integrasi 016 and perlengkapan V035 applied,
+  # and the postgres pod back with a CPU limit of 4.
+  imageTag: v0.1.6-rc5
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
