@@ -319,30 +319,47 @@ def release_relevant_cargo(text: str) -> dict | None:
 BLOCK_SCALAR_RE = re.compile(r"(?:^|[\s:-])[|>][+-]?\d?[+-]?\s*$")
 
 
-def _strip_comment(line: str) -> str:
-    """`line` without a trailing YAML comment. A `#` starts one only at the start of the line or after
-    whitespace, and never inside a quoted scalar (`"a # b"`, `'a # b'`); `foo#bar` and `${{ '#' }}` are code."""
-    quote = ""
-    for i, ch in enumerate(line):
+def _scan_line(line: str, quote: str) -> tuple[str, str]:
+    """Scan one line, starting inside the quoted scalar `quote` ("" = outside any). Returns the line without a
+    trailing YAML comment and the quote still open at its end.
+
+    A `#` starts a comment only at the start of the line or after whitespace, and never inside a quoted scalar
+    (`"a # b"`, `'a # b'`); `foo#bar` and `${{ '#' }}` are code. In a double-quoted scalar a backslash escapes the
+    next character, so `\\"` does not close it; in a single-quoted one `''` is an escaped quote (it closes and
+    reopens, which this loop does without a special case). A quote opens a scalar only where a value can start,
+    that is not right after a letter or digit (`don't`). Where YAML sees a plain scalar this may open a quote
+    YAML would not: the cost is a comment kept, never one cut."""
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
         if quote:
+            if quote == '"' and ch == "\\":
+                i += 2
+                continue
             if ch == quote:
                 quote = ""
         elif ch in "\"'" and (i == 0 or not line[i - 1].isalnum()):
             quote = ch
         elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
-            return line[:i].rstrip()
-    return line.rstrip()
+            return line[:i].rstrip(), ""
+        i += 1
+    return (line if quote else line.rstrip()), quote
 
 
-def structural_lines(text: str) -> list[str]:
+def structural_lines(text: str) -> list[str] | None:
     """The workflow's lines as YAML sees them: comments (whole-line and trailing) and blank lines dropped, EXCEPT
-    inside a block scalar (`run: |`, `script: >`), where every character, `#` and blank line included, is the value
-    and so stays. A block scalar ends at the first non-blank line that is not indented deeper than the line that
-    opened it. Without PyYAML (the runner image has none) this is a line scanner, not a parser; what it cannot
-    classify it keeps, so the only error it can make is to call two equal workflows different."""
+    inside a block scalar (`run: |`, `script: >`) and inside a quoted scalar that spans lines, where every
+    character, `#` and blank line included, is the value and so stays. A block scalar ends at the first non-blank
+    line that is not indented deeper than the line that opened it.
+
+    Without PyYAML (the runner image has none) this is a line scanner, not a parser, so it must be wrong only
+    one way: it may keep a comment (two equal workflows then differ and everything is built), and must never cut
+    data. Where it cannot tell, it says so: a quote still open at the end of the file returns None, and the
+    caller treats the workflow as changed."""
     out: list[str] = []
     block_indent: int | None = None
     keep_trailing = False
+    quote = ""
     for raw in text.splitlines():
         indent = len(raw) - len(raw.lstrip(" "))
         if block_indent is not None:
@@ -353,14 +370,21 @@ def structural_lines(text: str) -> list[str]:
             # blank lines after the last line of a clipped or stripped scalar are not part of its value
             while out and not out[-1] and not keep_trailing:
                 out.pop()
-        line = _strip_comment(raw)
+        if quote:
+            # a line of a quoted scalar that began on an earlier line: its blank lines are newlines of the value
+            line, quote = _scan_line(raw, quote)
+            out.append(line if quote else line.rstrip())
+            continue
+        line, quote = _scan_line(raw, "")
         if not line.strip():
             continue
         out.append(line)
-        if BLOCK_SCALAR_RE.search(line):
+        if not quote and BLOCK_SCALAR_RE.search(line):
             keep_trailing = "+" in line.rsplit(" ", 1)[-1]
             # the key sits after a list dash: `      - run: |` opens a scalar whose lines are indented past `run`
             block_indent = indent + (2 if line.lstrip().startswith("- ") else 0)
+    if quote:
+        return None
     while out and not out[-1] and not keep_trailing:
         out.pop()
     return out
@@ -371,6 +395,8 @@ def release_relevant_workflow(text: str) -> list[str] | None:
     blank lines (structurally: see `structural_lines`). None when either cannot be found (the workflow changed
     shape: cannot tell)."""
     lines = structural_lines(text)
+    if lines is None:
+        return None
     env: list[str] | None = None
     job: list[str] | None = None
     for i, line in enumerate(lines):

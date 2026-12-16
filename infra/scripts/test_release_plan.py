@@ -280,6 +280,48 @@ class ChangesThatCannotReachAnImage(unittest.TestCase):
         ):
             self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES, after)
 
+    def test_a_hash_inside_a_quoted_value_hides_nothing_after_it(self):
+        """A step before the image build edits a file the image copies; the edit is after a ` #` that is data."""
+        def step(run: str) -> str:
+            return f"      - name: Prepare\n        run: {run}"
+        cases = {
+            # an escaped double quote does not close the value, so the ` #` after it is still inside
+            "escaped double quote": (
+                step('"echo \\"Portal # build configuration\\"; sed -i s/65/30/ antarmuka/portal/nginx.conf"'),
+                step('"echo \\"Portal # build configuration\\"; sed -i s/65/45/ antarmuka/portal/nginx.conf"'),
+            ),
+            # a quoted value that continues on the next line: that line is data from its first character
+            "quoted continuation line": (
+                step('"echo start\n          # data, not a comment: sed -i s/65/30/ nginx.conf"'),
+                step('"echo start\n          # data, not a comment: sed -i s/65/45/ nginx.conf"'),
+            ),
+            "single quotes with an escaped quote": (
+                step("'it''s # data: sed -i s/65/30/ nginx.conf'"),
+                step("'it''s # data: sed -i s/65/45/ nginx.conf'"),
+            ),
+            "quoted continuation with a blank line in it": (
+                step('"echo start\n\n          # data: 30"'),
+                step('"echo start\n\n          # data: 45"'),
+            ),
+        }
+        for name, (before, after) in cases.items():
+            self.assertEqual(
+                affected_by(rp.RELEASE_REL, workflow(extra_step=before), workflow(extra_step=after)), NAMES, name
+            )
+
+    def test_a_comment_after_the_closing_quote_still_does_not_count(self):
+        for quoted in ('"echo \\"a # b\\""', '"echo\n          continues # data"', "'it''s # data'"):
+            before = f"      - name: Prepare\n        run: {quoted}"
+            after = before + "  # a real comment"
+            self.assertEqual(
+                affected_by(rp.RELEASE_REL, workflow(extra_step=before), workflow(extra_step=after)), [], quoted
+            )
+
+    def test_a_quote_that_never_closes_means_the_workflow_cannot_be_read(self):
+        broken = workflow(extra_step='      - name: Prepare\n        run: "never closed')
+        self.assertIsNone(rp.release_relevant_workflow(broken))
+        self.assertEqual(affected_by(rp.RELEASE_REL, workflow(), broken), NAMES)
+
     def test_a_change_after_a_block_scalar_is_still_seen(self):
         # the job used to be cut at the first blank line inside a block scalar, so nothing after it was compared
         before = workflow()
