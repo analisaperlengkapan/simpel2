@@ -800,6 +800,20 @@ async fn kejaksaan_agung_is_a_wilayah_in_the_list_and_resolves_to_the_satker_wit
         )
         .await
         .unwrap();
+    // Pegawai nonaktif di satker tujuan juga tak boleh masuk daftar beku baru.
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.mysimkari_pegawai
+                 (nip, nama, satker_id, nama_satker, jabatan, jk, status_pegawai)
+             VALUES ('197001012000011003', 'Pegawai 005016 Nonaktif', 'api-005016',
+                     'JAKSA AGUNG MUDA BIDANG PEMBINAAN', 'Jaksa', 'L', 'nonaktif')",
+            &[],
+        )
+        .await
+        .unwrap();
     let res = buat(
         &server,
         &jenis,
@@ -849,6 +863,28 @@ async fn kejaksaan_agung_is_a_wilayah_in_the_list_and_resolves_to_the_satker_wit
     assert!(
         satker.contains(&"005016".to_string()) && !satker.contains(&"00".to_string()),
         "{satker:?}"
+    );
+    let nips: Vec<String> = db
+        .pool()
+        .get()
+        .await
+        .unwrap()
+        .query(
+            "SELECT nip
+               FROM perlengkapan.pengajuan_pakaian_dinas_pegawai_snapshot
+              WHERE pengajuan_id = $1::text::uuid
+              ORDER BY nip",
+            &[&id],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(
+        nips,
+        vec!["197001012000011001".to_string()],
+        "daftar beku baru hanya berisi pegawai aktif di 005016"
     );
     // Sisa tarikan lama 0100000 ikut tersembunyi dari wilayah Kejaksaan Agung.
     db.pool()

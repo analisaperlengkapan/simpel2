@@ -508,6 +508,7 @@ impl PakaianDinasRepository {
                            FROM integrasi.mysimkari_pegawai p
                            JOIN integrasi.mysimkari_satker ms ON ms.api_id = p.satker_id
                           WHERE ms.kode_satker = ANY($1)
+                            AND p.status_pegawai = 'aktif'
                             AND substring(p.nip FROM 9 FOR 6) = ANY($2)",
                         &[&satker_workflow, daftar],
                     )
@@ -556,6 +557,7 @@ impl PakaianDinasRepository {
                        FROM integrasi.mysimkari_pegawai p
                        JOIN integrasi.mysimkari_satker ms ON ms.api_id = p.satker_id
                       WHERE ms.kode_satker = ANY($1)
+                        AND p.status_pegawai = 'aktif'
                         AND ($2::text[] IS NULL OR substring(p.nip FROM 9 FOR 6) = ANY($2))
                         AND EXISTS (
                               SELECT 1 FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
@@ -630,6 +632,7 @@ impl PakaianDinasRepository {
                 FROM integrasi.mysimkari_pegawai p
                 JOIN integrasi.mysimkari_satker ms ON ms.api_id = p.satker_id
                 WHERE ms.kode_satker = ANY($3)
+                  AND p.status_pegawai = 'aktif'
                   -- Angkatan = NIP digit 9-14 (TMT CPNS, YYYYMM); NULL = semua pegawai.
                   AND ($4::text[] IS NULL OR substring(p.nip FROM 9 FOR 6) = ANY($4))
                   -- Hanya pegawai yang punya SEDIKITNYA SATU kolom berlaku (gender spesifikasi yang dibekukan):
