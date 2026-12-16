@@ -583,3 +583,117 @@ async fn the_satker_picker_shows_the_kemenkeu_code_and_offers_00_only_when_00501
     assert_eq!(res.status_code(), 201, "{:?}", res.text());
     teardown_test_db(&db_name).await;
 }
+
+// ── "KEJAKSAAN AGUNG" adalah sebuah wilayah hukum, bukan hanya satker ─────────────────────────────────────────────
+
+#[tokio::test]
+async fn kejaksaan_agung_is_a_wilayah_in_the_list_and_resolves_to_the_satker_without_a_kejati() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tambah_kejagung(&db).await;
+
+    let res = get(
+        &server,
+        "/pakaian-dinas/wilayah-pilihan",
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    let daftar = res.json::<Value>()["data"].as_array().unwrap().clone();
+    assert_eq!(
+        daftar[0]["kode"],
+        json!("pusat"),
+        "Kejaksaan Agung di urutan pertama"
+    );
+    assert_eq!(daftar[0]["nama"], json!("KEJAKSAAN AGUNG"));
+    assert!(
+        daftar.iter().skip(1).any(|w| w["kode"] == "KJT01"),
+        "Kejaksaan Tinggi tetap ada: {daftar:?}"
+    );
+    let res = get(
+        &server,
+        "/pakaian-dinas/wilayah-pilihan",
+        "operator_satker",
+        OPERATOR,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 403, "daftar ini untuk pembuat kampanye");
+
+    // Kejaksaan Agung saja: hanya satker tanpa Kejati. Satker daerah tak ikut.
+    let (jenis, spek) = siapkan_pakaian(&server).await;
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "wilayah", "wilayah_ids": ["pusat"]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let satker = satker_kampanye(&server, &id).await;
+    assert!(
+        satker.contains(&"00".to_string()),
+        "Kejaksaan Agung ikut: {satker:?}"
+    );
+    assert!(
+        !satker.contains(&"SKR001".to_string()),
+        "satker daerah tak ikut: {satker:?}"
+    );
+
+    // Kejaksaan Agung bersama sebuah Kejati: gabungan keduanya, dan bukan "satu wilayah" bagi pembatas akses.
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "wilayah", "wilayah_ids": ["pusat", "KJT01"]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let satker = satker_kampanye(&server, &id).await;
+    assert!(
+        satker.contains(&"00".to_string()) && satker.contains(&"SKR001".to_string()),
+        "{satker:?}"
+    );
+
+    // 00 dan 005016 satu satker: bila 005016 ada, wilayah Kejaksaan Agung memuat 005016 dan tidak memuat 00.
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.mysimkari_satker (kode_satker, nama_satker, wilayah, tipe_satker, api_id, parent_id)
+             VALUES ('005016', 'JAKSA AGUNG MUDA BIDANG PEMBINAAN', 'II', 'Unit Pusat', 'api-005016', NULL)",
+            &[],
+        )
+        .await
+        .unwrap();
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "wilayah", "wilayah_ids": ["pusat"]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    let id = res.json::<Value>()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let satker = satker_kampanye(&server, &id).await;
+    assert!(
+        satker.contains(&"005016".to_string()) && !satker.contains(&"00".to_string()),
+        "{satker:?}"
+    );
+
+    teardown_test_db(&db_name).await;
+}

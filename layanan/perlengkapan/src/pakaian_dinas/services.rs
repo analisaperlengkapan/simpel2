@@ -539,6 +539,13 @@ impl PakaianDinasService {
         self.repository.list_satker_pilihan(q, wilayah, batas).await
     }
 
+    /// Wilayah hukum untuk form kampanye: setiap Kejaksaan Tinggi dan "KEJAKSAAN AGUNG" (lihat repositori).
+    pub async fn list_wilayah_pilihan(
+        &self,
+    ) -> AppResult<Vec<crate::kebutuhan_bmn::models::WilayahKejati>> {
+        self.repository.list_wilayah_pilihan().await
+    }
+
     pub async fn delete_pengajuan(&self, id: Uuid) -> AppResult<()> {
         self.repository.delete_pengajuan(id).await
     }

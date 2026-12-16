@@ -26,17 +26,30 @@ test.describe("form kampanye pakaian dinas: lingkup", () => {
     await expect(page.getByTestId("lingkup-semua")).toBeChecked();
     await expect(page.getByTestId("pilih-wilayah")).toHaveCount(0);
     await expect(page.getByTestId("pilih-satker")).toHaveCount(0);
-    // "Kecualikan pusat" belongs to every scope.
+    // "Kecualikan pusat" applies to "semua" and to a chosen set of satker (not to a wilayah, see below).
     await expect(page.getByTestId("kecualikan-pusat")).toBeVisible();
 
     await page.getByTestId("lingkup-wilayah").check();
     await expect(page.getByTestId("pilih-wilayah")).toBeVisible();
     await expect(page.getByTestId("pilih-satker")).toHaveCount(0);
+    // A wilayah never holds the pusat satker, so the exclusion box means nothing here and is not shown.
+    await expect(page.getByTestId("kecualikan-pusat")).toHaveCount(0);
 
     await page.getByTestId("lingkup-sebagian").check();
     await expect(page.getByTestId("pilih-satker")).toBeVisible();
     await expect(page.getByTestId("pilih-wilayah")).toHaveCount(0);
     await expect(page.getByTestId("kecualikan-pusat")).toBeVisible();
+  });
+
+  test("KEJAKSAAN AGUNG is a wilayah in the list, first, next to the Kejaksaan Tinggi", async ({ page }) => {
+    await bukaForm(page);
+    await page.getByTestId("lingkup-wilayah").check();
+    const daftar = page.getByTestId("pilih-wilayah");
+    await expect(daftar.locator("label").first()).toBeVisible({ timeout: 20000 });
+    await expect(daftar.locator("label").first()).toContainText("KEJAKSAAN AGUNG");
+    await expect(daftar.locator("label", { hasText: /^\s*KEJAKSAAN TINGGI/ }).first()).toBeVisible();
+    await daftar.locator("label").first().locator('input[type="checkbox"]').check();
+    await expect(page.getByText("1 wilayah dipilih")).toBeVisible();
   });
 
   test("more than one wilayah can be ticked, and the count follows", async ({ page }) => {

@@ -22,6 +22,12 @@ type BoxedParam = Box<dyn ToSql + Sync + Send>;
 ///
 /// Pushes the scope's bind parameter (when it has one) onto `params`; the caller must do this
 /// BEFORE pushing anything that is numbered after it.
+/// Kode "wilayah" untuk Kejaksaan Agung dan unit pusat (satker tanpa Kejaksaan Tinggi). Sama dengan nilai `pusat` pada
+/// filter wilayah laporan.
+pub const WILAYAH_PUSAT: &str = "pusat";
+/// Nama yang ditampilkan pada daftar wilayah hukum.
+pub const NAMA_WILAYAH_PUSAT: &str = "KEJAKSAAN AGUNG";
+
 fn hitungan_satker_sql(scope: &SatkerScope, params: &mut Vec<BoxedParam>) -> String {
     let diajukan = aktivitas_diajukan_sql();
     let batas = scope
@@ -275,8 +281,12 @@ impl PakaianDinasRepository {
         }
         // Yang dibaca daftar kampanye dan pembatas akses: satu wilayah tetap `wilayah`; lebih dari satu
         // wilayah, atau semua-tanpa-pusat, sudah menjadi daftar satker eksplisit.
+        // "KEJAKSAAN AGUNG" bukan Kejaksaan Tinggi: tak ada `validator_wilayah` dan tak ada baris di `v_satker_wilayah`,
+        // jadi pembatas akses "wilayah" tak akan pernah mencocokkannya. Ia selalu menjadi daftar satker eksplisit.
         let scope_efektif: String = match request.pilihan_satker.as_str() {
-            "wilayah" if wilayah_pilihan.len() == 1 => "wilayah".to_string(),
+            "wilayah" if wilayah_pilihan.len() == 1 && wilayah_pilihan[0] != WILAYAH_PUSAT => {
+                "wilayah".to_string()
+            }
             "wilayah" => "sebagian".to_string(),
             "all" | "semua" if request.kecualikan_pusat => "sebagian".to_string(),
             lain => lain.to_string(),
@@ -611,6 +621,9 @@ impl PakaianDinasRepository {
     /// padahal kolomnya `BIGSERIAL` → tokio-postgres menolak konversi dan
     /// pembuatan campaign ber-scope "wilayah" selalu gagal.
     pub async fn list_satker_codes_by_wilayah(&self, wilayah: &str) -> AppResult<Vec<String>> {
+        if wilayah == WILAYAH_PUSAT {
+            return self.list_satker_codes_pusat().await;
+        }
         let client = self
             .pool
             .get()
@@ -631,6 +644,72 @@ impl PakaianDinasRepository {
             .iter()
             .map(|r| r.get::<_, String>("kode_satker"))
             .collect())
+    }
+
+    /// Satker "wilayah" Kejaksaan Agung: Kejaksaan Agung sendiri dan semua unit pusat (Jaksa Agung Muda, Badiklat,
+    /// Badan Pemulihan Aset), atase, dan Rumah Sakit Adhyaksa: yang tak punya Kejaksaan Tinggi di atasnya.
+    /// Aturannya sama dengan [`Self::satker_jalur_pusat_dengan`] (bukan kantor regional dan tanpa baris di
+    /// `v_satker_wilayah`), supaya satu satker tak bisa pusat menurut satu tempat dan daerah menurut tempat lain.
+    /// `00` tidak ikut bila `005016` ada: keduanya satu satker (lihat [`Self::list_satker_pilihan`]).
+    pub async fn list_satker_codes_pusat(&self) -> AppResult<Vec<String>> {
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let rows = client
+            .query(
+                "SELECT s.kode_satker FROM integrasi.mysimkari_satker s
+                  WHERE s.kode_satker IS NOT NULL AND btrim(s.kode_satker) <> ''
+                    AND s.tipe_satker IS NOT NULL
+                    AND lower(s.tipe_satker) NOT LIKE '%kejaksaan tinggi%'
+                    AND lower(s.tipe_satker) NOT LIKE '%kejaksaan negeri%'
+                    AND NOT EXISTS (SELECT 1 FROM integrasi.v_satker_wilayah w WHERE w.kode_satker = s.kode_satker)
+                    AND NOT (s.kode_satker = '00' AND EXISTS (
+                            SELECT 1 FROM integrasi.mysimkari_satker x WHERE x.kode_satker = '005016'))
+                  ORDER BY s.kode_satker",
+                &[],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        Ok(rows
+            .iter()
+            .map(|r| r.get::<_, String>("kode_satker"))
+            .collect())
+    }
+
+    /// Daftar "wilayah hukum" di form kampanye: setiap Kejaksaan Tinggi, ditambah "KEJAKSAAN AGUNG" (kode
+    /// [`WILAYAH_PUSAT`]) untuk satker yang tak berada di bawah Kejaksaan Tinggi mana pun. Kejaksaan Agung adalah
+    /// sebuah wilayah, bukan satker, jadi ia dipilih di sini, bukan hanya lewat "satuan kerja tertentu".
+    pub async fn list_wilayah_pilihan(
+        &self,
+    ) -> AppResult<Vec<crate::kebutuhan_bmn::models::WilayahKejati>> {
+        use crate::kebutuhan_bmn::models::WilayahKejati;
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let rows = client
+            .query(
+                "SELECT DISTINCT wilayah_code, wilayah_nama FROM integrasi.v_satker_wilayah ORDER BY wilayah_nama",
+                &[],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        let mut daftar = vec![WilayahKejati {
+            kode: WILAYAH_PUSAT.to_string(),
+            nama: NAMA_WILAYAH_PUSAT.to_string(),
+        }];
+        daftar.extend(rows.iter().map(|r| {
+            WilayahKejati {
+                kode: r.get("wilayah_code"),
+                nama: r
+                    .get::<_, Option<String>>("wilayah_nama")
+                    .unwrap_or_default(),
+            }
+        }));
+        Ok(daftar)
     }
 
     /// Satker yang berada di bawah sebuah Kejaksaan Tinggi (punya baris di `v_satker_wilayah`).

@@ -393,9 +393,14 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                             data-testid="lingkup-wilayah"
                                             class="h-4 w-4"
                                             prop:checked=move || form_scope.get() == "wilayah"
-                                            on:change=move |_| form_scope.set("wilayah".to_string())
+                                            on:change=move |_| {
+                                                form_scope.set("wilayah".to_string());
+                                                // Kotak pengecualian tak berlaku di mode ini (disembunyikan): nilai
+                                                // lama tak boleh tinggal diam-diam dan membuang "KEJAKSAAN AGUNG".
+                                                form_kecualikan_pusat.set(false);
+                                            }
                                         />
-                                        "Per Wilayah Hukum (satu atau lebih Kejati)"
+                                        "Per Wilayah Hukum (Kejaksaan Agung dan/atau satu atau lebih Kejati)"
                                     </label>
                                     <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
                                         <input
@@ -409,6 +414,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                         "Satuan Kerja Tertentu"
                                     </label>
                                 </div>
+                                <Show when=move || form_scope.get() != "wilayah">
                                 <label class="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-200">
                                     <input
                                         type="checkbox"
@@ -426,6 +432,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                         </span>
                                     </span>
                                 </label>
+                                </Show>
                             </FormField>
                         </div>
 
