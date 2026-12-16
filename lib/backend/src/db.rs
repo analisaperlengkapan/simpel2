@@ -68,10 +68,45 @@ impl DbConfig {
     }
 }
 
+/// Session options every connection of the pool starts with: `-c jit=off`, then the URL's own `options`
+/// exactly as they came.
+///
+/// JIT stays off because these services run short queries, and the planner prices them as if they were
+/// long: `integrasi.v_satker_wilayah` is a recursive view whose estimated cost alone crosses
+/// `jit_above_cost` (100000), so a query that reads it spent 1.7-3.0 s compiling with LLVM to run for
+/// 11 ms (measured on staging with the campaign-list predicate: 3.0 s with JIT, 11 ms without). The
+/// compile is CPU the database does not have to spare once several requests arrive together, which is
+/// how `GET /pakaian-dinas/pengajuan?per_page=1` reached the 20 s timeout of the e2e suite at three
+/// workers.
+///
+/// Ours goes FIRST and the URL's stay byte for byte after it. PostgreSQL splits startup options on
+/// whitespace that is not escaped with a backslash, so trimming or re-joining the URL's value can move
+/// an escape (`application_name=x\ ` ends in an escaped space; trimmed, its backslash would escape the
+/// separator that follows and the next `-c` would become part of the value). Untouched, a `jit` the URL
+/// sets itself comes later and wins, since PostgreSQL applies the options in order.
+pub(crate) fn session_options(url_options: Option<&str>) -> String {
+    match url_options.filter(|o| !o.trim().is_empty()) {
+        Some(o) => format!("-c jit=off {o}"),
+        None => "-c jit=off".to_string(),
+    }
+}
+
+/// The connection settings of the pool, before any pool sizing.
+fn connection_config(url: &str) -> Config {
+    let mut pg_config = Config::new();
+    // `Config.options` overrides the URL's own, so the URL's are read first and carried over.
+    let url_options = url
+        .parse::<tokio_postgres::Config>()
+        .ok()
+        .and_then(|c| c.get_options().map(str::to_owned));
+    pg_config.options = Some(session_options(url_options.as_deref()));
+    pg_config.url = Some(url.to_string());
+    pg_config
+}
+
 /// Create a standardized PostgreSQL connection pool
 pub fn create_postgres_pool(config: DbConfig) -> Result<Pool> {
-    let mut pg_config = Config::new();
-    pg_config.url = Some(config.url);
+    let mut pg_config = connection_config(&config.url);
 
     // Configure pool settings
     let mut pool_config = deadpool_postgres::PoolConfig::new(config.max_size);
@@ -376,6 +411,50 @@ impl Pagination {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jit_goes_first_and_the_url_options_follow_untouched() {
+        assert_eq!(session_options(None), "-c jit=off");
+        assert_eq!(session_options(Some("  ")), "-c jit=off");
+        assert_eq!(
+            session_options(Some("-c search_path=perlengkapan,public")),
+            "-c jit=off -c search_path=perlengkapan,public"
+        );
+        // a URL that chose jit itself comes later, and PostgreSQL applies the last one
+        assert_eq!(session_options(Some("-c jit=on")), "-c jit=off -c jit=on");
+        // an escaped trailing space belongs to the value: nothing may be trimmed off it
+        assert_eq!(
+            session_options(Some("-c application_name=perlengkapan\\ ")),
+            "-c jit=off -c application_name=perlengkapan\\ "
+        );
+    }
+
+    #[test]
+    fn the_connection_keeps_the_url_options_after_jit_off() {
+        let cfg = connection_config(
+            "postgres://u:p@localhost:5432/d?options=-c%20search_path%3Dperlengkapan",
+        )
+        .get_pg_config()
+        .expect("config");
+        assert_eq!(
+            cfg.get_options(),
+            Some("-c jit=off -c search_path=perlengkapan")
+        );
+        // the URL parser decodes `%5C%20` to a backslash and a space: both must reach the server
+        let escaped = connection_config(
+            "postgres://u:p@localhost:5432/d?options=-c%20application_name%3Dperlengkapan%5C%20",
+        )
+        .get_pg_config()
+        .expect("config");
+        assert_eq!(
+            escaped.get_options(),
+            Some("-c jit=off -c application_name=perlengkapan\\ ")
+        );
+        let without_options = connection_config("postgres://u:p@localhost:5432/d")
+            .get_pg_config()
+            .expect("config");
+        assert_eq!(without_options.get_options(), Some("-c jit=off"));
+    }
 
     #[test]
     fn test_query_builder() {
