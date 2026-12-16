@@ -257,6 +257,11 @@ pub fn create_routes(state: AppState) -> Router {
             "/pakaian-dinas/satker-pilihan",
             get(pakaian_dinas::list_satker_pilihan),
         )
+        // Wilayah hukum di form kampanye: setiap Kejaksaan Tinggi dan "KEJAKSAAN AGUNG".
+        .route(
+            "/pakaian-dinas/wilayah-pilihan",
+            get(pakaian_dinas::list_wilayah_pilihan),
+        )
         // Pengajuan Satker
         .route(
             "/pakaian-dinas/pengajuan/{pengajuan_id}/satker",

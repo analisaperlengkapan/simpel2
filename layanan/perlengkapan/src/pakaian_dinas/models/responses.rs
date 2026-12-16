@@ -244,8 +244,12 @@ mod kesiapan_tests {
 /// Satu satker untuk pemilih "satuan kerja tertentu" di form kampanye.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SatkerPilihan {
-    /// `kode_satker` MySIMKARI.
+    /// `kode_satker` MySIMKARI: identitas satker di seluruh sistem (yang dikirim kembali saat dipilih).
     pub kode: String,
+    /// Kode satker Kemenkeu 6 digit (digit 10-15 kode SIMAN `kdsatker_keu`), yang DITAMPILKAN di pemilih supaya
+    /// semua satker memakai satu jenis kode. `None` bila satker belum punya pasangan SIMAN dan kodenya sendiri
+    /// bukan 6 digit.
+    pub kode_kemenkeu: Option<String>,
     pub nama: String,
     /// Kode Kejaksaan Tinggi penaung; `None` untuk Kejaksaan Agung dan unit pusat.
     pub wilayah_kode: Option<String>,

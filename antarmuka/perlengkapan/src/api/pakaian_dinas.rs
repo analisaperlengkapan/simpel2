@@ -461,7 +461,11 @@ pub struct WilayahKejati {
 /// Satu satker di pemilih "satuan kerja tertentu" (`GET /pakaian-dinas/satker-pilihan`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SatkerPilihan {
+    /// Identitas satker (kode MySIMKARI): yang dikirim saat dipilih.
     pub kode: String,
+    /// Kode satker Kemenkeu 6 digit: yang ditampilkan.
+    #[serde(default)]
+    pub kode_kemenkeu: Option<String>,
     pub nama: String,
     #[serde(default)]
     pub wilayah_kode: Option<String>,
@@ -493,13 +497,14 @@ pub async fn fetch_satker_pilihan(_q: String) -> Result<Vec<SatkerPilihan>, crat
     Ok(vec![])
 }
 
-/// `GET /kebutuhan-bmn/wilayah` — daftar Kejaksaan Tinggi (#19).
-/// Dipakai bersama dgn Kebutuhan BMN; sumber `integrasi.v_satker_wilayah`.
+/// `GET /pakaian-dinas/wilayah-pilihan` — wilayah hukum untuk form kampanye: setiap Kejaksaan Tinggi
+/// (sumber `integrasi.v_satker_wilayah`) dan "KEJAKSAAN AGUNG" (kode `pusat`), yaitu satker yang tak berada
+/// di bawah Kejaksaan Tinggi mana pun.
 #[cfg(target_arch = "wasm32")]
 pub async fn fetch_wilayah_kejati() -> Result<Vec<WilayahKejati>, crate::api::AppError> {
     use crate::api::client::auth_get_json;
     let resp: ApiResponse<Vec<WilayahKejati>> =
-        auth_get_json("/api/v1/perlengkapan/kebutuhan-bmn/wilayah").await?;
+        auth_get_json("/api/v1/perlengkapan/pakaian-dinas/wilayah-pilihan").await?;
     Ok(resp.data)
 }
 

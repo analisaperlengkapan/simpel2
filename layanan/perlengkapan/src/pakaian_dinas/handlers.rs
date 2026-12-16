@@ -859,6 +859,20 @@ pub async fn list_satker_pilihan(
     )))
 }
 
+/// GET /pakaian-dinas/wilayah-pilihan — wilayah hukum di form kampanye: setiap Kejaksaan Tinggi dan "KEJAKSAAN
+/// AGUNG" (satker tanpa Kejaksaan Tinggi). Hanya pembuat kampanye (validator pusat) yang memakainya.
+pub async fn list_wilayah_pilihan(
+    State(service): State<PakaianDinasService>,
+    claims: Claims,
+) -> Result<Json<ApiResponse<Vec<crate::kebutuhan_bmn::models::WilayahKejati>>>, AppError> {
+    claims.require_any_role(&["validator_pusat"])?;
+    let daftar = service.list_wilayah_pilihan().await?;
+    Ok(Json(ApiResponse::success(
+        daftar,
+        "Daftar wilayah hukum berhasil diambil".to_string(),
+    )))
+}
+
 pub async fn create_pengajuan_pakaian(
     State(service): State<PakaianDinasService>,
     claims: Claims,
