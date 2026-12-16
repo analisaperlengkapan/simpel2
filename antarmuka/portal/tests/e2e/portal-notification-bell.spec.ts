@@ -49,13 +49,16 @@ const ROWS = [
   },
 ];
 
-/** Answer the inbox list and the read calls; record the reads. The rest of /api keeps its real proxy. */
+/** Answer the inbox list, the inbox-wide unread count and the read calls; record the reads. */
 async function stubInbox(
   page: Page,
   rows: unknown[] = ROWS,
   // What the Perlengkapan feature matrix grants the signed-in user. A row only becomes a link when its
   // destination is a screen the user may open, and this stack has no Perlengkapan backend to say so.
   features: string[] = ['pakaian_pengajuan'],
+  // The inbox-wide unread count. It is NOT the unread rows in `rows`: the list is one page (50 newest),
+  // the count covers every row the user has.
+  unreadTotal: number = rows.filter((row) => !(row as { read?: boolean }).read).length,
 ): Promise<string[]> {
   const read: string[] = [];
   await page.route(/\/api\/v1\/perlengkapan\/authz\/features/, async (route: Route) => {
@@ -63,6 +66,13 @@ async function stubInbox(
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ success: true, data: { features }, message: 'ok' }),
+    });
+  });
+  await page.route(/\/api\/v1\/perlengkapan\/notifikasi\/unread-count$/, async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: { count: unreadTotal }, message: 'ok' }),
     });
   });
   await page.route(/\/api\/v1\/perlengkapan\/notifikasi\?/, async (route: Route) => {
@@ -260,6 +270,43 @@ test.describe('Portal — notification bell', () => {
     await page.getByRole('button', { name: 'Tandai semua dibaca' }).click();
     await expect(page.getByTestId('notifikasi-ringkas')).toHaveText('Semua sudah dibaca');
     await expect(page.getByRole('button', { name: 'Tandai semua dibaca' })).toHaveCount(0);
+  });
+
+  // The summary and the bulk action follow the WHOLE inbox, not the visible page. The page holds the
+  // newest 50 rows; an older unread row is not on it, so counting the page said "Semua sudah dibaca"
+  // and hid the one action that could clear it (`read-all` drains every unread row for the user).
+  test('an unread row older than the first page still offers the bulk action', async ({ page }) => {
+    const firstPage = Array.from({ length: 50 }, (_, i) => ({
+      ...ROWS[0],
+      id: `c0000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      title: `Notifikasi halaman pertama ${i + 1}`,
+      read: true,
+    }));
+    let readAll = 0;
+    await page.route(/\/api\/v1\/perlengkapan\/notifikasi\/read-all$/, async (route: Route) => {
+      readAll += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: { updated: 1 }, message: 'ok' }),
+      });
+    });
+    // 50 read rows on the page, one unread row in the inbox.
+    await stubInbox(page, firstPage, ['pakaian_pengajuan'], 1);
+    await loginViaUi(page, OPERATOR_USER, getCaptchaAnswer);
+    await page.goto('/portal/notifications');
+
+    await expect(page.getByTestId('notifikasi-baris')).toHaveCount(50, { timeout: 15000 });
+    await expect(page.getByTestId('notifikasi-ringkas')).toHaveText('1 belum dibaca');
+    const bulk = page.getByRole('button', { name: 'Tandai semua dibaca' });
+    await expect(bulk).toBeVisible();
+
+    await bulk.click();
+    await expect(page.getByTestId('notifikasi-ringkas')).toHaveText('Semua sudah dibaca');
+    await expect(bulk).toHaveCount(0);
+    await expect
+      .poll(() => readAll, { message: 'read-all drains the whole inbox, not only the visible page' })
+      .toBe(1);
   });
 
   test('the inbox page asks the server again when it opens', async ({ page }) => {

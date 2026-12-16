@@ -355,6 +355,10 @@ fn NotificationRow(
 /// so Info, Peringatan, Error and Sukses filtered a list that never had more than one kind in it. The inbox is
 /// fetched again when the page opens, so what was raised since the app loaded is there.
 ///
+/// The summary and "Tandai semua dibaca" follow the inbox-wide unread count
+/// (`/notifikasi/unread-count`), not the unread rows on this page: the page holds the newest 50, and an
+/// unread row older than that must still offer the action that clears it.
+///
 /// # Example
 /// ```rust,ignore
 /// #[component]
