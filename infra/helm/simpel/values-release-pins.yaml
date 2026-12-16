@@ -4,4 +4,15 @@
 # from here and every other image from global.imageTag, so only the rebuilt services restart. The
 # file is shared by staging and production, so both compose the same images; the rc is promoted by
 # re-tagging only the images that are NOT listed.
-{}
+authenc:
+  image:
+    tag: v0.1.6
+layananIntegrasi:
+  image:
+    tag: v0.1.6
+layananPerlengkapan:
+  image:
+    tag: v0.1.6
+secreton:
+  image:
+    tag: v0.1.6
