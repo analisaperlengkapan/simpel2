@@ -839,7 +839,20 @@ global:
   # What staging must show for this candidate: the same 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3,
   # the e2e check accepting them, the post-suite log scan passing, migrations integrasi 016 and perlengkapan V035 applied,
   # and the postgres pod back with a CPU limit of 4.
-  imageTag: v0.1.6-rc5
+  #
+  # v0.1.6-rc5 failed staging on one spec of 360, not on the application: 312 parallel and 47 of 48 exclusive specs
+  # passed, and the e2e check now counted them right (#1277 held). `admin-audit-log.spec.ts` 262 needed some role with
+  # fewer than one page (25) of rows in the WHOLE audit trail; CI's trail starts empty, staging's only grows, and its
+  # smallest role (`system`) had reached 26.
+  #
+  # v0.1.6-rc6 REPLACES rc5 as the candidate and is the one release that goes to PRODUCTION as `v0.1.6`. It holds rc5 plus
+  #   * the spec counts only the rows it wrote itself, and the e2e seed starts CI with more than a page of audit rows for
+  #     every role, so a spec that leans on a short trail fails in CI first (#1279; not in an image).
+  # The release plan is a full build (pins `{}`).
+  # What staging must show for this candidate: 353 e2e tests, 312 parallel + 48 exclusive with E2E_WORKERS=3, all passing
+  # including `admin-audit-log.spec.ts` 262, the post-suite log scan passing, migrations integrasi 016 and perlengkapan
+  # V035 applied, and the postgres pod back with a CPU limit of 4.
+  imageTag: v0.1.6-rc6
   imagePullPolicy: IfNotPresent
   domain: 10.1.7.121
   # PENGECUALIAN BERTANGGAL (2026-08-18): staging tetap di `longhorn`
