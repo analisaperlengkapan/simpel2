@@ -36,7 +36,9 @@ guardrails; the values/specifics live there.
    `values-staging.yaml` and the final tag in `values-production.yaml`, generates
    `infra/helm/simpel/values-release-pins.yaml` from the production deployment record + registry
    (`release-plan.py pins --write`), opens the bump PR with a GitHub App token, and enables auto-merge. The
-   PR still waits for required checks and CODEOWNERS.
+   PR still waits for required checks and CODEOWNERS. If `main` moves while it is open,
+   `auto-update-release-bump.yml` updates the branch; a real conflict means re-run Prepare Release for the
+   next rc.
 1. **Merge the bump PR** — `tag-on-merge.yml` creates and pushes `vX.Y.Z-rcN` at the merge commit with the
    App token. `release.yml` builds the changed images (immutable digest, cosign, SBOM/provenance, Trivy) and
    deploys staging.

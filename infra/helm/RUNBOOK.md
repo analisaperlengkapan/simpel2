@@ -40,6 +40,10 @@
 > Secret `RELEASE_APP_ID` + `RELEASE_APP_PRIVATE_KEY` (GitHub App dengan Contents dan Pull requests
 > read/write) juga wajib ada agar PR bump dan tag rc memicu workflow.
 >
+> **PR bump tertinggal.** `auto-update-release-bump.yml` memperbarui branch PR bump dari `main` setiap kali
+> `main` bergerak (dan setelah `Prepare Release` selesai). Kalau update gagal karena konflik, jangan merge
+> paksa: jalankan `Prepare Release` lagi untuk rc berikutnya.
+>
 > **Batas rollback otomatis.** `helm rollback` hanya aman karena migrasi bersifat aditif (expand/contract).
 > Rilis dengan migrasi destruktif butuh restore dump manual: dump pra-upgrade ada di volume postgres
 > (`/var/lib/postgresql/data/pre-upgrade/<env>-<tag>-<waktu>.dump`, 3 terbaru), namanya dicetak pipeline

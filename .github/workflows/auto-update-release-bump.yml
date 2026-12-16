@@ -1,0 +1,111 @@
+# auto-update-release-bump.yml — keep the release bump PR mergeable while main moves.
+#
+# The bump PR is the release decision, and the main ruleset requires branches to be up to date. If main
+# moves while the PR is open, auto-merge would wait indefinitely even though nothing conflicts. This
+# workflow updates every open release/* PR from main. A real conflict is not papered over: it fails the
+# run and the owner re-runs Prepare Release for the next rc.
+
+name: Auto-update Release Bump PR
+
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ["Prepare Release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-update-release-bump
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Update open release/* PRs from main
+    runs-on: arc-simpel
+    timeout-minutes: 10
+    steps:
+      - name: Mint a GitHub App token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Update the PR branches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          api() {
+            curl -fsS \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$@"
+          }
+
+          api "https://api.github.com/repos/$REPO/pulls?state=open&base=main&per_page=100" \
+            | jq -r --arg repo "$REPO" \
+                '.[] | select(.head.repo.full_name == $repo and (.head.ref | startswith("release/"))) | [.number, .head.ref] | @tsv' \
+            > /tmp/release-prs.tsv
+
+          if [ ! -s /tmp/release-prs.tsv ]; then
+            echo "no open release/* pull request; nothing to update"
+            exit 0
+          fi
+
+          failed=0
+          while IFS=$'\t' read -r number head_ref; do
+            # mergeable_state is computed asynchronously; give GitHub a few seconds to settle.
+            state=unknown
+            pr='{}'
+            for _ in 1 2 3 4 5; do
+              pr=$(api "https://api.github.com/repos/$REPO/pulls/$number")
+              state=$(jq -r '.mergeable_state // "unknown"' <<< "$pr")
+              [ "$state" != "unknown" ] && break
+              sleep 2
+            done
+            head_sha=$(jq -r '.head.sha' <<< "$pr")
+
+            case "$state" in
+              behind|blocked|unstable)
+                # `behind` is the normal case. `blocked`/`unstable` can mask it when checks are
+                # pending or failing; try the update and treat "already up to date" as a no-op.
+                body=$(jq -nc --arg sha "$head_sha" '{expected_head_sha:$sha}')
+                code=$(curl -sS -o /tmp/update-branch.json -w '%{http_code}' \
+                  -X PUT \
+                  -H "Authorization: Bearer $GH_TOKEN" \
+                  -H "Accept: application/vnd.github+json" \
+                  -H "X-GitHub-Api-Version: 2022-11-28" \
+                  "https://api.github.com/repos/$REPO/pulls/$number/update-branch" \
+                  -d "$body")
+                if [ "$code" = "202" ]; then
+                  echo "updated #$number ($head_ref) from main"
+                elif [ "$state" != "behind" ] && [ "$code" = "422" ]; then
+                  echo "#$number ($head_ref) is $state and already up to date; no update needed"
+                else
+                  echo "::error::could not update #$number ($head_ref): HTTP $code $(jq -r '.message // empty' /tmp/update-branch.json)"
+                  failed=1
+                fi
+                ;;
+              dirty)
+                echo "::error::#$number ($head_ref) conflicts with main; re-run Prepare Release for the next rc"
+                failed=1
+                ;;
+              unknown)
+                echo "::warning::#$number ($head_ref) mergeability is still unknown; it will be retried on the next main push"
+                ;;
+              *)
+                echo "#$number ($head_ref) is $state; no update needed"
+                ;;
+            esac
+          done < /tmp/release-prs.tsv
+
+          exit "$failed"
