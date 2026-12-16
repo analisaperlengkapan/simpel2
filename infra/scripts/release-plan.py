@@ -64,10 +64,22 @@ RELEASE_WIDE = [
     "rust-toolchain",
     "rust-toolchain.toml",
     ".dockerignore",
-    ".github/actions/setup-rust/**",
     ".github/workflows/release.yml",
-    "infra/scripts/release-plan.py",
 ]
+# NOT in the list on purpose: `infra/scripts/release-plan.py` (the planner decides who is built from the diff of
+# each release; a change to the planner is not a change to any image), and `.github/actions/setup-rust/**`. It installs the toolchain for CI jobs; the images are
+# compiled inside their Dockerfiles, which pin their own toolchain (check-rust-toolchain-pin.py keeps the two pins
+# in step), and release.yml uses no local action that touches a build. It falls under NO_IMAGE_EFFECT below.
+
+# Two of the files above are only "wide" when their RELEASE-RELEVANT content changed. A path is dropped from the
+# change list (see `release_relevant`) only when both versions were read and are equal on that content; a
+# version that cannot be read, or cannot be parsed, keeps the path wide.
+#   * Cargo.toml: the `[profile.ci]` and `[profile.e2e]` tables are for CI builds and are never used by a release
+#     (`--release`, profile `release`), so a change confined to them cannot change an image.
+#   * release.yml: only the top-level `env:` and the `build-docker` job decide what goes into an image (context,
+#     Dockerfile, build arguments, platforms). The plan, publish and deploy jobs, comments and blank lines do not.
+CI_ONLY_PROFILES = ("ci", "e2e")
+BUILD_JOB = "build-docker"
 
 # Paths that never reach an image on their own: CI definitions, deploy scripts, the chart, tests, docs.
 # Checked AFTER `RELEASE_WIDE` and after the Dockerfiles' own inputs, so an `infra/` script a Dockerfile
@@ -284,6 +296,77 @@ def images_for_paths(
     return why
 
 
+# ── which changes of the two conditionally-wide files can reach an image ─────
+def release_relevant_cargo(text: str) -> dict | None:
+    """Root Cargo.toml as a release sees it: parsed, without the CI-only profile tables. None if unparseable."""
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python < 3.11
+        import tomli as tomllib  # type: ignore
+    try:
+        data = tomllib.loads(text)
+    except Exception:  # noqa: BLE001 - any parse failure means "cannot tell"
+        return None
+    profiles = data.get("profile")
+    if isinstance(profiles, dict):
+        for name in CI_ONLY_PROFILES:
+            profiles.pop(name, None)
+        if not profiles:
+            data.pop("profile", None)
+    return data
+
+
+def _code_lines(block: list[str]) -> list[str]:
+    return [ln.rstrip() for ln in block if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+def release_relevant_workflow(text: str) -> list[str] | None:
+    """release.yml as an image sees it: the top-level `env:` block and the image build job, without comments or
+    blank lines. None when either cannot be found (the workflow changed shape: cannot tell)."""
+    lines = text.splitlines()
+    env: list[str] | None = None
+    job: list[str] | None = None
+    for i, line in enumerate(lines):
+        if line == "env:":
+            end = next((j for j in range(i + 1, len(lines)) if lines[j] and not lines[j].startswith((" ", "#"))), len(lines))
+            env = _code_lines(lines[i + 1:end])
+        if line == f"  {BUILD_JOB}:":
+            end = next((j for j in range(i + 1, len(lines)) if re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[j])
+                        or (lines[j] and not lines[j].startswith((" ", "#")))), len(lines))
+            job = _code_lines(lines[i + 1:end])
+    if not env or not job:
+        return None
+    # WHICH images the job builds (`needs`, `if`, the matrix) is the plan's decision, not a way of building one;
+    # HOW each image is built is everything else in the job, plus the catalogue's name -> Dockerfile -> tier
+    # table, read from wherever the workflow keeps it (the matrix before the plan, `IMAGE_CATALOGUE` after).
+    selection = re.compile(r"^(?: {4}(?:needs|if):| {6}matrix:| {8}image:\s*$| {10}-\s*\{\s*name:)")
+    job = [ln for ln in job if not selection.match(ln)]
+    table = sorted(set(CATALOG_RE.findall(text)))
+    if not table:
+        return None
+    return env + [f"--- {BUILD_JOB} ---"] + job + ["--- catalogue ---"] + [" | ".join(row) for row in table]
+
+
+def release_relevant(changed: list[str], base_sha: str, target: str, root: Path, show_fn=None) -> list[str]:
+    """`changed` without the paths whose change provably cannot reach an image (see the notes at RELEASE_WIDE)."""
+    show = show_fn or git_show
+    judges = {
+        "Cargo.toml": release_relevant_cargo,
+        RELEASE_REL: release_relevant_workflow,
+    }
+    kept: list[str] = []
+    for path in changed:
+        judge = judges.get(path)
+        if judge is not None:
+            before, after = show(base_sha, path, root), show(target, path, root)
+            if before is not None and after is not None:
+                a, b = judge(before), judge(after)
+                if a is not None and b is not None and a == b:
+                    continue
+        kept.append(path)
+    return kept
+
+
 # ── the plan ─────────────────────────────────────────────────────────────────
 def baseline_tags(
     ref: str, names: list[str], keys: dict[str, str], root: Path, show_fn=None
@@ -390,7 +473,7 @@ def make_plan(
             images[name] = {"build": True, "reason": f"baseline tag {tag} is not a final git tag: building", "reuse_tag": None}
             continue
         if sha not in cache:
-            changed = diff_fn(sha, target, root)
+            changed = release_relevant(diff_fn(sha, target, root), sha, target, root, show_fn)
             cache[sha] = images_for_paths(changed, root, cat, cfg=cfg, graph=graph, inputs=inputs)
         hit = cache[sha].get(name)
         if hit:

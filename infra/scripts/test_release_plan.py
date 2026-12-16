@@ -60,6 +60,7 @@ class PathClassification(unittest.TestCase):
             "antarmuka/portal/tests/e2e/portal-pwa.spec.ts", "infra/helm/simpel/values-staging.yaml",
             "infra/scripts/deploy/pipeline.py", ".github/workflows/ci.yml", ".github/workflows/promote.yml",
             ".github/ci-scope.json", "infra/scripts/ci-scope.py",
+            ".github/actions/setup-rust/action.yml", "infra/scripts/release-plan.py",
         ):
             self.assertEqual(images([path]), set(), path)
 
@@ -140,6 +141,125 @@ class BaselineLogic(unittest.TestCase):
     def test_a_docs_only_release_builds_nothing(self):
         p = plan(show=production("v0.1.6"), diff=lambda b, t, r: ["docs/x.md", "README.md"])
         self.assertEqual(p["affected"], [])
+
+
+CARGO = """[workspace]
+members = ["a"]
+
+[profile.release]
+opt-level = 3
+lto = true
+{extra}
+"""
+CI_PROFILES = "\n[profile.ci]\ninherits = \"dev\"\nopt-level = 0\n\n[profile.e2e]\ninherits = \"release\"\nopt-level = 0\n"
+WORKFLOW = """name: Release
+env:
+  TRUNK_VERSION: "0.21.4"
+  IMAGE_PREFIX: simpelv2
+
+jobs:
+  plan:
+    runs-on: x
+    env:
+      IMAGE_CATALOGUE: |
+        - { name: antarmuka-portal, dockerfile: antarmuka/portal/Dockerfile, tier: "Microfrontend" }
+  build-docker:
+    needs: [validate, plan]
+    if: needs.plan.outputs.any == 'true'
+    strategy:
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      # a comment
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          file: ${{ matrix.image.dockerfile }}
+          platforms: linux/amd64
+@@STEP@@
+      - name: Attest
+        if: github.event.repository.visibility == 'public'
+        run: echo attest
+  publish:
+    runs-on: x
+    steps:
+      - run: echo @@PUBLISH@@
+"""
+
+
+def workflow(*, extra_step: str = "", publish: str = "one") -> str:
+    return WORKFLOW.replace("@@STEP@@", extra_step).replace("@@PUBLISH@@", publish)
+
+
+def semantic_show(*, before: dict, after: dict):
+    """A `show` for plan(): production values for the baseline, and the two versions of the files under test."""
+    base = production("v0.1.6")
+
+    def show(ref, rel, root):
+        if rel in (rp.PRODUCTION_REL, rp.PINS_REL):
+            return base(ref, rel, root)
+        return (before if ref == "sha-v0.1.6" else after).get(rel)
+    return show
+
+
+def affected_by(rel: str, before: str | None, after: str | None) -> list[str]:
+    show = semantic_show(before={rel: before} if before is not None else {}, after={rel: after} if after is not None else {})
+    return plan(show=show, diff=lambda b, t, r: [rel])["affected"]
+
+
+class ChangesThatCannotReachAnImage(unittest.TestCase):
+    """Cargo.toml and release.yml are wide only when what an image is built from changed (the notes at RELEASE_WIDE)."""
+
+    def test_a_cargo_toml_change_confined_to_the_ci_profiles_builds_nothing(self):
+        self.assertEqual(affected_by("Cargo.toml", CARGO.format(extra=""), CARGO.format(extra=CI_PROFILES)), [])
+
+    def test_a_cargo_toml_change_to_the_release_profile_builds_everything(self):
+        changed = CARGO.format(extra="").replace("opt-level = 3", "opt-level = 2")
+        self.assertEqual(affected_by("Cargo.toml", CARGO.format(extra=""), changed), NAMES)
+
+    def test_a_cargo_toml_change_next_to_the_ci_profiles_builds_everything(self):
+        changed = CARGO.format(extra=CI_PROFILES).replace('members = ["a"]', 'members = ["a", "b"]')
+        self.assertEqual(affected_by("Cargo.toml", CARGO.format(extra=""), changed), NAMES)
+
+    def test_a_cargo_toml_that_cannot_be_read_or_parsed_builds_everything(self):
+        self.assertEqual(affected_by("Cargo.toml", None, CARGO.format(extra="")), NAMES)
+        self.assertEqual(affected_by("Cargo.toml", CARGO.format(extra=""), "not [ toml"), NAMES)
+
+    def test_a_release_workflow_change_outside_the_image_build_builds_nothing(self):
+        before = workflow()
+        after = workflow(publish="two").replace("# a comment", "# another comment\n\n")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, after), [])
+
+    def test_choosing_which_images_the_job_builds_builds_nothing(self):
+        before = workflow()
+        after = before.replace("needs: [validate, plan]", "needs: validate").replace(
+            "    if: needs.plan.outputs.any == 'true'\n", "").replace(
+            "matrix: ${{ fromJson(needs.plan.outputs.matrix) }}",
+            "matrix:\n        image:\n          - { name: antarmuka-portal, dockerfile: antarmuka/portal/Dockerfile, tier: \"Microfrontend\" }")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, after), [])
+
+    def test_a_change_to_how_the_image_is_built_builds_everything(self):
+        before = workflow()
+        for after in (
+            workflow(extra_step="          build-args: FOO=1"),
+            before.replace("linux/amd64", "linux/arm64"),
+            before.replace('TRUNK_VERSION: "0.21.4"', 'TRUNK_VERSION: "0.22.0"'),
+            before.replace("github.event.repository.visibility == 'public'", "always()"),
+            before.replace("antarmuka/portal/Dockerfile", "antarmuka/portal/Other.Dockerfile"),
+        ):
+            self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES, after)
+
+    def test_a_workflow_that_changed_shape_builds_everything(self):
+        before = workflow()
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, before.replace("  build-docker:", "  build-images:")), NAMES)
+
+    def test_the_real_workflow_and_manifest_of_this_checkout_parse(self):
+        self.assertIsNotNone(rp.release_relevant_workflow((ROOT / rp.RELEASE_REL).read_text(encoding="utf-8")))
+        self.assertIsNotNone(rp.release_relevant_cargo((ROOT / "Cargo.toml").read_text(encoding="utf-8")))
+
+    def test_the_other_changes_of_the_same_release_still_count(self):
+        show = semantic_show(before={"Cargo.toml": CARGO.format(extra="")}, after={"Cargo.toml": CARGO.format(extra=CI_PROFILES)})
+        p = plan(show=show, diff=lambda b, t, r: ["Cargo.toml", "antarmuka/portal/src/app.rs"])
+        self.assertEqual(p["affected"], ["antarmuka-portal"])
 
 
 def fake_github(deployments: dict[str, list[tuple[int, str]]]):
