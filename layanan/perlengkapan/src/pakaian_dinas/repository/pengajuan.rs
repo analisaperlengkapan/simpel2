@@ -27,6 +27,10 @@ type BoxedParam = Box<dyn ToSql + Sync + Send>;
 pub const WILAYAH_PUSAT: &str = "pusat";
 /// Nama yang ditampilkan pada daftar wilayah hukum.
 pub const NAMA_WILAYAH_PUSAT: &str = "KEJAKSAAN AGUNG";
+/// Kode MySIMKARI lama untuk Kejaksaan Agung, digantikan unit per bidang oleh integrasi 014.
+pub const KODE_PUSAT_LAMA: &str = "00";
+/// Unit penampung yang menggantikan [`KODE_PUSAT_LAMA`] (Jaksa Agung Muda Bidang Pembinaan).
+pub const KODE_PUSAT_PENAMPUNG: &str = "005016";
 
 fn hitungan_satker_sql(scope: &SatkerScope, params: &mut Vec<BoxedParam>) -> String {
     let diajukan = aktivitas_diajukan_sql();
@@ -246,19 +250,35 @@ impl PakaianDinasRepository {
             daftar.dedup();
             daftar
         };
+        let mut wilayah_terpakai: Vec<String> = wilayah_pilihan.clone();
         let mut resolved_satker_codes: Vec<String> = if request.pilihan_satker == "wilayah" {
             let mut gabungan: Vec<String> = Vec::new();
+            let mut terpakai: Vec<String> = Vec::new();
             for wid in &wilayah_pilihan {
                 let satker = self.list_satker_codes_by_wilayah(wid).await?;
                 if satker.is_empty() {
+                    // Kejaksaan Agung hanyalah alias bagi unit pusat. Bila tak satu pun unit pusat
+                    // memenuhi syarat (mis. hanya tersisa `0100000` yang disembunyikan), jangan
+                    // menolak wilayah lain yang sah dalam pilihan yang sama.
+                    if wid == WILAYAH_PUSAT {
+                        continue;
+                    }
                     return Err(bad_request(&format!(
                         "Wilayah \"{wid}\" tidak dikenal atau tak memiliki satker."
                     )));
                 }
+                terpakai.push(wid.clone());
                 gabungan.extend(satker);
+            }
+            if gabungan.is_empty() {
+                return Err(bad_request(&format!(
+                    "Wilayah \"{}\" tidak dikenal atau tak memiliki satker.",
+                    wilayah_pilihan.join("\", \"")
+                )));
             }
             gabungan.sort();
             gabungan.dedup();
+            wilayah_terpakai = terpakai;
             gabungan
         } else {
             request.satker_ids.clone().unwrap_or_default()
@@ -284,7 +304,7 @@ impl PakaianDinasRepository {
         // "KEJAKSAAN AGUNG" bukan Kejaksaan Tinggi: tak ada `validator_wilayah` dan tak ada baris di `v_satker_wilayah`,
         // jadi pembatas akses "wilayah" tak akan pernah mencocokkannya. Ia selalu menjadi daftar satker eksplisit.
         let scope_efektif: String = match request.pilihan_satker.as_str() {
-            "wilayah" if wilayah_pilihan.len() == 1 && wilayah_pilihan[0] != WILAYAH_PUSAT => {
+            "wilayah" if wilayah_terpakai.len() == 1 && wilayah_terpakai[0] != WILAYAH_PUSAT => {
                 "wilayah".to_string()
             }
             "wilayah" => "sebagian".to_string(),
@@ -292,10 +312,10 @@ impl PakaianDinasRepository {
             lain => lain.to_string(),
         };
         let wilayah_id_simpan: Option<String> = (scope_efektif == "wilayah")
-            .then(|| wilayah_pilihan.first().cloned())
+            .then(|| wilayah_terpakai.first().cloned())
             .flatten();
         let wilayah_ids_simpan: Option<Vec<String>> =
-            (request.pilihan_satker == "wilayah").then(|| wilayah_pilihan.clone());
+            (request.pilihan_satker == "wilayah").then(|| wilayah_terpakai.clone());
 
         // Angkatan dirapikan dan diperiksa SEBELUM apa pun ditulis: nilai buruk menolak permintaan,
         // bukan diam-diam diabaikan sehingga kampanye "untuk angkatan 202505" memuat semua pegawai.
@@ -330,6 +350,45 @@ impl PakaianDinasRepository {
             .start()
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
+
+        // `00` dan `005016` adalah satu satker, tetapi kampanye yang hanya menyasar `005016`
+        // tidak akan membekukan pegawai yang masih tercatat di `00`. Rekonsiliasi integrasi 014
+        // memindahkan mereka SESUDAH kampanye dibuat, dan barisnya tak pernah ikut terbentuk.
+        // Unit tujuannya tak bisa ditentukan dengan aman di sini (bergantung bidang/jabatan),
+        // jadi tolak dengan pesan yang bisa ditindaklanjuti alih-alih menyimpan daftar tak lengkap.
+        if resolved_satker_codes
+            .iter()
+            .any(|k| k.as_str() == KODE_PUSAT_PENAMPUNG)
+            && !resolved_satker_codes
+                .iter()
+                .any(|k| k.as_str() == KODE_PUSAT_LAMA)
+        {
+            let tertinggal: i64 = tx
+                .query_one(
+                    r#"
+                    SELECT COUNT(*)
+                      FROM integrasi.mysimkari_pegawai p
+                      JOIN integrasi.mysimkari_satker ms ON ms.api_id = p.satker_id
+                     WHERE ms.kode_satker = $1
+                       AND ($2::text[] IS NULL OR substring(p.nip FROM 9 FOR 6) = ANY($2))
+                       AND (cardinality($3::uuid[]) = 0 OR EXISTS (
+                             SELECT 1 FROM perlengkapan.ms_spesifikasi_pakaian_dinas s
+                              WHERE s.id = ANY($3)
+                                AND (s.gender NOT IN ('L', 'P') OR s.gender = upper(p.jk))))
+                    "#,
+                    &[&KODE_PUSAT_LAMA, &angkatan_param, &request.spesifikasi_ids],
+                )
+                .await
+                .map_err(|e| bad_request(&e.to_string()))?
+                .get(0);
+            if tertinggal > 0 {
+                return Err(bad_request(&format!(
+                    "{tertinggal} pegawai masih tercatat di satker {KODE_PUSAT_LAMA} (KEJAKSAAN AGUNG) \
+                     dan belum direkonsiliasi ke {KODE_PUSAT_PENAMPUNG}. Jalankan rekonsiliasi satker \
+                     Integrasi (migrasi 014) sebelum membuat kampanye Kejaksaan Agung."
+                )));
+            }
+        }
 
         // Insert main pengajuan. `roster_snapshot_at = $13` records WHEN the
         // employee list below was frozen; every role shows it as the as-of date.
@@ -682,10 +741,14 @@ impl PakaianDinasRepository {
     /// Daftar "wilayah hukum" di form kampanye: setiap Kejaksaan Tinggi, ditambah "KEJAKSAAN AGUNG" (kode
     /// [`WILAYAH_PUSAT`]) untuk satker yang tak berada di bawah Kejaksaan Tinggi mana pun. Kejaksaan Agung adalah
     /// sebuah wilayah, bukan satker, jadi ia dipilih di sini, bukan hanya lewat "satuan kerja tertentu".
+    /// Ia hanya muncul bila [`Self::list_satker_codes_pusat`] memang punya satker sasaran.
     pub async fn list_wilayah_pilihan(
         &self,
     ) -> AppResult<Vec<crate::kebutuhan_bmn::models::WilayahKejati>> {
         use crate::kebutuhan_bmn::models::WilayahKejati;
+        // Wilayah hanya ditawarkan bila benar-benar punya satker sasaran. Memakai predicate yang
+        // sama dengan pembuatan kampanye, supaya pilihan yang ditawarkan tak ditolak saat disimpan.
+        let ada_pusat = !self.list_satker_codes_pusat().await?.is_empty();
         let client = self
             .pool
             .get()
@@ -698,10 +761,13 @@ impl PakaianDinasRepository {
             )
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
-        let mut daftar = vec![WilayahKejati {
-            kode: WILAYAH_PUSAT.to_string(),
-            nama: NAMA_WILAYAH_PUSAT.to_string(),
-        }];
+        let mut daftar = Vec::new();
+        if ada_pusat {
+            daftar.push(WilayahKejati {
+                kode: WILAYAH_PUSAT.to_string(),
+                nama: NAMA_WILAYAH_PUSAT.to_string(),
+            });
+        }
         daftar.extend(rows.iter().map(|r| {
             WilayahKejati {
                 kode: r.get("wilayah_code"),

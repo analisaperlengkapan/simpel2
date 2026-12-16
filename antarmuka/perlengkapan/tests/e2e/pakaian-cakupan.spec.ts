@@ -41,12 +41,14 @@ test.describe("form kampanye pakaian dinas: lingkup", () => {
     await expect(page.getByTestId("kecualikan-pusat")).toBeVisible();
   });
 
-  test("KEJAKSAAN AGUNG is a wilayah in the list, first, next to the Kejaksaan Tinggi", async ({ page }) => {
+  test("KEJAKSAAN AGUNG is not offered when the data has no central target", async ({ page }) => {
     await bukaForm(page);
     await page.getByTestId("lingkup-wilayah").check();
     const daftar = page.getByTestId("pilih-wilayah");
     await expect(daftar.locator("label").first()).toBeVisible({ timeout: 20000 });
-    await expect(daftar.locator("label").first()).toContainText("KEJAKSAAN AGUNG");
+    // The standard seed's only central row is 0100000, which the picker hides. A wilayah with
+    // no target satker must not be offered: it could only be saved by rejecting the whole campaign.
+    await expect(daftar).not.toContainText("KEJAKSAAN AGUNG");
     await expect(daftar.locator("label", { hasText: /^\s*KEJAKSAAN TINGGI/ }).first()).toBeVisible();
     await daftar.locator("label").first().locator('input[type="checkbox"]').check();
     await expect(page.getByText("1 wilayah dipilih")).toBeVisible();

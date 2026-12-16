@@ -24,8 +24,11 @@ BEGIN
     END IF;
 
     -- Kampanye menyimpan kode satker sebagai teks; satu rujukan saja menahan penghapusan.
+    -- `_satker_terpilih` WAJIB ikut: kampanye menyimpan pilihan satker di sana SEBELUM baris workflow
+    -- disaring menurut angkatan/gender, jadi sebuah pilihan bisa menjadi satu-satunya rujukan.
     FOREACH tabel IN ARRAY ARRAY[
         'perlengkapan.pengajuan_pakaian_dinas_satker',
+        'perlengkapan.pengajuan_pakaian_dinas_satker_terpilih',
         'perlengkapan.pengajuan_kebutuhan_bmn_satker',
         'perlengkapan.pegawai_pakaian_dinas'
     ] LOOP
