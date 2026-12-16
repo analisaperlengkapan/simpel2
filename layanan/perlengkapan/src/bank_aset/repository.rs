@@ -5,6 +5,7 @@ use tracing::warn;
 
 use super::models::*;
 use super::scope::AsetScope;
+use crate::shared::agg_cache;
 use crate::shared::error::{AppError, AppResult, not_found};
 
 /// Boxed bind parameter for the dynamic-SQL builders below.
@@ -100,12 +101,9 @@ impl BankAsetRepository {
         filter: ListFilter,
         scope: &AsetScope,
     ) -> AppResult<(Vec<BankAsetItem>, i64)> {
-        let client = self
-            .pool
-            .get()
-            .await
-            .map_err(|e| AppError::Internal(format!("DB conn: {}", e)))?;
-
+        // NO connection is held while the cache looks for another: `cached` checks one out for the data version,
+        // and a request that holds a slot while it waits for a second one can deadlock the pool (50 slots) when
+        // enough of them arrive together. The count takes its own connection on a miss; the page takes one after.
         let mut conditions: Vec<String> = Vec::new();
         let mut params: Vec<BoxedParam> = Vec::new();
 
@@ -131,11 +129,25 @@ impl BankAsetRepository {
             .iter()
             .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
             .collect();
-        let total: i64 = client
-            .query_one(&count_sql, &count_params)
-            .await
-            .map_err(|e| AppError::Database(e.to_string()))?
-            .get("count");
+        // The total reads the whole table (0.2-1.4 s) and does not depend on the page, the sort or the page
+        // size: cached on scope and filters like the other aggregates. The page itself is not cached.
+        let total: i64 = agg_cache::cached(
+            &self.pool,
+            format!("bank_aset:hitungan:{scope:?}:{:?}", filter.f),
+            || async {
+                let client = self
+                    .pool
+                    .get()
+                    .await
+                    .map_err(|e| AppError::Internal(format!("DB conn: {}", e)))?;
+                client
+                    .query_one(&count_sql, &count_params)
+                    .await
+                    .map(|row| row.get::<_, i64>("count"))
+                    .map_err(|e| AppError::Database(e.to_string()))
+            },
+        )
+        .await?;
 
         let offset = ((filter.page - 1) * filter.per_page).max(0);
         params.push(Box::new(filter.per_page as i64));
@@ -175,6 +187,11 @@ impl BankAsetRepository {
             .map(|p| p.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
             .collect();
 
+        let client = self
+            .pool
+            .get()
+            .await
+            .map_err(|e| AppError::Internal(format!("DB conn: {}", e)))?;
         let rows = client
             .query(&list_sql, &list_params)
             .await
@@ -476,7 +493,22 @@ impl BankAsetRepository {
     /// The remaining ~0.8 s is still that regex. It belongs in a generated
     /// numeric column on `integrasi.siman_aset`, which is a migration, not a
     /// query change.
+    /// The analytics for the caller's scope and filters, served from the aggregate cache while the SIMAN data
+    /// and the satker maps are unchanged (see `shared::agg_cache`): the query reads every row of the table.
     pub async fn dashboard(
+        &self,
+        filter: &AsetFilter,
+        scope: &AsetScope,
+    ) -> AppResult<BankAsetDashboard> {
+        agg_cache::cached(
+            &self.pool,
+            format!("bank_aset:dashboard:{scope:?}:{filter:?}"),
+            || self.dashboard_uncached(filter, scope),
+        )
+        .await
+    }
+
+    async fn dashboard_uncached(
         &self,
         filter: &AsetFilter,
         scope: &AsetScope,
@@ -625,7 +657,15 @@ impl BankAsetRepository {
         })
     }
 
+    /// Per-satker spread for the caller's scope, cached like [`Self::dashboard`].
     pub async fn sebaran(&self, scope: &AsetScope) -> AppResult<BankAsetSebaran> {
+        agg_cache::cached(&self.pool, format!("bank_aset:sebaran:{scope:?}"), || {
+            self.sebaran_uncached(scope)
+        })
+        .await
+    }
+
+    async fn sebaran_uncached(&self, scope: &AsetScope) -> AppResult<BankAsetSebaran> {
         let client = self
             .pool
             .get()
@@ -784,7 +824,22 @@ impl BankAsetRepository {
     /// `filter` so a selected region shrinks the satker list rather than
     /// leaving 554 entries for a reader who has already said which seven they
     /// mean.
+    /// The filter choices for the caller's scope and filters, cached like [`Self::dashboard`].
     pub async fn filter_options(
+        &self,
+        filter: &AsetFilter,
+        scope: &AsetScope,
+        facets: &FilterFacets,
+    ) -> AppResult<BankAsetFilterOptions> {
+        agg_cache::cached(
+            &self.pool,
+            format!("bank_aset:opsi:{scope:?}:{filter:?}:{facets:?}"),
+            || self.filter_options_uncached(filter, scope, facets),
+        )
+        .await
+    }
+
+    async fn filter_options_uncached(
         &self,
         filter: &AsetFilter,
         scope: &AsetScope,
