@@ -33,10 +33,11 @@ env:
 
 jobs:
   # ── Which pull requests need which checks ───────────
-  # cargo-audit, cargo-deny and Verus read Cargo manifests, the lockfile, their
-  # own config and Rust sources. A pull request that touches none of them (a
-  # chart values file, docs, a workflow that is not this one) cannot change their
-  # answer, and each costs ~7 runner-minutes on a pool that queues for hours.
+  # cargo-audit and cargo-deny read Cargo manifests, the lockfile and their own config; Verus
+  # reads the proof files (the ones with a `verus!` block, by convention under `verus/`), the source a
+  # proof is named after and the toolchain action. A pull request that touches none of them (a chart
+  # values file, docs, a workflow that is not this one, Rust code that no proof mentions) cannot
+  # change their answer, and each costs ~7 runner-minutes on a pool that queues for hours.
   # The same holds for the rest: Helm Lint & kube-linter reads the chart and the
   # scripts its steps call (it used to take a runner, then find out INSIDE a step
   # that there was nothing to lint); Trivy and Semgrep skip a pull request that
@@ -52,7 +53,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       rust-deps: ${{ steps.scope.outputs.rust-deps }}
-      rust-source: ${{ steps.scope.outputs.rust-source }}
+      verus: ${{ steps.scope.outputs.verus }}
       helm: ${{ steps.scope.outputs.helm }}
       scannable: ${{ steps.scope.outputs.scannable }}
     steps:
@@ -73,10 +74,16 @@ jobs:
               - 'infra/scripts/retry-dependency-check.py'
               - 'infra/scripts/install-cargo-audit.sh'
               - 'infra/scripts/check-audit-ignores-live.py'
-            rust-source:
-              - '**/*.rs'
-              - '**/Cargo.toml'
-              - 'Cargo.lock'
+            # What `verus-verify` reads: the proofs (`verus!` files, all under a `verus/` directory by
+            # convention), the source each proof is named after (`<dir>/verus/<x>_proof.rs` proves
+            # `<dir>/src/<x>.rs`; Verus does not read it, but a change to what is proved is the one
+            # reason to prove again), and the action that installs the pinned toolchain. Verus is run
+            # per file, outside cargo, so no manifest, lockfile or other Rust source is an input.
+            # check-rust-job-gating.py derives the `verus!` files from the repository and fails when
+            # one is not matched here, so a new proof outside `verus/` cannot skip its own job.
+            verus:
+              - '**/verus/**'
+              - 'lib/crypto/src/shamir.rs'
               - '.github/workflows/security.yml'
               - '.github/actions/setup-rust/**'
             helm:
@@ -105,7 +112,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           DEPS: ${{ steps.filter.outputs.rust-deps }}
-          SOURCE: ${{ steps.filter.outputs.rust-source }}
+          VERUS: ${{ steps.filter.outputs.verus }}
           HELM: ${{ steps.filter.outputs.helm }}
           ALL_FILES: ${{ steps.filter.outputs.all_files }}
         run: |
@@ -122,7 +129,7 @@ jobs:
           fi
           {
             echo "rust-deps=$([ "$full" = true ] || [ "${DEPS:-false}" = true ] && echo true || echo false)"
-            echo "rust-source=$([ "$full" = true ] || [ "${SOURCE:-false}" = true ] && echo true || echo false)"
+            echo "verus=$([ "$full" = true ] || [ "${VERUS:-false}" = true ] && echo true || echo false)"
             echo "helm=$([ "$full" = true ] || [ "${HELM:-false}" = true ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
           # Trivy and Semgrep: anything that is not an image, a font or a PDF. A DENY-list of
@@ -581,7 +588,7 @@ jobs:
   verus-verify:
     name: Verus Formal Verification
     needs: changes
-    if: needs.changes.outputs.rust-source == 'true'
+    if: needs.changes.outputs.verus == 'true'
     runs-on: arc-simpel
     timeout-minutes: 30
     steps:

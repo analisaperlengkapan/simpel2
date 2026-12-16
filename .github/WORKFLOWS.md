@@ -110,9 +110,10 @@ the paths the pull request touches, and the gated jobs are skipped when it finds
 
 | Job | Runs when the pull request touches | Cost avoided (runner-min, one run) |
 |---|---|---|
-| `cargo-audit`, `cargo-deny`, Verus | Cargo manifests, the lockfile, Rust sources, their config | 14.7, 10.2, 11.1 |
+| `cargo-audit`, `cargo-deny` | Cargo manifests, the lockfile, their config | 14.7, 10.2 |
+| Verus | a proof (`**/verus/**`), the source a proof is named after (`lib/crypto/src/shamir.rs`), the workflow or the toolchain action; **not** other Rust sources or manifests (Verus runs per file, outside cargo) | 11.1 |
 | Helm Lint & kube-linter | `infra/helm/**`, the kube-linter config, the scripts its steps call | 1.9 (it used to take a runner and detect INSIDE a step) |
-| Semgrep, Trivy fs | anything that is not prose or an image (a deny-list: `.md`, `.mdx`, images, fonts, pdf) | 1.6, 5.2 |
+| Semgrep, Trivy fs | anything that is not an image, font or PDF (a deny-list; Markdown is deliberately scanned: `.gitleaks.toml` exempts docs, so these are the only pull-request secret check for them) | 1.6, 5.2 |
 | Autofix TOML / Markdown / whitespace | `**/*.toml`; `**/*.md` and the markdownlint config; `yml yaml json sh sql` | 2.6, 3.5, 2.5 |
 | Autofix Rust | Rust sources or manifests; and `cargo fix`/`clippy --fix` then run only on the changed crates (`infra/scripts/autofix-rust-scope.py`): a frontend-only pull request runs `cargo fmt` and no `cargo fix` at all | up to ~40 |
 
@@ -131,7 +132,7 @@ the paths the pull request touches, and the gated jobs are skipped when it finds
 - **`cleanup-runner` (autofix)** stays `always()`, so a failed fixer is still cleaned up after,
   but takes no runner when every fixer was skipped.
 - **Guard:** `infra/scripts/check-rust-job-gating.py` derives what each gated job reads
-  (workspace manifests, files that contain `verus!`, the scripts and local actions its steps
+  (workspace manifests, files that contain `verus!` and the source each proof is named after, the scripts and local actions its steps
   call and the scripts those load, the extensions a fixer's own command works on) and fails if
   a filter does not cover it, a gate stops failing closed, or a job of either workflow is
   neither gated nor listed as an exception with its reason; it has a mutation self-test.

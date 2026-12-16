@@ -57,7 +57,7 @@ GATES = {
     "security.yml": {
         "cargo-audit": "rust-deps",
         "cargo-deny": "rust-deps",
-        "verus-verify": "rust-source",
+        "verus-verify": "verus",
         "helm-lint": "helm",
         "semgrep": "scannable",
         "trivy-fs": "scannable",
@@ -96,7 +96,6 @@ EXTRA_READS = {
 # Files the gated jobs read that must exist (a rename makes this list stale: say so).
 MUST_EXIST = {
     "rust-deps": ["Cargo.lock", "deny.toml", ".cargo/audit.toml", "infra/scripts/retry-dependency-check.py"],
-    "rust-source": ["Cargo.lock"],
     "rust": ["Cargo.lock", "infra/scripts/check-cargo-versioning.py"],
 }
 
@@ -125,24 +124,37 @@ def filters_of(text: str) -> dict[str, list[str]]:
     return out
 
 
+def verus_reads() -> set[str]:
+    """What `verus-verify` reads, derived from the repository: every file with a `verus!` block, and the source a
+    proof is named after (`<dir>/verus/<x>_proof.rs` proves `<dir>/src/<x>.rs`, by the convention in
+    lib/crypto/verus/README.md). Verus runs per file, outside cargo: no manifest or lockfile is an input."""
+    paths: set[str] = set()
+    for f in ROOT.rglob("*.rs"):
+        rel = f.relative_to(ROOT).as_posix()
+        if "/target/" in f"/{rel}" or "/node_modules/" in f"/{rel}":
+            continue
+        try:
+            if "verus!" not in f.read_text(encoding="utf-8", errors="ignore"):
+                continue
+        except OSError:
+            continue
+        paths.add(rel)
+        m = re.match(r"^(.*)/verus/(.+)_proof\.rs$", rel)
+        if m and (ROOT / m.group(1) / "src" / f"{m.group(2)}.rs").is_file():
+            paths.add(f"{m.group(1)}/src/{m.group(2)}.rs")
+    return paths
+
+
 def reads(filter_name: str, graph: dict) -> set[str]:
     """What the jobs gated on `filter_name` read, derived from the repository."""
     paths = {p for p in MUST_EXIST.get(filter_name, [])}
-    if filter_name not in ("rust-deps", "rust-source", "rust"):
+    if filter_name == "verus":
+        return paths | verus_reads()
+    if filter_name not in ("rust-deps", "rust"):
         return paths
     paths |= {f"{info['dir']}/Cargo.toml" for info in graph.values()}
     paths.add("Cargo.toml")
-    if filter_name == "rust-source":
-        for f in ROOT.rglob("*.rs"):
-            rel = f.relative_to(ROOT).as_posix()
-            if "/target/" in f"/{rel}" or "/node_modules/" in f"/{rel}":
-                continue
-            try:
-                if "verus!" in f.read_text(encoding="utf-8", errors="ignore"):
-                    paths.add(rel)
-            except OSError:
-                pass
-    if filter_name in ("rust", "rust-source"):
+    if filter_name == "rust":
         for info in graph.values():
             for entry in ("src/lib.rs", "src/main.rs"):
                 if (ROOT / info["dir"] / entry).is_file():
@@ -329,8 +341,14 @@ def self_test(texts: dict[str, str], graph: dict) -> int:
            "security.yml", "              - 'infra/scripts/install-cargo-audit.sh'\n", "")
     expect("cargo-audit's ignore checker drops out of rust-deps", "check-audit-ignores-live.py",
            "security.yml", "              - 'infra/scripts/check-audit-ignores-live.py'\n", "")
-    expect("a Verus source is no longer matched by rust-source", ".rs",
-           "security.yml", "              - '**/*.rs'\n", "")
+    expect("a proof file is no longer matched by the verus filter", "shamir_proof.rs",
+           "security.yml", "              - '**/verus/**'\n", "")
+    expect("the source a proof is named after drops out of the verus filter", "src/shamir.rs",
+           "security.yml", "              - 'lib/crypto/src/shamir.rs'\n", "")
+    expect("the toolchain action drops out of the verus filter", "setup-rust",
+           "security.yml", "              - '.github/actions/setup-rust/**'\n            helm:", "            helm:")
+    expect("verus-verify is gated on every Rust change again", "outputs.verus",
+           "security.yml", "    if: needs.changes.outputs.verus == 'true'\n", "    if: needs.changes.outputs.rust-deps == 'true'\n")
     expect("cargo-deny loses its gate", "cargo-deny",
            "security.yml", "  cargo-deny:\n    name: cargo-deny\n    needs: changes\n    if: needs.changes.outputs.rust-deps == 'true'\n",
            "  cargo-deny:\n    name: cargo-deny\n    needs: changes\n    if: true\n")
@@ -388,7 +406,7 @@ def main() -> int:
     if problems:
         print(f"\n{len(problems)} Rust job gating problem(s) found.", file=sys.stderr)
         return 1
-    verus = sorted(p for p in reads("rust-source", graph) if p.endswith(".rs") and "verus!" in (ROOT / p).read_text(errors="ignore"))
+    verus = sorted(p for p in reads("verus", graph) if p.endswith("_proof.rs") or "verus!" in (ROOT / p).read_text(errors="ignore"))
     print(f"Job gating is consistent: {sum(len(g) for g in GATES.values())} gated jobs "
           f"({sum(len(a) for a in ALWAYS_ON.values())} always-on, each with a reason), "
           f"{len(graph)} crates, {len(verus)} Verus source(s) covered by the filters.")
