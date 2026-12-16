@@ -654,9 +654,10 @@ jobs:
           python3 ./infra/scripts/check-release-manifest.py --selftest
           python3 ./infra/scripts/test_release_plan.py
           python3 ./infra/scripts/test_prepare_release.py
-      # The bump PR's pins are generated from the production deployment record and the registry. If
-      # main moved while the PR was open, the plan changes: auto-update-release-bump.yml regenerates the
-      # file, and this check proves the head that will be tagged really matches the plan.
+      # The bump PR's pins and their recorded baseline are generated from the production deployment record
+      # and the registry. If main moved while the PR was open, the plan changes: auto-update-release-bump.yml
+      # regenerates the file against that baseline, and this check proves the head that will be tagged really
+      # matches the plan.
       - name: Login to GHCR (verify release pins on a bump PR)
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@v4

@@ -42,9 +42,9 @@
 >
 > **PR bump tertinggal.** `auto-update-release-bump.yml` memperbarui branch PR bump dari `main` setiap kali
 > `main` bergerak (dan setelah `Prepare Release` selesai), lalu menghitung ulang dan memverifikasi
-> `values-release-pins.yaml` pada branch itu. CI `enforce-versioning` menjalankan `release-plan.py check`
-> untuk setiap PR `release/*`, jadi pin basi tidak bisa lolos ke tag. Kalau update gagal karena konflik,
-> jangan merge paksa: jalankan `Prepare Release` lagi untuk rc berikutnya.
+> `values-release-pins.yaml` terhadap baseline yang tercatat di berkas itu. CI `enforce-versioning`
+> menjalankan `release-plan.py check` untuk setiap PR `release/*`, jadi pin basi tidak bisa lolos ke tag.
+> Kalau update gagal karena konflik, jangan merge paksa: jalankan `Prepare Release` lagi untuk rc berikutnya.
 >
 > **Batas rollback otomatis.** `helm rollback` hanya aman karena migrasi bersifat aditif (expand/contract).
 > Rilis dengan migrasi destruktif butuh restore dump manual: dump pra-upgrade ada di volume postgres

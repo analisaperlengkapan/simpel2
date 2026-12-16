@@ -7,9 +7,11 @@
 # required checks would never report and auto-merge would wait forever.
 #
 # Merging the PR creates the rc tag (tag-on-merge.yml) which triggers release.yml. Staging must pass before
-# promote.yml is dispatched; production still waits for the `production` environment approval. If main moves
-# while the PR is open, auto-update-release-bump.yml updates it and regenerates the pins; a real conflict
-# means re-run this workflow.
+# promote.yml is dispatched; production still waits for the `production` environment approval. The pins file
+# records the verified baseline (`# baseline: vX.Y.Z`), and check/plan reuse it, so a production release
+# published while the PR is open cannot move the plan under a green check. If main moves while the PR is open,
+# auto-update-release-bump.yml updates it and regenerates the pins against that recorded baseline; a real
+# conflict means re-run this workflow.
 
 name: Prepare Release
 

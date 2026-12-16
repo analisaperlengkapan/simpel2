@@ -140,10 +140,12 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The baseline is the newest reachable final tag whose production deployment SUCCEEDED, not merely the
-      # newest final tag: a final tag only triggers promotion, and a failed promotion leaves its tag behind
-      # with no image. Pinning a skipped service to such a tag would deploy an image that does not exist.
-      # No verifiable baseline means every image is built.
+      # The baseline is recorded in the pins file by Prepare Release and must be a reachable final tag whose
+      # production deployment SUCCEEDED, not merely the newest final tag: a final tag only triggers promotion,
+      # and a failed promotion leaves its tag behind with no image. Pinning a skipped service to such a tag
+      # would deploy an image that does not exist. Reusing the recorded baseline also means a production
+      # release published while the bump PR was open cannot move the plan after CI approved it. No verifiable
+      # baseline means every image is built.
       - name: Plan
         id: plan
         shell: bash

@@ -188,8 +188,9 @@ jobs:
               continue
             fi
 
-            # The same verified inputs Prepare Release uses: production deployments + the registry.
-            if ! python3 -I infra/scripts/release-plan.py pins --write; then
+            # Keep the baseline the bump PR was reviewed against. A production release published while the
+            # PR is open must not move the plan under a green check; only Prepare Release chooses a new one.
+            if ! python3 -I infra/scripts/release-plan.py pins --write --keep-baseline; then
               echo "::error::could not regenerate the pins for $head_ref"
               git reset --hard "origin/$head_ref"
               failed=1

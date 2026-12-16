@@ -266,13 +266,16 @@ Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
 - **Promote** (`promote.yml`) hanya me-retag image yang TIDAK dipin (`release-plan.py promoted`).
 - **PR bump otomatis**: `prepare-release.yml` (satu klik) mengubah `imageTag` staging (rc) dan produksi
   (final), lalu membuat berkas pin dari masukan TERVERIFIKASI dan mengommitnya di PR yang sama. Selama PR
-  terbuka, `auto-update-release-bump.yml` memperbarui branch dari `main`, menjalankan ulang `pins --write`,
-  `check`, dan `check-release-manifest.py`, lalu mengommit pin yang berubah; konflik = ulangi
-  `Prepare Release`. CI `enforce-versioning` juga menjalankan `release-plan.py check` pada setiap PR
-  `release/*`, jadi pin basi tidak bisa lolos ke tag. Baseline = tag final terjangkau terbaru yang
-  deployment GitHub `production`-nya berstatus success, dan image baseline harus ada di registri.
-  Deployment pada ref `vX.Y.Z-rcN` dipetakan ke tag final di commit yang sama dan hanya dihitung bila
-  GitHub Release sudah terbit; `bootstrap=true` (tag + image, tanpa deploy) tidak pernah menjadi baseline.
+  terbuka, `auto-update-release-bump.yml` memperbarui branch dari `main`, menjalankan ulang
+  `pins --write --keep-baseline`, `check`, dan `check-release-manifest.py`, lalu mengommit pin yang
+  berubah; konflik = ulangi `Prepare Release`. CI `enforce-versioning` juga menjalankan
+  `release-plan.py check` pada setiap PR `release/*`, jadi pin basi tidak bisa lolos ke tag.
+  `Prepare Release` mencatat baseline terverifikasi di berkas pin (`# baseline: vX.Y.Z`); `check`, `plan`,
+  dan `pins --keep-baseline` membacanya kembali, sehingga rilis production yang terbit saat PR masih
+  terbuka tidak menggeser plan di balik check yang sudah hijau. Baseline harus final, terjangkau, dan
+  deployment `production`-nya success. Deployment pada ref `vX.Y.Z-rcN` dipetakan ke tag final di commit
+  yang sama dan hanya dihitung bila GitHub Release sudah terbit; `bootstrap=true` (tag + image, tanpa
+  deploy) tidak pernah menjadi baseline. Image baseline harus ada di registri.
   Workflow memakai `release-plan.py pins --write` (login GHCR + `deployments: read` sudah tersedia di
   runner); tidak ada lagi langkah menyalin artefak dari workflow lain. Berkas itu disalin APA ADANYA:
   daftar image yang dibangun ditentukan perencana, bukan perkiraan siapa pun tentang "hanya frontend yang

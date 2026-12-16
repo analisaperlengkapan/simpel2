@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("release_plan", ROOT / "infra" / "scripts" / "release-plan.py")
@@ -602,10 +603,34 @@ class VerifiedBaseline(unittest.TestCase):
 
     def test_an_explicit_baseline_is_verified_too(self):
         tag, note = rp.resolve_baseline(
-            Args(baseline="v0.1.7"), "o/r", ROOT, get=fake_github({"v0.1.7": [(70, "failure")]}), env={}
+            Args(baseline="v0.1.6"), "o/r", ROOT, get=fake_github({"v0.1.6": [(60, "failure")]}), env={}
         )
         self.assertIsNone(tag)
         self.assertIn("no successful production deployment", note)
+
+    def test_a_recorded_baseline_is_used_instead_of_a_newer_release(self):
+        get = fake_github({"v0.1.6": [(60, "success")], "v0.1.7": [(70, "success")]})
+        tag, note = rp.resolve_baseline(
+            Args(), "o/r", ROOT, get=get, env={}, forced_baseline="v0.1.6"
+        )
+        self.assertEqual(tag, "v0.1.6")
+        self.assertIn("verified against", note)
+
+    def test_a_recorded_baseline_must_be_reachable_and_not_the_tag_being_released(self):
+        get = fake_github({"v0.1.6": [(60, "success")]})
+        tag, note = rp.resolve_baseline(
+            Args(), "o/r", ROOT, get=get, env={}, forced_baseline="v0.1.6",
+            ancestor_fn=lambda *args: False,
+        )
+        self.assertIsNone(tag)
+        self.assertIn("not reachable", note)
+        a = Args()
+        a.exclude_tag = "v0.1.6"
+        tag, note = rp.resolve_baseline(
+            a, "o/r", ROOT, get=get, env={}, forced_baseline="v0.1.6"
+        )
+        self.assertIsNone(tag)
+        self.assertIn("tag being released", note)
 
     def test_a_baseline_image_missing_from_the_registry_is_built(self):
         gone = {("layanan-authenc", "v0.1.6")}
@@ -618,10 +643,12 @@ class VerifiedBaseline(unittest.TestCase):
 class PinsFile(unittest.TestCase):
     def test_render_and_parse_round_trip(self):
         reuse = {"antarmuka-portal": "v0.1.6", "layanan-integrasi": "v0.1.5"}
-        text = rp.render_pins(reuse, KEYS)
+        text = rp.render_pins(reuse, KEYS, "v0.1.5")
+        self.assertIn("# baseline: v0.1.5\n", text)
         self.assertIn("portal:\n  image:\n    tag: v0.1.6\n", text)
         self.assertIn("layananIntegrasi:\n  image:\n    tag: v0.1.5\n", text)
         self.assertEqual(rp.parse_pins(text, KEYS), reuse)
+        self.assertEqual(rp.parse_baseline(text), "v0.1.5")
 
     def test_an_empty_plan_renders_an_empty_mapping(self):
         text = rp.render_pins({}, KEYS)
@@ -638,6 +665,51 @@ class PinsFile(unittest.TestCase):
 
     def test_the_committed_pins_file_parses(self):
         self.assertIsInstance(rp.committed_pins(ROOT), dict)
+
+
+class RecordedBaseline(unittest.TestCase):
+    def args(self, cmd="check"):
+        return type(
+            "A",
+            (),
+            {
+                "cmd": cmd,
+                "target": "HEAD",
+                "repo": "o/r",
+                "baseline": None,
+                "exclude_tag": None,
+                "check_images": False,
+                "no_verify": False,
+                "keep_baseline": False,
+            },
+        )()
+
+    def test_check_uses_the_baseline_recorded_in_the_pins(self):
+        captured = {}
+
+        def fake_resolve(a, repo, root, **kw):
+            captured.update(kw)
+            return "v0.1.6", "verified"
+
+        with (
+            mock.patch.object(rp, "committed_baseline", return_value="v0.1.6"),
+            mock.patch.object(rp, "resolve_baseline", side_effect=fake_resolve),
+            mock.patch.object(rp, "require_repo", return_value="o/r"),
+            mock.patch.object(rp, "registry_probe", return_value=None),
+            mock.patch.object(rp, "make_plan", return_value={"baseline": "v0.1.6", "reuse": {}}),
+        ):
+            rp.build_plan(self.args(), get=lambda path: [])
+        self.assertEqual(captured["forced_baseline"], "v0.1.6")
+
+    def test_an_unusable_recorded_baseline_fails_instead_of_building_everything(self):
+        with (
+            mock.patch.object(rp, "committed_baseline", return_value="v0.1.6"),
+            mock.patch.object(rp, "resolve_baseline", return_value=(None, "not reachable")),
+            mock.patch.object(rp, "require_repo", return_value="o/r"),
+            mock.patch.object(rp, "registry_probe", return_value=None),
+        ):
+            with self.assertRaises(rp.PlanError):
+                rp.build_plan(self.args(), get=lambda path: [])
 
 
 class Catalogue(unittest.TestCase):
