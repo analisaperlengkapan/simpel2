@@ -107,14 +107,27 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
           REPO: ${{ github.repository }}
           TAG: ${{ steps.bump.outputs.tag }}
           TARGET_TAG: ${{ steps.bump.outputs.target_tag }}
           BRANCH: ${{ steps.bump.outputs.branch }}
         run: |
           set -euo pipefail
-          git config user.name "simpel-release-bot[bot]"
-          git config user.email "simpel-release-bot[bot]@users.noreply.github.com"
+          if [ -z "$APP_SLUG" ]; then
+            echo "::error::the GitHub App token did not report an app slug"
+            exit 1
+          fi
+          # Use the bot's ID+noreply address so the bump commit is attributed and a ruleset that
+          # requires extra approval for unattributed changes does not block auto-merge.
+          bot_login=$(jq -rn --arg s "${APP_SLUG}[bot]" '$s|@uri')
+          bot_id=$(curl -fsS \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/users/$bot_login" | jq -r '.id')
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git add infra/helm/simpel/values-staging.yaml infra/helm/simpel/values-production.yaml infra/helm/simpel/values-release-pins.yaml
           if git diff --cached --quiet; then
