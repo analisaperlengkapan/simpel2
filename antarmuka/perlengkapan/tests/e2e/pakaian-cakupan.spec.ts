@@ -8,9 +8,10 @@
  * server (`pakaian_dinas_cakupan_test.rs`).
  */
 import { test, expect, type Page } from "@playwright/test";
-import { storageStatePath } from "./helpers/real-auth";
+import { storageStatePath, tokenFor, PERLENGKAPAN_API_URL } from "./helpers/real-auth";
 
 const BASE = "/perlengkapan/simpel";
+const API = `${PERLENGKAPAN_API_URL}/api/v1/perlengkapan`;
 
 test.describe("form kampanye pakaian dinas: lingkup", () => {
   test.use({ storageState: storageStatePath("validator_pusat") });
@@ -41,17 +42,39 @@ test.describe("form kampanye pakaian dinas: lingkup", () => {
     await expect(page.getByTestId("kecualikan-pusat")).toBeVisible();
   });
 
-  test("KEJAKSAAN AGUNG is not offered when the data has no central target", async ({ page }) => {
+  test("the pusat wilayah is offered exactly when the roster has a central satker, and first when it is", async ({
+    page,
+    request,
+  }) => {
     await bukaForm(page);
     await page.getByTestId("lingkup-wilayah").check();
     const daftar = page.getByTestId("pilih-wilayah");
     await expect(daftar.locator("label").first()).toBeVisible({ timeout: 20000 });
-    // The standard seed's only central row is 0100000, which the picker hides. A wilayah with
-    // no target satker must not be offered: it could only be saved by rejecting the whole campaign.
-    await expect(daftar).not.toContainText("KEJAKSAAN AGUNG");
+
+    // Whether KEJAKSAAN AGUNG is offered is the SERVER's decision: a wilayah with no target satker is omitted,
+    // because a campaign naming it would be rejected whole. That depends on the roster, not on the code — the
+    // seed's only central row is 0100000, which the picker hides, while staging also holds the real roster
+    // (18 central satker). "Never offered" therefore passed on the seed-only stack and failed the first time
+    // this ran on staging (v0.1.7-rc2). Ask the server, then require the form to show exactly that: no
+    // dangling offer, no silently dropped wilayah.
+    const token = await tokenFor(request, "validator_pusat");
+    const res = await request.get(`${API}/pakaian-dinas/wilayah-pilihan`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(res.status()).toBe(200);
+    const ditawarkan: { kode: string; nama: string | null }[] = (await res.json()).data;
+    expect(ditawarkan.length).toBeGreaterThan(0);
+    const label = await daftar.locator("label").allInnerTexts();
+    expect(label.map((t) => t.trim())).toEqual(ditawarkan.map((w) => w.nama ?? ""));
+
     await expect(daftar.locator("label", { hasText: /^\s*KEJAKSAAN TINGGI/ }).first()).toBeVisible();
-    await daftar.locator("label").first().locator('input[type="checkbox"]').check();
-    await expect(page.getByText("1 wilayah dipilih")).toBeVisible();
+    if (ditawarkan[0].kode === "pusat") {
+      // It is a wilayah, not a satker: one tick counts as one, and it leads the list.
+      await expect(daftar.locator("label").first()).toContainText("KEJAKSAAN AGUNG");
+      await daftar.locator("label").first().locator('input[type="checkbox"]').check();
+      await expect(page.getByText("1 wilayah dipilih")).toBeVisible();
+      await daftar.locator("label").first().locator('input[type="checkbox"]').uncheck();
+    }
   });
 
   test("more than one wilayah can be ticked, and the count follows", async ({ page }) => {
