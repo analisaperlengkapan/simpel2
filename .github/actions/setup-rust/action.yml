@@ -18,6 +18,16 @@ inputs:
     description: 'Comma-separated list of components to install'
     required: false
     default: ''
+  baked-toolchain:
+    description: >-
+      'true' (default) copies the toolchain that the ARC runner image carries
+      (infra/helm/arc/runner-image, /opt/rust-toolchain) into the job's private
+      Rust home instead of downloading rustup and the toolchain; it falls back to
+      installing when the image lacks the requested version, component or target.
+      Release builds (release.yml, promote.yml) pass 'false': what ships is built
+      with a toolchain this job installs itself, exactly as before.
+    required: false
+    default: 'true'
   cache-key:
     description: 'Additional cache key suffix'
     required: false
@@ -98,10 +108,12 @@ runs:
         # job gets its own CARGO_HOME and RUSTUP_HOME under runner.temp,
         # which is exclusive to the job and wiped at job start/end.
         #
-        # Cost: the rust toolchain is installed fresh per job (~20-40s).
-        # Mitigated by the Swatinem/rust-cache step below, which caches
-        # CARGO_HOME (including the toolchain bin) keyed on Cargo.lock +
-        # toolchain version.
+        # Cost: the toolchain used to be downloaded and installed fresh in every
+        # job (measured 2-9 minutes on the ARC runners, not 20-40s). The next step
+        # now copies the toolchain baked into the runner image into THESE private
+        # directories instead, and only installs what the image lacks. The
+        # Swatinem/rust-cache step below caches the cargo registry, keyed on
+        # Cargo.lock + toolchain version.
         #
         # IMPORTANT: on self-hosted runners runner.temp is NOT reliably wiped
         # between jobs. A toolchain left here by a previous (broken-era) job —
@@ -118,7 +130,20 @@ runs:
         echo "$JOB_RUST_HOME/cargo/bin" >> "$GITHUB_PATH"
         echo "::notice::Isolated Rust toolchain to $JOB_RUST_HOME (per-job, no shared \$HOME race)"
 
+    - name: Use the Rust toolchain baked into the runner image
+      id: baked
+      if: inputs.baked-toolchain == 'true'
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        TARGETS: ${{ inputs.targets }}
+        COMPONENTS: ${{ inputs.components }}
+      # Falls back (used=false, Rust home wiped) on any doubt; the two steps below
+      # then run exactly as they always did.
+      run: bash "${{ github.action_path }}/use-baked-toolchain.sh"
+
     - name: Ensure rustup binary is available (self-hosted resilience)
+      if: steps.baked.outputs.used != 'true'
       shell: bash
       run: |
         # dtolnay/rust-toolchain (next step) shells out to `rustup` and does
@@ -137,6 +162,7 @@ runs:
         fi
 
     - name: Install Rust toolchain
+      if: steps.baked.outputs.used != 'true'
       uses: dtolnay/rust-toolchain@stable
       with:
         toolchain: ${{ inputs.toolchain }}

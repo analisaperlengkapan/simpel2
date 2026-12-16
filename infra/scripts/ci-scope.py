@@ -38,7 +38,6 @@ OUTPUTS (GitHub Actions `$GITHUB_OUTPUT`, one line each)
   units               JSON array of affected unit names
   clippy-matrix / clippy-any
   test-matrix / test-any             (test-services tiers)
-  build-backend-matrix / build-backend-any
   e2e-jobs            JSON array of e2e job ids that must run
   e2e-images          space-separated image names e2e-build-images must build+push
   e2e-services        space-separated compose services for those images
@@ -396,15 +395,13 @@ def compute(
             extra = dict(block[unit])
             packages = " ".join(f"-p {p}" for p in cfg["units"][unit]["packages"])
             entry: dict = {key: unit}
-            if kind != "build-backend":
-                entry["packages"] = packages
+            entry["packages"] = packages
             entry.update(extra)
             entries.append(entry)
         return {"include": entries}, bool(entries)
 
     clippy, clippy_any = matrix("clippy", "name")
     tests, test_any = matrix("test-services", "tier")
-    builds, build_any = matrix("build-backend", "name")
 
     return {
         "scope": "full" if (changed is None or everything) else "scoped",
@@ -417,8 +414,6 @@ def compute(
         "clippy-any": clippy_any,
         "test-matrix": tests,
         "test-any": test_any,
-        "build-backend-matrix": builds,
-        "build-backend-any": build_any,
         "e2e-jobs": e2e_jobs,
         "e2e-images": e2e_images,
         "e2e-services": e2e_services,
@@ -438,8 +433,6 @@ def github_outputs(result: dict) -> list[str]:
         f"clippy-any={str(result['clippy-any']).lower()}",
         f"test-matrix={js(result['test-matrix'])}",
         f"test-any={str(result['test-any']).lower()}",
-        f"build-backend-matrix={js(result['build-backend-matrix'])}",
-        f"build-backend-any={str(result['build-backend-any']).lower()}",
         f"e2e-jobs={js(result['e2e-jobs'])}",
         f"e2e-images={' '.join(result['e2e-images'])}",
         f"e2e-services={' '.join(result['e2e-services'])}",

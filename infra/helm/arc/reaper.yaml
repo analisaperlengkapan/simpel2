@@ -27,8 +27,9 @@
 #
 #     30 menit  × 55 job  (lint/scan/label/summary — maks teramati ~11 mnt)
 #    120 menit  × 18 job  (build/e2e/clippy      — maks teramati 47 mnt)
-#    180 menit  ×  2 job  (release build-backend/-frontend: satu job membangun
-#                          SELURUH workspace, belum pernah terukur)
+#    180 menit  ×  2 job  (release build-backend/-frontend: DIHAPUS bersama tarball
+#                          rilis; ambang 210 sengaja tidak diturunkan di sini,
+#                          karena itu perubahan klaster terpisah)
 #
 # Jadi: 180 (deklarasi tertinggi) + 30 (margin) = 210. Di menit ke-210 GitHub
 # SUDAH PASTI membatalkan job-nya, sehingga EphemeralRunner yang masih memegang

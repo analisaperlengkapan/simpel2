@@ -39,7 +39,7 @@ PROMOTE = ROOT_DIR / ".github" / "workflows" / "promote.yml"
 CHART_IMAGE_RE = re.compile(
     r"image:[ \t]*\n(?:[ \t]*#[^\n]*\n)*[ \t]*name:\s*([A-Za-z0-9._-]+)"
 )
-# `- { name: layanan-authenc, dockerfile: ... }` in the build-docker matrix.
+# `- { name: layanan-authenc, dockerfile: ... }` in the `plan` job's image catalogue in release.yml.
 MATRIX_NAME_RE = re.compile(r"^\s*-\s*\{\s*name:\s*([A-Za-z0-9._-]+)\s*,", re.M)
 
 # `matrix:\n  image:\n    - antarmuka-portal\n    - ...` in promote.yml: plain names, one per

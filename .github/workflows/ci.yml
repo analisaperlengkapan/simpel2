@@ -113,8 +113,6 @@ jobs:
       clippy-any: ${{ steps.scope.outputs.clippy-any }}
       test-matrix: ${{ steps.scope.outputs.test-matrix }}
       test-any: ${{ steps.scope.outputs.test-any }}
-      build-backend-matrix: ${{ steps.scope.outputs.build-backend-matrix }}
-      build-backend-any: ${{ steps.scope.outputs.build-backend-any }}
       e2e-jobs: ${{ steps.scope.outputs.e2e-jobs }}
       e2e-images: ${{ steps.scope.outputs.e2e-images }}
       e2e-services: ${{ steps.scope.outputs.e2e-services }}
@@ -296,6 +294,17 @@ jobs:
       - name: The cheap CI Cargo profiles stay safe
         shell: bash
         run: python3 ./infra/scripts/check-ci-profiles.py
+      # The ARC runner image bakes one Rust toolchain and setup-rust copies it into each job
+      # instead of downloading it. When the image, the action's default or a workflow's
+      # `components:`/`targets:` drift apart nothing turns red: jobs silently install the
+      # toolchain again and CI is slow once more. This makes the drift loud, and keeps
+      # release builds on a toolchain they install themselves. The tests run the real step
+      # script against a stub toolchain (every reason to fall back) and mutate the guard's inputs.
+      - name: The runner image toolchain matches what CI asks for
+        shell: bash
+        run: |
+          python3 ./infra/scripts/check-rust-toolchain-pin.py
+          python3 ./infra/scripts/test_check_rust_toolchain_pin.py
       # Pull requests run only the Rust units and e2e suites a change can affect
       # (infra/scripts/ci-scope.py, derived from the crates' own dependency
       # graph). The two steps below keep that honest: the guard fails when a job
@@ -1043,197 +1052,6 @@ jobs:
         run: node tests/e2e/route-coverage.mjs
 
   # ─────────────────────────────────────────────────────
-  # Phase 3 — Build artefak (agresif)
-  # ─────────────────────────────────────────────────────
-  build-antarmuka-portal:
-    name: Build Portal Microfrontend
-    # Builds don't require lint to pass — run them in parallel with lint-rust
-    # (whose clippy step is slow and now non-blocking) instead of after it.
-    needs: detect
-    if: contains(fromJson(needs.detect.outputs.units), 'antarmuka-portal')
-    runs-on: arc-simpel
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-rust
-        with:
-          sccache: "true"
-          targets: wasm32-unknown-unknown
-          cache-key: trunk-portal
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install Trunk
-        shell: bash
-        run: |
-          if ! command -v trunk &>/dev/null; then
-            cargo install trunk --locked
-          fi
-      # trunk downloads its tools from GitHub releases with a single-shot
-      # reqwest call — no retry, ~30 s budget — from the asset pipeline, i.e.
-      # AFTER the ~35-minute wasm compile. One dropped connection therefore
-      # discards the whole build. Every tool is pre-seeded here, not just the
-      # one that happened to fail last: wasm-opt died on 2026-10-27 (#1002,
-      # #1003), tailwindcss on the same day (#1003), tailwindcss again in run
-      # 30778635010. The script reads each version from the same source trunk
-      # does (Trunk.toml [tools], Cargo.lock for wasm-bindgen) and fails on a
-      # pin it cannot fetch, so a new pin cannot quietly restore the download.
-      - name: Pre-seed trunk tool cache
-        shell: bash
-        run: ./infra/scripts/preseed-trunk-tools.sh antarmuka/portal
-      # The cheap `e2e` profile on every trigger, no exception: CI never ships this
-      # wasm, so wasm-opt and fat LTO buy it nothing. Only release.yml and promote.yml
-      # build what is deployed. `--release=false` overrides `release = true` in Trunk.toml.
-      - name: trunk build (e2e profile)
-        working-directory: antarmuka/portal
-        run: trunk build --release=false --cargo-profile e2e
-      # NOTE(#102 CI audit): the dist artifact upload was deleted — no job ever
-      # downloaded it (e2e stacks build the FE inside Docker), and the upload
-      # was the only step that could fail the whole FE build on the account's
-      # Actions artifact-storage quota (billed as a month-to-date average, so
-      # a past overrun blocks uploads for days after the artifacts are gone).
-      - uses: ./.github/actions/sccache-stats
-        if: always()
-
-  build-antarmuka-perlengkapan:
-    name: Build Perlengkapan Microfrontend
-    # Builds don't require lint to pass — run them in parallel with lint-rust
-    # (whose clippy step is slow and now non-blocking) instead of after it.
-    needs: detect
-    if: contains(fromJson(needs.detect.outputs.units), 'antarmuka-perlengkapan')
-    runs-on: arc-simpel
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-rust
-        with:
-          sccache: "true"
-          targets: wasm32-unknown-unknown
-          cache-key: trunk-perlengkapan
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Install Trunk
-        shell: bash
-        run: |
-          if ! command -v trunk &>/dev/null; then
-            cargo install trunk --locked
-          fi
-      # See the portal job above — same single-shot trunk downloads, same
-      # pre-seed, same hard failure on an unhandled [tools] pin.
-      - name: Pre-seed trunk tool cache
-        shell: bash
-        run: ./infra/scripts/preseed-trunk-tools.sh antarmuka/perlengkapan
-      # The cheap `e2e` profile on every trigger, no exception: CI never ships this
-      # wasm, so wasm-opt and fat LTO buy it nothing. Only release.yml and promote.yml
-      # build what is deployed. `--release=false` overrides `release = true` in Trunk.toml.
-      - name: trunk build (e2e profile)
-        working-directory: antarmuka/perlengkapan
-        run: trunk build --release=false --cargo-profile e2e
-      # NOTE(#102 CI audit): the dist artifact upload was deleted — no job ever
-      # downloaded it (e2e stacks build the FE inside Docker), and the upload
-      # was the only step that could fail the whole FE build on the account's
-      # Actions artifact-storage quota (billed as a month-to-date average, so
-      # a past overrun blocks uploads for days after the artifacts are gone).
-      - uses: ./.github/actions/sccache-stats
-        if: always()
-
-  build-backend:
-    name: Build Backend (${{ matrix.name }})
-    # Builds don't require lint to pass — run them in parallel with lint-rust
-    # (whose clippy step is slow and now non-blocking) instead of after it.
-    needs: detect
-    if: needs.detect.outputs.build-backend-any == 'true'
-    runs-on: arc-simpel
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      # Data in .github/ci-scope.json (matrices.build-backend), filtered to the
-      # units the change can affect.
-      matrix: ${{ fromJson(needs.detect.outputs.build-backend-matrix) }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-rust
-        with:
-          sccache: "true"
-          cache-key: ci-build-${{ matrix.name }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Wipe stale target/ (self-hosted runner persistence)
-        shell: bash
-        # _work dir persists between jobs on self-hosted runner.
-        # rust-cache@v2 with cache-targets:false doesn't touch target/,
-        # but previous job's stale target/ stays. Wipe explicitly to
-        # avoid 'could not parse/generate dep info' from stale .d files.
-        run: rm -rf target
-      # The cheap `e2e` profile (root Cargo.toml: release's panic/overflow behaviour at
-      # opt-level 0; measured 750 s -> 181 s for layanan-perlengkapan, clean build) on
-      # EVERY trigger, no exception. CI never ships what this job builds: release.yml
-      # rebuilds `--release` from source, from the tag, before anything is promoted.
-      - name: cargo build -p ${{ matrix.package }} (e2e profile)
-        # shellcheck disable=SC2086  # matrix.extra_args is several cargo flags
-        run: cargo build --profile e2e -p ${{ matrix.package }} ${{ matrix.extra_args }}
-      - uses: ./.github/actions/sccache-stats
-        if: always()
-  build-docker:
-    name: Build Docker (${{ matrix.image }})
-    needs: detect
-    # main/staging and on demand, NOT on pull requests. The PR's
-    # e2e-build-images job builds the same six Dockerfiles (same contexts, plus
-    # CAPTCHA_DEBUG for authenc), so a PR build here only paid ~395
-    # runner-minutes per run (a third of a run's compute) to learn what
-    # e2e-build-images had just learned — and that compute is what made PRs
-    # queue for hours. A Dockerfile that breaks still fails the PR (hadolint,
-    # the e2e image build) and is built again here on main and in release.yml
-    # before anything is promoted. The job is in ci-summary.needs, where a
-    # skipped job counts as passed, so a PR is not blocked by its absence.
-    #
-    # On main/staging it runs on EVERY push, as it always did. Do not narrow it
-    # to "code, manifest or Dockerfile changed": the portal and perlengkapan
-    # Dockerfiles `COPY . .` and then run infra/scripts/* inside the build, so the
-    # image depends on files no path filter here lists, and a push that touched
-    # only one of them would skip the one build that exists to catch it.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.ref == 'refs/heads/main' ||
-      github.ref == 'refs/heads/staging'
-    runs-on: arc-simpel
-    timeout-minutes: 120
-    permissions:
-      contents: read
-      actions: read
-      security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        # Context MUST be repo root: secreton's Dockerfile does
-        # `COPY layanan/secreton/secreton.toml …`, relative to the workspace
-        # root; a sub-dir context failed in buildx with `…/secreton.toml: not
-        # found`. Keep this in sync with the release.yml matrix.
-        include:
-          - { image: antarmuka-portal, dockerfile: antarmuka/portal/Dockerfile, context: . }
-          - { image: antarmuka-perlengkapan, dockerfile: antarmuka/perlengkapan/Dockerfile, context: . }
-          - { image: layanan-authenc, dockerfile: layanan/authenc/Dockerfile, context: . }
-          - { image: layanan-perlengkapan, dockerfile: layanan/perlengkapan/Dockerfile, context: . }
-          - { image: layanan-integrasi, dockerfile: layanan/integrasi/Dockerfile, context: . }
-          - { image: layanan-secreton, dockerfile: layanan/secreton/Dockerfile, context: . }
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/docker-build
-        with:
-          image: ${{ matrix.image }}
-          context: ${{ matrix.context }}
-          dockerfile: ${{ matrix.dockerfile }}
-          tags: |
-            ${{ matrix.image }}:ci-${{ github.sha }}
-            ${{ matrix.image }}:ci-${{ github.run_number }}
-          push: "false"
-          load: "true"
-          scan: "false"
-          # The same cheap `e2e` profile the e2e images use, on every trigger (see
-          # build-backend). Release.yml rebuilds `--release` from source before anything is
-          # deployed; this image is only checked.
-          build-args: |
-            CARGO_PROFILE=e2e
-          # Read-only: e2e-build-images is the only writer of `cache/<image>-e2e:main`.
-          cache-registry: ${{ env.E2E_REGISTRY }}
-
-  # ─────────────────────────────────────────────────────
   # Phase 4 — Test (KONSERVATIF — selalu jalan)
   # ─────────────────────────────────────────────────────
   test-lib-core:
@@ -1445,9 +1263,9 @@ jobs:
           targets: wasm32-unknown-unknown
           cache-key: ci-test-portal
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      # Same reason — wasm32 test compile fails on tokio mio. Trunk
-      # build di release.yml + ci.yml build-antarmuka-portal job
-      # cover the wasm32 compile path.
+      # Same reason — wasm32 test compile fails on tokio mio. The wasm32 compile path is
+      # covered by clippy-rust (antarmuka-portal, --target wasm32), by the trunk build inside
+      # the e2e image and by release.yml.
       - name: Wipe stale target/ (self-hosted runner persistence)
         shell: bash
         # _work dir persists between jobs on self-hosted runner.
@@ -1691,13 +1509,17 @@ jobs:
           cargo test --profile ci ${{ matrix.packages }} --doc --no-fail-fast
       - uses: ./.github/actions/sccache-stats
         if: always()
+  # Every manual dispatch builds the six images, whatever `run_e2e` says: the Build Docker job this one
+  # replaced ran on every dispatch, so a dispatch with the suites off is still the way to ask "do the
+  # Dockerfiles build?". A dispatch is a `--full` scope (see `detect`), so all six are built. The suite jobs
+  # keep their own conditions: `run_e2e` still decides whether the browser and integration suites run.
   e2e-build-images:
     name: Build e2e images (once, shared)
     needs: [detect]
     if: |
       !cancelled() &&
       (
-        github.event.inputs.run_e2e == 'true' ||
+        github.event_name == 'workflow_dispatch' ||
         (
           (vars.E2E_PORTAL_ENABLED == 'true' ||
            vars.E2E_PERLENGKAPAN_ENABLED == 'true' ||
@@ -1720,7 +1542,7 @@ jobs:
             network=host
           buildkitd-config: .github/buildkitd.toml
           # Remove the builder + its buildkit container at job end (they leaked
-          # by the hundred on the shared host before; see the docker-build action).
+          # by the hundred on the shared host before).
           cleanup: true
       - name: Build the e2e images the selected suites need
         env:
@@ -1757,9 +1579,8 @@ jobs:
   e2e-portal:
     name: E2E Playwright (portal)
     # Portal smoke = portal FE + authenc only (login via real authenc, proxy
-    # /api/** → authenc). These build-* needs are fail-fast gates (the e2e job
-    # builds its own stack via compose).
-    needs: [e2e-build-images, detect, build-antarmuka-portal, build-backend]
+    # /api/** → authenc). The e2e job builds its own stack via compose.
+    needs: [e2e-build-images, detect]
     # F5-C: real stack bring-up (portal FE + authenc with captcha-debug) via
     # compose, mirroring e2e-perlengkapan. The portal specs proxy /api/** to
     # authenc via Playwright page.route(), so the portal nginx proxy is NOT on
@@ -1773,8 +1594,6 @@ jobs:
         (vars.E2E_PORTAL_ENABLED == 'true' &&
          contains(fromJson(needs.detect.outputs.e2e-jobs), 'e2e-portal'))
       ) &&
-      needs.build-antarmuka-portal.result != 'failure' &&
-      needs.build-backend.result != 'failure' &&
       needs.e2e-build-images.result == 'success'
     runs-on: arc-simpel
     timeout-minutes: 120
@@ -1896,7 +1715,7 @@ jobs:
       - name: Upload Playwright report
         if: always()
         # Diagnostic only — must not fail the job when the account artifact
-        # quota rejects uploads (see the dist-upload note in the FE builds).
+        # quota rejects uploads (the FE dist is never uploaded as an artifact).
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
@@ -1909,9 +1728,8 @@ jobs:
   e2e-perlengkapan:
     name: E2E Playwright (perlengkapan)
     # Compose stack = authenc + perlengkapan + integrasi + secreton + postgres +
-    # redis. The build-* needs are fail-fast gates only (the job builds its own
-    # stack).
-    needs: [e2e-build-images, detect, build-antarmuka-perlengkapan, build-backend]
+    # redis. The job builds its own stack.
+    needs: [e2e-build-images, detect]
     # Self-contained (compose builds the stack) — see e2e-portal note above.
     # Blocking gate via E2E_PERLENGKAPAN_ENABLED, but only when perlengkapan FE or any Rust
     # backend actually changed (skips → SKIP, non-blocking, on docs/infra-only
@@ -1924,8 +1742,6 @@ jobs:
         (vars.E2E_PERLENGKAPAN_ENABLED == 'true' &&
          contains(fromJson(needs.detect.outputs.e2e-jobs), 'e2e-perlengkapan'))
       ) &&
-      needs.build-antarmuka-perlengkapan.result != 'failure' &&
-      needs.build-backend.result != 'failure' &&
       needs.e2e-build-images.result == 'success'
     runs-on: arc-simpel
     timeout-minutes: 120
@@ -2135,7 +1951,7 @@ jobs:
       - name: Upload Playwright report
         if: always()
         # Diagnostic only — must not fail the job when the account artifact
-        # quota rejects uploads (see the dist-upload note in the FE builds).
+        # quota rejects uploads (the FE dist is never uploaded as an artifact).
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
@@ -2151,18 +1967,11 @@ jobs:
   # which reads the SAME-ORIGIN token. The compose stack has two origins, so this
   # job adds `cross-app-ingress` (nginx mirroring the VS) and points Playwright's
   # `portal-cross-app` project at it. Opt-in (run_e2e / E2E_INTEGRATION_ENABLED);
-  # in ci-summary.needs, so a failure blocks the merge. Needs BOTH FE builds +
+  # in ci-summary.needs, so a failure blocks the merge. Needs BOTH FE images +
   # the backend.
   e2e-portal-cross-app:
     name: E2E Cross-app SSO (portal ↔ SIMPEL, single-origin)
-    needs:
-      [
-        e2e-build-images,
-        detect,
-        build-antarmuka-portal,
-        build-antarmuka-perlengkapan,
-        build-backend,
-      ]
+    needs: [e2e-build-images, detect]
     if: |
       !cancelled() &&
       (
@@ -2170,9 +1979,6 @@ jobs:
         (vars.E2E_INTEGRATION_ENABLED == 'true' &&
          contains(fromJson(needs.detect.outputs.e2e-jobs), 'e2e-portal-cross-app'))
       ) &&
-      needs.build-antarmuka-portal.result != 'failure' &&
-      needs.build-antarmuka-perlengkapan.result != 'failure' &&
-      needs.build-backend.result != 'failure' &&
       needs.e2e-build-images.result == 'success'
     runs-on: arc-simpel
     timeout-minutes: 120
@@ -2260,7 +2066,7 @@ jobs:
       - name: Upload Playwright report
         if: always()
         # Diagnostic only — must not fail the job when the account artifact
-        # quota rejects uploads (see the dist-upload note in the FE builds).
+        # quota rejects uploads (the FE dist is never uploaded as an artifact).
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
@@ -2279,7 +2085,7 @@ jobs:
     # context, so it is copied into the build context and located via
     # INTEGRASI_PROTO_PATH. Gated by E2E_INTEGRATION_ENABLED; run_e2e dispatch
     # always runs.
-    needs: [e2e-build-images, detect, build-backend]
+    needs: [e2e-build-images, detect]
     if: |
       !cancelled() &&
       (
@@ -2287,7 +2093,6 @@ jobs:
         (vars.E2E_INTEGRATION_ENABLED == 'true' &&
          contains(fromJson(needs.detect.outputs.e2e-jobs), 'e2e-integrasi-authenc'))
       ) &&
-      needs.build-backend.result != 'failure' &&
       needs.e2e-build-images.result == 'success'
     runs-on: arc-simpel
     timeout-minutes: 120
@@ -2392,7 +2197,7 @@ jobs:
       - name: Upload Playwright report
         if: always()
         # Diagnostic only — must not fail the job when the account artifact
-        # quota rejects uploads (see the dist-upload note in the FE builds).
+        # quota rejects uploads (the FE dist is never uploaded as an artifact).
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
@@ -2412,7 +2217,7 @@ jobs:
   # run_e2e dispatch always runs.
   e2e-secreton-bootstrap:
     name: E2E Secreton bootstrap (init/unseal/KV/dynamic DB)
-    needs: [e2e-build-images, detect, build-backend]
+    needs: [e2e-build-images, detect]
     if: |
       !cancelled() &&
       (
@@ -2420,7 +2225,6 @@ jobs:
         (vars.E2E_INTEGRATION_ENABLED == 'true' &&
          contains(fromJson(needs.detect.outputs.e2e-jobs), 'e2e-secreton-bootstrap'))
       ) &&
-      needs.build-backend.result != 'failure' &&
       needs.e2e-build-images.result == 'success'
     runs-on: arc-simpel
     timeout-minutes: 120
@@ -2499,10 +2303,6 @@ jobs:
       - migration-replay
       - lint-orphan-tests
       - route-coverage
-      - build-antarmuka-portal
-      - build-antarmuka-perlengkapan
-      - build-backend
-      - build-docker
       - test-lib-core
       - test-lib-backend
       - test-lib-crypto
@@ -2577,10 +2377,6 @@ jobs:
     name: Per-run cleanup (target / dist / dangling images)
     if: always()
     needs:
-      - build-antarmuka-portal
-      - build-antarmuka-perlengkapan
-      - build-backend
-      - build-docker
       - test-lib-core
       - test-lib-backend
       - test-lib-crypto
