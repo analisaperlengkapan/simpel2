@@ -8,7 +8,8 @@
 #
 # Merging the PR creates the rc tag (tag-on-merge.yml) which triggers release.yml. Staging must pass before
 # promote.yml is dispatched; production still waits for the `production` environment approval. If main moves
-# while the PR is open, auto-update-release-bump.yml updates it; a real conflict means re-run this workflow.
+# while the PR is open, auto-update-release-bump.yml updates it and regenerates the pins; a real conflict
+# means re-run this workflow.
 
 name: Prepare Release
 
@@ -153,7 +154,8 @@ jobs:
             --arg body "Bump staging to $TAG and production to $TARGET_TAG, with the pins generated from the production deployment record and the registry. Merging creates the rc tag and starts the staging build/deploy." \
             '{title:$title, head:$head, base:$base, body:$body}')
           # A retry after a partial run reuses the open PR instead of failing on a duplicate.
-          query=$(jq -rn --arg h "$REPO:$BRANCH" '$h|@uri')
+          # The head filter is OWNER:BRANCH, not OWNER/REPO:BRANCH.
+          query=$(jq -rn --arg h "${REPO%%/*}:$BRANCH" '$h|@uri')
           existing=$(curl -fsS \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \

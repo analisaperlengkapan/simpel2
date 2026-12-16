@@ -4,6 +4,10 @@
 # moves while the PR is open, auto-merge would wait indefinitely even though nothing conflicts. This
 # workflow updates every open release/* PR from main. A real conflict is not papered over: it fails the
 # run and the owner re-runs Prepare Release for the next rc.
+#
+# Updating the branch is not enough: main can change a pinned image, which changes the release plan. After
+# the update this workflow regenerates and verifies values-release-pins.yaml on the PR branch, exactly as
+# Prepare Release does. CI's release-pins check is the merge requirement, so a stale pin cannot be tagged.
 
 name: Auto-update Release Bump PR
 
@@ -17,6 +21,8 @@ on:
 
 permissions:
   contents: read
+  deployments: read
+  packages: read
 
 concurrency:
   group: auto-update-release-bump
@@ -24,9 +30,9 @@ concurrency:
 
 jobs:
   update:
-    name: Update open release/* PRs from main
+    name: Update open release/* PRs from main and refresh their pins
     runs-on: arc-simpel
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Mint a GitHub App token
         id: app
@@ -35,11 +41,52 @@ jobs:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-      - name: Update the PR branches
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Login to GHCR (read the baseline images)
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the App bot identity
+        id: bot
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APP_SLUG" ]; then
+            echo "::error::the GitHub App token did not report an app slug"
+            exit 1
+          fi
+          bot_login=$(jq -rn --arg s "${APP_SLUG}[bot]" '$s|@uri')
+          bot_id=$(curl -fsS \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/users/$bot_login" | jq -r '.id')
+          if ! [[ "$bot_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::could not resolve the App bot user id for ${APP_SLUG}[bot]"
+            exit 1
+          fi
+          echo "name=${APP_SLUG}[bot]" >> "$GITHUB_OUTPUT"
+          echo "email=${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com" >> "$GITHUB_OUTPUT"
+
+      - name: Update the PR branches and refresh their pins
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          BOT_NAME: ${{ steps.bot.outputs.name }}
+          BOT_EMAIL: ${{ steps.bot.outputs.email }}
         run: |
           set -euo pipefail
 
@@ -61,6 +108,9 @@ jobs:
             exit 0
           fi
 
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
+
           failed=0
           while IFS=$'\t' read -r number head_ref; do
             # mergeable_state is computed asynchronously; give GitHub a few seconds to settle.
@@ -73,6 +123,7 @@ jobs:
               sleep 2
             done
             head_sha=$(jq -r '.head.sha' <<< "$pr")
+            refresh=1
 
             case "$state" in
               behind|blocked|unstable)
@@ -88,24 +139,90 @@ jobs:
                   -d "$body")
                 if [ "$code" = "202" ]; then
                   echo "updated #$number ($head_ref) from main"
+                  # update-branch is asynchronous: wait for the new head before checking it out.
+                  for _ in 1 2 3 4 5 6 7 8 9 10; do
+                    new_sha=$(api "https://api.github.com/repos/$REPO/pulls/$number" | jq -r '.head.sha')
+                    [ "$new_sha" != "$head_sha" ] && break
+                    sleep 3
+                  done
                 elif [ "$state" != "behind" ] && [ "$code" = "422" ]; then
                   echo "#$number ($head_ref) is $state and already up to date; no update needed"
                 else
                   echo "::error::could not update #$number ($head_ref): HTTP $code $(jq -r '.message // empty' /tmp/update-branch.json)"
                   failed=1
+                  refresh=0
                 fi
                 ;;
               dirty)
                 echo "::error::#$number ($head_ref) conflicts with main; re-run Prepare Release for the next rc"
                 failed=1
+                refresh=0
                 ;;
               unknown)
                 echo "::warning::#$number ($head_ref) mergeability is still unknown; it will be retried on the next main push"
+                refresh=0
                 ;;
               *)
                 echo "#$number ($head_ref) is $state; no update needed"
                 ;;
             esac
+            [ "$refresh" = 1 ] || continue
+
+            if ! git fetch origin "$head_ref"; then
+              echo "::error::could not fetch $head_ref"
+              failed=1
+              continue
+            fi
+            if ! git checkout -B "$head_ref" "origin/$head_ref"; then
+              echo "::error::could not check out $head_ref"
+              failed=1
+              continue
+            fi
+
+            # The same verified inputs Prepare Release uses: production deployments + the registry.
+            if ! python3 -I infra/scripts/release-plan.py pins --write; then
+              echo "::error::could not regenerate the pins for $head_ref"
+              git reset --hard "origin/$head_ref"
+              failed=1
+              continue
+            fi
+            if ! python3 -I infra/scripts/release-plan.py check; then
+              echo "::error::the regenerated pins do not verify for $head_ref"
+              git reset --hard "origin/$head_ref"
+              failed=1
+              continue
+            fi
+            if ! python3 -I infra/scripts/check-release-manifest.py; then
+              echo "::error::the release composition does not verify for $head_ref"
+              git reset --hard "origin/$head_ref"
+              failed=1
+              continue
+            fi
+
+            changed=$(git diff --name-only)
+            if [ -n "$changed" ]; then
+              if [ "$changed" != "infra/helm/simpel/values-release-pins.yaml" ]; then
+                echo "::error::pins refresh changed unexpected files: $changed"
+                git reset --hard "origin/$head_ref"
+                failed=1
+                continue
+              fi
+              git add infra/helm/simpel/values-release-pins.yaml
+              if ! git commit -m "chore(release): refresh pins for $head_ref"; then
+                echo "::error::could not commit the refreshed pins for $head_ref"
+                git reset --hard "origin/$head_ref"
+                failed=1
+                continue
+              fi
+              if ! git push origin "$head_ref"; then
+                echo "::error::could not push the refreshed pins for $head_ref"
+                failed=1
+              else
+                echo "refreshed pins on #$number ($head_ref)"
+              fi
+            else
+              echo "#$number ($head_ref) pins are current"
+            fi
           done < /tmp/release-prs.tsv
 
           exit "$failed"

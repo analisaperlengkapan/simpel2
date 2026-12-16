@@ -8,7 +8,9 @@ git functions so no tag has to exist.
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -449,8 +451,9 @@ class ChangesThatCannotReachAnImage(unittest.TestCase):
         self.assertEqual(p["affected"], ["antarmuka-portal"])
 
 
-def fake_github(deployments: dict[str, list[tuple[int, str]]]):
-    """A GitHub API stand-in. `deployments` maps a ref to its runs, NEWEST FIRST, as (id, status state)."""
+def fake_github(deployments: dict[str, list[tuple[int, str]]], releases=()):
+    """A GitHub API stand-in. `deployments` maps a ref to its runs, NEWEST FIRST, as (id, status state).
+    `releases` is the set of tags with a published GitHub Release."""
     flat = []
     states = {}
     for ref, runs in deployments.items():
@@ -458,10 +461,16 @@ def fake_github(deployments: dict[str, list[tuple[int, str]]]):
             flat.append((dep_id, ref))
             states[dep_id] = state
     flat.sort(reverse=True)  # the API lists the newest deployment first
+    published = set(releases)
 
     def get(path: str):
         if "/deployments?environment=production" in path:
             return [{"id": i, "ref": ref} for i, ref in flat]
+        if "/releases/tags/" in path:
+            tag = path.rsplit("/", 1)[1]
+            if tag in published:
+                return {"tag_name": tag}
+            raise RuntimeError(f"GitHub API /repos/o/r/releases/tags/{tag}: HTTP 404")
         dep_id = int(path.split("/deployments/")[1].split("/")[0])
         return [{"state": states[dep_id]}]
 
@@ -491,6 +500,25 @@ def no_tools(cmd, **kw):
 def answering(stdout: str, code: int = 0, stderr: str = ""):
     out = type("Done", (), {"returncode": code, "stdout": stdout, "stderr": stderr})
     return lambda cmd, **kw: out()
+
+
+class TagLookup(unittest.TestCase):
+    def test_annotated_and_lightweight_tags_at_the_same_commit_are_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = lambda *args: subprocess.run(  # noqa: E731
+                ["git", *args], cwd=root, check=True, capture_output=True, text=True
+            )
+            run("init", "-q")
+            run("config", "user.email", "test@example.com")
+            run("config", "user.name", "test")
+            (root / "f").write_text("x", encoding="utf-8")
+            run("add", "f")
+            run("commit", "-qm", "c")
+            sha = run("rev-parse", "HEAD").stdout.strip()
+            run("tag", "-a", "v0.1.8", "-m", "annotated")
+            run("tag", "v0.1.7")
+            self.assertEqual(rp.final_tags_at(sha, root), {"v0.1.8", "v0.1.7"})
 
 
 class VerifiedBaseline(unittest.TestCase):
@@ -524,6 +552,46 @@ class VerifiedBaseline(unittest.TestCase):
         # v0.1.7 succeeded once, then a re-run failed and rolled back: it is not what production runs.
         get = fake_github({"v0.1.7": [(72, "failure"), (71, "success")], "v0.1.6": [(60, "success")]})
         self.assertEqual(rp.production_succeeded_tags("o/r", get), {"v0.1.6"})
+
+    def test_a_successful_rc_deployment_verifies_the_final_tag_at_the_same_commit(self):
+        get = fake_github({"v0.1.8-rc1": [(81, "success")]}, releases={"v0.1.8"})
+        ok = rp.production_succeeded_tags(
+            "o/r",
+            get,
+            sha_fn=lambda ref, root: "sha-8",
+            tags_at=lambda sha, root: {"v0.1.8"} if sha == "sha-8" else set(),
+        )
+        self.assertEqual(ok, {"v0.1.8"})
+        self.assertEqual(
+            rp.latest_final_tag("HEAD", None, ROOT, verified=ok.__contains__, tags_fn=self.tags),
+            "v0.1.8",
+        )
+
+    def test_a_bootstrap_rc_success_without_a_release_is_not_a_baseline(self):
+        get = fake_github({"v0.1.8-rc1": [(81, "success")]})  # tag + images, no deploy, no release
+        ok = rp.production_succeeded_tags(
+            "o/r",
+            get,
+            sha_fn=lambda ref, root: "sha-8",
+            tags_at=lambda sha, root: {"v0.1.8"},
+        )
+        self.assertEqual(ok, set())
+
+    def test_a_failed_rc_deployment_does_not_verify_its_final_tag(self):
+        get = fake_github({"v0.1.8-rc1": [(81, "failure")]}, releases={"v0.1.8"})
+        ok = rp.production_succeeded_tags(
+            "o/r",
+            get,
+            sha_fn=lambda ref, root: "sha-8",
+            tags_at=lambda sha, root: {"v0.1.8"},
+        )
+        self.assertEqual(ok, set())
+
+    def test_a_legacy_final_ref_success_still_counts(self):
+        self.assertEqual(
+            rp.production_succeeded_tags("o/r", fake_github({"v0.1.8": [(80, "success")]})),
+            {"v0.1.8"},
+        )
 
     def test_an_unverifiable_environment_means_no_baseline(self):
         self.assertIsNone(rp.latest_final_tag("HEAD", None, ROOT, verified=None, tags_fn=self.tags))

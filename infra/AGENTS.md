@@ -66,9 +66,11 @@ Urutan baku:
   `v*-rc*` atau buat environment `production-promote` dengan reviewer dan secret yang sama.
 - Auto-merge repo harus aktif. CODEOWNERS/required review tetap menahan PR bump sampai disetujui.
   Aktifkan **Require branches to be up to date before merging**. `auto-update-release-bump.yml` memperbarui
-  PR bump yang tertinggal setiap kali main bergerak, sehingga auto-merge tidak menunggu. Kalau PR bump
-  benar-benar konflik dengan main, workflow itu gagal dan `Prepare Release` harus dijalankan ulang untuk rc
-  berikutnya.
+  PR bump yang tertinggal setiap kali main bergerak, lalu menjalankan `release-plan.py pins --write`,
+  `check`, dan `check-release-manifest.py` pada branch itu, sehingga pin yang berubah karena main ikut
+  diperbarui. CI `enforce-versioning` menjalankan `release-plan.py check` untuk setiap PR `release/*`;
+  check itu menjadi syarat merge. Kalau PR bump benar-benar konflik dengan main, workflow itu gagal dan
+  `Prepare Release` harus dijalankan ulang untuk rc berikutnya.
 - Ruleset tag (jika ada) harus mengizinkan App membuat `v*-rc*` dan `promote.yml` membuat `vX.Y.Z`;
   tag protection yang hanya mengizinkan manusia akan menggagalkan langkah tag.
 
@@ -264,18 +266,22 @@ Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
 - **Promote** (`promote.yml`) hanya me-retag image yang TIDAK dipin (`release-plan.py promoted`).
 - **PR bump otomatis**: `prepare-release.yml` (satu klik) mengubah `imageTag` staging (rc) dan produksi
   (final), lalu membuat berkas pin dari masukan TERVERIFIKASI dan mengommitnya di PR yang sama. Selama PR
-  terbuka, `auto-update-release-bump.yml` memperbarui branch dari `main`; konflik = ulangi
-  `Prepare Release`. Baseline = tag final terjangkau terbaru yang deployment GitHub `production`-nya
-  berstatus success, dan image baseline harus ada di registri. Workflow memakai `release-plan.py pins
-  --write` (login GHCR + `deployments: read` sudah tersedia di runner); tidak ada lagi langkah menyalin
-  artefak dari workflow lain. Berkas itu disalin APA ADANYA: daftar image yang dibangun ditentukan
-  perencana, bukan perkiraan siapa pun tentang "hanya frontend yang berubah" (v0.1.7-rc1 menambah dua pin
-  dengan tangan dan job `plan` menolak tag itu sebelum membangun apa pun). "Tidak bisa memverifikasi"
-  (repo, token, API, login registri) adalah GALAT yang tidak menyentuh berkas; hanya catatan yang terbaca
-  dan memang tak berisi rilis yang berhasil menulis `{}` (bangun semua) dengan sengaja. Penjaga
-  `check-release-manifest.py` (job `enforce-versioning`, dan `--render` di job Helm) menuntut pin hanya ke
-  tag final yang LEBIH LAMA dari tag produksi, rc staging dan tag produksi satu versi, dan render Helm yang
-  hanya berubah di image yang dipin.
+  terbuka, `auto-update-release-bump.yml` memperbarui branch dari `main`, menjalankan ulang `pins --write`,
+  `check`, dan `check-release-manifest.py`, lalu mengommit pin yang berubah; konflik = ulangi
+  `Prepare Release`. CI `enforce-versioning` juga menjalankan `release-plan.py check` pada setiap PR
+  `release/*`, jadi pin basi tidak bisa lolos ke tag. Baseline = tag final terjangkau terbaru yang
+  deployment GitHub `production`-nya berstatus success, dan image baseline harus ada di registri.
+  Deployment pada ref `vX.Y.Z-rcN` dipetakan ke tag final di commit yang sama dan hanya dihitung bila
+  GitHub Release sudah terbit; `bootstrap=true` (tag + image, tanpa deploy) tidak pernah menjadi baseline.
+  Workflow memakai `release-plan.py pins --write` (login GHCR + `deployments: read` sudah tersedia di
+  runner); tidak ada lagi langkah menyalin artefak dari workflow lain. Berkas itu disalin APA ADANYA:
+  daftar image yang dibangun ditentukan perencana, bukan perkiraan siapa pun tentang "hanya frontend yang
+  berubah" (v0.1.7-rc1 menambah dua pin dengan tangan dan job `plan` menolak tag itu sebelum membangun
+  apa pun). "Tidak bisa memverifikasi" (repo, token, API, login registri) adalah GALAT yang tidak menyentuh
+  berkas; hanya catatan yang terbaca dan memang tak berisi rilis yang berhasil menulis `{}` (bangun semua)
+  dengan sengaja. Penjaga `check-release-manifest.py` (job `enforce-versioning`, dan `--render` di job Helm)
+  menuntut pin hanya ke tag final yang LEBIH LAMA dari tag produksi, rc staging dan tag produksi satu
+  versi, dan render Helm yang hanya berubah di image yang dipin.
 - Belum dikerjakan: verifikasi staging terskala (suite e2e yang terdampak saja). Staging tetap menjalankan
   suite penuh.
 

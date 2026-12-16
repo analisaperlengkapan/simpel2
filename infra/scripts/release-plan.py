@@ -99,6 +99,7 @@ CATALOG_RE = re.compile(
 # A repository path a Dockerfile reads outside its own crates.
 DOCKERFILE_PATH_RE = re.compile(r"(?<![A-Za-z0-9_.-])(infra|tests|tools|scripts)/[A-Za-z0-9_./*-]+")
 FINAL_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
+RC_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+-rc\d+$")
 
 
 class PlanError(Exception):
@@ -141,6 +142,26 @@ def tag_sha(tag: str, root: Path = ROOT) -> str | None:
         cwd=root, capture_output=True, text=True,
     )
     return done.stdout.strip() or None if done.returncode == 0 else None
+
+
+def final_tags_at(sha: str, root: Path = ROOT) -> set[str]:
+    """Final tags whose commit is `sha`, peeling annotated tags (promote.yml creates annotated tags)."""
+    out = git(
+        "for-each-ref",
+        "--format=%(refname:short)%09%(objectname)%09%(*objectname)",
+        "refs/tags",
+        root=root,
+        check=False,
+    )
+    tags: set[str] = set()
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3:
+            continue
+        name, obj, peeled = parts
+        if FINAL_TAG_RE.match(name) and (peeled or obj) == sha:
+            tags.add(name)
+    return tags
 
 
 def diff_names(base_sha: str, target: str, root: Path = ROOT) -> list[str]:
@@ -592,28 +613,69 @@ def baseline_tags(
     return {n: pins.get(n, base) for n in names}
 
 
-def production_succeeded_tags(repo: str, get=None) -> set[str]:
+def release_published(repo: str, tag: str, get) -> bool:
+    """True when a GitHub Release exists for `tag`.
+
+    A bootstrap promotion creates the final tag and images but skips `publish-release`; its deployment
+    record is a success without a deploy. The release is the durable marker of a verified promotion.
+    """
+    try:
+        get(f"/repos/{repo}/releases/tags/{tag}")
+    except Exception as e:  # noqa: BLE001 - only a 404 means "not published"
+        if "HTTP 404" in str(e):
+            return False
+        raise
+    return True
+
+
+def production_succeeded_tags(
+    repo: str,
+    get=None,
+    *,
+    sha_fn=tag_sha,
+    tags_at=final_tags_at,
+    release_exists=None,
+    root: Path = ROOT,
+) -> set[str]:
     """Final tags whose NEWEST GitHub `production` deployment ended in success.
 
     A final git tag only TRIGGERS promotion: promote.yml creates the registry tags in its re-tag job and
     publishes the release only after production verified, and a failed promotion leaves its tag in place.
     So the tag proves nothing about the image. The deployment history is the record promote-guard already
     trusts (pipeline.py), read the same way: one deployment per run of the production job, whose status is
-    the job's result. `get` is injected by tests; by default it is pipeline.github_get.
+    the job's result.
+
+    A normal promotion now runs on the rc ref, so its deployment record names `vX.Y.Z-rcN`. The final tag
+    is created at the same commit, and `publish-release` runs only after the deploy verified. Map a
+    successful rc record to the final tag(s) at that commit and require the release; a `bootstrap` run
+    (tag + images, no deploy, no release) never becomes a baseline. Legacy final-ref deployments still count.
+
+    `get` is injected by tests; by default it is pipeline.github_get.
     """
     if get is None:
         get = _load("pipeline_for_release", "deploy/pipeline.py").github_get
+    if release_exists is None:
+        release_exists = lambda tag: release_published(repo, tag, get)  # noqa: E731
     deployments = get(f"/repos/{repo}/deployments?environment=production&per_page=100")
     succeeded: set[str] = set()
     seen: set[str] = set()
     for dep in deployments:  # newest first
         ref = str(dep.get("ref", "")).replace("refs/tags/", "")
-        if not FINAL_TAG_RE.match(ref) or ref in seen:
+        if ref in seen or not (FINAL_TAG_RE.match(ref) or RC_TAG_RE.match(ref)):
             continue
         seen.add(ref)
         statuses = get(f"/repos/{repo}/deployments/{dep['id']}/statuses?per_page=1")
-        if statuses and statuses[0].get("state") == "success":
+        if not statuses or statuses[0].get("state") != "success":
+            continue
+        if FINAL_TAG_RE.match(ref):
             succeeded.add(ref)
+            continue
+        sha = sha_fn(ref, root)
+        if sha is None:
+            continue
+        for final in tags_at(sha, root):
+            if release_exists(final):
+                succeeded.add(final)
     return succeeded
 
 
@@ -966,6 +1028,7 @@ def main(argv: list[str] | None = None, run=subprocess.run) -> int:
                 print("    - locally, after `gh auth login` (repo access) and `docker login ghcr.io` (read:packages):")
                 print("        python3 infra/scripts/release-plan.py pins --write")
                 print("    - or click `Prepare Release`; it runs `pins --write` and `check` before opening the bump PR.")
+                print("    - or let `auto-update-release-bump.yml` refresh it after main moves.")
                 print("  A local run without credentials FAILS instead of writing an empty file; if it ever writes one,")
                 print("  it was told there is no promoted baseline, and the workflow will say so too.")
                 return 1
