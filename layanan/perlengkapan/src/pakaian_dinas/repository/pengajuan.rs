@@ -678,12 +678,30 @@ impl PakaianDinasRepository {
             .map(str::to_string);
         let rows = client
             .query(
+                // Kode Kemenkeu = digit 10-15 kode SIMAN (`006010 0600 006050 000 KD`: Kejati Aceh 006050). Satker
+                // yang dipasangkan ke beberapa kode SIMAN memakai yang terverifikasi lebih dulu. Satker pusat yang
+                // kodenya MySIMKARI-nya sudah 6 digit (005016) tanpa pasangan memakai kodenya sendiri.
+                //
+                // `00` (KEJAKSAAN AGUNG) tidak ditawarkan bila `005016` (Jaksa Agung Muda Bidang Pembinaan) ada:
+                // keduanya satu satker (keputusan pemilik sistem, 2026-12-16), dan pegawai Kejaksaan Agung yang
+                // tak masuk unit mana pun memang dikumpulkan di 005016 (aturan `penampung`, integrasi 014).
                 "SELECT s.kode_satker, COALESCE(s.nama_satker, s.kode_satker) AS nama_satker,
-                        w.wilayah_code, w.wilayah_nama
+                        w.wilayah_code, w.wilayah_nama,
+                        COALESCE(k.kode, CASE WHEN s.kode_satker ~ '^[0-9]{6}$' THEN s.kode_satker END) AS kode_kemenkeu
                    FROM integrasi.mysimkari_satker s
                    LEFT JOIN integrasi.v_satker_wilayah w ON w.kode_satker = s.kode_satker
+                   LEFT JOIN LATERAL (
+                        SELECT NULLIF(substring(c.kdsatker_keu FROM 10 FOR 6), '') AS kode
+                          FROM integrasi.v_satker_code_map c
+                         WHERE c.kode_satker = s.kode_satker AND c.kdsatker_keu IS NOT NULL
+                         ORDER BY c.verified DESC, c.kdsatker_keu
+                         LIMIT 1
+                   ) k ON true
                   WHERE s.kode_satker IS NOT NULL AND btrim(s.kode_satker) <> ''
-                    AND ($1::text IS NULL OR s.nama_satker ILIKE $1 OR s.kode_satker ILIKE $1)
+                    AND NOT (s.kode_satker = '00' AND EXISTS (
+                            SELECT 1 FROM integrasi.mysimkari_satker x WHERE x.kode_satker = '005016'))
+                    AND ($1::text IS NULL OR s.nama_satker ILIKE $1 OR s.kode_satker ILIKE $1
+                         OR COALESCE(k.kode, '') ILIKE $1)
                     AND ($2::text IS NULL OR w.wilayah_code = $2)
                   ORDER BY s.kode_satker
                   LIMIT $3",
@@ -695,6 +713,7 @@ impl PakaianDinasRepository {
             .iter()
             .map(|r| SatkerPilihan {
                 kode: r.get("kode_satker"),
+                kode_kemenkeu: r.get("kode_kemenkeu"),
                 nama: r.get("nama_satker"),
                 wilayah_kode: r.get("wilayah_code"),
                 wilayah_nama: r.get("wilayah_nama"),

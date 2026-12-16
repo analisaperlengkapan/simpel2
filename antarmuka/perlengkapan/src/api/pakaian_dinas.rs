@@ -461,7 +461,11 @@ pub struct WilayahKejati {
 /// Satu satker di pemilih "satuan kerja tertentu" (`GET /pakaian-dinas/satker-pilihan`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SatkerPilihan {
+    /// Identitas satker (kode MySIMKARI): yang dikirim saat dipilih.
     pub kode: String,
+    /// Kode satker Kemenkeu 6 digit: yang ditampilkan.
+    #[serde(default)]
+    pub kode_kemenkeu: Option<String>,
     pub nama: String,
     #[serde(default)]
     pub wilayah_kode: Option<String>,

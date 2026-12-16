@@ -510,6 +510,12 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                                     let kode = sk.kode.clone();
                                                     let kode_cek = sk.kode.clone();
                                                     let pusat = sk.pusat;
+                                                    // Satu jenis kode untuk semua satker: Kemenkeu 6 digit; kode
+                                                    // MySIMKARI hanya bila satkernya belum punya.
+                                                    let tampil = sk
+                                                        .kode_kemenkeu
+                                                        .clone()
+                                                        .unwrap_or_else(|| sk.kode.clone());
                                                     view! {
                                                         <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
                                                             <input
@@ -529,7 +535,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                                                         });
                                                                 }
                                                             />
-                                                            <span>{format!("{} · {}", sk.kode, sk.nama)}</span>
+                                                            <span>{format!("{} · {}", tampil, sk.nama)}</span>
                                                             {pusat
                                                                 .then(|| {
                                                                     view! {

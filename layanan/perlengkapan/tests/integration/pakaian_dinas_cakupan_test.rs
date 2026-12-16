@@ -460,3 +460,126 @@ async fn the_satker_picker_marks_pusat_filters_and_is_for_the_campaign_author_on
 
     teardown_test_db(&db_name).await;
 }
+
+// ── kode satker di pemilih: satu jenis (Kemenkeu 6 digit), dan 00 = 005016 ───────────────────────────────────────
+
+/// Pasangan SIMAN `kdsatker_keu` (digit 10-15 = kode Kemenkeu) untuk `kode_satker`, yang terverifikasi.
+async fn pasangkan_siman(
+    db: &layanan_perlengkapan::shared::db::Database,
+    kode_satker: &str,
+    kdsatker_keu: &str,
+) {
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.satker_code_map (kode_satker, kdsatker_keu, nama_satker, verified)
+             VALUES ($1, $2, $1, TRUE) ON CONFLICT (kode_satker) DO UPDATE SET kdsatker_keu = EXCLUDED.kdsatker_keu",
+            &[&kode_satker, &kdsatker_keu],
+        )
+        .await
+        .unwrap();
+}
+
+async fn pilihan(server: &TestServer, query: &str) -> Vec<Value> {
+    let res = get(
+        server,
+        &format!("/pakaian-dinas/satker-pilihan{query}"),
+        "validator_pusat",
+        PUSAT,
+        SATKER_A,
+    )
+    .await;
+    assert_eq!(res.status_code(), 200, "{:?}", res.text());
+    res.json::<Value>()["data"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn the_satker_picker_shows_the_kemenkeu_code_and_offers_00_only_when_005016_is_absent() {
+    let (app, db, db_name) = setup_test_app().await;
+    let server = TestServer::new(app);
+    tambah_kejagung(&db).await;
+    // SKR001 dipasangkan ke kode SIMAN: digit 10-15 = 006050. Dua satker lain tanpa pasangan: satu berkode 6 digit
+    // (memakai kodenya sendiri) dan satu yang bukan (tak ada kode yang ditampilkan).
+    pasangkan_siman(&db, "SKR001", "006010600006050000KD").await;
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.mysimkari_satker (kode_satker, nama_satker, wilayah, tipe_satker, api_id, parent_id)
+             VALUES ('123456', 'UNIT ENAM DIGIT', 'II', 'Unit Pusat', 'api-123456', NULL),
+                    ('TANPA01', 'TANPA PASANGAN', 'II', 'Kejaksaan Negeri', 'api-tanpa01', NULL)",
+            &[],
+        )
+        .await
+        .unwrap();
+
+    let daftar = pilihan(&server, "").await;
+    let cari = |kode: &str| daftar.iter().find(|s| s["kode"] == kode).cloned();
+    assert_eq!(
+        cari("SKR001").unwrap()["kode_kemenkeu"],
+        json!("006050"),
+        "dari digit 10-15 kode SIMAN"
+    );
+    assert_eq!(
+        cari("SKR001").unwrap()["kode"],
+        json!("SKR001"),
+        "identitasnya tetap kode MySIMKARI"
+    );
+    assert_eq!(
+        cari("123456").unwrap()["kode_kemenkeu"],
+        json!("123456"),
+        "tanpa pasangan tetapi sudah 6 digit"
+    );
+    assert_eq!(
+        cari("TANPA01").unwrap()["kode_kemenkeu"],
+        Value::Null,
+        "tanpa pasangan dan bukan 6 digit: tak ada yang ditampilkan"
+    );
+    assert!(
+        cari("00").is_some(),
+        "tanpa 005016, Kejaksaan Agung tetap ditawarkan"
+    );
+
+    // Jaksa Agung Muda Bidang Pembinaan ada: 00 dan 005016 adalah satu satker, jadi hanya 005016 yang ditawarkan.
+    db.pool()
+        .get()
+        .await
+        .unwrap()
+        .execute(
+            "INSERT INTO integrasi.mysimkari_satker (kode_satker, nama_satker, wilayah, tipe_satker, api_id, parent_id)
+             VALUES ('005016', 'JAKSA AGUNG MUDA BIDANG PEMBINAAN', 'II', 'Unit Pusat', 'api-005016', NULL)",
+            &[],
+        )
+        .await
+        .unwrap();
+    pasangkan_siman(&db, "005016", "006010199005016000KP").await;
+    let daftar = pilihan(&server, "").await;
+    let cari = |kode: &str| daftar.iter().find(|s| s["kode"] == kode).cloned();
+    assert!(cari("00").is_none(), "00 tidak lagi ditawarkan");
+    let jam = cari("005016").expect("005016 ditawarkan");
+    assert_eq!(jam["kode_kemenkeu"], json!("005016"));
+    assert_eq!(jam["pusat"], json!(true));
+
+    // Kode Kemenkeu juga dapat dicari, bukan hanya nama dan kode MySIMKARI.
+    let hit: Vec<String> = pilihan(&server, "?q=006050")
+        .await
+        .iter()
+        .map(|s| s["kode"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(hit, vec!["SKR001".to_string()]);
+
+    // Yang sudah terpasang pada kampanye lama tetap sah: 00 masih bisa menjadi satker kampanye.
+    let (jenis, spek) = siapkan_pakaian(&server).await;
+    let res = buat(
+        &server,
+        &jenis,
+        &spek,
+        json!({"pilihan_satker": "sebagian", "satker_ids": ["00"]}),
+    )
+    .await;
+    assert_eq!(res.status_code(), 201, "{:?}", res.text());
+    teardown_test_db(&db_name).await;
+}
