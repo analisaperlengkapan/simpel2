@@ -59,7 +59,7 @@ pub struct Penanda {
 /// Batas pembacaan. Berkas datang dari pengguna: tanpa batas, sebuah zip kecil bisa mengembang
 /// jadi gigabita XML ("zip bomb") dan menghabiskan memori pod.
 const MAKS_BYTE_ENTRI: u64 = 32 * 1024 * 1024;
-pub const MAKS_BARIS: usize = 5_000;
+pub const MAKS_BARIS: usize = 20_000;
 pub const MAKS_KOLOM: usize = 80;
 /// Teks terpanjang yang boleh dimuat SATU sel (byte). Isi sel yang sah: NIP 18 digit, ukuran,
 /// satu nama dada (paling banyak 100 karakter). Sel yang lebih panjang bukan isian.
@@ -67,7 +67,7 @@ pub const MAKS_TEKS_SEL: usize = 2_000;
 /// Jumlah teks SELURUH sel yang boleh dimuat (byte), setelah string bersama dikembangkan. Batas
 /// per entri zip di atas tak menahan ini: satu string bersama sepanjang puluhan KB yang dirujuk
 /// ratusan ribu sel dikembangkan menjadi gigabita, dan tiap rujukan menyalin isinya.
-pub const MAKS_TOTAL_TEKS: usize = 4 * 1024 * 1024;
+pub const MAKS_TOTAL_TEKS: usize = 16 * 1024 * 1024;
 
 /// Satu baris lembar: nomor baris di Excel (dari 1) dan sel-selnya sebagai teks, kolom A di
 /// indeks 0. Sel kosong adalah string kosong, jadi indeks selalu sama dengan kolomnya.
@@ -736,9 +736,9 @@ mod tests {
 
     #[test]
     fn the_text_of_all_cells_together_is_budgeted() {
-        // Tiap sel di bawah batas per sel, tetapi 3000 sel x 1900 byte = 5,4 MiB > 4 MiB.
+        // Tiap sel di bawah batas per sel, tetapi 10.000 sel x 1900 byte = 18 MiB > 16 MiB.
         let teks = "y".repeat(1_900);
-        let baris: String = (1..=300)
+        let baris: String = (1..=1_000)
             .map(|r| {
                 let sel: String = (0..10)
                     .map(|c| uji::sel_teks(&format!("{}{r}", col_huruf(c)), &teks))
@@ -748,6 +748,35 @@ mod tests {
             .collect();
         let e = galat_dari(&uji::xlsx_mentah(None, &baris));
         assert!(e.contains("terlalu"), "{e}");
+    }
+
+    /// `jumlah` baris berisi satu sel pendek, nomor 1..=jumlah.
+    fn baris_pendek(jumlah: usize) -> String {
+        (1..=jumlah)
+            .map(|r| {
+                format!(
+                    r#"<row r="{r}">{}</row>"#,
+                    uji::sel_teks(&format!("A{r}"), "x")
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn exactly_the_row_limit_is_read_and_one_more_is_refused() {
+        // Judul dihitung sebagai satu baris: satker dengan 5.649 pegawai (Kejaksaan Agung) memuat 5.650 baris,
+        // dan batas lama 5.000 menolaknya dengan "Berkas memuat lebih dari 5000 baris".
+        let pas = baca_lembar(&uji::xlsx_mentah(None, &baris_pendek(MAKS_BARIS)))
+            .expect("tepat di batas");
+        assert_eq!(pas.len(), MAKS_BARIS);
+        let e = galat_dari(&uji::xlsx_mentah(None, &baris_pendek(MAKS_BARIS + 1)));
+        assert!(e.contains(&format!("lebih dari {MAKS_BARIS} baris")), "{e}");
+        const {
+            assert!(
+                MAKS_BARIS > 5_649 + 1,
+                "satker terbesar (Kejaksaan Agung, 5.649 pegawai) harus muat"
+            )
+        };
     }
 
     #[test]

@@ -714,19 +714,22 @@ impl PakaianDinasRepository {
         // pada kampanye tanpa pilihan hijab ia tak boleh tertulis sebagai jawaban, dan jawaban yang sudah
         // tersimpan dipertahankan (`None`).
         let hijab_berlaku = ada_pilihan_hijab(&roster.pakaian);
+        // Satu kelompok pernyataan SQL untuk SEMUA pegawai yang berubah, bukan beberapa pernyataan per pegawai:
+        // Kejaksaan Agung punya 5.649 pegawai, dan sekitar enam putaran ke basis data untuk tiap orang berarti
+        // puluhan ribu pernyataan di dalam satu transaksi yang memegang kunci satker (diukur: 19 detik di mesin
+        // uji), sedangkan proksi menunggu jawabannya paling lama 60 detik.
+        let mut perubahan: Vec<PerubahanUkuran<'_>> = Vec::new();
         for p in &periksa.diubah {
             let Some(identitas) = orang.get(p.nip.as_str()) else {
                 continue; // tak mungkin: pemeriksa hanya meloloskan NIP dari roster ini
             };
-            tulis_ukuran_pegawai(
-                &tx,
-                roster.pengajuan_satker_id,
-                identitas,
-                hijab_berlaku.then_some(p.with_hijab),
-                &p.ukuran,
-            )
-            .await?;
+            perubahan.push(PerubahanUkuran {
+                pegawai: identitas,
+                with_hijab: hijab_berlaku.then_some(p.with_hijab),
+                ukuran: &p.ukuran,
+            });
         }
+        tulis_ukuran_banyak(&tx, roster.pengajuan_satker_id, &perubahan).await?;
         tx.commit().await.map_err(|e| bad_request(&e.to_string()))?;
         Ok(hasil(true))
     }
@@ -935,92 +938,159 @@ fn kode_grup_roster(roster: &RosterPengisian) -> Vec<String> {
     kode
 }
 
-/// Simpan keadaan akhir satu pegawai di dalam transaksi yang sudah berjalan: baris partisipasi
-/// di-upsert dari identitas roster (bukan dari berkas), ukurannya diganti seluruhnya.
+/// Satu pegawai yang berubah menurut berkas: identitasnya dari roster, `with_hijab` yang akan ditulis (`None` =
+/// pertahankan yang tersimpan), dan ukuran barunya per pakaian.
+struct PerubahanUkuran<'a> {
+    pegawai: &'a RosterPegawai,
+    with_hijab: Option<bool>,
+    ukuran: &'a [(Uuid, String)],
+}
+
+/// Tulis ukuran banyak pegawai sekaligus (impor Excel): baris pegawai diperbarui bila sudah ada pada satker ini
+/// dan dibuat bila belum, dan ukuran lama orang itu diganti seluruhnya, dalam beberapa pernyataan SQL berapa pun
+/// jumlah orangnya.
 ///
-/// Kembaran dari jalur per pegawai (`simpan_ukuran_pegawai`), dipisah karena itu membuka
-/// transaksinya sendiri per pegawai sedangkan unggahan harus satu transaksi untuk semuanya.
-async fn tulis_ukuran_pegawai(
+/// Per kelompok `KELOMPOK` orang: satu UPDATE atas yang sudah ada, satu INSERT untuk yang belum, satu DELETE
+/// ukuran lama, satu INSERT ukuran baru. NIP yang muncul dua kali dalam satu panggilan dipakai sekali (yang
+/// terakhir menang), karena pemeriksa tak pernah meloloskannya dan UPDATE ... FROM tak menentukan mana yang dipakai.
+async fn tulis_ukuran_banyak(
     tx: &tokio_postgres::Transaction<'_>,
     pengajuan_satker_id: Uuid,
-    p: &RosterPegawai,
-    with_hijab: Option<bool>,
-    ukuran: &[(Uuid, String)],
+    perubahan: &[PerubahanUkuran<'_>],
 ) -> AppResult<()> {
-    let ada = tx
-        .query_opt(
-            "SELECT id FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
-             WHERE pengajuan_satker_id = $1 AND nip = $2",
-            &[&pengajuan_satker_id, &p.nip],
-        )
-        .await
-        .map_err(|e| bad_request(&e.to_string()))?;
-    let jk = p.jenis_kelamin.to_uppercase();
-    let pegawai_id: Uuid = match ada {
-        Some(row) => {
-            let id: Uuid = row.get("id");
-            tx.execute(
-                "UPDATE perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
-                 SET nama = $2, pangkat = $3, jabatan = $4, eselon = $5,
-                     jenis_kelamin = $6, gol_kd = $7, jenis = $8,
-                     with_hijab = COALESCE($9, with_hijab)
-                 WHERE id = $1",
-                &[
-                    &id,
-                    &p.nama,
-                    &p.pangkat,
-                    &p.jabatan,
-                    &p.eselon,
-                    &jk,
-                    &p.gol_kd,
-                    &p.jenis,
-                    &with_hijab,
-                ],
+    const KELOMPOK: usize = 2_000;
+    let mut terakhir: HashMap<&str, usize> = HashMap::new();
+    for (i, p) in perubahan.iter().enumerate() {
+        terakhir.insert(p.pegawai.nip.as_str(), i);
+    }
+    let unik: Vec<&PerubahanUkuran<'_>> = perubahan
+        .iter()
+        .enumerate()
+        .filter(|(i, p)| terakhir.get(p.pegawai.nip.as_str()) == Some(i))
+        .map(|(_, x)| x)
+        .collect();
+
+    for kelompok in unik.chunks(KELOMPOK) {
+        let nip: Vec<&str> = kelompok.iter().map(|k| k.pegawai.nip.as_str()).collect();
+        let nama: Vec<&str> = kelompok.iter().map(|k| k.pegawai.nama.as_str()).collect();
+        let pangkat: Vec<Option<&str>> = kelompok
+            .iter()
+            .map(|k| k.pegawai.pangkat.as_deref())
+            .collect();
+        let jabatan: Vec<Option<&str>> = kelompok
+            .iter()
+            .map(|k| k.pegawai.jabatan.as_deref())
+            .collect();
+        let eselon: Vec<Option<&str>> = kelompok
+            .iter()
+            .map(|k| k.pegawai.eselon.as_deref())
+            .collect();
+        let jk: Vec<String> = kelompok
+            .iter()
+            .map(|k| k.pegawai.jenis_kelamin.to_uppercase())
+            .collect();
+        let gol: Vec<Option<&str>> = kelompok
+            .iter()
+            .map(|k| k.pegawai.gol_kd.as_deref())
+            .collect();
+        let jenis: Vec<Option<&str>> = kelompok
+            .iter()
+            .map(|k| k.pegawai.jenis.as_deref())
+            .collect();
+        let hijab: Vec<Option<bool>> = kelompok.iter().map(|k| k.with_hijab).collect();
+
+        // Yang sudah punya baris pada satker ini: diperbarui, dan id-nya dikembalikan.
+        let ada = tx
+            .query(
+                "UPDATE perlengkapan.pengajuan_pakaian_dinas_satker_pegawai psp
+                    SET nama = t.nama, pangkat = t.pangkat, jabatan = t.jabatan, eselon = t.eselon,
+                        jenis_kelamin = t.jk, gol_kd = t.gol, jenis = t.jenis,
+                        with_hijab = COALESCE(t.hijab, psp.with_hijab)
+                   FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[],
+                               $9::text[], $10::bool[])
+                        AS t(nip, nama, pangkat, jabatan, eselon, jk, gol, jenis, hijab)
+                  WHERE psp.pengajuan_satker_id = $1 AND psp.nip = t.nip
+              RETURNING psp.nip, psp.id",
+                &[&pengajuan_satker_id, &nip, &nama, &pangkat, &jabatan, &eselon, &jk, &gol, &jenis, &hijab],
             )
             .await
             .map_err(|e| bad_request(&e.to_string()))?;
-            id
+        let mut id_pegawai: HashMap<String, Uuid> = ada
+            .iter()
+            .map(|r| (r.get::<_, String>("nip"), r.get::<_, Uuid>("id")))
+            .collect();
+
+        // Yang belum: dibuat (with_hijab dari berkas, atau false bila kampanye tak menawarkannya).
+        let belum: Vec<usize> = (0..kelompok.len())
+            .filter(|i| !id_pegawai.contains_key(nip[*i]))
+            .collect();
+        if !belum.is_empty() {
+            let pilih = |f: &dyn Fn(usize) -> Option<String>| -> Vec<Option<String>> {
+                belum.iter().map(|i| f(*i)).collect()
+            };
+            let n_nip: Vec<&str> = belum.iter().map(|i| nip[*i]).collect();
+            let n_nama: Vec<&str> = belum.iter().map(|i| nama[*i]).collect();
+            let n_pangkat = pilih(&|i| pangkat[i].map(str::to_string));
+            let n_jabatan = pilih(&|i| jabatan[i].map(str::to_string));
+            let n_eselon = pilih(&|i| eselon[i].map(str::to_string));
+            let n_jk: Vec<&str> = belum.iter().map(|i| jk[*i].as_str()).collect();
+            let n_gol = pilih(&|i| gol[i].map(str::to_string));
+            let n_jenis = pilih(&|i| jenis[i].map(str::to_string));
+            let n_hijab: Vec<bool> = belum.iter().map(|i| hijab[*i].unwrap_or(false)).collect();
+            let baru = tx
+                .query(
+                    "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
+                         (pengajuan_satker_id, nip, nama, pangkat, jabatan, eselon, jenis_kelamin, gol_kd, jenis, with_hijab)
+                     SELECT $1, t.nip, t.nama, t.pangkat, t.jabatan, t.eselon, t.jk, t.gol, t.jenis, t.hijab
+                       FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[],
+                                   $9::text[], $10::bool[])
+                            AS t(nip, nama, pangkat, jabatan, eselon, jk, gol, jenis, hijab)
+                 RETURNING nip, id",
+                    &[&pengajuan_satker_id, &n_nip, &n_nama, &n_pangkat, &n_jabatan, &n_eselon, &n_jk, &n_gol, &n_jenis, &n_hijab],
+                )
+                .await
+                .map_err(|e| bad_request(&e.to_string()))?;
+            for r in &baru {
+                id_pegawai.insert(r.get::<_, String>("nip"), r.get::<_, Uuid>("id"));
+            }
         }
-        None => tx
-            .query_one(
-                "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai
-                     (pengajuan_satker_id, nip, nama, pangkat, jabatan, eselon,
-                      jenis_kelamin, gol_kd, jenis, with_hijab)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                 RETURNING id",
-                &[
-                    &pengajuan_satker_id,
-                    &p.nip,
-                    &p.nama,
-                    &p.pangkat,
-                    &p.jabatan,
-                    &p.eselon,
-                    &jk,
-                    &p.gol_kd,
-                    &p.jenis,
-                    &with_hijab.unwrap_or(false),
-                ],
-            )
-            .await
-            .map_err(|e| bad_request(&e.to_string()))?
-            .get("id"),
-    };
-    tx.execute(
-        "DELETE FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran
-         WHERE pegawai_id = $1",
-        &[&pegawai_id],
-    )
-    .await
-    .map_err(|e| bad_request(&e.to_string()))?;
-    for (pakaian_id, nilai) in ukuran {
+
+        // Ukuran lama semua orang di kelompok ini diganti seluruhnya (yang tak diisi berkas tak lagi tersimpan,
+        // sama dengan yang dilakukan per pegawai).
+        let semua_id: Vec<Uuid> = nip
+            .iter()
+            .filter_map(|n| id_pegawai.get(*n).copied())
+            .collect();
         tx.execute(
-            "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran
-                 (pengajuan_satker_id, pegawai_id, pakaian_id, ukuran)
-             VALUES ($1, $2, $3, $4)",
-            &[&pengajuan_satker_id, &pegawai_id, pakaian_id, nilai],
+            "DELETE FROM perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran WHERE pegawai_id = ANY($1::uuid[])",
+            &[&semua_id],
         )
         .await
         .map_err(|e| bad_request(&e.to_string()))?;
+        let mut u_pegawai: Vec<Uuid> = Vec::new();
+        let mut u_pakaian: Vec<Uuid> = Vec::new();
+        let mut u_ukuran: Vec<&str> = Vec::new();
+        for (i, k) in kelompok.iter().enumerate() {
+            let Some(id) = id_pegawai.get(nip[i]) else {
+                continue;
+            };
+            for (pakaian_id, nilai) in k.ukuran.iter() {
+                u_pegawai.push(*id);
+                u_pakaian.push(*pakaian_id);
+                u_ukuran.push(nilai.as_str());
+            }
+        }
+        if !u_pegawai.is_empty() {
+            tx.execute(
+                "INSERT INTO perlengkapan.pengajuan_pakaian_dinas_satker_pegawai_ukuran
+                     (pengajuan_satker_id, pegawai_id, pakaian_id, ukuran)
+                 SELECT $1, t.pegawai_id, t.pakaian_id, t.ukuran
+                   FROM unnest($2::uuid[], $3::uuid[], $4::text[]) AS t(pegawai_id, pakaian_id, ukuran)",
+                &[&pengajuan_satker_id, &u_pegawai, &u_pakaian, &u_ukuran],
+            )
+            .await
+            .map_err(|e| bad_request(&e.to_string()))?;
+        }
     }
     Ok(())
 }

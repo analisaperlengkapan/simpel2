@@ -906,3 +906,14 @@ maksimum 10 menit hanya jaring pengaman. Aturan: kuncinya memuat scope DAN filte
 membuang salah satunya: itu kebocoran lintas-scope); versi dibaca SEBELUM menghitung; versi yang tak terbaca (migrasi 016
 belum ada) = tanpa cache; galat tak disimpan. JANGAN memegang koneksi pool saat memanggil `cached` (versi data memakai koneksinya sendiri, agregat yang meleset satu lagi): permintaan yang memegang satu slot sambil menunggu slot kedua bisa membuntukan pool 50 slot. Ambil koneksi di dalam closure (hanya saat meleset) dan setelah `cached` kembali; pembacaan versi dibatasi 2 detik, lalu jalan tanpa cache. Menambah agregat baru yang membaca tabel lain? Tambahkan tabelnya ke pemicu
 di migrasi baru, atau agregat itu bisa basi. Tes: `tests/integration/agg_cache_siman_test.rs`.
+
+## Excel pengisian Pakaian Dinas: satker besar
+
+Unggahan Excel (`pakaian_dinas/excel`) dibatasi `MAKS_BARIS` = 20.000 baris (judul ikut dihitung), `MAKS_TOTAL_TEKS`
+16 MiB (anggaran teks seluruh sel setelah string bersama dikembangkan; tumbuh sebanding dengan batas baris), dan
+2 MiB berkas (layar dan server; berkas 5.649 pegawai hanya ±130 KiB). Satker terbesar, Kejaksaan Agung, punya 5.649
+pegawai pada kampanye PDH/PDU-I 2027: batas lama 5.000 menolaknya dengan "Berkas memuat lebih dari 5000 baris".
+Penulisan hasil impor memakai `tulis_ukuran_banyak` (beberapa pernyataan `unnest`, bukan beberapa pernyataan per
+pegawai): 5.649 pegawai dari 19 detik menjadi 1,4 detik, sedangkan proksi menunggu paling lama 60 detik dan transaksi
+memegang kunci baris satker. Jangan mengembalikannya ke penulisan per pegawai. Tes: `satker_dengan_5649_pegawai_...`
+di `tests/integration/pakaian_dinas_impor_ukuran_test.rs`.
