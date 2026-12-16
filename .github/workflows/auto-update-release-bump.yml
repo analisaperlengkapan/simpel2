@@ -140,11 +140,20 @@ jobs:
                 if [ "$code" = "202" ]; then
                   echo "updated #$number ($head_ref) from main"
                   # update-branch is asynchronous: wait for the new head before checking it out.
+                  updated=0
                   for _ in 1 2 3 4 5 6 7 8 9 10; do
                     new_sha=$(api "https://api.github.com/repos/$REPO/pulls/$number" | jq -r '.head.sha')
-                    [ "$new_sha" != "$head_sha" ] && break
+                    if [ "$new_sha" != "$head_sha" ]; then
+                      updated=1
+                      break
+                    fi
                     sleep 3
                   done
+                  if [ "$updated" != 1 ]; then
+                    echo "::error::#$number ($head_ref) update did not appear within 30s"
+                    failed=1
+                    refresh=0
+                  fi
                 elif [ "$state" != "behind" ] && [ "$code" = "422" ]; then
                   echo "#$number ($head_ref) is $state and already up to date; no update needed"
                 else
