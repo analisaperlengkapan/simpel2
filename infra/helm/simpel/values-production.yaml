@@ -9,7 +9,7 @@
 global:
   environment: production
   # Semver immutable (per AGENTS.md). Tag mutable 'prod' di-deprecate.
-  # v0.1.7 = promosi dari v0.1.7-rc4 (digest identik, lihat values-staging.yaml untuk isinya; authenc dan secreton
+  # v0.1.7 = promosi dari v0.1.7-rc5 (digest identik, lihat values-staging.yaml untuk isinya; authenc dan secreton
   # tetap dipin ke v0.1.6 lewat values-release-pins.yaml). Tag final
   # HARUS berada di commit yang sama dengan tag rc-nya (promote-guard), jadi baris ini dan imageTag staging
   # berubah dalam satu PR. (v0.1.6 = promosi dari v0.1.6-rc6, v0.1.5 dari v0.1.5-rc2, v0.1.3 dari v0.1.3-rc2,
