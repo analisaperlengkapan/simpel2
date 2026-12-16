@@ -59,6 +59,7 @@ mod integration {
     mod pemakaian_sequential_booking_test;
     mod penghapusan_bmn_workflow_test;
     mod penghapusan_items_from_siman_test;
+    mod profil_foto_test;
     mod rbac_403_test;
     mod rbac_bfla_test;
     mod rbac_seed_test;
