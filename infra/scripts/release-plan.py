@@ -64,10 +64,22 @@ RELEASE_WIDE = [
     "rust-toolchain",
     "rust-toolchain.toml",
     ".dockerignore",
-    ".github/actions/setup-rust/**",
     ".github/workflows/release.yml",
-    "infra/scripts/release-plan.py",
 ]
+# NOT in the list on purpose: `infra/scripts/release-plan.py` (the planner decides who is built from the diff of
+# each release; a change to the planner is not a change to any image), and `.github/actions/setup-rust/**`. It installs the toolchain for CI jobs; the images are
+# compiled inside their Dockerfiles, which pin their own toolchain (check-rust-toolchain-pin.py keeps the two pins
+# in step), and release.yml uses no local action that touches a build. It falls under NO_IMAGE_EFFECT below.
+
+# Two of the files above are only "wide" when their RELEASE-RELEVANT content changed. A path is dropped from the
+# change list (see `release_relevant`) only when both versions were read and are equal on that content; a
+# version that cannot be read, or cannot be parsed, keeps the path wide.
+#   * Cargo.toml: the `[profile.ci]` and `[profile.e2e]` tables are for CI builds and are never used by a release
+#     (`--release`, profile `release`), so a change confined to them cannot change an image.
+#   * release.yml: only the top-level `env:` and the `build-docker` job decide what goes into an image (context,
+#     Dockerfile, build arguments, platforms). The plan, publish and deploy jobs, comments and blank lines do not.
+CI_ONLY_PROFILES = ("ci", "e2e")
+BUILD_JOB = "build-docker"
 
 # Paths that never reach an image on their own: CI definitions, deploy scripts, the chart, tests, docs.
 # Checked AFTER `RELEASE_WIDE` and after the Dockerfiles' own inputs, so an `infra/` script a Dockerfile
@@ -284,6 +296,285 @@ def images_for_paths(
     return why
 
 
+# ── which changes of the two conditionally-wide files can reach an image ─────
+def release_relevant_cargo(text: str) -> dict | None:
+    """Root Cargo.toml as a release sees it: parsed, without the CI-only profile tables. None if unparseable."""
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python < 3.11
+        import tomli as tomllib  # type: ignore
+    try:
+        data = tomllib.loads(text)
+    except Exception:  # noqa: BLE001 - any parse failure means "cannot tell"
+        return None
+    profiles = data.get("profile")
+    if isinstance(profiles, dict):
+        for name in CI_ONLY_PROFILES:
+            profiles.pop(name, None)
+        if not profiles:
+            data.pop("profile", None)
+    return data
+
+
+BLOCK_SCALAR_RE = re.compile(r"(?:^|[\s:-])[|>][+-]?\d?[+-]?\s*$")
+
+
+EXPLICIT_INDENT_RE = re.compile(r"[|>][+-]?(\d)[+-]?\s*$")
+KEY_HEADER_RE = re.compile(r"[^\s#][^#]*?:\s+(?:[!&]\S*\s+)*[|>][+-]?\d[+-]?$")
+BARE_HEADER_RE = re.compile(r"(?:[!&]\S*\s+)*[|>][+-]?\d[+-]?$")
+
+
+def _explicit_content_col(line: str, indent: int) -> int | None:
+    """The column a block scalar's content starts at, when its header declares it (`run: |2`): the column of the
+    parent node plus the digit. The parent node of `key: |2` is the mapping, at the key's column (after any
+    `- ` of a compact sequence entry); of `- |2` it is the sequence entry, at the dash. None when the header has
+    a form this does not recognize, and the caller then gives up on the whole workflow."""
+    m = EXPLICIT_INDENT_RE.search(line)
+    if not m:
+        return None
+    digit = int(m.group(1))
+    col, body, dash_col = indent, line[indent:], None
+    while body == "-" or body.startswith("- "):
+        dash_col = col
+        k = 1
+        while k < len(body) and body[k] == " ":
+            k += 1
+        col, body = col + k, body[k:]
+    if BARE_HEADER_RE.fullmatch(body.strip()):
+        return None if dash_col is None else dash_col + digit
+    if KEY_HEADER_RE.fullmatch(body.strip()):
+        return col + digit
+    return None
+
+
+def _scan_line(line: str, quote: str) -> tuple[str, str]:
+    """Scan one line, starting inside the quoted scalar `quote` ("" = outside any). Returns the line without a
+    trailing YAML comment and the quote still open at its end.
+
+    A `#` starts a comment only at the start of the line or after whitespace, and never inside a quoted scalar
+    (`"a # b"`, `'a # b'`); `foo#bar` and `${{ '#' }}` are code. In a double-quoted scalar a backslash escapes the
+    next character, so `\\"` does not close it; in a single-quoted one `''` is an escaped quote (it closes and
+    reopens, which this loop does without a special case). A quote opens a scalar only where a value can start,
+    that is not right after a letter or digit (`don't`). Where YAML sees a plain scalar this may open a quote
+    YAML would not: the cost is a comment kept, never one cut."""
+    i, n = 0, len(line)
+    while i < n:
+        ch = line[i]
+        if quote:
+            if quote == '"' and ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'" and (i == 0 or not line[i - 1].isalnum()):
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i].rstrip(), ""
+        i += 1
+    return (line if quote else line.rstrip()), quote
+
+
+def _structural(text: str) -> list[tuple[str, bool, int | None]] | None:
+    """(line, verbatim, content column) triples: the workflow without comments or blank lines, except where a line is data.
+    `verbatim` marks the lines of a block scalar (`run: |`, `script: >`) and the continuation lines of a quoted
+    scalar that spans lines: there every character, `#`, trailing whitespace and blank lines included, is the value
+    and stays as it was. A block scalar ends at the first non-blank line that is not indented deeper than the line
+    that opened it.
+
+    Without PyYAML (the runner image has none) this is a line scanner, not a parser, so it must be wrong only one
+    way: it may keep a comment (two equal workflows then differ and everything is built), and must never cut data.
+    Where it cannot tell, it says so: a quote still open at the end of the file returns None, and the caller
+    treats the workflow as changed. (infra/scripts/release_plan_pyyaml_probe.py holds it to PyYAML's answer on every workflow and a seeded
+    sample of hostile quoting; it is a developer tool, because a CI script may not import PyYAML. Run it after
+    touching this scanner.)
+    """
+    out: list[tuple[str, bool, int | None]] = []
+    block_indent: int | None = None
+    block_col: int | None = None
+    keep_trailing = False
+    quote = ""
+    for raw in text.splitlines():
+        indent = len(raw) - len(raw.lstrip(" "))
+        if block_indent is not None:
+            if not raw.strip() or indent > block_indent:
+                out.append((raw, True, block_col))
+                continue
+            block_indent = None
+            # blank lines after the last line of a clipped or stripped scalar are not part of its value
+            while out and out[-1][1] and not out[-1][0].strip() and not keep_trailing:
+                out.pop()
+        if quote:
+            # a line of a quoted scalar that began on an earlier line: its blank lines are newlines of the value
+            line, quote = _scan_line(raw, quote)
+            out.append((line, True, None))
+            continue
+        line, quote = _scan_line(raw, "")
+        if not line.strip():
+            continue
+        out.append((line, False, None))
+        if not quote and BLOCK_SCALAR_RE.search(line):
+            keep_trailing = "+" in line.rsplit(" ", 1)[-1]
+            block_col = None
+            if EXPLICIT_INDENT_RE.search(line):
+                block_col = _explicit_content_col(line, indent)
+                if block_col is None:
+                    return None  # an indentation indicator this cannot place: cannot tell
+            # the key sits after a list dash: `      - run: |` opens a scalar whose lines are indented past `run`
+            block_indent = indent + (2 if line.lstrip().startswith("- ") else 0)
+    if quote:
+        return None
+    while out and out[-1][1] and not out[-1][0].strip() and not keep_trailing:
+        out.pop()
+    return out
+
+
+def structural_lines(text: str) -> list[str] | None:
+    """`_structural` without the flags, with the original indentation."""
+    pairs = _structural(text)
+    return None if pairs is None else [line for line, _, _ in pairs]
+
+
+def canonical_lines(text: str) -> list[str] | None:
+    """The structural lines re-indented to two spaces per nesting depth, so the comparison does not depend on how
+    the file happens to be indented: shifted as a whole, or written with another indent width. A line's depth is
+    its place in the stack of indents seen so far. The lines of a block scalar keep their indentation relative
+    to its first line (that is part of the value), and a quoted continuation keeps its own for the same reason:
+    both can only make two equal workflows differ, never hide a difference."""
+    pairs = _structural(text)
+    if pairs is None:
+        return None
+    out: list[str] = []
+    stack: list[int] = []
+    last_depth = 0
+    base: int | None = None
+    for line, verbatim, content_col in pairs:
+        if not verbatim:
+            n = len(line) - len(line.lstrip(" "))
+            while stack and n < stack[-1]:
+                stack.pop()
+            if not stack or n > stack[-1]:
+                stack.append(n)
+            last_depth = len(stack) - 1
+            base = None
+            # only the leading indentation goes: a trailing space can be data (`"a\\ `), and the scanner has
+            # already cut everything outside a quote
+            out.append("  " * last_depth + line.lstrip(" "))
+        elif not line.strip():
+            out.append(line)
+        else:
+            n = len(line) - len(line.lstrip(" "))
+            if content_col is not None:
+                # `|2`: the header says where the content starts, and every space past it is the script's own,
+                # so a shift of the lines alone changes the value while a shift of the whole file does not
+                if n < content_col:
+                    return None
+                base = content_col
+            elif base is None:
+                base = n
+            out.append("  " * (last_depth + 1) + " " * max(n - base, 0) + line.lstrip(" "))
+    return out
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _children(lines: list[str], at: int, parent_indent: int) -> list[str]:
+    """The lines nested under `lines[at]`: those deeper than it (or blank, which only occur inside a scalar), and
+    a sequence written at the key's own indent (`needs:` then `- a`)."""
+    out: list[str] = []
+    for ln in lines[at + 1:]:
+        if ln.strip() and _indent(ln) <= parent_indent and not (_indent(ln) == parent_indent and ln.lstrip().startswith("- ")):
+            break
+        out.append(ln)
+    return out
+
+
+def drop_image_selection(job: list[str]) -> list[str]:
+    """The build job minus the lines that only choose WHICH images it builds: its own `needs:` and `if:` and the
+    `strategy.matrix` block, each with everything nested under it. Positions are relative to the job: its keys sit
+    at the indentation of its first line, whatever that is. A step's `if:` is deeper than that and stays."""
+    if not job:
+        return job
+    child = _indent(job[0])
+    out: list[str] = []
+    i = 0
+    while i < len(job):
+        ln, ind = job[i], _indent(job[i])
+        key = ln.strip()
+        if ind == child and re.match(r"(?:needs|if):", key):
+            i += 1 + len(_children(job, i, ind))
+            continue
+        if ind == child and key == "strategy:":
+            out.append(ln)
+            nested = _children(job, i, ind)
+            k = 0
+            sc = _indent(nested[0]) if nested else 0
+            while k < len(nested):
+                if _indent(nested[k]) == sc and nested[k].strip().startswith("matrix:"):
+                    k += 1 + len(_children(nested, k, sc))
+                    continue
+                out.append(nested[k])
+                k += 1
+            i += 1 + len(nested)
+            continue
+        out.append(ln)
+        i += 1
+    return out
+
+
+def release_relevant_workflow(text: str) -> list[str] | None:
+    """release.yml as an image sees it: the top-level `env:` block and the image build job, without comments or
+    blank lines and re-indented canonically (see `canonical_lines`). None when either cannot be found, or the
+    text cannot be read to the end: the workflow changed shape, and "cannot tell" is a build."""
+    lines = canonical_lines(text)
+    if lines is None:
+        return None
+    env: list[str] | None = None
+    job: list[str] | None = None
+    jobs_at = next((i for i, ln in enumerate(lines) if ln == "jobs:"), None)
+    for i, line in enumerate(lines):
+        if line == "env:":
+            env = _children(lines, i, 0)
+    if jobs_at is not None:
+        jobs = _children(lines, jobs_at, 0)
+        if jobs:
+            job_indent = _indent(jobs[0])
+            for k, ln in enumerate(jobs):
+                if ln.strip() == f"{BUILD_JOB}:" and _indent(ln) == job_indent:
+                    job = _children(jobs, k, job_indent)
+    if not env or not job:
+        return None
+    # WHICH images the job builds (`needs`, `if`, the matrix) is the plan's decision, not a way of building one;
+    # HOW each image is built is everything else in the job, plus the catalogue's name -> Dockerfile -> tier
+    # table, read from wherever the workflow keeps it (the matrix before the plan, `IMAGE_CATALOGUE` after).
+    job = drop_image_selection(job)
+    table = sorted(set(CATALOG_RE.findall("\n".join(lines))))
+    if not table:
+        return None
+    return env + [f"--- {BUILD_JOB} ---"] + job + ["--- catalogue ---"] + [" | ".join(row) for row in table]
+
+
+def release_relevant(changed: list[str], base_sha: str, target: str, root: Path, show_fn=None) -> list[str]:
+    """`changed` without the paths whose change provably cannot reach an image (see the notes at RELEASE_WIDE)."""
+    show = show_fn or git_show
+    judges = {
+        "Cargo.toml": release_relevant_cargo,
+        RELEASE_REL: release_relevant_workflow,
+    }
+    kept: list[str] = []
+    for path in changed:
+        judge = judges.get(path)
+        if judge is not None:
+            before, after = show(base_sha, path, root), show(target, path, root)
+            if before is not None and after is not None:
+                a, b = judge(before), judge(after)
+                if a is not None and b is not None and a == b:
+                    continue
+        kept.append(path)
+    return kept
+
+
 # ── the plan ─────────────────────────────────────────────────────────────────
 def baseline_tags(
     ref: str, names: list[str], keys: dict[str, str], root: Path, show_fn=None
@@ -390,7 +681,7 @@ def make_plan(
             images[name] = {"build": True, "reason": f"baseline tag {tag} is not a final git tag: building", "reuse_tag": None}
             continue
         if sha not in cache:
-            changed = diff_fn(sha, target, root)
+            changed = release_relevant(diff_fn(sha, target, root), sha, target, root, show_fn)
             cache[sha] = images_for_paths(changed, root, cat, cfg=cfg, graph=graph, inputs=inputs)
         hit = cache[sha].get(name)
         if hit:

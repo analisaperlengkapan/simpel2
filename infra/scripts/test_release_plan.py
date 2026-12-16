@@ -60,6 +60,7 @@ class PathClassification(unittest.TestCase):
             "antarmuka/portal/tests/e2e/portal-pwa.spec.ts", "infra/helm/simpel/values-staging.yaml",
             "infra/scripts/deploy/pipeline.py", ".github/workflows/ci.yml", ".github/workflows/promote.yml",
             ".github/ci-scope.json", "infra/scripts/ci-scope.py",
+            ".github/actions/setup-rust/action.yml", "infra/scripts/release-plan.py",
         ):
             self.assertEqual(images([path]), set(), path)
 
@@ -140,6 +141,312 @@ class BaselineLogic(unittest.TestCase):
     def test_a_docs_only_release_builds_nothing(self):
         p = plan(show=production("v0.1.6"), diff=lambda b, t, r: ["docs/x.md", "README.md"])
         self.assertEqual(p["affected"], [])
+
+
+CARGO = """[workspace]
+members = ["a"]
+
+[profile.release]
+opt-level = 3
+lto = true
+{extra}
+"""
+CI_PROFILES = "\n[profile.ci]\ninherits = \"dev\"\nopt-level = 0\n\n[profile.e2e]\ninherits = \"release\"\nopt-level = 0\n"
+WORKFLOW = """name: Release
+env:
+  TRUNK_VERSION: "0.21.4"
+  IMAGE_PREFIX: simpelv2
+
+jobs:
+  plan:
+    runs-on: x
+    env:
+      IMAGE_CATALOGUE: |
+        - { name: antarmuka-portal, dockerfile: antarmuka/portal/Dockerfile, tier: "Microfrontend" }
+  build-docker:
+    needs: [validate, plan]
+    if: needs.plan.outputs.any == 'true'
+    strategy:
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      # a comment
+      - name: Setup
+        with:
+          driver-opts: |
+            image=moby/buildkit:latest
+
+            network=host
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          file: ${{ matrix.image.dockerfile }}
+          platforms: linux/amd64
+          labels: "org.example=a # b"
+@@STEP@@
+      - name: Attest
+        if: github.event.repository.visibility == 'public'
+        run: echo attest
+  publish:
+    runs-on: x
+    steps:
+      - run: echo @@PUBLISH@@
+"""
+
+
+def reindent(text: str, *, factor: int = 1, shift: int = 0) -> str:
+    """The same YAML with every indentation multiplied by `factor` and moved right by `shift` spaces."""
+    return "\n".join(
+        (" " * ((len(ln) - len(ln.lstrip(" "))) * factor + shift) + ln.lstrip(" ")) if ln.strip() else ln
+        for ln in text.split("\n")
+    )
+
+
+def workflow(*, extra_step: str = "", publish: str = "one") -> str:
+    return WORKFLOW.replace("@@STEP@@", extra_step).replace("@@PUBLISH@@", publish)
+
+
+def semantic_show(*, before: dict, after: dict):
+    """A `show` for plan(): production values for the baseline, and the two versions of the files under test."""
+    base = production("v0.1.6")
+
+    def show(ref, rel, root):
+        if rel in (rp.PRODUCTION_REL, rp.PINS_REL):
+            return base(ref, rel, root)
+        return (before if ref == "sha-v0.1.6" else after).get(rel)
+    return show
+
+
+def affected_by(rel: str, before: str | None, after: str | None) -> list[str]:
+    show = semantic_show(before={rel: before} if before is not None else {}, after={rel: after} if after is not None else {})
+    return plan(show=show, diff=lambda b, t, r: [rel])["affected"]
+
+
+class ChangesThatCannotReachAnImage(unittest.TestCase):
+    """Cargo.toml and release.yml are wide only when what an image is built from changed (the notes at RELEASE_WIDE)."""
+
+    def test_a_cargo_toml_change_confined_to_the_ci_profiles_builds_nothing(self):
+        self.assertEqual(affected_by("Cargo.toml", CARGO.format(extra=""), CARGO.format(extra=CI_PROFILES)), [])
+
+    def test_a_cargo_toml_change_to_the_release_profile_builds_everything(self):
+        changed = CARGO.format(extra="").replace("opt-level = 3", "opt-level = 2")
+        self.assertEqual(affected_by("Cargo.toml", CARGO.format(extra=""), changed), NAMES)
+
+    def test_a_cargo_toml_change_next_to_the_ci_profiles_builds_everything(self):
+        changed = CARGO.format(extra=CI_PROFILES).replace('members = ["a"]', 'members = ["a", "b"]')
+        self.assertEqual(affected_by("Cargo.toml", CARGO.format(extra=""), changed), NAMES)
+
+    def test_a_cargo_toml_that_cannot_be_read_or_parsed_builds_everything(self):
+        self.assertEqual(affected_by("Cargo.toml", None, CARGO.format(extra="")), NAMES)
+        self.assertEqual(affected_by("Cargo.toml", CARGO.format(extra=""), "not [ toml"), NAMES)
+
+    def test_a_release_workflow_change_outside_the_image_build_builds_nothing(self):
+        before = workflow()
+        after = workflow(publish="two").replace("# a comment", "# another comment\n\n")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, after), [])
+
+    def test_choosing_which_images_the_job_builds_builds_nothing(self):
+        before = workflow()
+        after = before.replace("needs: [validate, plan]", "needs: validate").replace(
+            "    if: needs.plan.outputs.any == 'true'\n", "").replace(
+            "matrix: ${{ fromJson(needs.plan.outputs.matrix) }}",
+            "matrix:\n        image:\n          - { name: antarmuka-portal, dockerfile: antarmuka/portal/Dockerfile, tier: \"Microfrontend\" }")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, after), [])
+
+    def test_a_change_to_how_the_image_is_built_builds_everything(self):
+        before = workflow()
+        for after in (
+            workflow(extra_step="          build-args: FOO=1"),
+            before.replace("linux/amd64", "linux/arm64"),
+            before.replace('TRUNK_VERSION: "0.21.4"', 'TRUNK_VERSION: "0.22.0"'),
+            before.replace("github.event.repository.visibility == 'public'", "always()"),
+            before.replace("antarmuka/portal/Dockerfile", "antarmuka/portal/Other.Dockerfile"),
+        ):
+            self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES, after)
+
+    def test_comments_do_not_count_wherever_they_are(self):
+        before = workflow()
+        for after in (
+            before.replace("platforms: linux/amd64", "platforms: linux/amd64 # ARC runs amd64"),
+            before.replace("  build-docker:\n", "  build-docker:   # the image build\n"),
+            before.replace("  publish:\n", "  publish:   # after the build\n"),
+            before.replace("\nenv:\n", "\nenv:  # shared\n"),
+            before.replace("needs: [validate, plan]", "needs: [validate, plan]  # the plan decides"),
+            before.replace('tier: "Microfrontend" }', 'tier: "Microfrontend" } # label only'),
+            before.replace("    steps:\n", "    steps:\n      # a whole-line comment\n\n"),
+            before.replace("file: ${{ matrix.image.dockerfile }}", "file: ${{ matrix.image.dockerfile }}  # per image"),
+        ):
+            self.assertEqual(affected_by(rp.RELEASE_REL, before, after), [], after)
+
+    def test_a_hash_that_is_data_counts(self):
+        before = workflow()
+        for after in (
+            before.replace('"org.example=a # b"', '"org.example=a # c"'),
+            before.replace("network=host", "network=host # not a comment: this is the value"),
+            before.replace("image=moby/buildkit:latest\n\n", "image=moby/buildkit:latest\n# a line of the value\n"),
+            before.replace("image=moby/buildkit:latest\n\n", "image=moby/buildkit:latest\n"),
+            before.replace('tier: "Microfrontend"', 'tier: "Micro # frontend"'),
+        ):
+            self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES, after)
+
+    def test_a_hash_inside_a_quoted_value_hides_nothing_after_it(self):
+        """A step before the image build edits a file the image copies; the edit is after a ` #` that is data."""
+        def step(run: str) -> str:
+            return f"      - name: Prepare\n        run: {run}"
+        cases = {
+            # an escaped double quote does not close the value, so the ` #` after it is still inside
+            "escaped double quote": (
+                step('"echo \\"Portal # build configuration\\"; sed -i s/65/30/ antarmuka/portal/nginx.conf"'),
+                step('"echo \\"Portal # build configuration\\"; sed -i s/65/45/ antarmuka/portal/nginx.conf"'),
+            ),
+            # a quoted value that continues on the next line: that line is data from its first character
+            "quoted continuation line": (
+                step('"echo start\n          # data, not a comment: sed -i s/65/30/ nginx.conf"'),
+                step('"echo start\n          # data, not a comment: sed -i s/65/45/ nginx.conf"'),
+            ),
+            "single quotes with an escaped quote": (
+                step("'it''s # data: sed -i s/65/30/ nginx.conf'"),
+                step("'it''s # data: sed -i s/65/45/ nginx.conf'"),
+            ),
+            "quoted continuation with a blank line in it": (
+                step('"echo start\n\n          # data: 30"'),
+                step('"echo start\n\n          # data: 45"'),
+            ),
+        }
+        for name, (before, after) in cases.items():
+            self.assertEqual(
+                affected_by(rp.RELEASE_REL, workflow(extra_step=before), workflow(extra_step=after)), NAMES, name
+            )
+
+    def test_a_comment_after_the_closing_quote_still_does_not_count(self):
+        for quoted in ('"echo \\"a # b\\""', '"echo\n          continues # data"', "'it''s # data'"):
+            before = f"      - name: Prepare\n        run: {quoted}"
+            after = before + "  # a real comment"
+            self.assertEqual(
+                affected_by(rp.RELEASE_REL, workflow(extra_step=before), workflow(extra_step=after)), [], quoted
+            )
+
+    def test_a_quote_that_never_closes_means_the_workflow_cannot_be_read(self):
+        broken = workflow(extra_step='      - name: Prepare\n        run: "never closed')
+        self.assertIsNone(rp.release_relevant_workflow(broken))
+        self.assertEqual(affected_by(rp.RELEASE_REL, workflow(), broken), NAMES)
+
+    # ── indentation: the comparison follows the structure, not the spaces ─────────────────────────────
+    def test_a_workflow_indented_differently_but_consistently_changes_nothing(self):
+        before = workflow()
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, factor=2)), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, reindent(before, factor=2), reindent(before, factor=2, shift=4)), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, factor=3)), [])
+
+    def test_the_selection_lines_are_found_by_position_not_by_column(self):
+        before = workflow()
+        chosen = before.replace("needs: [validate, plan]", "needs: validate").replace(
+            "    if: needs.plan.outputs.any == 'true'\n", "")
+        for how in (dict(), dict(factor=2), dict(shift=2), dict(factor=2, shift=2), dict(factor=4)):
+            self.assertEqual(affected_by(rp.RELEASE_REL, reindent(before, **how), reindent(chosen, **how)), [], how)
+
+    def test_a_steps_if_is_not_the_jobs_if_wherever_the_file_is_indented(self):
+        before = workflow()
+        changed = before.replace("github.event.repository.visibility == 'public'", "always()")
+        for how in (dict(), dict(factor=2), dict(shift=2), dict(factor=2, shift=6)):
+            self.assertEqual(affected_by(rp.RELEASE_REL, reindent(before, **how), reindent(changed, **how)), NAMES, how)
+
+    def test_the_nested_parts_of_a_selection_go_with_it(self):
+        before = workflow()
+        chosen = before.replace("needs: [validate, plan]", "needs:\n      - validate\n      - plan\n      - other").replace(
+            "    if: needs.plan.outputs.any == 'true'\n",
+            "    if: >-\n      needs.plan.outputs.any == 'true' &&\n      github.ref != 'x'\n").replace(
+            "      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}",
+            "      matrix:\n        include:\n          - { name: antarmuka-portal, dockerfile: antarmuka/portal/Dockerfile, tier: \"Microfrontend\" }\n"
+            "        other: [1, 2]")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, chosen), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, reindent(before, factor=2), reindent(chosen, factor=2, shift=2)), [])
+
+    def test_a_strategy_key_next_to_the_matrix_still_counts(self):
+        before = workflow()
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, before.replace("    strategy:\n", "    strategy:\n      fail-fast: false\n")), NAMES)
+
+    def test_a_matrix_or_needs_that_is_not_the_jobs_own_still_counts(self):
+        before = workflow()
+        deeper = before.replace("          file: ${{ matrix.image.dockerfile }}", "          file: ${{ matrix.image.dockerfile }}\n          matrix: 1\n          needs: 1")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, deeper), NAMES)
+        self.assertEqual(affected_by(rp.RELEASE_REL, deeper, deeper.replace("matrix: 1", "matrix: 2")), NAMES)
+
+    def test_a_block_scalar_keeps_its_own_relative_indentation(self):
+        before = workflow(extra_step="      - name: Run\n        run: |\n          if x; then\n            echo one\n          fi")
+        after = before.replace("            echo one", "          echo one")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES)
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+
+    def test_an_escaped_space_at_the_end_of_a_quoted_line_is_part_of_the_value(self):
+        """`\\` then a newline joins the lines (`somedir`); `\\` then a space keeps the space (`some  dir`)."""
+        def step(text: str) -> str:
+            return "      - name: Prepare\n        run: " + text
+        joined, spaced = step('"some\\\n          dir"'), step('"some\\ \n          dir"')
+        a, b = workflow(extra_step=joined), workflow(extra_step=spaced)
+        self.assertNotEqual(rp.release_relevant_workflow(a), rp.release_relevant_workflow(b))
+        self.assertEqual(affected_by(rp.RELEASE_REL, a, b), NAMES)
+
+    def test_explicit_indentation_is_read_from_its_header_not_from_the_first_line(self):
+        run = "      - name: Write\n        run: |2\n{body}"
+        lines = ["          cat > f <<EOF", "          x", "          EOF"]
+        before = workflow(extra_step=run.replace("{body}", "\n".join(lines)))
+        # the lines alone move two spaces right: they now start with two spaces the shell receives
+        content_only = workflow(extra_step=run.replace("{body}", "\n".join("  " + ln for ln in lines)))
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, content_only), NAMES)
+        # the whole file moves: the header moves with the lines, so nothing changed
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, content_only, reindent(content_only, shift=4)), [])
+        # one line alone
+        one_line = workflow(extra_step=run.replace("{body}", "\n".join([lines[0], "  " + lines[1], lines[2]])))
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, one_line), NAMES)
+
+    def test_explicit_indentation_of_a_list_entry_and_with_chomping(self):
+        entry = "      - name: Write\n        run:\n          - |3-\n{body}"
+        lines = ["            one", "            two"]
+        before = workflow(extra_step=entry.replace("{body}", "\n".join(lines)))
+        shifted = workflow(extra_step=entry.replace("{body}", "\n".join("  " + ln for ln in lines)))
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, shifted), NAMES)
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+
+    def test_explicit_indentation_in_a_compact_sequence_entry(self):
+        # `- run: |2` puts the key two columns after the dash, and the content two columns after the key
+        entry = "      - run: |2\n{body}"
+        lines = ["          echo one", "          echo two"]
+        before = workflow(extra_step=entry.replace("{body}", "\n".join(lines)))
+        shifted = workflow(extra_step=entry.replace("{body}", "\n".join("  " + ln for ln in lines)))
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, shifted), NAMES)
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+
+    def test_an_indentation_indicator_it_cannot_place_means_cannot_tell(self):
+        bare = workflow(extra_step="      - name: Write\n        run:\n          |2\n            text")
+        self.assertIsNone(rp.release_relevant_workflow(bare))
+        self.assertEqual(affected_by(rp.RELEASE_REL, workflow(), bare), NAMES)
+        # a line indented less than the declared content column
+        short = workflow(extra_step="      - name: Write\n        run: |4\n          text")
+        self.assertIsNone(rp.release_relevant_workflow(short))
+
+    def test_a_change_after_a_block_scalar_is_still_seen(self):
+        # the job used to be cut at the first blank line inside a block scalar, so nothing after it was compared
+        before = workflow()
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, before.replace("linux/amd64", "linux/arm64")), NAMES)
+        self.assertIn("          platforms: linux/amd64", rp.release_relevant_workflow(before))
+
+    def test_a_workflow_that_changed_shape_builds_everything(self):
+        before = workflow()
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, before.replace("  build-docker:", "  build-images:")), NAMES)
+
+    def test_the_real_workflow_and_manifest_of_this_checkout_parse(self):
+        real = rp.release_relevant_workflow((ROOT / rp.RELEASE_REL).read_text(encoding="utf-8"))
+        self.assertIsNotNone(real)
+        # the whole build job is compared, down to the step that names the platform
+        self.assertTrue(any("platforms:" in ln for ln in real), "the comparison stops before the build step")
+        self.assertIsNotNone(rp.release_relevant_cargo((ROOT / "Cargo.toml").read_text(encoding="utf-8")))
+
+    def test_the_other_changes_of_the_same_release_still_count(self):
+        show = semantic_show(before={"Cargo.toml": CARGO.format(extra="")}, after={"Cargo.toml": CARGO.format(extra=CI_PROFILES)})
+        p = plan(show=show, diff=lambda b, t, r: ["Cargo.toml", "antarmuka/portal/src/app.rs"])
+        self.assertEqual(p["affected"], ["antarmuka-portal"])
 
 
 def fake_github(deployments: dict[str, list[tuple[int, str]]]):

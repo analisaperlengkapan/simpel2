@@ -226,6 +226,14 @@ Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
   (derivasi yang sama dengan CI PR), image mana yang BISA berubah sejak rilis yang sedang berjalan, ditambah
   path repositori yang disebut Dockerfile dan segelintir berkas yang memengaruhi semua image
   (`Cargo.toml`/`Cargo.lock`, toolchain, `.dockerignore`, `release.yml`). Tiap keraguan = bangun image itu.
+  Dua dari berkas itu hanya "lebar" bila ISINYA yang berpengaruh ke image berubah (`release_relevant`): `Cargo.toml`
+  diperbandingkan terurai tanpa tabel `[profile.ci]`/`[profile.e2e]` (profil CI, tak pernah dipakai rilis), dan
+  `release.yml` diperbandingkan pada `env:` serta job `build-docker` saja (tanpa komentar, tanpa `needs`/`if`/matriks
+  tingkat job yang hanya memilih image mana yang dibangun, ditambah tabel katalog nama → Dockerfile → tier; dibaca
+  menurut struktur YAML, bukan kolom: indentasi dinormalkan, `#` di dalam nilai berkutip atau block scalar adalah
+  data, dan kutip yang tak tertutup berarti "tak bisa dibaca" = bangun semuanya). Versi yang tak
+  terbaca atau tak terurai = tetap lebar. Yang tak pernah lebar: `.github/actions/setup-rust/**` (CI saja; image
+  dikompilasi di Dockerfile) dan `release-plan.py` sendiri. Gunanya: image tak dibangun ulang bila hasilnya pasti sama.
   Baseline = tag final terakhir yang menjadi nenek moyang komit sasaran; tiap image diukur dari tag yang
   benar-benar dijalankannya (pin, atau `global.imageTag` produksi di tag itu).
 - **Job `plan` di `release.yml`** menjalankan perencana, MENOLAK rilis bila `values-release-pins.yaml` di
