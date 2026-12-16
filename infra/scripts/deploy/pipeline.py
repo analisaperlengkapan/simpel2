@@ -1126,11 +1126,69 @@ def cmd_smoke(a) -> int:
     return EXIT_OK
 
 
+def _staging_deployment_passed(repo: str, sha: str, refs: set[str]) -> tuple[bool, str, str]:
+    """Did the NEWEST staging deployment deploy one of `refs` at `sha`, and succeed?
+
+    GitHub's deployment history is the record (a job that names `environment: staging` writes one with
+    the result of the job), so this needs no access to the cluster. Returns (ok, ref, reason).
+    """
+    try:
+        deps = github_get(f"/repos/{repo}/deployments?environment=staging&per_page=10")
+    except Failed as e:
+        return False, "", f"cannot read the staging deployment history ({e}); not guessing"
+    if not deps:
+        return False, "", "staging has no recorded deployment"
+    latest = deps[0]
+    ref = str(latest.get("ref", "")).replace("refs/tags/", "")
+    if latest.get("sha") != sha or ref not in refs:
+        return False, ref, (
+            f"the newest staging deployment is {ref or '?'} at {str(latest.get('sha'))[:8]}; expected "
+            f"{', '.join(sorted(refs))} at {sha[:8]}. Staging has moved on, or this rc never ran there"
+        )
+    try:
+        sts = github_get(f"/repos/{repo}/deployments/{latest['id']}/statuses?per_page=1")
+    except Failed as e:
+        return False, ref, f"cannot read the deployment status ({e}); not guessing"
+    state = sts[0].get("state") if sts else None
+    if state != "success":
+        return False, ref, f"the staging deployment of {ref} ended as {state or 'unknown'}, not success"
+    return True, ref, f"{ref} at {sha[:8]}"
+
+
 def cmd_promote_guard(a) -> int:
-    """A final tag may deploy to production only if it IS a release candidate that passed staging: the same
-    commit, and the NEWEST staging deployment GitHub recorded is that commit and succeeded. The record is
-    GitHub's own deployment history (a job that names `environment: staging` writes one, with the result of
-    the job), so this needs no access to the cluster."""
+    """Approval-first promotion: `--source-tag vX.Y.Z-rcN` names the rc that passed staging; the final tag
+    `vX.Y.Z` is derived and may not exist yet (it is created after the owner approves). `--tag vX.Y.Z` is
+    the legacy check for an already-created final tag and is no longer a deploy path.
+
+    In both forms the NEWEST staging deployment GitHub recorded must be that rc at that commit and must
+    have succeeded, so an approval that waited while staging moved on is refused."""
+    if a.source_tag:
+        source = a.source_tag
+        if tag_key("staging", source) is None:
+            log(f"REFUSED: {source!r} is not an rc tag (vX.Y.Z-rcN)")
+            return EXIT_REFUSED
+        target = re.sub(r"-rc\d+$", "", source)
+        if tag_key("production", target) is None:
+            log(f"REFUSED: cannot derive a final tag from {source!r}")
+            return EXIT_REFUSED
+        sha = sh(["git", "rev-list", "-n", "1", source]).stdout.strip()
+        if not sha:
+            log(f"REFUSED: {source!r} has no commit")
+            return EXIT_REFUSED
+        existing = sh(["git", "rev-list", "-n", "1", target], check=False)
+        if existing.returncode == 0 and existing.stdout.strip():
+            if existing.stdout.strip() != sha:
+                log(f"REFUSED: {target} already exists at {existing.stdout.strip()[:8]}, not at {sha[:8]}")
+                return EXIT_REFUSED
+            log(f"note: {target} already exists at the same commit; this run is a retry")
+        ok, _, why = _staging_deployment_passed(a.repo, sha, {source})
+        if not ok:
+            log(f"REFUSED: {why}")
+            return EXIT_REFUSED
+        log(f"promote-guard ok: {source} passed staging ({why}); {target} may be created after approval")
+        print(source)
+        return EXIT_OK
+
     tag = a.tag
     if tag_key("production", tag) is None:
         log(f"REFUSED: {tag!r} is not a final tag")
@@ -1140,30 +1198,11 @@ def cmd_promote_guard(a) -> int:
     if not rcs:
         log(f"REFUSED: no {tag}-rcN tag points at {sha[:8]}; a final tag must sit on the commit that passed staging")
         return EXIT_REFUSED
-    try:
-        deps = github_get(f"/repos/{a.repo}/deployments?environment=staging&per_page=10")
-    except Failed as e:
-        log(f"REFUSED: cannot read the staging deployment history ({e}); not guessing")
+    ok, ref, why = _staging_deployment_passed(a.repo, sha, set(rcs))
+    if not ok:
+        log(f"REFUSED: {why}")
         return EXIT_REFUSED
-    if not deps:
-        log("REFUSED: staging has no recorded deployment")
-        return EXIT_REFUSED
-    latest = deps[0]
-    ref = str(latest.get("ref", "")).replace("refs/tags/", "")
-    if latest.get("sha") != sha or ref not in rcs:
-        log(f"REFUSED: the newest staging deployment is {ref or '?'} at {str(latest.get('sha'))[:8]}; {tag} sits on {sha[:8]} "
-            f"({', '.join(rcs)}). Staging has moved on, or this rc never ran there")
-        return EXIT_REFUSED
-    try:
-        sts = github_get(f"/repos/{a.repo}/deployments/{latest['id']}/statuses?per_page=1")
-    except Failed as e:
-        log(f"REFUSED: cannot read the deployment status ({e}); not guessing")
-        return EXIT_REFUSED
-    state = sts[0].get("state") if sts else None
-    if state != "success":
-        log(f"REFUSED: the staging deployment of {ref} ended as {state or 'unknown'}, not success")
-        return EXIT_REFUSED
-    log(f"promote-guard ok: {tag} = {ref} at {sha[:8]}, the newest staging deployment, verified")
+    log(f"promote-guard ok: {tag} = {why}, the newest staging deployment, verified")
     print(ref)
     return EXIT_OK
 
@@ -1203,8 +1242,10 @@ def main(argv=None) -> int:
     m.add_argument("--host-header", default=os.environ.get("SMOKE_HOST") or None)
     m.add_argument("--attempts", type=int, default=3)
     m.add_argument("--pause", type=float, default=5.0)
-    g = sub.add_parser("promote-guard", help="may this final tag deploy to production?")
-    g.add_argument("--tag", required=True)
+    g = sub.add_parser("promote-guard", help="may this rc be promoted to production?")
+    src = g.add_mutually_exclusive_group(required=True)
+    src.add_argument("--source-tag", help="the rc tag that passed staging (vX.Y.Z-rcN); the final tag is derived")
+    src.add_argument("--tag", help="legacy: check an already-created final tag")
     g.add_argument("--repo", required=True)
     a = ap.parse_args(argv)
     return {"run": cmd_run, "smoke": cmd_smoke, "promote-guard": cmd_promote_guard}[a.cmd](a)

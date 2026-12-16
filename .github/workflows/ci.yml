@@ -647,6 +647,7 @@ jobs:
           python3 ./infra/scripts/check-release-manifest.py
           python3 ./infra/scripts/check-release-manifest.py --selftest
           python3 ./infra/scripts/test_release_plan.py
+          python3 ./infra/scripts/test_prepare_release.py
       # Two promises the image builds depend on and nothing else checks: a change
       # to anything a Dockerfile reads reaches an image build on a PR, and a release
       # image never imports the shared, unauthenticated build cache.

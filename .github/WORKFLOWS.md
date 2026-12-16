@@ -10,8 +10,10 @@ Overview of CI/CD workflows, their triggers, and purposes.
 | **CI - Quality** | `ci-quality.yml` | Push/PR + weekly schedule | Documentation build, code metrics |
 | **CI - Security** | `ci-security.yml` | Push/PR + weekly schedule | Dependency audit, SAST, secrets scan (cached tools) |
 | **Integration Tests** | `integration-tests.yml` | Push/PR + daily schedule | Expanded matrix backend integration & workspace tests |
-| **Release** | `release.yml` | Pre-release tag push (`v*.*.*-*`, i.e. `-rcN`) or manual | Build, package, publish release + Docker (with caching & SBOM), then **deploy to staging, verify, roll back on failure** (`deploy-staging`, Environment `staging`) |
-| **Promote Release** | `promote.yml` | Final tag push (`vX.Y.Z`) | Check the tag is the rc that passed staging, re-tag its images (no rebuild), **deploy to production after the owner approves** (Environment `production`), then publish the release |
+| **Prepare Release** | `prepare-release.yml` | Manual | One click: compute the next `vX.Y.Z-rcN`, record the rc/final tags in the two values files, generate the pins from the production deployment record + registry, open the bump PR with a GitHub App token, and enable auto-merge |
+| **Tag Release Candidate** | `tag-on-merge.yml` | Merged `release/...` pull request | Create and push the rc tag at the merge commit with a GitHub App token (a `GITHUB_TOKEN` tag does not trigger `release.yml`) |
+| **Release** | `release.yml` | Pre-release tag push only (`v*.*.*-*`, i.e. `-rcN`) | Build, package, publish release + Docker (with caching & SBOM), then **deploy to staging, verify, roll back on failure** (`deploy-staging`, Environment `staging`). On success, dispatch `promote.yml` on the rc tag ref. No manual dispatch |
+| **Promote Release** | `promote.yml` | Manual dispatch on the rc tag ref (normal) | Check the rc is the newest successful staging deployment, then **wait for the owner's approval** (Environment `production`). After approval: re-check staging, re-tag the images (no rebuild), **create the final tag**, deploy to production, and publish the release. No `push: tags` trigger — a final tag is never created by hand |
 | **Deploy Check** | `deploy-check.yml` | Manual | Prove the deploy wiring (credential, preflight, image signatures, network from a dind container) without deploying or recording a deployment |
 | **Benchmark** | `benchmark.yml` | Push + weekly schedule | Track WASM bundle sizes and system performance |
 | **Autofix PR** | `autofix-pr.yml` | Event trigger from PRs | Automated PR-based fixes |

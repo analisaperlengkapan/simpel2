@@ -1,0 +1,181 @@
+# prepare-release.yml — one click turns "release this base version" into a bump PR.
+#
+# The PR changes only the release composition: values-staging.yaml records the rc, values-production.yaml
+# records the final tag of the same base version, and values-release-pins.yaml is generated from the
+# production deployment record + the registry (release-plan.py pins --write). It is opened with a GitHub App
+# token, not GITHUB_TOKEN: a PR opened by GITHUB_TOKEN does not trigger pull_request workflows, so its
+# required checks would never report and auto-merge would wait forever.
+#
+# Merging the PR creates the rc tag (tag-on-merge.yml) which triggers release.yml. Staging must pass before
+# promote.yml is dispatched; production still waits for the `production` environment approval.
+
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Base version to release, e.g. 0.1.8 (leave empty to bump the latest final tag)"
+        required: false
+        type: string
+      bump:
+        description: "Bump the latest final tag (ignored when version is set)"
+        required: false
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      rc:
+        description: "Explicit rc number (default: the next one for this base)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  deployments: read
+  packages: read
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Open the bump PR and enable auto-merge
+    runs-on: arc-simpel
+    timeout-minutes: 30
+    steps:
+      - name: Mint a GitHub App token (PR events and tag pushes must trigger workflows)
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Choose the rc tag and record it in the values files
+        id: bump
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_RC: ${{ inputs.rc }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION#v}"
+          args=()
+          if [ -n "$version" ]; then
+            args+=(--version "$version")
+          else
+            args+=(--bump "$INPUT_BUMP")
+          fi
+          if [ -n "$INPUT_RC" ]; then
+            args+=(--rc "$INPUT_RC")
+          fi
+          python3 -I infra/scripts/prepare-release.py "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR (read the baseline images)
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate the pins file from verified inputs
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I infra/scripts/release-plan.py pins --write
+
+      - name: Check the pins against the plan
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I infra/scripts/release-plan.py check
+
+      - name: Check the release composition offline
+        shell: bash
+        run: python3 -I infra/scripts/check-release-manifest.py
+
+      - name: Commit the bump and open the PR
+        id: pr
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.bump.outputs.tag }}
+          TARGET_TAG: ${{ steps.bump.outputs.target_tag }}
+          BRANCH: ${{ steps.bump.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "simpel-release-bot[bot]"
+          git config user.email "simpel-release-bot[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add infra/helm/simpel/values-staging.yaml infra/helm/simpel/values-production.yaml infra/helm/simpel/values-release-pins.yaml
+          if git diff --cached --quiet; then
+            echo "::error::nothing changed: $TAG is already recorded in the values files"
+            exit 1
+          fi
+          git commit -m "chore(release): $TAG"
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null 2>&1; then
+            git push --force origin "$BRANCH"
+          else
+            git push origin "$BRANCH"
+          fi
+
+          body=$(jq -nc \
+            --arg title "chore(release): $TAG" \
+            --arg head "$BRANCH" \
+            --arg base "main" \
+            --arg body "Bump staging to $TAG and production to $TARGET_TAG, with the pins generated from the production deployment record and the registry. Merging creates the rc tag and starts the staging build/deploy." \
+            '{title:$title, head:$head, base:$base, body:$body}')
+          # A retry after a partial run reuses the open PR instead of failing on a duplicate.
+          query=$(jq -rn --arg h "$REPO:$BRANCH" '$h|@uri')
+          existing=$(curl -fsS \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$REPO/pulls?head=$query&state=open")
+          if [ "$(jq 'length' <<< "$existing")" -gt 0 ]; then
+            response=$(jq '.[0]' <<< "$existing")
+            echo "reusing open pull request"
+          else
+            response=$(curl -fsS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$REPO/pulls" \
+              -d "$body")
+          fi
+          number=$(jq -r '.number' <<< "$response")
+          node_id=$(jq -r '.node_id' <<< "$response")
+          url=$(jq -r '.html_url' <<< "$response")
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+          # Auto-merge is best effort: a repository that disables it, or a ruleset that requires a human
+          # review, leaves the PR open for the owner. That is a policy decision, not a workflow failure.
+          mutation=$(jq -nc --arg id "$node_id" \
+            '{query:"mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}", variables:{id:$id}}')
+          if curl -fsS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              https://api.github.com/graphql -d "$mutation" > /dev/null; then
+            echo "auto-merge enabled for #$number"
+          else
+            echo "::warning::auto-merge could not be enabled for #$number; merge it manually when the checks are green"
+          fi
+
+          {
+            echo "### Release bump PR"
+            echo
+            echo "- rc: \`$TAG\`"
+            echo "- production: \`$TARGET_TAG\`"
+            echo "- PR: $url"
+          } >> "$GITHUB_STEP_SUMMARY"

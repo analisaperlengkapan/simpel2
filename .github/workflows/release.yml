@@ -4,15 +4,9 @@ on:
   push:
     tags:
       # Pre-release tags only (vX.Y.Z-rcN): they are built here and deployed to staging by the
-      # `deploy-staging` job below. A FINAL tag (vX.Y.Z) must never rebuild: it is the release candidate
-      # that passed staging, promoted by promote.yml with the identical image digests.
+      # `deploy-staging` job below. A FINAL tag (vX.Y.Z) must never rebuild: it is created by
+      # promote.yml AFTER the owner approves, on the commit of the rc that passed staging.
       - "v*.*.*-*"
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Versi yang akan dirilis (mis. 1.2.3)"
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -48,15 +42,9 @@ jobs:
       - name: Resolve version
         id: version
         shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            VERSION="$INPUT_VERSION"
-          else
-            VERSION="${GITHUB_REF#refs/tags/v}"
-          fi
+          set -euo pipefail
+          VERSION="${GITHUB_REF#refs/tags/v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           if [[ "$VERSION" =~ (alpha|beta|rc|pre) ]]; then
             echo "is-prerelease=true" >> "$GITHUB_OUTPUT"
@@ -643,7 +631,7 @@ jobs:
   deploy-staging:
     name: Deploy to staging, verify, roll back on failure
     needs: [validate, publish]
-    if: github.event_name == 'push' && needs.validate.outputs.is-prerelease == 'true'
+    if: needs.validate.outputs.is-prerelease == 'true'
     runs-on: arc-simpel
     timeout-minutes: 120
     concurrency:
@@ -701,3 +689,32 @@ jobs:
           e2e="bash infra/scripts/deploy/run-e2e-checked.sh"
           python3 -I infra/scripts/deploy/pipeline.py run --env staging --tag "$TAG" \
             --base-url "$BASE_URL" --reseed --e2e-cmd "$e2e"
+
+  # Staging passed, so ask the owner to promote this exact rc. The dispatch runs promote.yml on the rc
+  # tag ref (not on main): the workflow and deploy code that reach production are the ones that were
+  # tested, and the final tag does not exist yet — promote.yml creates it only after approval.
+  request-promotion:
+    name: Ask for production approval (dispatch promote.yml on the rc tag)
+    needs: [validate, deploy-staging]
+    if: ${{ !cancelled() && needs.validate.outputs.is-prerelease == 'true' && needs.deploy-staging.result == 'success' }}
+    runs-on: arc-simpel
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch promote.yml at this rc tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: v${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          body=$(printf '{"ref":"refs/tags/%s"}' "$TAG")
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$REPO/actions/workflows/promote.yml/dispatches" \
+            -d "$body"
+          echo "dispatched promote.yml at refs/tags/$TAG; production approval is now pending"

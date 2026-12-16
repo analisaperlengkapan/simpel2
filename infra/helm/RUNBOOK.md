@@ -22,14 +22,24 @@
 > Pattern: **"build once, promote artifact"**. Image yang lulus QA staging =
 > image identik di-deploy production. Cegah cache miss / non-determinism.
 >
-> **Sekarang otomatis.** Mendorong tag `vX.Y.Z-rcN` membangun image DAN men-deploy-nya ke staging
-> dengan verifikasi dan rollback otomatis; mendorong tag `vX.Y.Z` (di commit RC yang lolos) memicu
-> promote lalu deploy production setelah persetujuan pemilik. Semuanya dijalankan
-> `infra/scripts/deploy/pipeline.py` (lihat `infra/AGENTS.md` → "Alur deploy WAJIB"). Prasyarat sekali:
-> `infra/scripts/buat-kredensial-deploy.sh` (kredensial + GitHub Environments) dan install production
-> pertama secara manual (§1). Bagian 0.1-0.5 di bawah adalah **jalur manual**: pakai bila pipeline
-> sedang rusak, dan sebagai rujukan apa yang diotomatisasi.
->
+> **Sekarang otomatis dan approval-first.** Klik `Prepare Release` (Actions) untuk membuka PR bump
+> (`values-staging.yaml` = rc, `values-production.yaml` = final, `values-release-pins.yaml` dihitung dari
+> riwayat deployment production + registri) dengan auto-merge. Merge PR membuat tag `vX.Y.Z-rcN`; tag itu
+> membangun image lalu men-deploy staging dengan verifikasi dan rollback otomatis. Kalau staging hijau,
+> `release.yml` men-dispatch `promote.yml` pada **ref tag rc**; job production menunggu approval Environment
+> `production`, lalu **membuat tag final `vX.Y.Z`**, me-retag image dengan digest yang sama, dan men-deploy
+> production. **Tag final tidak pernah dibuat manual** — `promote.yml` tidak punya trigger `push: tags`.
+> Semuanya dijalankan `infra/scripts/deploy/pipeline.py` (lihat `infra/AGENTS.md` → "Alur deploy WAJIB").
+> Prasyarat sekali: `infra/scripts/buat-kredensial-deploy.sh` (kredensial + GitHub Environments) dan install
+> production pertama secara manual (§1). Bagian 0.1-0.5 di bawah adalah ringkasan alur otomatis; jangan
+> membuat tag final dengan tangan.
+
+> **Prasyarat Environment `production`:** izinkan deployment dari tag `v*-rc*`. Job approval-first
+> berjalan pada ref tag rc (tag final belum ada), jadi policy yang hanya mengizinkan `vX.Y.Z` akan
+> memblokirnya. Alternatif: environment `production-promote` dengan reviewer dan secret yang sama.
+> Secret `RELEASE_APP_ID` + `RELEASE_APP_PRIVATE_KEY` (GitHub App dengan Contents dan Pull requests
+> read/write) juga wajib ada agar PR bump dan tag rc memicu workflow.
+
 > **Batas rollback otomatis.** `helm rollback` hanya aman karena migrasi bersifat aditif (expand/contract).
 > Rilis dengan migrasi destruktif butuh restore dump manual: dump pra-upgrade ada di volume postgres
 > (`/var/lib/postgresql/data/pre-upgrade/<env>-<tag>-<waktu>.dump`, 3 terbaru), namanya dicetak pipeline
@@ -39,78 +49,49 @@
 > tanggalnya. Token basi menggagalkan job di langkah "Cluster access" dengan pesan yang menunjuk skrip itu,
 > sebelum ada yang berubah. Ulangi skripnya sebelum tanggal itu.
 
-### 0.1 Tag pre-release (rc)
+### 0.1 Prepare release candidate (satu klik)
 
-```bash
-# Sesudah feature merged ke main, tag rc
-git checkout main && git pull
-git tag -a v0.1.0-rc1 -m "Release candidate 1 untuk v0.1.0"
-git push origin v0.1.0-rc1
-# Trigger release.yml otomatis: build & push 7 image dengan tag v0.1.0-rc1
-gh run watch  # monitor
-```
+Actions → **Prepare Release** → Run workflow:
 
-7 image akan ter-publish ke `ghcr.io/<owner>/simpel2/<svc>:v0.1.0-rc1`.
+- `version`: base version (mis. `0.1.8`), atau
+- `bump`: `patch` / `minor` / `major` dari tag final terakhir,
+- `rc`: opsional; default rc berikutnya untuk base itu.
 
-> **Berkas pin.** Rilis hanya membangun image yang berubah; sisanya dipin di
-> `infra/helm/simpel/values-release-pins.yaml`, yang HARUS ikut perintah Helm manual (setelah profil lingkungan,
-> sebelum secrets). Berkas itu dibuat di PR bump dari masukan terverifikasi (riwayat deployment `production` dan
-> registri): `gh auth login` + `docker login ghcr.io`, lalu `python3 infra/scripts/release-plan.py pins --write`,
-> atau dispatch workflow `Release Plan`. Lihat `infra/AGENTS.md` → "Rilis selektif".
+Workflow membuka PR bump dengan GitHub App token dan mengaktifkan auto-merge. PR tetap menunggu required
+checks dan CODEOWNERS. **Merge PR = keputusan memotong rc.**
 
-### 0.2 Deploy staging dengan tag rc
+### 0.2 Build + staging (otomatis)
 
-```bash
-helm upgrade --install simpel infra/helm/simpel \
-  -f infra/helm/simpel/values-staging.yaml -f infra/helm/simpel/values-release-pins.yaml \
-  --namespace simpelv2-staging --create-namespace \
-  --atomic --timeout 15m \
-  --set global.imageTag=v0.1.0-rc1
-```
+Merge PR bump → `tag-on-merge.yml` membuat `vX.Y.Z-rcN` → `release.yml` membangun image yang berubah, lalu
+`deploy-staging` menjalankan `pipeline.py`: `pg_dump`, `helm upgrade`, rollout/smoke, e2e, scan log, dan
+`helm rollback` otomatis bila gagal. Pantau run **Release**; ringkasan job mencetak nama dump dan hasil
+verifikasi.
 
-Smoke test, manual sync integrasi, Playwright e2e (lihat [§2](#2-deploy--upgrade-ke-staging)
-dan [§4](#4-manual-trigger-sync-integrasi-staging)).
+### 0.3 Promote (otomatis setelah staging hijau)
 
-### 0.3 Promote rc → final tag (kalau staging hijau)
+`release.yml` men-dispatch `promote.yml` pada ref tag rc. `promote.yml` memeriksa bahwa rc itu adalah
+deployment staging **terbaru** dan **sukses**. Job `production` masuk ke Environment `production` dan
+menunggu approval pemilik. **Tag final belum ada sampai approval diberikan.** Kalau dispatch otomatis
+gagal, dispatch manual pada ref rc yang sama — tetap butuh approval:
+`gh workflow run promote.yml --ref vX.Y.Z-rcN`.
 
-```bash
-# Trigger workflow promote.yml via gh CLI
-gh workflow run promote.yml \
-  -f source_tag=v0.1.0-rc1 \
-  -f target_tag=v0.1.0 \
-  -f git_tag=y
+### 0.4 Production (setelah approval)
 
-gh run watch
-```
+Setelah disetujui, job `production`:
 
-Workflow akan:
+1. memeriksa ulang riwayat staging (approval bisa lama),
+2. me-retag image rc → final (digest identik, tanpa rebuild) dan menandatanganinya,
+3. membuat tag final `vX.Y.Z` di commit rc,
+4. `helm upgrade` production + verifikasi + rollback otomatis,
+5. menerbitkan GitHub Release.
 
-1. Validasi format tag (rc → final dengan base version match).
-2. Re-tag image di ghcr.io via `docker buildx imagetools create` (TANPA rebuild).
-3. Verify digest source ↔ target identik per image.
-4. Create git tag `v0.1.0` di commit yang sama dengan `v0.1.0-rc1`.
-5. Publish GitHub Release.
-
-Image `:v0.1.0` sekarang punya digest **identik** dengan `:v0.1.0-rc1`.
-
-### 0.4 Deploy production dengan tag final
-
-Install pertama dan upgrade berikutnya memakai perintah di §1.7 — tag final dicatat di
-`values-production.yaml`, bukan lewat `--set` (itulah cara repo dan cluster pernah menggambarkan
-dua sistem berbeda).
-
-Image yang jalan di production **identik** (digest sama) dengan yang sudah lulus
-staging — zero risk regresi karena rebuild.
+Tidak ada langkah `git tag vX.Y.Z` manual. Bila production gagal, rollback otomatis dan rilis diperbaiki
+dengan versi baru (fix-forward).
 
 ### 0.5 Kalau staging gagal
 
-```bash
-# Fix bug → push ke main → tag rc baru
-git tag -a v0.1.0-rc2 -m "rc2: fix <issue>"
-git push origin v0.1.0-rc2
-# Ulang §0.1-0.4 dengan rc2.
-# v0.1.0-rc1 di ghcr.io biarkan; tidak di-promote ke v0.1.0.
-```
+Perbaiki, lalu klik **Prepare Release** lagi untuk `rc(N+1)` dengan base version yang sama. RC yang gagal
+tidak pernah dipromosikan; tag final tidak pernah dibuat.
 
 Lihat [Lihat lebih jauh §1 untuk first-time production deploy.](#1-fresh-deploy-ke-production)
 
@@ -222,12 +203,18 @@ python3 infra/scripts/check-route-parity.py && python3 infra/scripts/check-chart
 ### 1.6 Image final harus ada
 
 ```bash
-gh workflow run promote.yml -f source_tag=v0.1.0-rcN -f target_tag=v0.1.0
-# lalu per image (8): digest :v0.1.0-rcN == :v0.1.0
+# Bootstrap PERTAMA saja: dispatch pada ref tag rc dengan bootstrap=true.
+gh workflow run promote.yml --ref v0.1.0-rcN -f bootstrap=true
+# Setujui Environment production. Workflow membuat tag final v0.1.0, retag + sign,
+# dan TIDAK men-deploy (instalasi pertama tetap manual di §1.7).
+# lalu per image: digest :v0.1.0-rcN == :v0.1.0
 ```
 
 Tag final dibuat dengan `GITHUB_TOKEN`, jadi TIDAK memicu `release.yml` (tak ada build ulang).
-Verifikasi digest identik sebelum lanjut.
+Verifikasi digest identik sebelum lanjut. Untuk rilis berikutnya, jangan pakai `bootstrap=true`:
+alur normal selalu men-deploy setelah approval. Setelah instalasi manual §1.7 dan verifikasi, jalankan
+`promote.yml` lagi pada rc yang sama **tanpa** `bootstrap` untuk upgrade/verifikasi dan menerbitkan
+GitHub Release pertama.
 
 ### 1.7 Helm install (tanpa `--wait`, tanpa `--atomic`)
 

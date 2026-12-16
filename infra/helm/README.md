@@ -47,10 +47,10 @@ curl -fsS http://10.1.7.121/portal/
 
 ### Deploy production
 
-```bash
-./infra/helm/deploy.sh production diff       # bandingkan dengan cluster
-./infra/helm/deploy.sh production install    # setelah review
-```
+Production **hanya** lewat alur rilis: `Prepare Release` → merge PR (tag rc) → staging hijau →
+`promote.yml` menunggu approval Environment `production`, lalu membuat tag final dan men-deploy.
+Jangan `helm upgrade`/`install` ke production secara manual dan jangan membuat tag final dengan tangan.
+Pengecualian satu-satunya adalah instalasi PERTAMA, yang tetap manual: lihat `infra/helm/RUNBOOK.md` §1.
 
 Production menggunakan tag immutable (`vX.Y.Z`) dan
 `STRICT` mTLS. Secret production WAJIB dikelola via Secreton SecretSync CRD;

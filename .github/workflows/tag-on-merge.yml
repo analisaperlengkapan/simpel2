@@ -1,0 +1,80 @@
+# tag-on-merge.yml — the bump PR is the release decision; merging it creates the rc tag.
+#
+# The tag is pushed with a GitHub App token so the push event starts release.yml. A tag pushed with
+# GITHUB_TOKEN does not trigger another workflow. The tag is read from the merged values file and must be
+# a valid vX.Y.Z-rcN: a branch named release/... cannot tag anything else.
+
+name: Tag Release Candidate
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Create the rc tag at the merge commit
+    if: ${{ github.event.pull_request.merged && startsWith(github.event.pull_request.head.ref, 'release/') }}
+    runs-on: arc-simpel
+    timeout-minutes: 10
+    steps:
+      - name: Mint a GitHub App token (the tag push must trigger release.yml)
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Require a merge commit (squash or merge, not rebase)
+        shell: bash
+        env:
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MERGE_SHA" ]; then
+            echo "::error::this pull request has no merge commit SHA; use squash or merge so the rc tag points at a commit on main"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Read and validate the rc tag from the merged values
+        id: rc
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$(sed -n '/^global:/,/^[^[:space:]#]/s/^[[:space:]]*imageTag:[[:space:]]*\([^[:space:]#]*\).*/\1/p' \
+            infra/helm/simpel/values-staging.yaml | head -n1)
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+$ ]]; then
+            echo "::error::values-staging.yaml records '$tag', not a vX.Y.Z-rcN tag"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Create and push the rc tag
+        shell: bash
+        env:
+          TAG: ${{ steps.rc.outputs.tag }}
+        run: |
+          set -euo pipefail
+          current=$(git rev-parse HEAD)
+          if git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            existing=$(git rev-list -n 1 "$TAG")
+            if [ "$existing" != "$current" ]; then
+              echo "::error::$TAG already exists at ${existing:0:8}, not at ${current:0:8}"
+              exit 1
+            fi
+            echo "tag $TAG already exists at this commit; nothing to do"
+            exit 0
+          fi
+          git config user.name "simpel-release-bot[bot]"
+          git config user.email "simpel-release-bot[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release candidate $TAG"
+          git push origin "$TAG"
+          echo "pushed $TAG; release.yml will build and deploy it to staging" >> "$GITHUB_STEP_SUMMARY"

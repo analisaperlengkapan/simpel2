@@ -965,7 +965,7 @@ def main(argv: list[str] | None = None, run=subprocess.run) -> int:
                 print("  Regenerate the pins file from VERIFIED inputs, then commit it in the bump PR. Either:")
                 print("    - locally, after `gh auth login` (repo access) and `docker login ghcr.io` (read:packages):")
                 print("        python3 infra/scripts/release-plan.py pins --write")
-                print("    - or dispatch the `Release Plan` workflow on the bump branch and commit its `values-release-pins.yaml` artifact.")
+                print("    - or click `Prepare Release`; it runs `pins --write` and `check` before opening the bump PR.")
                 print("  A local run without credentials FAILS instead of writing an empty file; if it ever writes one,")
                 print("  it was told there is no promoted baseline, and the workflow will say so too.")
                 return 1

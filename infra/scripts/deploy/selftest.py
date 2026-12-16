@@ -711,6 +711,46 @@ def run(script: Path) -> int:
     p, _ = guard("v0.1.0", deployments=[{"id": 12, "sha": "ffff0000ffff0000", "ref": "v0.1.0-rc52"}, {"id": 11, "sha": SHA, "ref": "v0.1.0-rc51"}])
     check(p.returncode == 2, "refused: a newer rc has been deployed to staging since")
 
+    print("S10b promote-guard --source-tag (approval-first: the final tag does not exist yet)")
+    OTHER = "ffff0000ffff0000"
+
+    def source_guard(source="v0.1.0-rc51", *, target="absent", status="success", deployments="default", api_down=False):
+        if deployments == "default":
+            deployments = [{"id": 11, "sha": SHA, "ref": source}]
+        e.httpd.gh = {"deployments": deployments, "statuses": [{"state": status}], "fail": api_down}
+        target_tag = source.rsplit("-rc", 1)[0]
+        if target == "absent":
+            target_rule = {"match": ["rev-list", target_tag], "rc": 1, "err": "fatal: ambiguous argument"}
+        elif target == "same":
+            target_rule = {"match": ["rev-list", target_tag], "out": SHA + "\n"}
+        else:
+            target_rule = {"match": ["rev-list", target_tag], "out": OTHER + "\n"}
+        sc = {
+            "git": [{"match": ["rev-list", source], "out": SHA + "\n"}, target_rule],
+            "helm": [], "kubectl": [], "gh": [],
+        }
+        return e.run(["promote-guard", "--source-tag", source, "--repo", "o/r"], sc)
+
+    p, calls = source_guard()
+    check(p.returncode == 0 and p.stdout.strip().splitlines()[-1] == "v0.1.0-rc51",
+          "ok: the rc passed staging and the final tag may be created after approval")
+    check("helm" not in calls and "kubectl" not in calls and "gh " not in calls,
+          "the source guard needs neither the cluster nor the gh CLI")
+    p, _ = source_guard(target="same")
+    check(p.returncode == 0 and "retry" in p.stdout, "ok: a final tag already at the same commit is a retry")
+    p, _ = source_guard(target="other")
+    check(p.returncode == 2, "refused: the final tag exists at another commit")
+    p, _ = source_guard(source="v0.1.0")
+    check(p.returncode == 2, "refused: --source-tag must be an rc tag")
+    p, _ = source_guard(deployments=[{"id": 11, "sha": SHA, "ref": "v0.1.0-rc52"}])
+    check(p.returncode == 2, "refused: staging's newest deployment is a different rc")
+    p, _ = source_guard(status="failure")
+    check(p.returncode == 2, "refused: the staging deployment did not succeed")
+    p, _ = source_guard(deployments=[])
+    check(p.returncode == 2, "refused: staging has no recorded deployment")
+    p, _ = source_guard(api_down=True)
+    check(p.returncode == 2 and "not guessing" in p.stdout, "refused, not guessed, when GitHub cannot be read")
+
     print("S11 the smoke checks reach a host-pinned ingress by naming the host")
     host = "simpel.kejaksaan.go.id"
     (e.tmp / "pin-host").write_text(host)

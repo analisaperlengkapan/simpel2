@@ -48,8 +48,10 @@ PROMOTE_MATRIX_RE = re.compile(
     r"matrix:[ \t]*\n[ \t]*image:[ \t]*\n((?:[ \t]*-[ \t]*[A-Za-z0-9._-]+[ \t]*\n)+)"
 )
 
-# The selective form of promote.yml's matrix: fed by the guard job from the release planner.
-DYNAMIC_PROMOTE_RE = re.compile(r"image:\s*\$\{\{\s*fromJson\(needs\.guard\.outputs\.images\)\s*\}\}")
+# The selective form of promote.yml: the guard job feeds `needs.guard.outputs.images` to the retag loop,
+# which is `release-plan.py promoted` (the catalogue minus the images the pins file keeps at their existing
+# final tag). It used to be a build matrix; the approval-first workflow retags in one job instead.
+DYNAMIC_PROMOTE_RE = re.compile(r"needs\.guard\.outputs\.images")
 PROMOTED_STEP_RE = re.compile(r"release-plan\.py\s+promoted\b")
 
 # Images built but deliberately not referenced by the chart, each with a reason.
