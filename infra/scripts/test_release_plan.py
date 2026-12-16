@@ -434,8 +434,66 @@ class ChangesThatCannotReachAnImage(unittest.TestCase):
             kept = rp.structural_lines(text)
             self.assertIsNotNone(kept, text)
             self.assertEqual(yaml.safe_load("\n".join(kept) + "\n"), original, text)
+            canonical = rp.canonical_lines(text)
+            self.assertIsNotNone(canonical, text)
+            self.assertEqual(yaml.safe_load("\n".join(canonical) + "\n"), original, "canonical: " + text)
             checked += 1
         self.assertGreater(checked, 500)
+
+    def test_an_escaped_space_at_the_end_of_a_quoted_line_is_part_of_the_value(self):
+        """`\\` then a newline joins the lines (`somedir`); `\\` then a space keeps the space (`some  dir`)."""
+        def step(text: str) -> str:
+            return "      - name: Prepare\n        run: " + text
+        joined, spaced = step('"some\\\n          dir"'), step('"some\\ \n          dir"')
+        a, b = workflow(extra_step=joined), workflow(extra_step=spaced)
+        self.assertNotEqual(rp.release_relevant_workflow(a), rp.release_relevant_workflow(b))
+        self.assertEqual(affected_by(rp.RELEASE_REL, a, b), NAMES)
+        try:
+            import yaml
+        except ModuleNotFoundError:
+            return
+        # the two really are different strings to YAML (what the test above stands on)
+        self.assertEqual(yaml.safe_load(joined.replace("      - name: Prepare", "name: Prepare").replace("\n        run:", "\nrun:"))["run"], "somedir")
+        self.assertEqual(yaml.safe_load(spaced.replace("      - name: Prepare", "name: Prepare").replace("\n        run:", "\nrun:"))["run"], "some  dir")
+
+    def test_explicit_indentation_is_read_from_its_header_not_from_the_first_line(self):
+        run = "      - name: Write\n        run: |2\n{body}"
+        lines = ["          cat > f <<EOF", "          x", "          EOF"]
+        before = workflow(extra_step=run.replace("{body}", "\n".join(lines)))
+        # the lines alone move two spaces right: they now start with two spaces the shell receives
+        content_only = workflow(extra_step=run.replace("{body}", "\n".join("  " + ln for ln in lines)))
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, content_only), NAMES)
+        # the whole file moves: the header moves with the lines, so nothing changed
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, content_only, reindent(content_only, shift=4)), [])
+        # one line alone
+        one_line = workflow(extra_step=run.replace("{body}", "\n".join([lines[0], "  " + lines[1], lines[2]])))
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, one_line), NAMES)
+
+    def test_explicit_indentation_of_a_list_entry_and_with_chomping(self):
+        entry = "      - name: Write\n        run:\n          - |3-\n{body}"
+        lines = ["            one", "            two"]
+        before = workflow(extra_step=entry.replace("{body}", "\n".join(lines)))
+        shifted = workflow(extra_step=entry.replace("{body}", "\n".join("  " + ln for ln in lines)))
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, shifted), NAMES)
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+
+    def test_explicit_indentation_in_a_compact_sequence_entry(self):
+        # `- run: |2` puts the key two columns after the dash, and the content two columns after the key
+        entry = "      - run: |2\n{body}"
+        lines = ["          echo one", "          echo two"]
+        before = workflow(extra_step=entry.replace("{body}", "\n".join(lines)))
+        shifted = workflow(extra_step=entry.replace("{body}", "\n".join("  " + ln for ln in lines)))
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, shifted), NAMES)
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+
+    def test_an_indentation_indicator_it_cannot_place_means_cannot_tell(self):
+        bare = workflow(extra_step="      - name: Write\n        run:\n          |2\n            text")
+        self.assertIsNone(rp.release_relevant_workflow(bare))
+        self.assertEqual(affected_by(rp.RELEASE_REL, workflow(), bare), NAMES)
+        # a line indented less than the declared content column
+        short = workflow(extra_step="      - name: Write\n        run: |4\n          text")
+        self.assertIsNone(rp.release_relevant_workflow(short))
 
     def test_a_change_after_a_block_scalar_is_still_seen(self):
         # the job used to be cut at the first blank line inside a block scalar, so nothing after it was compared

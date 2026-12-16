@@ -319,6 +319,34 @@ def release_relevant_cargo(text: str) -> dict | None:
 BLOCK_SCALAR_RE = re.compile(r"(?:^|[\s:-])[|>][+-]?\d?[+-]?\s*$")
 
 
+EXPLICIT_INDENT_RE = re.compile(r"[|>][+-]?(\d)[+-]?\s*$")
+KEY_HEADER_RE = re.compile(r"[^\s#][^#]*?:\s+(?:[!&]\S*\s+)*[|>][+-]?\d[+-]?$")
+BARE_HEADER_RE = re.compile(r"(?:[!&]\S*\s+)*[|>][+-]?\d[+-]?$")
+
+
+def _explicit_content_col(line: str, indent: int) -> int | None:
+    """The column a block scalar's content starts at, when its header declares it (`run: |2`): the column of the
+    parent node plus the digit. The parent node of `key: |2` is the mapping, at the key's column (after any
+    `- ` of a compact sequence entry); of `- |2` it is the sequence entry, at the dash. None when the header has
+    a form this does not recognize, and the caller then gives up on the whole workflow."""
+    m = EXPLICIT_INDENT_RE.search(line)
+    if not m:
+        return None
+    digit = int(m.group(1))
+    col, body, dash_col = indent, line[indent:], None
+    while body == "-" or body.startswith("- "):
+        dash_col = col
+        k = 1
+        while k < len(body) and body[k] == " ":
+            k += 1
+        col, body = col + k, body[k:]
+    if BARE_HEADER_RE.fullmatch(body.strip()):
+        return None if dash_col is None else dash_col + digit
+    if KEY_HEADER_RE.fullmatch(body.strip()):
+        return col + digit
+    return None
+
+
 def _scan_line(line: str, quote: str) -> tuple[str, str]:
     """Scan one line, starting inside the quoted scalar `quote` ("" = outside any). Returns the line without a
     trailing YAML comment and the quote still open at its end.
@@ -346,8 +374,8 @@ def _scan_line(line: str, quote: str) -> tuple[str, str]:
     return (line if quote else line.rstrip()), quote
 
 
-def _structural(text: str) -> list[tuple[str, bool]] | None:
-    """(line, verbatim) pairs: the workflow without comments or blank lines, except where a line is data.
+def _structural(text: str) -> list[tuple[str, bool, int | None]] | None:
+    """(line, verbatim, content column) triples: the workflow without comments or blank lines, except where a line is data.
     `verbatim` marks the lines of a block scalar (`run: |`, `script: >`) and the continuation lines of a quoted
     scalar that spans lines: there every character, `#`, trailing whitespace and blank lines included, is the value
     and stays as it was. A block scalar ends at the first non-blank line that is not indented deeper than the line
@@ -358,15 +386,16 @@ def _structural(text: str) -> list[tuple[str, bool]] | None:
     Where it cannot tell, it says so: a quote still open at the end of the file returns None, and the caller
     treats the workflow as changed. (infra/scripts/test_release_plan.py checks it against PyYAML when that is
     installed: the structural lines must load to the same data as the original.)"""
-    out: list[tuple[str, bool]] = []
+    out: list[tuple[str, bool, int | None]] = []
     block_indent: int | None = None
+    block_col: int | None = None
     keep_trailing = False
     quote = ""
     for raw in text.splitlines():
         indent = len(raw) - len(raw.lstrip(" "))
         if block_indent is not None:
             if not raw.strip() or indent > block_indent:
-                out.append((raw, True))
+                out.append((raw, True, block_col))
                 continue
             block_indent = None
             # blank lines after the last line of a clipped or stripped scalar are not part of its value
@@ -375,14 +404,19 @@ def _structural(text: str) -> list[tuple[str, bool]] | None:
         if quote:
             # a line of a quoted scalar that began on an earlier line: its blank lines are newlines of the value
             line, quote = _scan_line(raw, quote)
-            out.append((line, True))
+            out.append((line, True, None))
             continue
         line, quote = _scan_line(raw, "")
         if not line.strip():
             continue
-        out.append((line, False))
+        out.append((line, False, None))
         if not quote and BLOCK_SCALAR_RE.search(line):
             keep_trailing = "+" in line.rsplit(" ", 1)[-1]
+            block_col = None
+            if EXPLICIT_INDENT_RE.search(line):
+                block_col = _explicit_content_col(line, indent)
+                if block_col is None:
+                    return None  # an indentation indicator this cannot place: cannot tell
             # the key sits after a list dash: `      - run: |` opens a scalar whose lines are indented past `run`
             block_indent = indent + (2 if line.lstrip().startswith("- ") else 0)
     if quote:
@@ -395,7 +429,7 @@ def _structural(text: str) -> list[tuple[str, bool]] | None:
 def structural_lines(text: str) -> list[str] | None:
     """`_structural` without the flags, with the original indentation."""
     pairs = _structural(text)
-    return None if pairs is None else [line for line, _ in pairs]
+    return None if pairs is None else [line for line, _, _ in pairs]
 
 
 def canonical_lines(text: str) -> list[str] | None:
@@ -411,7 +445,7 @@ def canonical_lines(text: str) -> list[str] | None:
     stack: list[int] = []
     last_depth = 0
     base: int | None = None
-    for line, verbatim in pairs:
+    for line, verbatim, content_col in pairs:
         if not verbatim:
             n = len(line) - len(line.lstrip(" "))
             while stack and n < stack[-1]:
@@ -420,12 +454,21 @@ def canonical_lines(text: str) -> list[str] | None:
                 stack.append(n)
             last_depth = len(stack) - 1
             base = None
-            out.append("  " * last_depth + line.strip())
+            # only the leading indentation goes: a trailing space can be data (`"a\\ `), and the scanner has
+            # already cut everything outside a quote
+            out.append("  " * last_depth + line.lstrip(" "))
         elif not line.strip():
             out.append(line)
         else:
             n = len(line) - len(line.lstrip(" "))
-            base = n if base is None else base
+            if content_col is not None:
+                # `|2`: the header says where the content starts, and every space past it is the script's own,
+                # so a shift of the lines alone changes the value while a shift of the whole file does not
+                if n < content_col:
+                    return None
+                base = content_col
+            elif base is None:
+                base = n
             out.append("  " * (last_depth + 1) + " " * max(n - base, 0) + line.lstrip(" "))
     return out
 
