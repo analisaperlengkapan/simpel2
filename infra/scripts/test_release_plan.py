@@ -8,6 +8,7 @@ git functions so no tag has to exist.
 from __future__ import annotations
 
 import importlib.util
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -193,6 +194,14 @@ jobs:
 """
 
 
+def reindent(text: str, *, factor: int = 1, shift: int = 0) -> str:
+    """The same YAML with every indentation multiplied by `factor` and moved right by `shift` spaces."""
+    return "\n".join(
+        (" " * ((len(ln) - len(ln.lstrip(" "))) * factor + shift) + ln.lstrip(" ")) if ln.strip() else ln
+        for ln in text.split("\n")
+    )
+
+
 def workflow(*, extra_step: str = "", publish: str = "one") -> str:
     return WORKFLOW.replace("@@STEP@@", extra_step).replace("@@PUBLISH@@", publish)
 
@@ -321,6 +330,112 @@ class ChangesThatCannotReachAnImage(unittest.TestCase):
         broken = workflow(extra_step='      - name: Prepare\n        run: "never closed')
         self.assertIsNone(rp.release_relevant_workflow(broken))
         self.assertEqual(affected_by(rp.RELEASE_REL, workflow(), broken), NAMES)
+
+    # ── indentation: the comparison follows the structure, not the spaces ─────────────────────────────
+    def test_a_workflow_indented_differently_but_consistently_changes_nothing(self):
+        before = workflow()
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, factor=2)), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, reindent(before, factor=2), reindent(before, factor=2, shift=4)), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, factor=3)), [])
+
+    def test_the_selection_lines_are_found_by_position_not_by_column(self):
+        before = workflow()
+        chosen = before.replace("needs: [validate, plan]", "needs: validate").replace(
+            "    if: needs.plan.outputs.any == 'true'\n", "")
+        for how in (dict(), dict(factor=2), dict(shift=2), dict(factor=2, shift=2), dict(factor=4)):
+            self.assertEqual(affected_by(rp.RELEASE_REL, reindent(before, **how), reindent(chosen, **how)), [], how)
+
+    def test_a_steps_if_is_not_the_jobs_if_wherever_the_file_is_indented(self):
+        before = workflow()
+        changed = before.replace("github.event.repository.visibility == 'public'", "always()")
+        for how in (dict(), dict(factor=2), dict(shift=2), dict(factor=2, shift=6)):
+            self.assertEqual(affected_by(rp.RELEASE_REL, reindent(before, **how), reindent(changed, **how)), NAMES, how)
+
+    def test_the_nested_parts_of_a_selection_go_with_it(self):
+        before = workflow()
+        chosen = before.replace("needs: [validate, plan]", "needs:\n      - validate\n      - plan\n      - other").replace(
+            "    if: needs.plan.outputs.any == 'true'\n",
+            "    if: >-\n      needs.plan.outputs.any == 'true' &&\n      github.ref != 'x'\n").replace(
+            "      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}",
+            "      matrix:\n        include:\n          - { name: antarmuka-portal, dockerfile: antarmuka/portal/Dockerfile, tier: \"Microfrontend\" }\n"
+            "        other: [1, 2]")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, chosen), [])
+        self.assertEqual(affected_by(rp.RELEASE_REL, reindent(before, factor=2), reindent(chosen, factor=2, shift=2)), [])
+
+    def test_a_strategy_key_next_to_the_matrix_still_counts(self):
+        before = workflow()
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, before.replace("    strategy:\n", "    strategy:\n      fail-fast: false\n")), NAMES)
+
+    def test_a_matrix_or_needs_that_is_not_the_jobs_own_still_counts(self):
+        before = workflow()
+        deeper = before.replace("          file: ${{ matrix.image.dockerfile }}", "          file: ${{ matrix.image.dockerfile }}\n          matrix: 1\n          needs: 1")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, deeper), NAMES)
+        self.assertEqual(affected_by(rp.RELEASE_REL, deeper, deeper.replace("matrix: 1", "matrix: 2")), NAMES)
+
+    def test_a_block_scalar_keeps_its_own_relative_indentation(self):
+        before = workflow(extra_step="      - name: Run\n        run: |\n          if x; then\n            echo one\n          fi")
+        after = before.replace("            echo one", "          echo one")
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, after), NAMES)
+        self.assertEqual(affected_by(rp.RELEASE_REL, before, reindent(before, shift=2)), [])
+
+    def test_the_structural_lines_load_to_the_same_data_as_the_original(self):
+        """Against PyYAML where it is installed (the runner image has none): cutting a comment must never change
+        what a document says. Every workflow of this repository, then a seeded sample of hostile quoting."""
+        try:
+            import yaml
+        except ModuleNotFoundError:
+            self.skipTest("PyYAML is not installed")
+        texts = [p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github" / "workflows").glob("*.yml"))]
+        texts += [
+            'a: "echo \\"x # y\\"; n 30"  # c\nb: 1\n',
+            'a: "one\n  # two 30"  # c\nb: 1\n',
+            "a: 'it''s # x 30'  # c\nb: 1\n",
+            'a: "back \\\\"  # a real comment\nb: "q # r"\n',
+            'a: "line \\\n  # still the value"\nb: 1\n',
+            "a: |\n  keep # this  \n\n    and this\nb: 1 # but not this\n",
+            "a: [\"x # y\", 'p # q', z]  # c\n",
+        ]
+        rng = random.Random(20261216)
+        words = ["a", "b # c", "x#y", "sed -i s/65/30/ f", "# lead", "it's", 'say "hi"', "tail #", "p \\ q", "\\", " # "]
+        dq = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        sq = lambda t: "'" + t.replace("'", "''") + "'"
+
+        def scalar(indent):
+            kind, w, w2, pad = rng.choice(["dq", "sq", "plain", "dqml", "sqml", "block", "flow"]), rng.choice(words), rng.choice(words), " " * (indent + 2)
+            return {
+                "dq": lambda: dq(w + " " + w2), "sq": lambda: sq(w + " " + w2), "plain": lambda: rng.choice(["plain", "50%", "a:b"]),
+                "dqml": lambda: dq(w + " " + w2)[:-1] + "\n" + pad + dq(w2 + " # z")[1:],
+                "sqml": lambda: sq(w + " " + w2)[:-1] + "\n" + pad + sq(w2 + " # z")[1:],
+                "block": lambda: "|\n" + pad + "line # one " + w + "  \n\n" + pad + "  indented # two\n" + pad + "end",
+                "flow": lambda: "[" + dq(w) + ", " + sq(w2) + ", x]",
+            }[kind]()
+
+        def build(depth=0, indent=0):
+            lines = []
+            for k in range(rng.randint(1, 4)):
+                key = rng.choice(["a", "run", "with", "if", "needs"]) + str(k)
+                if depth < 2 and rng.random() < 0.35:
+                    lines += [" " * indent + key + ":" + rng.choice(["", "  # note"])] + build(depth + 1, indent + 2)
+                else:
+                    sc = scalar(indent)
+                    lines.append(" " * indent + key + ": " + sc + ("" if sc.startswith("|") else rng.choice(["", "  # note", " # it's \"x\""])))
+                if rng.random() < 0.2:
+                    lines.append(rng.choice(["", "  # whole line", "# top"]))
+            return lines
+
+        texts += ["\n".join(build()) + "\n" for _ in range(600)]
+        checked = 0
+        for text in texts:
+            try:
+                original = yaml.safe_load(text)
+            except yaml.YAMLError:
+                continue
+            kept = rp.structural_lines(text)
+            self.assertIsNotNone(kept, text)
+            self.assertEqual(yaml.safe_load("\n".join(kept) + "\n"), original, text)
+            checked += 1
+        self.assertGreater(checked, 500)
 
     def test_a_change_after_a_block_scalar_is_still_seen(self):
         # the job used to be cut at the first blank line inside a block scalar, so nothing after it was compared

@@ -346,17 +346,19 @@ def _scan_line(line: str, quote: str) -> tuple[str, str]:
     return (line if quote else line.rstrip()), quote
 
 
-def structural_lines(text: str) -> list[str] | None:
-    """The workflow's lines as YAML sees them: comments (whole-line and trailing) and blank lines dropped, EXCEPT
-    inside a block scalar (`run: |`, `script: >`) and inside a quoted scalar that spans lines, where every
-    character, `#` and blank line included, is the value and so stays. A block scalar ends at the first non-blank
-    line that is not indented deeper than the line that opened it.
+def _structural(text: str) -> list[tuple[str, bool]] | None:
+    """(line, verbatim) pairs: the workflow without comments or blank lines, except where a line is data.
+    `verbatim` marks the lines of a block scalar (`run: |`, `script: >`) and the continuation lines of a quoted
+    scalar that spans lines: there every character, `#`, trailing whitespace and blank lines included, is the value
+    and stays as it was. A block scalar ends at the first non-blank line that is not indented deeper than the line
+    that opened it.
 
-    Without PyYAML (the runner image has none) this is a line scanner, not a parser, so it must be wrong only
-    one way: it may keep a comment (two equal workflows then differ and everything is built), and must never cut
-    data. Where it cannot tell, it says so: a quote still open at the end of the file returns None, and the
-    caller treats the workflow as changed."""
-    out: list[str] = []
+    Without PyYAML (the runner image has none) this is a line scanner, not a parser, so it must be wrong only one
+    way: it may keep a comment (two equal workflows then differ and everything is built), and must never cut data.
+    Where it cannot tell, it says so: a quote still open at the end of the file returns None, and the caller
+    treats the workflow as changed. (infra/scripts/test_release_plan.py checks it against PyYAML when that is
+    installed: the structural lines must load to the same data as the original.)"""
+    out: list[tuple[str, bool]] = []
     block_indent: int | None = None
     keep_trailing = False
     quote = ""
@@ -364,56 +366,144 @@ def structural_lines(text: str) -> list[str] | None:
         indent = len(raw) - len(raw.lstrip(" "))
         if block_indent is not None:
             if not raw.strip() or indent > block_indent:
-                out.append(raw.rstrip())
+                out.append((raw, True))
                 continue
             block_indent = None
             # blank lines after the last line of a clipped or stripped scalar are not part of its value
-            while out and not out[-1] and not keep_trailing:
+            while out and out[-1][1] and not out[-1][0].strip() and not keep_trailing:
                 out.pop()
         if quote:
             # a line of a quoted scalar that began on an earlier line: its blank lines are newlines of the value
             line, quote = _scan_line(raw, quote)
-            out.append(line if quote else line.rstrip())
+            out.append((line, True))
             continue
         line, quote = _scan_line(raw, "")
         if not line.strip():
             continue
-        out.append(line)
+        out.append((line, False))
         if not quote and BLOCK_SCALAR_RE.search(line):
             keep_trailing = "+" in line.rsplit(" ", 1)[-1]
             # the key sits after a list dash: `      - run: |` opens a scalar whose lines are indented past `run`
             block_indent = indent + (2 if line.lstrip().startswith("- ") else 0)
     if quote:
         return None
-    while out and not out[-1] and not keep_trailing:
+    while out and out[-1][1] and not out[-1][0].strip() and not keep_trailing:
         out.pop()
+    return out
+
+
+def structural_lines(text: str) -> list[str] | None:
+    """`_structural` without the flags, with the original indentation."""
+    pairs = _structural(text)
+    return None if pairs is None else [line for line, _ in pairs]
+
+
+def canonical_lines(text: str) -> list[str] | None:
+    """The structural lines re-indented to two spaces per nesting depth, so the comparison does not depend on how
+    the file happens to be indented: shifted as a whole, or written with another indent width. A line's depth is
+    its place in the stack of indents seen so far. The lines of a block scalar keep their indentation relative
+    to its first line (that is part of the value), and a quoted continuation keeps its own for the same reason:
+    both can only make two equal workflows differ, never hide a difference."""
+    pairs = _structural(text)
+    if pairs is None:
+        return None
+    out: list[str] = []
+    stack: list[int] = []
+    last_depth = 0
+    base: int | None = None
+    for line, verbatim in pairs:
+        if not verbatim:
+            n = len(line) - len(line.lstrip(" "))
+            while stack and n < stack[-1]:
+                stack.pop()
+            if not stack or n > stack[-1]:
+                stack.append(n)
+            last_depth = len(stack) - 1
+            base = None
+            out.append("  " * last_depth + line.strip())
+        elif not line.strip():
+            out.append(line)
+        else:
+            n = len(line) - len(line.lstrip(" "))
+            base = n if base is None else base
+            out.append("  " * (last_depth + 1) + " " * max(n - base, 0) + line.lstrip(" "))
+    return out
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _children(lines: list[str], at: int, parent_indent: int) -> list[str]:
+    """The lines nested under `lines[at]`: those deeper than it (or blank, which only occur inside a scalar), and
+    a sequence written at the key's own indent (`needs:` then `- a`)."""
+    out: list[str] = []
+    for ln in lines[at + 1:]:
+        if ln.strip() and _indent(ln) <= parent_indent and not (_indent(ln) == parent_indent and ln.lstrip().startswith("- ")):
+            break
+        out.append(ln)
+    return out
+
+
+def drop_image_selection(job: list[str]) -> list[str]:
+    """The build job minus the lines that only choose WHICH images it builds: its own `needs:` and `if:` and the
+    `strategy.matrix` block, each with everything nested under it. Positions are relative to the job: its keys sit
+    at the indentation of its first line, whatever that is. A step's `if:` is deeper than that and stays."""
+    if not job:
+        return job
+    child = _indent(job[0])
+    out: list[str] = []
+    i = 0
+    while i < len(job):
+        ln, ind = job[i], _indent(job[i])
+        key = ln.strip()
+        if ind == child and re.match(r"(?:needs|if):", key):
+            i += 1 + len(_children(job, i, ind))
+            continue
+        if ind == child and key == "strategy:":
+            out.append(ln)
+            nested = _children(job, i, ind)
+            k = 0
+            sc = _indent(nested[0]) if nested else 0
+            while k < len(nested):
+                if _indent(nested[k]) == sc and nested[k].strip().startswith("matrix:"):
+                    k += 1 + len(_children(nested, k, sc))
+                    continue
+                out.append(nested[k])
+                k += 1
+            i += 1 + len(nested)
+            continue
+        out.append(ln)
+        i += 1
     return out
 
 
 def release_relevant_workflow(text: str) -> list[str] | None:
     """release.yml as an image sees it: the top-level `env:` block and the image build job, without comments or
-    blank lines (structurally: see `structural_lines`). None when either cannot be found (the workflow changed
-    shape: cannot tell)."""
-    lines = structural_lines(text)
+    blank lines and re-indented canonically (see `canonical_lines`). None when either cannot be found, or the
+    text cannot be read to the end: the workflow changed shape, and "cannot tell" is a build."""
+    lines = canonical_lines(text)
     if lines is None:
         return None
     env: list[str] | None = None
     job: list[str] | None = None
+    jobs_at = next((i for i, ln in enumerate(lines) if ln == "jobs:"), None)
     for i, line in enumerate(lines):
         if line == "env:":
-            end = next((j for j in range(i + 1, len(lines)) if lines[j] and not lines[j].startswith(" ")), len(lines))
-            env = lines[i + 1:end]
-        if line == f"  {BUILD_JOB}:":
-            end = next((j for j in range(i + 1, len(lines)) if re.match(r"^  [A-Za-z0-9_-]+:$", lines[j])
-                        or (lines[j] and not lines[j].startswith(" "))), len(lines))
-            job = lines[i + 1:end]
+            env = _children(lines, i, 0)
+    if jobs_at is not None:
+        jobs = _children(lines, jobs_at, 0)
+        if jobs:
+            job_indent = _indent(jobs[0])
+            for k, ln in enumerate(jobs):
+                if ln.strip() == f"{BUILD_JOB}:" and _indent(ln) == job_indent:
+                    job = _children(jobs, k, job_indent)
     if not env or not job:
         return None
     # WHICH images the job builds (`needs`, `if`, the matrix) is the plan's decision, not a way of building one;
     # HOW each image is built is everything else in the job, plus the catalogue's name -> Dockerfile -> tier
     # table, read from wherever the workflow keeps it (the matrix before the plan, `IMAGE_CATALOGUE` after).
-    selection = re.compile(r"^(?: {4}(?:needs|if):| {6}matrix:| {8}image:\s*$| {10}-\s*\{\s*name:)")
-    job = [ln for ln in job if not selection.match(ln)]
+    job = drop_image_selection(job)
     table = sorted(set(CATALOG_RE.findall("\n".join(lines))))
     if not table:
         return None

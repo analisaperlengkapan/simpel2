@@ -229,7 +229,9 @@ Satu rilis tidak lagi membangun enam image bila hanya portal yang berubah.
   Dua dari berkas itu hanya "lebar" bila ISINYA yang berpengaruh ke image berubah (`release_relevant`): `Cargo.toml`
   diperbandingkan terurai tanpa tabel `[profile.ci]`/`[profile.e2e]` (profil CI, tak pernah dipakai rilis), dan
   `release.yml` diperbandingkan pada `env:` serta job `build-docker` saja (tanpa komentar, tanpa `needs`/`if`/matriks
-  yang hanya memilih image mana yang dibangun, ditambah tabel katalog nama → Dockerfile → tier). Versi yang tak
+  tingkat job yang hanya memilih image mana yang dibangun, ditambah tabel katalog nama → Dockerfile → tier; dibaca
+  menurut struktur YAML, bukan kolom: indentasi dinormalkan, `#` di dalam nilai berkutip atau block scalar adalah
+  data, dan kutip yang tak tertutup berarti "tak bisa dibaca" = bangun semuanya). Versi yang tak
   terbaca atau tak terurai = tetap lebar. Yang tak pernah lebar: `.github/actions/setup-rust/**` (CI saja; image
   dikompilasi di Dockerfile) dan `release-plan.py` sendiri. Gunanya: image tak dibangun ulang bila hasilnya pasti sama.
   Baseline = tag final terakhir yang menjadi nenek moyang komit sasaran; tiap image diukur dari tag yang
