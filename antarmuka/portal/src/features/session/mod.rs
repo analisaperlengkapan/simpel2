@@ -44,6 +44,7 @@ pub fn setup_session_refresh_monitor(
         use crate::features::auth::AuthService;
         use gloo_timers::future::TimeoutFuture;
         use leptos::task::spawn_local;
+        use lib_core::token_renewal::{AfterFailedRenewal, after_failed_renewal};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -90,13 +91,32 @@ pub fn setup_session_refresh_monitor(
                                             current_session = refreshed_session;
                                         }
                                     }
-                                    Err(_) => {
-                                        AuthService::broadcast_logout();
-                                        AuthService::logout();
-                                        set_user_session.set(None);
-                                        set_show_timeout_warning.set(false);
-                                        set_timeout_countdown.set(0);
-                                        break;
+                                    Err(err) => {
+                                        // Perlengkapan may have replaced the shared refresh token while this
+                                        // request was in flight (role switch: the old one is revoked), and a
+                                        // 429/5xx/network error says nothing about the session. Logging out
+                                        // here revokes the WHOLE server session, the other tab's fresh tokens
+                                        // included, so only a refused token that is still the stored one ends it.
+                                        let stored_now = AuthService::read_shared_refresh_token();
+                                        match after_failed_renewal(
+                                            refresh_token,
+                                            stored_now.as_deref(),
+                                            err.status,
+                                            AuthService::is_session_valid(&current_session),
+                                        ) {
+                                            AfterFailedRenewal::RetryWithStoredToken => {
+                                                continue 'monitor;
+                                            }
+                                            AfterFailedRenewal::KeepSession => {}
+                                            AfterFailedRenewal::EndSession => {
+                                                AuthService::broadcast_logout();
+                                                AuthService::logout();
+                                                set_user_session.set(None);
+                                                set_show_timeout_warning.set(false);
+                                                set_timeout_countdown.set(0);
+                                                break;
+                                            }
+                                        }
                                     }
                                 }
                             }

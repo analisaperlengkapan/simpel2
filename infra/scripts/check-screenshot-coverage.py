@@ -54,6 +54,14 @@ ALLOWED_MISSING: dict[str, str] = {
     "/perlengkapan/simpel/aktivitas": (
         "same AuditPageView as /admin/audit; only the server-side scope differs"
     ),
+    # The hand-off to the Portal sign-in. It renders one line and immediately
+    # `location.replace`s itself with `/portal/login`, so a sweep shot is either
+    # the blank instant before the redirect (which the quality gate flags) or
+    # the Portal login under a second name. What is worth asserting here is the
+    # redirect keeping the way back, and `ganti-peran.spec.ts` asserts it.
+    "/perlengkapan/simpel/masuk-portal": (
+        "renders one line then replaces itself with /portal/login; a shot is blank or a duplicate"
+    ),
 }
 
 
