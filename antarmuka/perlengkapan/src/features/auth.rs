@@ -331,24 +331,9 @@ impl AuthService {
         Err("Pergantian role hanya tersedia di peramban.".to_string())
     }
 
-    /// Persist the token and emit a storage event so other tabs / the portal
-    /// can react. We deliberately do **not** store a serialized session — it
-    /// would duplicate the JWT and drift out of sync.
-    #[cfg(target_arch = "wasm32")]
-    pub fn store_token(token: &str) {
-        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-            let _ = storage.set_item(AUTH_TOKEN_KEY, token);
-        }
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn store_refresh_token(token: &str) {
-        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-            let _ = storage.set_item(REFRESH_TOKEN_KEY, token);
-        }
-    }
-
-    /// Persist a freshly minted pair, refresh token FIRST.
+    /// Persist a freshly minted pair, refresh token FIRST. Each write emits a storage event so other
+    /// tabs / the portal can react. We deliberately do **not** store a serialized session — it would
+    /// duplicate the JWT and drift out of sync.
     ///
     /// An open Portal tab reacts to the `auth_token` storage event by renewing at once with whatever
     /// `refresh_token` holds at that moment. A role switch revokes the refresh token it replaces, so
