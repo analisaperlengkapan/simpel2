@@ -146,6 +146,33 @@ pub struct TokenResponse {
     pub refresh_token: Option<String>,
 }
 
+/// A failed token renewal (`POST /api/v1/auth/refresh`).
+///
+/// `status` is what decides the reaction (see [`lib_core::token_renewal::after_failed_renewal`]): a
+/// `401` means the refresh token was refused, while no answer, `429` or `5xx` say nothing about the
+/// session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefreshError {
+    /// HTTP status of the answer; `None` when no answer came (network, request not built).
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+impl RefreshError {
+    fn without_answer(message: impl Into<String>) -> Self {
+        Self {
+            status: None,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for RefreshError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// Login response from authenc (with MFA support)
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LoginResponse {
@@ -841,7 +868,7 @@ impl AuthService {
     }
 
     /// Refresh access token using refresh token
-    pub async fn refresh_token(_refresh_token: &str) -> Result<TokenResponse, String> {
+    pub async fn refresh_token(_refresh_token: &str) -> Result<TokenResponse, RefreshError> {
         #[cfg(target_arch = "wasm32")]
         {
             use gloo_net::http::Request;
@@ -864,26 +891,36 @@ impl AuthService {
             let request = Request::post(&token_url)
                 .header("Content-Type", "application/json")
                 .body(form_data)
-                .map_err(|e| format!("Failed to build request: {}", e))?;
+                .map_err(|e| {
+                    RefreshError::without_answer(format!("Failed to build request: {}", e))
+                })?;
 
             let response = request
                 .send()
                 .await
-                .map_err(|e| format!("Network error: {}", e))?;
+                .map_err(|e| RefreshError::without_answer(format!("Network error: {}", e)))?;
 
             if response.ok() {
                 response
                     .json::<TokenResponse>()
                     .await
-                    .map_err(|e| format!("Failed to parse response: {}", e))
+                    .map_err(|e| RefreshError {
+                        status: Some(response.status()),
+                        message: format!("Failed to parse response: {}", e),
+                    })
             } else {
-                Err(format!("Token refresh failed: HTTP {}", response.status()))
+                Err(RefreshError {
+                    status: Some(response.status()),
+                    message: format!("Token refresh failed: HTTP {}", response.status()),
+                })
             }
         }
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            Err("Token refresh not available in non-WASM environment".to_string())
+            Err(RefreshError::without_answer(
+                "Token refresh not available in non-WASM environment",
+            ))
         }
     }
 
