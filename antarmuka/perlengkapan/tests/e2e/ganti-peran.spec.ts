@@ -212,3 +212,23 @@ test.describe('Profile menu — the employee photo', () => {
     await expect(tombol.locator('svg')).toHaveCount(1);
   });
 });
+
+test.describe('Profile menu — signing out', () => {
+  test.use({ storageState: storageStatePath('operator_a') });
+
+  test('Keluar goes to the Portal login with the way back to Perlengkapan', async ({ page }) => {
+    // Without `redirect_uri` the next login landed on the Portal instead of Perlengkapan.
+    // The logout call is answered here so the shared storage-state session is not revoked for later specs.
+    await page.route('**/api/v1/auth/logout', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+    );
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    await profil(page).click();
+    await page.getByRole('button', { name: 'Keluar' }).click();
+    await page.waitForURL(/\/portal\/login\?/, { timeout: 15000 });
+    const tujuan = new URL(page.url());
+    expect(tujuan.pathname).toBe('/portal/login');
+    expect(tujuan.searchParams.get('redirect_uri')).toBe('/perlengkapan/simpel/dashboard');
+  });
+});
