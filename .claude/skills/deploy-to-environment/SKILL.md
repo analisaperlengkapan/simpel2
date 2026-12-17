@@ -45,7 +45,7 @@ guardrails; the values/specifics live there.
 1. **Merge the bump PR** — `tag-on-merge.yml` creates and pushes `vX.Y.Z-rcN` at the merge commit with the
    App token. `release.yml` builds the changed images (immutable digest, cosign, SBOM/provenance, Trivy) and
    deploys staging.
-2. **Staging is automatic** — `deploy-staging` runs `pipeline.py`: `pg_dump`, `helm upgrade`, rollout/smoke,
+2. **Staging is automatic** — `staging-release.yml` runs `pipeline.py`: `pg_dump`, `helm upgrade`, rollout/smoke,
    e2e, log scan, and `helm rollback` on failure. Fail → fix, run **Prepare Release** again for `rc(N+1)`.
    Destructive tests stay on staging.
 3. **Promote is automatic after staging** — `release.yml` dispatches `promote.yml` on the rc tag ref.

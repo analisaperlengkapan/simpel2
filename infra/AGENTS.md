@@ -54,6 +54,32 @@ Urutan baku:
 3. **Gagal?** Perbaiki, klik `Prepare Release` lagi untuk `rc(N+1)`. RC yang gagal tak pernah dipromosikan.
 4. **Staging hijau** → `release.yml` men-dispatch `promote.yml` pada **ref tag rc** (bukan `main`), sehingga workflow dan kode deploy yang dipakai production adalah yang diuji. `promote.yml` memeriksa bahwa rc itu adalah deployment staging **terbaru** dan **sukses**; kalau tidak, ia menolak sebelum apa pun disentuh.
 5. **Approval dulu, tag kemudian.** Job `production` berjalan di GitHub Environment `production` dan **menunggu persetujuan pemilik**. Setelah disetujui, ia **memeriksa ulang** riwayat staging (approval bisa lama), me-_retag_ image **yang sama** (digest identik, **tanpa rebuild**), menandatanganinya, **membuat tag final `vX.Y.Z`** di commit rc, lalu deploy production lewat pipeline yang sama (tanpa fixture dan tanpa e2e berautentikasi): upgrade, verifikasi, rollback otomatis. **Hanya upgrade**: instalasi PERTAMA production tetap bootstrap manual (RUNBOOK §1). GitHub Release baru terbit setelah production terverifikasi. **Tidak ada jalur tag final manual**: `promote.yml` tidak lagi dipicu `push: tags`, dan tag final tidak pernah dibuat sebelum approval.
+
+> **Gerbang dini tag final — satu versi, satu jendela promosi.** Dua keadaan membuat sebuah rc mustahil
+> dipromosikan: tag final `vX.Y.Z` sudah dibuat (promote menolak tag final yang menunjuk commit lain), atau
+> promosi versi yang sama masih menunggu approval (menyetujuinya membuat tag final; men-deploy rc lain ke
+> staging lebih dulu membuat approval itu ditolak "staging has moved on"). Keduanya dibaca
+> `infra/scripts/check-release-tag-window.py` di tiga titik: di `prepare-release.yml` sebelum PR bump dibuat,
+> di job `validate` sebelum image dibangun (`--final-only`), dan di job `preflight` sebelum staging dideploy.
+>
+> Dua sifat yang membuat gerbang itu benar, dan keduanya dijaga `--check-workflows` di CI:
+>
+> 1. **Gerbang tidak boleh berada di job ber-`environment:`.** GitHub menulis record deployment staging
+>    begitu job ber-`environment: staging` dimulai, sebelum langkah mana pun bisa menolak. Gerbang di dalam
+>    job deploy akan menolak rc2 _dan_ meninggalkan rc2 sebagai deployment staging terbaru, sehingga approval
+>    rc1 mati. Karena itu gerbang ada di job `preflight` yang tidak menyebut environment.
+> 2. **Satu lock menutup gerbang, deploy, dan dispatch promosi.** Ketiganya hidup di reusable workflow
+>    `.github/workflows/staging-release.yml`, dan `release.yml` memanggilnya dari job yang memegang
+>    concurrency group `deploy-staging`. Job yang memanggil reusable workflow memegang group itu sampai
+>    seluruh job di dalamnya selesai, jadi kandidat berikutnya baru boleh memeriksa setelah promosi
+>    kandidat ini ter-dispatch _dan terlihat di listing run_ — `infra/scripts/dispatch-promotion.py`
+>    menunggu run `promote.yml` muncul di listing yang dibaca gerbang, dan gagal keras kalau tidak muncul,
+>    karena jawaban 204 dari dispatch belum berarti run-nya terlihat.
+>
+> Konsekuensinya: bila rc perlu diganti sementara promosi rc sebelumnya menunggu approval, **batalkan run
+> promosi itu dulu** (atau setujui), baru jalankan `Prepare Release`; dan versi yang tag finalnya sudah ada
+> tidak bisa dirilis ulang — pakai `--bump patch` untuk versi berikutnya.
+
 6. Kredensial deploy (token ber-umur milik ServiceAccount `release-deployer`, chart `infra/helm/deploy-access`) disimpan sebagai secret **environment**, hanya terbaca job bertag; runner pull request tetap tanpa token. Dipasang/diperbarui dengan `infra/scripts/buat-kredensial-deploy.sh`; `deploy-check.yml` membuktikan sambungannya tanpa deploy apa pun.
 
 **Prasyarat konfigurasi sekali-jalan (tanpa ini, alur satu-klik tidak jalan):**

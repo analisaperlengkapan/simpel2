@@ -38,6 +38,7 @@ permissions:
   pull-requests: write
   deployments: read
   packages: read
+  actions: read
 
 concurrency:
   group: prepare-release
@@ -82,6 +83,17 @@ jobs:
             args+=(--rc "$INPUT_RC")
           fi
           python3 -I infra/scripts/prepare-release.py "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+
+      # The two ways an rc of this version can already be dead are both readable now, before a branch
+      # exists: the final tag was created by a promotion, or a promotion of the same version is waiting
+      # for approval (approving it creates the final tag; deploying this rc to staging first would make
+      # that approval refuse). Refusing here costs one API read; discovering it at promote costs a full
+      # build and a staging redeploy.
+      - name: Refuse an rc whose version is already promoted or being promoted
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I infra/scripts/check-release-tag-window.py --tag "${{ steps.bump.outputs.tag }}"
 
       - name: Login to GHCR (read the baseline images)
         uses: docker/login-action@v4
