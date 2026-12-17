@@ -58,6 +58,10 @@ test.describe('Admin audit log shows the real trail', () => {
 
   let subject: string;
   let ticketId: string;
+  // The jenis this run creates for a role-carrying audit row. Left behind, staging keeps it forever and every
+  // run's `E2E <token>` sorts before the seeded PDH in the jenis table (20 rows a page, ordered by name), which
+  // is what pushed PDH to page 2 and rolled v0.1.7-rc5 back (#1294).
+  let jenisId: string | undefined;
 
   test.beforeAll(async ({ request }) => {
     // Any audited action will do; a helpdesk ticket writes module=bantuan,
@@ -70,6 +74,21 @@ test.describe('Admin audit log shows the real trail', () => {
     });
     expect(created.ok(), await created.text()).toBeTruthy();
     ticketId = (await created.json()).data.id as string;
+  });
+
+  // Remove the jenis the role test created, whatever the tests did: a master row nobody needs, and the one row
+  // this spec leaves that other specs notice. The audit rows stay — a trail is append-only, and the delete's own
+  // message ("Menghapus jenis pakaian dinas") carries no token, so it cannot move a count this spec asserts on.
+  // A failed cleanup is a warning, not a failure: the row is inert, and the next spec pages past it.
+  test.afterAll(async ({ request }) => {
+    if (!jenisId) return;
+    const adminToken = await tokenFor(request, 'admin');
+    const res = await request.delete(`${API}/pakaian-dinas/jenis/${jenisId}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    if (!res.ok()) {
+      console.warn(`[e2e] could not delete jenis ${jenisId}: ${res.status()} ${await res.text()}`);
+    }
   });
 
   test('an audited event is listed, with who/what/which record', async ({ page }) => {
@@ -300,6 +319,7 @@ test.describe('Admin audit log shows the real trail', () => {
       data: { nama: `E2E ${token}`, is_active: true },
     });
     expect(jenis.ok(), await jenis.text()).toBeTruthy();
+    jenisId = (await jenis.json()).data.id as string;
 
     // Ticket audits are dispatched asynchronously; wait until all 27 of ours are in the trail.
     let ours = 0;
