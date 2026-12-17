@@ -20,6 +20,25 @@ pub const HELPDESK_DRAF_KEY: &str = "simpel_helpdesk_draf";
 #[cfg(target_arch = "wasm32")]
 pub const LOGOUT_EVENT_KEY: &str = "logout_event";
 
+/// A failed renewal (`POST /api/v1/auth/refresh`). The status and the refresh token that was sent decide
+/// whether the session ends: see [`lib_core::token_renewal::after_failed_renewal`].
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefreshFailure {
+    /// The refresh token sent; `None` when there was none to send.
+    pub used: Option<String>,
+    /// HTTP status of the answer; `None` when no answer came.
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl std::fmt::Display for RefreshFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// Session derived from JWT claims. Never constructed from localStorage JSON —
 /// always a projection of `Claims`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -302,10 +321,7 @@ impl AuthService {
             refresh_token: Option<String>,
         }
         let parsed: SwitchResponse = resp.json().await.map_err(|e| e.to_string())?;
-        Self::store_token(&parsed.access_token);
-        if let Some(new_refresh) = parsed.refresh_token {
-            Self::store_refresh_token(&new_refresh);
-        }
+        Self::store_token_pair(&parsed.access_token, parsed.refresh_token.as_deref());
         Ok(())
     }
 
@@ -329,6 +345,26 @@ impl AuthService {
     pub fn store_refresh_token(token: &str) {
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             let _ = storage.set_item(REFRESH_TOKEN_KEY, token);
+        }
+    }
+
+    /// Persist a freshly minted pair, refresh token FIRST.
+    ///
+    /// An open Portal tab reacts to the `auth_token` storage event by renewing at once with whatever
+    /// `refresh_token` holds at that moment. A role switch revokes the refresh token it replaces, so
+    /// writing the access token first let that tab renew with the revoked one, fail, and log the whole
+    /// session out (the user landed back on the login page with their default role).
+    #[cfg(target_arch = "wasm32")]
+    pub fn store_token_pair(access: &str, refresh: Option<&str>) {
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            for (key, value) in lib_core::token_renewal::token_pair_write_order(
+                AUTH_TOKEN_KEY,
+                access,
+                REFRESH_TOKEN_KEY,
+                refresh,
+            ) {
+                let _ = storage.set_item(key, value);
+            }
         }
     }
 
@@ -399,8 +435,17 @@ impl AuthService {
     /// refreshed session if successful. Failures propagate so the caller
     /// can decide whether to fall back to a hard logout.
     #[cfg(target_arch = "wasm32")]
-    pub async fn try_refresh() -> Result<UserSession, String> {
-        let refresh = Self::read_refresh_token().ok_or_else(|| "no refresh token".to_string())?;
+    pub async fn try_refresh() -> Result<UserSession, RefreshFailure> {
+        let refresh = Self::read_refresh_token().ok_or_else(|| RefreshFailure {
+            used: None,
+            status: None,
+            message: "no refresh token".to_string(),
+        })?;
+        let gagal = |status: Option<u16>, message: String| RefreshFailure {
+            used: Some(refresh.clone()),
+            status,
+            message,
+        };
         let origin = web_sys::window()
             .and_then(|w| w.location().origin().ok())
             .unwrap_or_else(|| "http://localhost:8080".to_string());
@@ -410,13 +455,17 @@ impl AuthService {
         let resp = gloo_net::http::Request::post(&url)
             .header("Content-Type", "application/json")
             .body(body)
-            .map_err(|e| e.to_string())?
+            .map_err(|e| gagal(None, e.to_string()))?
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| gagal(None, e.to_string()))?;
 
-        if !(200..300).contains(&resp.status()) {
-            return Err(format!("refresh failed with status {}", resp.status()));
+        let status = resp.status();
+        if !(200..300).contains(&status) {
+            return Err(gagal(
+                Some(status),
+                format!("refresh failed with status {status}"),
+            ));
         }
 
         #[derive(Deserialize)]
@@ -426,12 +475,12 @@ impl AuthService {
             refresh_token: Option<String>,
         }
 
-        let parsed: RefreshResponse = resp.json().await.map_err(|e| e.to_string())?;
-        Self::store_token(&parsed.access_token);
-        if let Some(new_refresh) = parsed.refresh_token {
-            Self::store_refresh_token(&new_refresh);
-        }
-        Self::session_from_token(&parsed.access_token)
+        let parsed: RefreshResponse = resp
+            .json()
+            .await
+            .map_err(|e| gagal(Some(status), e.to_string()))?;
+        Self::store_token_pair(&parsed.access_token, parsed.refresh_token.as_deref());
+        Self::session_from_token(&parsed.access_token).map_err(|e| gagal(Some(status), e))
     }
 
     #[cfg(target_arch = "wasm32")]
