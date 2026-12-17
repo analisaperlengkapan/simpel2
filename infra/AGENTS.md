@@ -59,14 +59,21 @@ Urutan baku:
 > dipromosikan: tag final `vX.Y.Z` sudah dibuat (promote menolak tag final yang menunjuk commit lain), atau
 > promosi versi yang sama masih menunggu approval (menyetujuinya membuat tag final; men-deploy rc lain ke
 > staging lebih dulu membuat approval itu ditolak "staging has moved on"). Keduanya dibaca
-> `infra/scripts/check-release-tag-window.py` di tiga titik, bukan lagi di `promote.yml` saja: di
-> `prepare-release.yml` sebelum PR bump dibuat, di `release.yml` job `validate` sebelum image dibangun
-> (`--final-only`), dan di job `preflight-staging` sebelum staging dideploy. **Gerbang itu wajib berada di
-> job tanpa `environment:`** — GitHub menulis record deployment staging begitu job ber-`environment: staging`
-> dimulai, sebelum langkah mana pun bisa menolak, sehingga gerbang di dalam `deploy-staging` justru akan
-> menolak rc2 *dan* membuat rc1 yang menunggu approval gagal. `deploy-staging` harus `needs:
-> preflight-staging`, dan keduanya berbagi concurrency group `deploy-staging` supaya tidak ada kandidat lain
-> yang menyelip di antara gerbang dan deploy; `--check-workflows` (dijalankan CI) menjaga kedua sifat itu.
+> `infra/scripts/check-release-tag-window.py` di tiga titik: di `prepare-release.yml` sebelum PR bump dibuat,
+> di job `validate` sebelum image dibangun (`--final-only`), dan di job `preflight` sebelum staging dideploy.
+>
+> Dua sifat yang membuat gerbang itu benar, dan keduanya dijaga `--check-workflows` di CI:
+>
+> 1. **Gerbang tidak boleh berada di job ber-`environment:`.** GitHub menulis record deployment staging
+>    begitu job ber-`environment: staging` dimulai, sebelum langkah mana pun bisa menolak. Gerbang di dalam
+>    job deploy akan menolak rc2 _dan_ meninggalkan rc2 sebagai deployment staging terbaru, sehingga approval
+>    rc1 mati. Karena itu gerbang ada di job `preflight` yang tidak menyebut environment.
+> 2. **Satu lock menutup gerbang, deploy, dan dispatch promosi.** Ketiganya hidup di reusable workflow
+>    `.github/workflows/staging-release.yml`, dan `release.yml` memanggilnya dari job yang memegang
+>    concurrency group `deploy-staging`. Job yang memanggil reusable workflow memegang group itu sampai
+>    seluruh job di dalamnya selesai, jadi kandidat berikutnya baru boleh memeriksa setelah promosi
+>    kandidat ini sudah ter-dispatch dan terlihat olehnya.
+>
 > Konsekuensinya: bila rc perlu diganti sementara promosi rc sebelumnya menunggu approval, **batalkan run
 > promosi itu dulu** (atau setujui), baru jalankan `Prepare Release`; dan versi yang tag finalnya sudah ada
 > tidak bisa dirilis ulang — pakai `--bump patch` untuk versi berikutnya.

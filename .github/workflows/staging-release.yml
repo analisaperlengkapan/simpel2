@@ -1,0 +1,138 @@
+# staging-release.yml — the staging leg of a release, under one lock.
+#
+# The three jobs here must run while holding a single concurrency lock, which is why they live in a
+# reusable workflow: a job that calls a reusable workflow holds its `concurrency` group until every
+# called job has finished, so `release.yml` locks `deploy-staging` once for the gate, the deploy and the
+# promotion dispatch.
+#
+# Two facts force that shape:
+#
+#   * GitHub writes a deployment for `environment: staging` when the job STARTS, before any step can
+#     refuse. So the gate cannot live in the deploy job: a refusal would still become the newest staging
+#     deployment, and `promote.yml` compares the candidate awaiting approval against exactly that record.
+#     The gate therefore runs in `preflight`, which names no environment and records nothing.
+#   * A gate that releases its lock before the deploy re-opens the window it just closed: another
+#     candidate could pass its own gate, then wait, while this candidate's promotion becomes pending —
+#     and its deploy would then make the pending approval refuse. Holding the lock across the gate, the
+#     deploy and the dispatch means the next candidate's gate only starts once this candidate's promotion
+#     is already visible to it.
+
+name: Staging release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The rc tag being released (vX.Y.Z-rcN)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Preflight (records nothing, so a refusal cannot move staging)
+    runs-on: arc-simpel
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Refuse an rc that can no longer reach production
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I infra/scripts/check-release-tag-window.py --tag "${{ inputs.tag }}"
+
+  deploy:
+    name: Deploy to staging, verify, roll back on failure
+    needs: preflight
+    runs-on: arc-simpel
+    timeout-minutes: 120
+    environment:
+      name: staging
+      url: ${{ vars.BASE_URL }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cluster access
+        uses: ./.github/actions/cluster-access
+        with:
+          server: ${{ vars.KUBE_SERVER }}
+          ca: ${{ vars.KUBE_CA }}
+          token: ${{ secrets.KUBE_TOKEN }}
+          namespace: simpelv2-staging
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      # Deploy only what this repository's release workflow signed: every simpelv2 image the chart renders
+      # at this tag must verify, or nothing is deployed.
+      - name: Verify every image is signed by this repository
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./infra/scripts/deploy/verify-images.sh infra/helm/simpel/values-staging.yaml "${{ inputs.tag }}" release
+
+      # The suite runs from an image built from this tag's specs. Under ARC dind a bind mount resolves
+      # against the dind daemon, not the checkout, which is why the specs are baked in (see Dockerfile.e2e).
+      # The Playwright base used to take ~15 minutes to pull from MCR on every run; the script takes it from
+      # the in-cluster mirror when the layers match the pin in the Dockerfile (e2e-runner-image.sh).
+      - name: Build the e2e runner image
+        shell: bash
+        run: ./infra/scripts/e2e-runner-image.sh simpel-e2e:${{ github.sha }} antarmuka/perlengkapan/tests/e2e/Dockerfile.e2e antarmuka/perlengkapan/tests/e2e
+
+      - name: Deploy, verify, run the suite, scan the logs
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          BASE_URL: ${{ vars.BASE_URL }}
+          E2E_IMAGE: simpel-e2e:${{ github.sha }}
+          # Specs that run at once. 1 until a parallel run is proven on staging: set the repository variable
+          # E2E_WORKERS (3 is the most the runner can feed) to try it, unset it to go back.
+          E2E_WORKERS: ${{ vars.E2E_WORKERS || '1' }}
+        run: |
+          set -euo pipefail
+          # run-e2e-checked.sh runs the suite in the runner image AND compares the tests it lists with the tests
+          # the run reports, so an exit code of 0 from a runner that ran nothing cannot pass the deploy.
+          e2e="bash infra/scripts/deploy/run-e2e-checked.sh"
+          python3 -I infra/scripts/deploy/pipeline.py run --env staging --tag "$TAG" \
+            --base-url "$BASE_URL" --reseed --e2e-cmd "$e2e"
+
+  # Staging passed, so ask the owner to promote this exact rc. The dispatch runs promote.yml on the rc
+  # tag ref (not on main): the workflow and deploy code that reach production are the ones that were
+  # tested, and the final tag does not exist yet — promote.yml creates it only after approval.
+  #
+  # This runs inside the same lock as the gate and the deploy: the next candidate cannot pass its own
+  # gate before this promotion exists and is visible to it.
+  request-promotion:
+    name: Ask for production approval (dispatch promote.yml on the rc tag)
+    needs: deploy
+    runs-on: arc-simpel
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch promote.yml at this rc tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          body=$(printf '{"ref":"refs/tags/%s"}' "$TAG")
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$REPO/actions/workflows/promote.yml/dispatches" \
+            -d "$body"
+          echo "dispatched promote.yml at refs/tags/$TAG; production approval is now pending"

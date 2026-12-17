@@ -60,8 +60,7 @@ RC_BRANCH_RE = re.compile(r"^v(\d+\.\d+\.\d+)-rc\d+$")
 PENDING_STATUSES = {"queued", "in_progress", "waiting", "requested", "pending"}
 API = "https://api.github.com"
 GATE_SCRIPT = "check-release-tag-window.py"
-GATE_JOB = "preflight-staging"
-STAGING_JOB = "deploy-staging"
+STAGING_GROUP = "deploy-staging"
 
 
 def fail(message: str) -> "NoReturn":
@@ -152,12 +151,39 @@ def evaluate(
     return version, final
 
 
+def _strip_comment(line: str) -> str:
+    """Drop a trailing `#` comment, keeping `#` inside quotes. Job IDs never contain one."""
+    out: list[str] = []
+    quote = ""
+    for char in line:
+        if quote:
+            out.append(char)
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+            out.append(char)
+        elif char == "#":
+            break
+        else:
+            out.append(char)
+    return "".join(out).rstrip()
+
+
 def workflow_jobs(text: str) -> dict[str, dict[str, object]]:
-    """The bits of a workflow this check reads, without a YAML parser (the runner has none)."""
+    """The bits of a workflow this check reads, without a YAML parser (the runner has none).
+
+    `needs` is parsed into job IDs from all three shapes GitHub accepts — scalar, inline list and block
+    list — with comments removed, so a name that only appears in a comment never counts as a dependency.
+    """
     jobs: dict[str, dict[str, object]] = {}
     current: str | None = None
     in_jobs = False
-    for line in text.splitlines():
+    collecting: str | None = None
+    for raw in text.splitlines():
+        line = _strip_comment(raw)
+        if not line.strip():
+            continue
         if re.match(r"^jobs:\s*$", line):
             in_jobs = True
             continue
@@ -168,44 +194,114 @@ def workflow_jobs(text: str) -> dict[str, dict[str, object]]:
         header = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
         if header:
             current = header.group(1)
-            jobs[current] = {"environment": False, "runs_gate": False, "needs": ""}
+            jobs[current] = {
+                "environment": False,
+                "runs_gate": False,
+                "dispatches_promotion": False,
+                "needs": [],
+                "uses": "",
+                "concurrency": "",
+            }
+            collecting = None
             continue
         if current is None:
             continue
-        if re.match(r"^    environment:", line):
-            jobs[current]["environment"] = True
-        needs = re.match(r"^    needs:\s*(.*)$", line)
-        if needs:
-            jobs[current]["needs"] = needs.group(1)
+        key = re.match(r"^    ([A-Za-z0-9_-]+):\s*(.*)$", line)
+        if key:
+            name, value = key.group(1), key.group(2).strip()
+            collecting = None
+            if name == "needs":
+                if value.startswith("["):
+                    jobs[current]["needs"] = [
+                        item.strip().strip("'\"") for item in value.strip("[]").split(",") if item.strip()
+                    ]
+                elif value:
+                    jobs[current]["needs"] = [value.strip("'\"")]
+                else:
+                    collecting = "needs"
+            elif name == "environment":
+                jobs[current]["environment"] = True
+            elif name == "uses":
+                jobs[current]["uses"] = value.strip("'\"")
+            elif name == "concurrency":
+                if value:
+                    jobs[current]["concurrency"] = value
+                else:
+                    collecting = "concurrency"
+            continue
+        if collecting == "needs":
+            item = re.match(r"^\s+-\s*['\"]?([A-Za-z0-9_-]+)['\"]?\s*$", line)
+            if item:
+                jobs[current]["needs"].append(item.group(1))
+                continue
+            collecting = None
+        if collecting == "concurrency":
+            group = re.match(r"^\s+group:\s*(.+)$", line)
+            if group:
+                jobs[current]["concurrency"] = group.group(1).strip()
+                continue
+            collecting = None
         if GATE_SCRIPT in line:
             jobs[current]["runs_gate"] = True
+        if "promote.yml/dispatches" in line:
+            jobs[current]["dispatches_promotion"] = True
     return jobs
 
 
 def check_workflows(workflow_dir: Path) -> list[str]:
     problems: list[str] = []
-    jobs = workflow_jobs((workflow_dir / "release.yml").read_text(encoding="utf-8"))
+    reusable_path = workflow_dir / "staging-release.yml"
+    if not reusable_path.exists():
+        return [f"{reusable_path.name} is missing: the staging leg must hold one lock across the gate, the deploy and the dispatch"]
+    reusable = workflow_jobs(reusable_path.read_text(encoding="utf-8"))
 
-    gates = sorted(name for name, job in jobs.items() if job["runs_gate"])
-    if not gates:
-        problems.append(f"release.yml: no job runs {GATE_SCRIPT}")
+    gates = sorted(name for name, job in reusable.items() if job["runs_gate"])
+    if len(gates) != 1:
+        problems.append(f"staging-release.yml: expected exactly one job to run {GATE_SCRIPT}, found {gates or 'none'}")
     for name in gates:
-        if jobs[name]["environment"]:
+        if reusable[name]["environment"]:
             problems.append(
-                f"release.yml: job {name!r} runs the gate inside an environment: GitHub records the "
-                f"deployment when the job starts, so a refusal still moves staging and blocks the "
-                f"candidate that is waiting for approval"
+                f"staging-release.yml: job {name!r} runs the gate inside an environment: GitHub records the "
+                f"deployment when the job starts, so a refusal still moves staging and blocks the candidate "
+                f"that is waiting for approval"
             )
-    if GATE_JOB not in gates:
-        problems.append(f"release.yml: {GATE_JOB!r} is expected to be the job that runs the gate")
-    if STAGING_JOB in jobs and GATE_JOB not in str(jobs[STAGING_JOB]["needs"]):
-        problems.append(
-            f"release.yml: {STAGING_JOB!r} must need {GATE_JOB!r}, otherwise the deploy can run "
-            f"without the gate that authorises it"
-        )
+    deploys = sorted(name for name, job in reusable.items() if job["environment"])
+    if not deploys:
+        problems.append("staging-release.yml: no job names the staging environment, so nothing deploys")
+    for name in deploys:
+        if not any(gate in reusable[name]["needs"] for gate in gates):
+            problems.append(
+                f"staging-release.yml: {name!r} must need the gate job, otherwise it can deploy without it"
+            )
+    dispatchers = sorted(name for name, job in reusable.items() if job["dispatches_promotion"])
+    if not dispatchers:
+        problems.append("staging-release.yml: no job dispatches promote.yml")
+    for name in dispatchers:
+        if not any(deploy in reusable[name]["needs"] for deploy in deploys):
+            problems.append(
+                f"staging-release.yml: {name!r} must need the staging deploy, so one lock covers the gate, "
+                f"the deploy and the dispatch"
+            )
 
-    prepare_jobs = workflow_jobs((workflow_dir / "prepare-release.yml").read_text(encoding="utf-8"))
-    if not any(job["runs_gate"] for job in prepare_jobs.values()):
+    release = workflow_jobs((workflow_dir / "release.yml").read_text(encoding="utf-8"))
+    callers = sorted(name for name, job in release.items() if str(job["uses"]).endswith("staging-release.yml"))
+    if not callers:
+        problems.append("release.yml: no job calls staging-release.yml")
+    for name in callers:
+        if STAGING_GROUP not in str(release[name]["concurrency"]):
+            problems.append(
+                f"release.yml: {name!r} must hold the deploy-staging concurrency group, otherwise the gate, "
+                f"the deploy and the dispatch are not under one lock"
+            )
+    for name, job in release.items():
+        if job["runs_gate"] and job["environment"]:
+            problems.append(
+                f"release.yml: job {name!r} runs the gate inside an environment: a refusal would still record "
+                f"a staging deployment"
+            )
+
+    prepare = workflow_jobs((workflow_dir / "prepare-release.yml").read_text(encoding="utf-8"))
+    if not any(job["runs_gate"] for job in prepare.values()):
         problems.append(f"prepare-release.yml: no job runs {GATE_SCRIPT} before the bump PR is opened")
     return problems
 
@@ -248,11 +344,11 @@ def _case(name: str, fn, expect_exit: int | None, needle: str = "") -> list[str]
     return problems
 
 
-def _workflow_case(name: str, release: str, prepare: str, expect_ok: bool, needle: str = "") -> list[str]:
+def _workflow_case(name: str, files: dict[str, str], expect_ok: bool, needle: str = "") -> list[str]:
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        (directory / "release.yml").write_text(release, encoding="utf-8")
-        (directory / "prepare-release.yml").write_text(prepare, encoding="utf-8")
+        for filename, content in files.items():
+            (directory / filename).write_text(content, encoding="utf-8")
         problems = check_workflows(directory)
     if expect_ok:
         return [f"{name}: unexpected problems {problems}"] if problems else []
@@ -270,48 +366,60 @@ GOOD_PREPARE = """jobs:
 """
 
 GOOD_RELEASE = """jobs:
-  preflight-staging:
+  staging-release:
     needs: [validate, publish]
+    uses: ./.github/workflows/staging-release.yml
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+"""
+
+GOOD_REUSABLE = """jobs:
+  preflight:
     steps:
       - run: python3 -I infra/scripts/check-release-tag-window.py --tag x
-  deploy-staging:
-    needs: [validate, publish, preflight-staging]
+  deploy:
+    needs: [preflight]
     environment:
       name: staging
     steps:
       - uses: actions/checkout@v7
+  request-promotion:
+    needs: [deploy]
+    steps:
+      - run: curl -X POST .../actions/workflows/promote.yml/dispatches
 """
 
-BAD_RELEASE_GATE_IN_ENVIRONMENT = """jobs:
-  preflight-staging:
-    steps:
-      - run: python3 -I infra/scripts/check-release-tag-window.py --tag x
-  deploy-staging:
-    needs: [preflight-staging]
-    environment:
-      name: staging
-    steps:
-      - run: python3 -I infra/scripts/check-release-tag-window.py --tag x
-"""
+GOOD = {"release.yml": GOOD_RELEASE, "staging-release.yml": GOOD_REUSABLE, "prepare-release.yml": GOOD_PREPARE}
 
-BAD_RELEASE_NO_NEEDS = """jobs:
-  preflight-staging:
+# The three shapes GitHub accepts for `needs`, each of which must pass.
+NEEDS_BLOCK_LIST = GOOD_REUSABLE.replace("    needs: [preflight]\n", "    needs:\n      - preflight\n")
+NEEDS_SCALAR = GOOD_REUSABLE.replace("    needs: [preflight]\n", "    needs: preflight\n")
+# A name that only appears in a comment is not a dependency.
+NEEDS_COMMENT_ONLY = GOOD_REUSABLE.replace("    needs: [preflight]\n", "    needs: [validate]  # preflight\n")
+
+BAD_GATE_IN_ENVIRONMENT = GOOD_REUSABLE.replace(
+    """  deploy:
+    needs: [preflight]
+    environment:""",
+    """  deploy:
+    needs: [preflight]
     steps:
       - run: python3 -I infra/scripts/check-release-tag-window.py --tag x
-  deploy-staging:
-    environment:
-      name: staging
-    steps:
-      - uses: actions/checkout@v7
-"""
-
+    environment:""",
+)
+BAD_NO_CALLER_LOCK = GOOD_RELEASE.replace("""    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+""", "")
+BAD_DISPATCH_UNLOCKED = GOOD_REUSABLE.replace("    needs: [deploy]\n", "    needs: [preflight]\n")
 BAD_PREPARE = """jobs:
   prepare:
     steps:
       - uses: actions/checkout@v7
 """
 
-CASES = 12
+CASES = 16
 
 
 def self_test() -> int:
@@ -360,27 +468,34 @@ def self_test() -> int:
     if order_probe.order != ["pending", "tag"]:
         problems.append(f"reads happen in the wrong order: {order_probe.order}, expected ['pending', 'tag']")
 
-    problems += _workflow_case("good workflows pass", GOOD_RELEASE, GOOD_PREPARE, True)
+    problems += _workflow_case("good workflows pass", GOOD, True)
+    problems += _workflow_case(
+        "needs as a block list is understood", {**GOOD, "staging-release.yml": NEEDS_BLOCK_LIST}, True
+    )
+    problems += _workflow_case("needs as a scalar is understood", {**GOOD, "staging-release.yml": NEEDS_SCALAR}, True)
+    problems += _workflow_case(
+        "a dependency named only in a comment does not count",
+        {**GOOD, "staging-release.yml": NEEDS_COMMENT_ONLY},
+        False,
+        "must need the gate job",
+    )
     problems += _workflow_case(
         "a gate inside an environment job is caught",
-        BAD_RELEASE_GATE_IN_ENVIRONMENT,
-        GOOD_PREPARE,
+        {**GOOD, "staging-release.yml": BAD_GATE_IN_ENVIRONMENT},
         False,
         "inside an environment",
     )
     problems += _workflow_case(
-        "a staging deploy that does not need the gate is caught",
-        BAD_RELEASE_NO_NEEDS,
-        GOOD_PREPARE,
-        False,
-        "must need",
+        "a caller without the lock is caught", {**GOOD, "release.yml": BAD_NO_CALLER_LOCK}, False, "concurrency group"
     )
     problems += _workflow_case(
-        "a prepare-release that never asks is caught",
-        GOOD_RELEASE,
-        BAD_PREPARE,
+        "a dispatch outside the lock is caught",
+        {**GOOD, "staging-release.yml": BAD_DISPATCH_UNLOCKED},
         False,
-        "before the bump PR",
+        "one lock covers",
+    )
+    problems += _workflow_case(
+        "a prepare-release that never asks is caught", {**GOOD, "prepare-release.yml": BAD_PREPARE}, False, "before the bump PR"
     )
 
     for problem in problems:
