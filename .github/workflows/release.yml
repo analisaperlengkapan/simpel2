@@ -639,9 +639,42 @@ jobs:
   # its secret (the cluster credential) is readable only by jobs running on a v*-rc* tag, and the job's
   # result is recorded as a GitHub deployment, which is what promote.yml checks before a final tag may
   # reach production. Everything here is exercised without a release by deploy-check.yml.
+  # GitHub records a deployment for an `environment:` the moment the job starts, before any step can
+  # refuse. A gate placed inside deploy-staging therefore leaves a staging record even when it refuses,
+  # and that record is what promote.yml compares against: the refused candidate would make the EARLIER
+  # candidate's approval fail with "staging has moved on", the opposite of what the gate is for.
+  #
+  # So the gate runs here, in a job that names no environment: refusing leaves no record, and nothing is
+  # built or deployed. It re-checks both conditions — a promotion of this version that is pending, and a
+  # final tag that appeared while this rc was building — because the validate job's check can go stale
+  # during a 40-minute build.
+  #
+  # Both jobs share the `deploy-staging` concurrency group: a second candidate's preflight cannot slip
+  # between this gate and the deploy it authorises.
+  preflight-staging:
+    name: Preflight staging (records nothing, so a refusal cannot move staging)
+    needs: [validate, publish]
+    if: needs.validate.outputs.is-prerelease == 'true'
+    runs-on: arc-simpel
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Refuse an rc that can no longer reach production
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I infra/scripts/check-release-tag-window.py --tag "$GITHUB_REF_NAME"
+
   deploy-staging:
     name: Deploy to staging, verify, roll back on failure
-    needs: [validate, publish]
+    needs: [validate, publish, preflight-staging]
     if: needs.validate.outputs.is-prerelease == 'true'
     runs-on: arc-simpel
     timeout-minutes: 120
@@ -654,18 +687,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-      actions: read
     steps:
       - uses: actions/checkout@v7
-
-      # Staging is what promote.yml compares against: deploying this rc makes it the newest staging
-      # deployment, which turns a promotion of another rc of the same version into "staging has moved
-      # on" at approval time. Superseding a pending promotion is a decision, not a side effect.
-      - name: Refuse to supersede a promotion that is waiting for approval
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 -I infra/scripts/check-release-tag-window.py --tag "$GITHUB_REF_NAME" --pending-only
 
       - name: Cluster access
         uses: ./.github/actions/cluster-access

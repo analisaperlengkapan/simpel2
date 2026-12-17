@@ -564,6 +564,13 @@ jobs:
       - name: Release tag window guard self-test
         shell: bash
         run: python3 -I ./infra/scripts/check-release-tag-window.py --self-test
+      # GitHub writes the staging deployment record when the job starts, before any step can refuse, so a
+      # gate placed inside `deploy-staging` would refuse *and* still become the newest staging deployment —
+      # making the candidate that is waiting for approval fail with "staging has moved on". The gate must
+      # live in a job that names no environment, and the deploy must depend on it.
+      - name: Release gate runs before the staging deployment record exists
+        shell: bash
+        run: python3 -I ./infra/scripts/check-release-tag-window.py --check-workflows
       # `npx playwright test` only runs specs a *project* collects: matched by
       # its `testMatch` and NOT excluded by a `testIgnore` (project-level, or the
       # inherited top-level one). A spec on disk that no project collects is

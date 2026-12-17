@@ -765,6 +765,13 @@ def run(script: Path) -> int:
     check(p.returncode == 2, "refused: staging has no recorded deployment")
     p, _ = source_guard(api_down=True)
     check(p.returncode == 2 and "not guessing" in p.stdout, "refused, not guessed, when GitHub cannot be read")
+    # A candidate that is prepared and built but never reaches the cluster leaves no staging record. The
+    # guard reads records, not tags, so the earlier candidate's approval still passes — which is what makes
+    # it safe for release.yml to refuse a superseding candidate in a job that names no environment.
+    p, _ = source_guard(deployments=[{"id": 11, "sha": SHA, "ref": "v0.1.0-rc51"}])
+    check(p.returncode == 0, "ok: a refused candidate left no record, so the earlier rc still passes")
+    p, _ = source_guard(deployments=[{"id": 12, "sha": OTHER, "ref": "v0.1.0-rc52"}, {"id": 11, "sha": SHA, "ref": "v0.1.0-rc51"}])
+    check(p.returncode == 2, "refused: only a deployment, not a prepared tag, moves staging on")
 
     print("S11 the smoke checks reach a host-pinned ingress by naming the host")
     host = "simpel.kejaksaan.go.id"
