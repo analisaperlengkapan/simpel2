@@ -17,20 +17,22 @@ fn resolve_perlengkapan_redirect_target() -> Option<String> {
     let search = web_sys::window()
         .and_then(|w| w.location().search().ok())
         .unwrap_or_default();
+    let params = web_sys::UrlSearchParams::new_with_str(&search).ok();
+    let param = |name: &str| params.as_ref().and_then(|p| p.get(name));
 
-    let params = web_sys::UrlSearchParams::new_with_str(&search).ok()?;
+    // Perlengkapan saves its way back in the tab before sending it here (Keluar, "Masuk via Portal"),
+    // so the URL usually carries nothing; `redirect_uri` still works for older links.
+    lib_core::perlengkapan::kembali::pilih(
+        param("redirect_uri").as_deref(),
+        param("redirect").as_deref(),
+        AuthService::peek_post_login_redirect().as_deref(),
+    )
+}
 
-    if let Some(redirect_uri) = params.get("redirect_uri")
-        && redirect_uri.starts_with("/perlengkapan")
-    {
-        return Some(redirect_uri);
-    }
-
-    if matches!(params.get("redirect").as_deref(), Some("perlengkapan")) {
-        return Some("/perlengkapan/simpel/dashboard".to_string());
-    }
-
-    None
+/// The Perlengkapan target to open now that the sign-in is complete. Consumes the value saved in the
+/// tab (so it fires once), falling back to the one resolved when the form was sent.
+fn take_perlengkapan_redirect_target(resolved: Option<String>) -> Option<String> {
+    AuthService::take_post_login_redirect().or(resolved)
 }
 
 /// Login page
@@ -123,9 +125,13 @@ pub fn LoginPage(
                                                 // via the dashboard route guard.
                                                 if session.require_password_change {
                                                     nav("/password", Default::default());
-                                                } else if let Some(target) = &redirect_target {
+                                                } else if let Some(target) =
+                                                    take_perlengkapan_redirect_target(
+                                                        redirect_target.clone(),
+                                                    )
+                                                {
                                                     if let Some(window) = web_sys::window() {
-                                                        let _ = window.location().set_href(target);
+                                                        let _ = window.location().set_href(&target);
                                                     }
                                                 } else {
                                                     nav("/dashboard", Default::default());
@@ -226,6 +232,12 @@ pub fn LoginPage(
 
         // Resolve redirect target here (synchronous, in reactive context) before entering async
         let redirect_target = resolve_perlengkapan_redirect_target();
+        // Kept in the tab BEFORE the request: MFA verification and a required password change navigate
+        // away from this page and only read the target from there. Without it the user finished the
+        // sign-in on the Portal dashboard instead of the Perlengkapan page they came from.
+        if let Some(target) = &redirect_target {
+            AuthService::save_post_login_redirect(target);
+        }
 
         let nav = navigate.clone();
 
@@ -248,10 +260,11 @@ pub fn LoginPage(
                     // takes priority over any redirect target.
                     if needs_password_change {
                         nav("/password", Default::default());
-                    } else if let Some(target) = &redirect_target {
+                    } else if let Some(target) = take_perlengkapan_redirect_target(redirect_target)
+                    {
                         // Hard redirect to requested Perlengkapan path
                         if let Some(window) = web_sys::window() {
-                            let _ = window.location().set_href(target);
+                            let _ = window.location().set_href(&target);
                         }
                     } else {
                         nav("/dashboard", Default::default());

@@ -183,10 +183,10 @@ test.describe('Perlengkapan — halaman masuk: tampilan sama di kedua tema', () 
       // Logo versi permukaan gelap (latarnya navy), tepat satu.
       expect(await logoTerlihat(page, 'logo-login')).toMatch(/simpel-logo\.png$/);
       expect(await jumlahLogoTerlihat(page, 'logo-login'), 'satu logo terlihat, bukan dua').toBe(1);
-      // Tautan masuk tetap ada dan menuju Portal dengan tujuan kembali ke Perlengkapan.
+      // Tautan masuk tetap ada dan menuju Portal; tujuan kembali ke Perlengkapan dibawa di tab, bukan di URL.
       const masuk = page.getByRole('link', { name: /Masuk via Portal/i });
       await expect(masuk).toBeVisible();
-      expect(decodeURIComponent((await masuk.getAttribute('href')) ?? '')).toMatch(/\/portal\/login\?redirect_uri=\/perlengkapan/);
+      expect(await masuk.getAttribute('href')).toBe('/portal/login');
       // Teks kartu terbaca di atas permukaannya.
       expect(await teksTakTerbaca(page, 3), `teks dengan kontras < 3:1 (tema tersimpan ${mode})`).toEqual([]);
     });

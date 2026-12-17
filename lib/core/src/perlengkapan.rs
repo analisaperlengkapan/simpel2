@@ -51,6 +51,48 @@ pub mod path {
     pub const BANTUAN_HELPDESK: &str = "/perlengkapan/simpel/bantuan/helpdesk";
 }
 
+/// Coming back to Perlengkapan after signing in at the Portal.
+///
+/// Perlengkapan has no sign-in of its own: its login page and its Keluar button send the browser to
+/// `/portal/login`. Before leaving, Perlengkapan writes where to come back to under [`KUNCI`] in
+/// `sessionStorage` (per tab, and the Portal is the same origin), so the Portal login needs nothing in
+/// its URL. The Portal keeps the value across MFA verification and a required password change, and
+/// consumes it once the sign-in completes. A `redirect_uri` query parameter is still honoured for links
+/// made before this existed.
+pub mod kembali {
+    /// `sessionStorage` key holding the Perlengkapan path to open after the Portal sign-in.
+    pub const KUNCI: &str = "post_login_redirect";
+
+    /// `candidate` if it is a Perlengkapan path that is safe to open after sign-in: on this origin
+    /// (one leading slash, no `//` or backslash that a browser could read as another host) and inside
+    /// `/perlengkapan`.
+    pub fn tujuan_sah(candidate: &str) -> Option<&str> {
+        let di_perlengkapan =
+            candidate == "/perlengkapan" || candidate.starts_with("/perlengkapan/");
+        let satu_asal = !candidate.contains("//")
+            && !candidate.contains('\\')
+            && !candidate.chars().any(char::is_control);
+        (di_perlengkapan && satu_asal).then_some(candidate)
+    }
+
+    /// Where to go after the Portal sign-in: the `redirect_uri` query parameter, then the legacy
+    /// `redirect=perlengkapan` flag, then the value Perlengkapan saved in the tab. `None` stays on the
+    /// Portal.
+    pub fn pilih(
+        redirect_uri: Option<&str>,
+        redirect: Option<&str>,
+        tersimpan: Option<&str>,
+    ) -> Option<String> {
+        if let Some(tujuan) = redirect_uri.and_then(tujuan_sah) {
+            return Some(tujuan.to_string());
+        }
+        if redirect == Some("perlengkapan") {
+            return Some(super::path::DASHBOARD.to_string());
+        }
+        tersimpan.and_then(tujuan_sah).map(str::to_string)
+    }
+}
+
 fn belongs_to(path: &str, href: &str) -> bool {
     path == href
         || path
@@ -260,5 +302,53 @@ mod tests {
             feature_for_notification_url("/perlengkapan/simpel/bank-aset/daftar?kode_siman=01"),
             Some(Feature::BankAsetDaftar)
         );
+    }
+
+    #[test]
+    fn kembali_only_accepts_perlengkapan_paths_on_this_origin() {
+        use super::kembali::tujuan_sah;
+        assert_eq!(tujuan_sah(path::DASHBOARD), Some(path::DASHBOARD));
+        assert_eq!(
+            tujuan_sah("/perlengkapan/simpel/bank-aset/daftar?halaman=2"),
+            Some("/perlengkapan/simpel/bank-aset/daftar?halaman=2")
+        );
+        for buruk in [
+            "",
+            "/portal/dashboard",
+            "/perlengkapanx",
+            "//evil.example/perlengkapan",
+            "/perlengkapan//evil.example",
+            "/perlengkapan/\\evil.example",
+            "https://evil.example/perlengkapan",
+            "/perlengkapan/\nx",
+        ] {
+            assert_eq!(tujuan_sah(buruk), None, "{buruk:?}");
+        }
+    }
+
+    #[test]
+    fn kembali_prefers_the_query_then_the_flag_then_the_saved_tab_value() {
+        use super::kembali::pilih;
+        let tersimpan = Some("/perlengkapan/simpel/notifikasi");
+        assert_eq!(
+            pilih(Some("/perlengkapan/simpel/aktivitas"), None, tersimpan).as_deref(),
+            Some("/perlengkapan/simpel/aktivitas")
+        );
+        assert_eq!(
+            pilih(None, Some("perlengkapan"), tersimpan).as_deref(),
+            Some(path::DASHBOARD)
+        );
+        // Nothing in the URL: the value Perlengkapan saved before sending the tab to the Portal.
+        assert_eq!(
+            pilih(None, None, tersimpan).as_deref(),
+            Some("/perlengkapan/simpel/notifikasi")
+        );
+        // A rejected query value does not hide a good saved one, and a bad saved one is ignored.
+        assert_eq!(
+            pilih(Some("//evil.example"), None, tersimpan).as_deref(),
+            Some("/perlengkapan/simpel/notifikasi")
+        );
+        assert_eq!(pilih(None, None, Some("/portal/admin")), None);
+        assert_eq!(pilih(None, None, None), None);
     }
 }

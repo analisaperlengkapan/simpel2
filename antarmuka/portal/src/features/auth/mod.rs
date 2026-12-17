@@ -585,21 +585,41 @@ impl AuthService {
     /// Remember a deep-link redirect target across MFA/password-change
     /// detours. Stored in sessionStorage so it's scoped to the tab and
     /// cleared automatically when the tab closes. Only `/perlengkapan/…`
-    /// paths are accepted to prevent open-redirect abuse.
+    /// paths on this origin are accepted to prevent open-redirect abuse
+    /// (see [`lib_core::perlengkapan::kembali`]). Perlengkapan writes the
+    /// same key before it sends the tab here, so the login URL carries nothing.
     pub fn save_post_login_redirect(target: &str) {
-        // Open-redirect guard: only persist in-app `/perlengkapan/…` targets.
-        // (Previously an empty `if {}` — the guard was a no-op.)
-        if !target.starts_with("/perlengkapan") {
+        let Some(_target) = lib_core::perlengkapan::kembali::tujuan_sah(target) else {
             return;
-        }
+        };
         #[cfg(target_arch = "wasm32")]
         {
             if let Some(storage) = web_sys::window()
                 .and_then(|w| w.session_storage().ok())
                 .flatten()
             {
-                let _ = storage.set_item("post_login_redirect", target);
+                let _ = storage.set_item(lib_core::perlengkapan::kembali::KUNCI, _target);
             }
+        }
+    }
+
+    /// Read the stored post-login redirect without consuming it (the login
+    /// page decides from it; the step that completes the sign-in consumes it).
+    pub fn peek_post_login_redirect() -> Option<String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let storage = web_sys::window()
+                .and_then(|w| w.session_storage().ok())
+                .flatten()?;
+            let value = storage
+                .get_item(lib_core::perlengkapan::kembali::KUNCI)
+                .ok()
+                .flatten()?;
+            lib_core::perlengkapan::kembali::tujuan_sah(&value).map(str::to_string)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            None
         }
     }
 
@@ -610,13 +630,12 @@ impl AuthService {
             let storage = web_sys::window()
                 .and_then(|w| w.session_storage().ok())
                 .flatten()?;
-            let value = storage.get_item("post_login_redirect").ok().flatten()?;
-            let _ = storage.remove_item("post_login_redirect");
-            if value.starts_with("/perlengkapan") {
-                Some(value)
-            } else {
-                None
-            }
+            let value = storage
+                .get_item(lib_core::perlengkapan::kembali::KUNCI)
+                .ok()
+                .flatten()?;
+            let _ = storage.remove_item(lib_core::perlengkapan::kembali::KUNCI);
+            lib_core::perlengkapan::kembali::tujuan_sah(&value).map(str::to_string)
         }
         #[cfg(not(target_arch = "wasm32"))]
         {

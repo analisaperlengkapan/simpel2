@@ -332,6 +332,24 @@ impl AuthService {
         }
     }
 
+    /// Note in this tab that the next Portal sign-in should come back to the Perlengkapan dashboard.
+    ///
+    /// The Portal is the same origin and reads it from `sessionStorage` (see
+    /// `lib_core::perlengkapan::kembali`), keeps it across MFA verification and a required password
+    /// change, and consumes it once the sign-in completes, so `/portal/login` needs no `redirect_uri`.
+    /// The dashboard, not the page being left: the next account to sign in may not be allowed to see it.
+    pub fn ingat_kembali_ke_perlengkapan() {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(sesi) = web_sys::window().and_then(|w| w.session_storage().ok().flatten()) {
+                let _ = sesi.set_item(
+                    lib_core::perlengkapan::kembali::KUNCI,
+                    lib_core::perlengkapan::path::DASHBOARD,
+                );
+            }
+        }
+    }
+
     pub fn clear_session() {
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             let _ = storage.remove_item(AUTH_TOKEN_KEY);

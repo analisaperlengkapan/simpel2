@@ -5,8 +5,9 @@ pub mod path {
 
     #[cfg(target_arch = "wasm32")]
     pub const LOGIN: &str = "/perlengkapan/simpel/login";
-    pub const PORTAL_LOGIN_WITH_REDIRECT: &str =
-        "/portal/login?redirect_uri=%2Fperlengkapan%2Fsimpel%2Fdashboard";
+    /// The Portal sign-in. The way back to Perlengkapan travels in the tab, not in this URL: call
+    /// `AuthService::ingat_kembali_ke_perlengkapan` before sending the browser here.
+    pub const PORTAL_LOGIN: &str = "/portal/login";
 }
 pub mod url {
     pub fn kebutuhan_detail(id: &str) -> String {

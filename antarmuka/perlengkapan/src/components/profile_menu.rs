@@ -172,10 +172,10 @@ pub fn ProfileMenu() -> impl IntoView {
                         #[cfg(target_arch = "wasm32")]
                         {
                             AuthService::logout();
-                            // Back to the Portal login WITH the way back here: without `redirect_uri`
-                            // the next login landed on the Portal, not in Perlengkapan. The target is a
-                            // fixed same-origin path (Portal only follows `/perlengkapan...`), and the
-                            // dashboard rather than the page left, which the next account may not see.
+                            // Straight to the Portal login (Perlengkapan's own login page is only a
+                            // link to it), with the way back noted in the tab so the next sign-in
+                            // returns to Perlengkapan without anything in the URL.
+                            AuthService::ingat_kembali_ke_perlengkapan();
                             if let Some(window) = web_sys::window() {
                                 let origin = window
                                     .location()
@@ -184,7 +184,7 @@ pub fn ProfileMenu() -> impl IntoView {
                                 let _ = window.location().set_href(&format!(
                                     "{}{}",
                                     origin,
-                                    crate::routes::path::PORTAL_LOGIN_WITH_REDIRECT
+                                    crate::routes::path::PORTAL_LOGIN
                                 ));
                             }
                         }
