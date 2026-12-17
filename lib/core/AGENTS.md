@@ -27,6 +27,7 @@ Backend (Axum) ──uses──► lib-core
 | `context` | `RequestContext` (struct only, tanpa `from_headers`) | Backend |
 | `audit` | `AuditEvent`, `AuditLogEntry`, `AuditLogFilter` (tanpa DB logger) | Backend |
 | `encoding` | Base64 encode/decode | Frontend + Backend |
+| `token_renewal` | Aturan bersama Portal + Perlengkapan saat pembaruan token gagal (`after_failed_renewal`) dan urutan tulis pasangan token (`token_pair_write_order`: refresh dulu) | Frontend |
 | `sanitizer` | HTML/XSS sanitization | Frontend + Backend |
 | `health` | Health check types | Backend |
 | `models` | Shared domain models | Frontend + Backend |

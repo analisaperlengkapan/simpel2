@@ -146,6 +146,33 @@ pub struct TokenResponse {
     pub refresh_token: Option<String>,
 }
 
+/// A failed token renewal (`POST /api/v1/auth/refresh`).
+///
+/// `status` is what decides the reaction (see [`lib_core::token_renewal::after_failed_renewal`]): a
+/// `401` means the refresh token was refused, while no answer, `429` or `5xx` say nothing about the
+/// session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefreshError {
+    /// HTTP status of the answer; `None` when no answer came (network, request not built).
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+impl RefreshError {
+    fn without_answer(message: impl Into<String>) -> Self {
+        Self {
+            status: None,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for RefreshError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// Login response from authenc (with MFA support)
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LoginResponse {
@@ -582,45 +609,63 @@ impl AuthService {
         }
     }
 
-    /// Remember a deep-link redirect target across MFA/password-change
-    /// detours. Stored in sessionStorage so it's scoped to the tab and
-    /// cleared automatically when the tab closes. Only `/perlengkapan/…`
-    /// paths are accepted to prevent open-redirect abuse.
+    /// Remember a `redirect_uri` target across MFA/password-change detours.
+    /// Stored in sessionStorage so it's scoped to the tab and cleared
+    /// automatically when the tab closes, with the time it was saved so it
+    /// lapses after [`lib_core::perlengkapan::kembali::BERLAKU_MS`]. Only
+    /// `/perlengkapan/…` paths on this origin are accepted to prevent
+    /// open-redirect abuse (see [`lib_core::perlengkapan::kembali`]). The login
+    /// page writes it before the request; the pages that finish a sign-in read
+    /// and consume it.
     pub fn save_post_login_redirect(target: &str) {
-        // Open-redirect guard: only persist in-app `/perlengkapan/…` targets.
-        // (Previously an empty `if {}` — the guard was a no-op.)
-        if !target.starts_with("/perlengkapan") {
+        let Some(value) =
+            lib_core::perlengkapan::kembali::nilai_tersimpan(target, Self::sekarang_ms())
+        else {
             return;
-        }
+        };
         #[cfg(target_arch = "wasm32")]
         {
             if let Some(storage) = web_sys::window()
                 .and_then(|w| w.session_storage().ok())
                 .flatten()
             {
-                let _ = storage.set_item("post_login_redirect", target);
+                let _ = storage.set_item(lib_core::perlengkapan::kembali::KUNCI, &value);
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = value;
     }
 
     /// Consume any stored post-login redirect, clearing it so it fires once.
+    /// A value that has lapsed is cleared and ignored.
     pub fn take_post_login_redirect() -> Option<String> {
         #[cfg(target_arch = "wasm32")]
         {
             let storage = web_sys::window()
                 .and_then(|w| w.session_storage().ok())
                 .flatten()?;
-            let value = storage.get_item("post_login_redirect").ok().flatten()?;
-            let _ = storage.remove_item("post_login_redirect");
-            if value.starts_with("/perlengkapan") {
-                Some(value)
-            } else {
-                None
-            }
+            let value = storage
+                .get_item(lib_core::perlengkapan::kembali::KUNCI)
+                .ok()
+                .flatten()?;
+            let _ = storage.remove_item(lib_core::perlengkapan::kembali::KUNCI);
+            lib_core::perlengkapan::kembali::baca_tersimpan(&value, Self::sekarang_ms())
+                .map(str::to_string)
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             None
+        }
+    }
+
+    fn sekarang_ms() -> u64 {
+        #[cfg(target_arch = "wasm32")]
+        {
+            js_sys::Date::now() as u64
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            0
         }
     }
 
@@ -841,7 +886,7 @@ impl AuthService {
     }
 
     /// Refresh access token using refresh token
-    pub async fn refresh_token(_refresh_token: &str) -> Result<TokenResponse, String> {
+    pub async fn refresh_token(_refresh_token: &str) -> Result<TokenResponse, RefreshError> {
         #[cfg(target_arch = "wasm32")]
         {
             use gloo_net::http::Request;
@@ -864,26 +909,36 @@ impl AuthService {
             let request = Request::post(&token_url)
                 .header("Content-Type", "application/json")
                 .body(form_data)
-                .map_err(|e| format!("Failed to build request: {}", e))?;
+                .map_err(|e| {
+                    RefreshError::without_answer(format!("Failed to build request: {}", e))
+                })?;
 
             let response = request
                 .send()
                 .await
-                .map_err(|e| format!("Network error: {}", e))?;
+                .map_err(|e| RefreshError::without_answer(format!("Network error: {}", e)))?;
 
             if response.ok() {
                 response
                     .json::<TokenResponse>()
                     .await
-                    .map_err(|e| format!("Failed to parse response: {}", e))
+                    .map_err(|e| RefreshError {
+                        status: Some(response.status()),
+                        message: format!("Failed to parse response: {}", e),
+                    })
             } else {
-                Err(format!("Token refresh failed: HTTP {}", response.status()))
+                Err(RefreshError {
+                    status: Some(response.status()),
+                    message: format!("Token refresh failed: HTTP {}", response.status()),
+                })
             }
         }
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            Err("Token refresh not available in non-WASM environment".to_string())
+            Err(RefreshError::without_answer(
+                "Token refresh not available in non-WASM environment",
+            ))
         }
     }
 

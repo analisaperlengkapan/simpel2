@@ -24,6 +24,7 @@ pub fn spawn_refresh_loop(
     {
         use gloo_timers::future::TimeoutFuture;
         use leptos::task::spawn_local;
+        use lib_core::token_renewal::{AfterFailedRenewal, after_failed_renewal};
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -66,15 +67,27 @@ pub fn spawn_refresh_loop(
                         if session.expires_within(REFRESH_THRESHOLD_SECONDS) {
                             match AuthService::try_refresh().await {
                                 Ok(fresh) => set_user_session.set(Some(fresh)),
-                                Err(_) => {
-                                    // Refresh failed (refresh token expired,
-                                    // network down, authenc unreachable).
-                                    // Hard logout so the user sees the
-                                    // login screen instead of stale UI.
-                                    AuthService::broadcast_logout();
-                                    AuthService::clear_session();
-                                    set_user_session.set(None);
-                                    break;
+                                Err(gagal) => {
+                                    // Another tab may have replaced the shared refresh token while
+                                    // this request was in flight, and a 429/5xx/network error says
+                                    // nothing about the session: only a refused token that is still
+                                    // the stored one ends it (hard logout to the login screen).
+                                    let stored_now = AuthService::read_refresh_token();
+                                    match after_failed_renewal(
+                                        gagal.used.as_deref().unwrap_or_default(),
+                                        stored_now.as_deref(),
+                                        gagal.status,
+                                        session.is_active(),
+                                    ) {
+                                        AfterFailedRenewal::RetryWithStoredToken => continue,
+                                        AfterFailedRenewal::KeepSession => {}
+                                        AfterFailedRenewal::EndSession => {
+                                            AuthService::broadcast_logout();
+                                            AuthService::clear_session();
+                                            set_user_session.set(None);
+                                            break;
+                                        }
+                                    }
                                 }
                             }
                         }

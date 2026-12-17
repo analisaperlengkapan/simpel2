@@ -122,6 +122,54 @@ test.describe('Profile menu — switching the active role', () => {
     await expect(pilihan(page, 'admin')).toHaveAttribute('aria-checked', 'false');
   });
 
+  test('an open tab that sees the new access token already sees the new refresh token', async ({ page }) => {
+    // Satker report (2026-12-17): with a Portal tab open, picking Operator Satker landed on the login page and
+    // the next login came back as Validator Wilayah. The switch revokes the refresh token it replaces, and the
+    // Portal renews as soon as it sees a new `auth_token`, with whatever `refresh_token` holds at that moment.
+    // Written access-first, that was the revoked one: the renewal failed and the Portal logged the whole
+    // session out. The pair must be written refresh-first so a tab reacting to the access token never pairs
+    // it with the old refresh token.
+    await masukSebagaiPeranTunggal(page, 'admin');
+    await page.route(ACTIVE_ROLE_URL, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          access_token: forge('validator_pusat'),
+          refresh_token: 'refresh-baru',
+          token_type: 'Bearer',
+          expires_in: 900,
+          active_role: 'validator_pusat',
+          assigned_roles: ASSIGNED,
+        }),
+      }),
+    );
+
+    // Another tab on the same origin (same localStorage) that records what it reads when the access token moves.
+    const tabLain = await page.context().newPage();
+    await tabLain.route('**/__tab-lain', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>tab lain</title>' }),
+    );
+    await tabLain.goto(`${BASE}/__tab-lain`);
+    await tabLain.evaluate(
+      ([a, r]) => {
+        const w = window as unknown as { dilihat: (string | null)[] };
+        w.dilihat = [];
+        window.addEventListener('storage', (e) => {
+          if (e.key === a && e.newValue) w.dilihat.push(localStorage.getItem(r));
+        });
+      },
+      [AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY],
+    );
+
+    await profil(page).click();
+    await pilihan(page, 'validator_pusat').click();
+    const dilihat = () => tabLain.evaluate(() => (window as unknown as { dilihat: (string | null)[] }).dilihat);
+    await expect.poll(async () => (await dilihat()).length, { timeout: 15000 }).toBeGreaterThan(0);
+    expect((await dilihat())[0], 'the refresh token the other tab would renew with').toBe('refresh-baru');
+    await tabLain.close();
+  });
+
   test('a switch the server refuses shows its message and leaves the session as it was', async ({ page }) => {
     const palsuAdmin = await masukSebagaiPeranTunggal(page, 'admin');
     await page.route(ACTIVE_ROLE_URL, (route) =>
@@ -210,5 +258,25 @@ test.describe('Profile menu — the employee photo', () => {
     await expect(tombol).toBeVisible();
     await expect(tombol.locator('img')).toHaveCount(0);
     await expect(tombol.locator('svg')).toHaveCount(1);
+  });
+});
+
+test.describe('Profile menu — signing out', () => {
+  test.use({ storageState: storageStatePath('operator_a') });
+
+  test('Keluar goes to the Portal login with the way back to Perlengkapan', async ({ page }) => {
+    // Without `redirect_uri` the next login landed on the Portal instead of Perlengkapan.
+    // The logout call is answered here so the shared storage-state session is not revoked for later specs.
+    await page.route('**/api/v1/auth/logout', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+    );
+    await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
+    await profil(page).click();
+    await page.getByRole('button', { name: 'Keluar' }).click();
+    await page.waitForURL(/\/portal\/login\?/, { timeout: 15000 });
+    const tujuan = new URL(page.url());
+    expect(tujuan.pathname).toBe('/portal/login');
+    expect(tujuan.searchParams.get('redirect_uri')).toBe('/perlengkapan/simpel/dashboard');
   });
 });
