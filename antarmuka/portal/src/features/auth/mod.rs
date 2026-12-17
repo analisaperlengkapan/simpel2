@@ -609,16 +609,16 @@ impl AuthService {
         }
     }
 
-    /// Remember a deep-link redirect target across MFA/password-change
-    /// detours. Stored in sessionStorage so it's scoped to the tab and
-    /// cleared automatically when the tab closes, with the time it was saved so
-    /// it lapses after [`lib_core::perlengkapan::kembali::BERLAKU_MS`]. Only
+    /// Remember a `redirect_uri` target across MFA/password-change detours.
+    /// Stored in sessionStorage so it's scoped to the tab and cleared
+    /// automatically when the tab closes, with the time it was saved so it
+    /// lapses after [`lib_core::perlengkapan::kembali::BERLAKU_MS`]. Only
     /// `/perlengkapan/…` paths on this origin are accepted to prevent
-    /// open-redirect abuse (see [`lib_core::perlengkapan::kembali`]).
-    /// Perlengkapan writes the same key before it sends the tab here, so the
-    /// login URL carries nothing.
+    /// open-redirect abuse (see [`lib_core::perlengkapan::kembali`]). The login
+    /// page writes it before the request; the pages that finish a sign-in read
+    /// and consume it.
     pub fn save_post_login_redirect(target: &str) {
-        let Some(_value) =
+        let Some(value) =
             lib_core::perlengkapan::kembali::nilai_tersimpan(target, Self::sekarang_ms())
         else {
             return;
@@ -629,9 +629,11 @@ impl AuthService {
                 .and_then(|w| w.session_storage().ok())
                 .flatten()
             {
-                let _ = storage.set_item(lib_core::perlengkapan::kembali::KUNCI, &_value);
+                let _ = storage.set_item(lib_core::perlengkapan::kembali::KUNCI, &value);
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = value;
     }
 
     /// Consume any stored post-login redirect, clearing it so it fires once.

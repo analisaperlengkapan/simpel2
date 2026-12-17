@@ -54,11 +54,11 @@ pub mod path {
 /// Coming back to Perlengkapan after signing in at the Portal.
 ///
 /// Perlengkapan has no sign-in of its own: its login page and its Keluar button send the browser to
-/// `/portal/login`. Before leaving, Perlengkapan writes where to come back to under [`KUNCI`] in
-/// `sessionStorage` (per tab, and the Portal is the same origin), so the Portal login needs nothing in
-/// its URL. The Portal keeps the value across MFA verification and a required password change, and
-/// consumes it once the sign-in completes. A `redirect_uri` query parameter is still honoured for links
-/// made before this existed.
+/// `/portal/login?redirect_uri=/perlengkapan/simpel/dashboard`. The Portal login resolves that target
+/// and saves it under [`KUNCI`] in `sessionStorage` before the request, because MFA verification and
+/// a required password change navigate away from the login page and only read the target from there.
+/// The saved value carries when it was saved and lapses after [`BERLAKU_MS`], and is consumed once the
+/// sign-in completes.
 pub mod kembali {
     /// `sessionStorage` key holding the Perlengkapan path to open after the Portal sign-in.
     pub const KUNCI: &str = "post_login_redirect";
@@ -76,8 +76,8 @@ pub mod kembali {
     }
 
     /// How long a saved way back stays good, in milliseconds. Long enough to sign in (password, MFA
-    /// code, a required password change), short enough that a Portal login started much later in the
-    /// same tab, by someone who meant the Portal, is not sent to Perlengkapan.
+    /// code, a required password change), short enough that a note left by an abandoned sign-in does
+    /// not send a much later Portal login in the same tab to Perlengkapan.
     pub const BERLAKU_MS: u64 = 15 * 60 * 1000;
 
     /// The value to keep under [`KUNCI`]: the destination and when it was saved (`<path>|<ms>`).
@@ -99,20 +99,15 @@ pub mod kembali {
     }
 
     /// Where to go after the Portal sign-in: the `redirect_uri` query parameter, then the legacy
-    /// `redirect=perlengkapan` flag, then the value Perlengkapan saved in the tab. `None` stays on the
-    /// Portal.
-    pub fn pilih(
-        redirect_uri: Option<&str>,
-        redirect: Option<&str>,
-        tersimpan: Option<&str>,
-    ) -> Option<String> {
+    /// `redirect=perlengkapan` flag. `None` stays on the Portal.
+    pub fn pilih(redirect_uri: Option<&str>, redirect: Option<&str>) -> Option<String> {
         if let Some(tujuan) = redirect_uri.and_then(tujuan_sah) {
             return Some(tujuan.to_string());
         }
         if redirect == Some("perlengkapan") {
             return Some(super::path::DASHBOARD.to_string());
         }
-        tersimpan.and_then(tujuan_sah).map(str::to_string)
+        None
     }
 }
 
@@ -350,29 +345,23 @@ mod tests {
     }
 
     #[test]
-    fn kembali_prefers_the_query_then_the_flag_then_the_saved_tab_value() {
+    fn kembali_prefers_the_query_then_the_legacy_flag() {
         use super::kembali::pilih;
-        let tersimpan = Some("/perlengkapan/simpel/notifikasi");
         assert_eq!(
-            pilih(Some("/perlengkapan/simpel/aktivitas"), None, tersimpan).as_deref(),
+            pilih(Some("/perlengkapan/simpel/aktivitas"), None).as_deref(),
             Some("/perlengkapan/simpel/aktivitas")
         );
         assert_eq!(
-            pilih(None, Some("perlengkapan"), tersimpan).as_deref(),
+            pilih(None, Some("perlengkapan")).as_deref(),
             Some(path::DASHBOARD)
         );
-        // Nothing in the URL: the value Perlengkapan saved before sending the tab to the Portal.
+        // A rejected query value falls through to the fixed legacy flag, never to the rejected value.
+        assert_eq!(pilih(Some("//evil.example"), None), None);
         assert_eq!(
-            pilih(None, None, tersimpan).as_deref(),
-            Some("/perlengkapan/simpel/notifikasi")
+            pilih(Some("/portal/admin"), Some("perlengkapan")).as_deref(),
+            Some(path::DASHBOARD)
         );
-        // A rejected query value does not hide a good saved one, and a bad saved one is ignored.
-        assert_eq!(
-            pilih(Some("//evil.example"), None, tersimpan).as_deref(),
-            Some("/perlengkapan/simpel/notifikasi")
-        );
-        assert_eq!(pilih(None, None, Some("/portal/admin")), None);
-        assert_eq!(pilih(None, None, None), None);
+        assert_eq!(pilih(None, None), None);
     }
 
     #[test]

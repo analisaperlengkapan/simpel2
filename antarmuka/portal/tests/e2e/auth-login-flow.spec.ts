@@ -22,29 +22,25 @@ import {
  * bounce): perlengkapan does NOT redirect unauthenticated users straight to the
  * portal. It renders its OWN login page (`/perlengkapan/simpel/login`, see
  * antarmuka/perlengkapan/src/pages/login.rs) that carries a single "Masuk via
- * Portal" link → the hand-off page `/perlengkapan/simpel/masuk-portal`, which
- * writes the way back, the Perlengkapan dashboard and the time, to
- * `sessionStorage["post_login_redirect"]` in the tab that loads it (so a link
- * opened in a new tab works too) and replaces itself with plain `/portal/login`.
- * Keluar in the profile menu writes the same note. The Portal login URL carries
- * nothing. The portal login takes the note out of the tab as it opens (only
- * `/perlengkapan…` paths, at most 15 minutes old, see
- * lib_core::perlengkapan::kembali), so opening the Portal login again later in the
- * same tab signs in to the Portal; it writes the note back for MFA verification and
- * a required password change, and hard-redirects back once the sign-in completes.
- * A `redirect_uri` query parameter still works for older links.
+ * Portal" link → `/portal/login?redirect_uri=%2Fperlengkapan%2Fsimpel%2Fdashboard`.
+ * The portal login validates that target (only same-origin `/perlengkapan…`
+ * paths, see lib_core::perlengkapan::kembali) and saves it in the tab before the
+ * request, so MFA verification and a required password change still return to
+ * perlengkapan. Keluar in the profile menu sends the same URL. The completed
+ * sign-in consumes the saved target.
  *
  * Flow asserted:
  *   1. Unauthenticated `/perlengkapan/simpel/` → perlengkapan's own login page, which
- *      offers a "Masuk via Portal" link to the plain portal login.
+ *      offers a "Masuk via Portal" link with a `redirect_uri` back to perlengkapan.
  *   2. Follow that link → portal login → REAL login (authenc + captcha via the
  *      debug endpoint) as a dashboard-capable fixture user.
- *   3. Portal returns to the perlengkapan dashboard; perlengkapan mounts from the
- *      same-origin JWT and its authed API calls succeed (the backend validated the
- *      SAME token) → the app chrome renders. Also when the sign-in detours through
- *      MFA verification or a required password change.
- *   4. Logout clears the session and returns to the plain portal login, and the
- *      next login from that page lands back in perlengkapan.
+ *   3. Portal honors the redirect_uri → lands back on the perlengkapan dashboard;
+ *      perlengkapan mounts from the same-origin JWT and its authed API calls
+ *      succeed (the backend validated the SAME token) → the app chrome renders.
+ *      Also when the sign-in detours through MFA verification or a required
+ *      password change.
+ *   4. Logout clears the session and returns to the portal login with the same
+ *      redirect_uri; the next login lands back in perlengkapan.
  */
 
 // Dashboard-capable fixture user (seed-multisatker.sql): validator_pusat,
@@ -61,7 +57,7 @@ test.describe('Cross-app SSO (real, single-origin ingress)', () => {
 
   /** Land on perlengkapan unauthenticated → its own login page → follow the
    *  "Masuk via Portal" link to the portal login. Leaves the page on the portal
-   *  login, with the way back to the perlengkapan dashboard noted in the tab. */
+   *  login with the `redirect_uri` back to the perlengkapan dashboard. */
   async function reachPortalLoginViaPerlengkapan(
     page: Page,
     getCaptchaAnswer: () => Promise<string | null>,
@@ -72,25 +68,25 @@ test.describe('Cross-app SSO (real, single-origin ingress)', () => {
     await expect(page).toHaveURL(/\/perlengkapan\/simpel\/login/, { timeout: 30000 });
     // Follow the single SSO entry point (a hard <a href> navigation).
     await page.getByRole('link', { name: /Masuk via Portal/i }).click();
-    await expect(page).toHaveURL(/\/portal\/login$/, { timeout: 30000 });
-    // The portal login took the note out of the tab as it opened and holds it for this visit.
-    await expect
-      .poll(() => page.evaluate(() => sessionStorage.getItem('post_login_redirect')), { timeout: 30000 })
-      .toBeNull();
+    await expect(page).toHaveURL(/\/portal\/login\?redirect_uri=/, { timeout: 30000 });
   }
 
-  test('unauthenticated perlengkapan shows its login with a portal SSO link and nothing in its URL', async ({
+  test('unauthenticated perlengkapan shows its login with a portal SSO link carrying a redirect_uri back', async ({
     page,
   }) => {
     await page.goto('/perlengkapan/simpel/', { waitUntil: 'domcontentloaded' });
     // Its own login page, not a direct bounce to the portal.
     await expect(page).toHaveURL(/\/perlengkapan\/simpel\/login/, { timeout: 30000 });
 
-    // The "Masuk via Portal" link is the SSO entry point. The way back travels in
-    // the tab (written by the hand-off page it points at), not in the URL.
+    // The "Masuk via Portal" link is the SSO entry point; its href hands the
+    // portal a redirect_uri that points back to the perlengkapan dashboard.
     const portalLink = page.getByRole('link', { name: /Masuk via Portal/i });
     await expect(portalLink).toBeVisible({ timeout: 15000 });
-    expect(await portalLink.getAttribute('href')).toBe('/perlengkapan/simpel/masuk-portal');
+    const href = await portalLink.getAttribute('href');
+    expect(href, 'portal SSO link present').toBeTruthy();
+    expect(href).toMatch(/\/portal\/login\?redirect_uri=/);
+    // redirect_uri is URL-encoded but must resolve back into perlengkapan.
+    expect(decodeURIComponent(href!)).toMatch(/redirect_uri=\/perlengkapan/);
   });
 
   test('"Masuk via Portal" opened in a new tab still returns to perlengkapan after the login', async ({
@@ -107,7 +103,7 @@ test.describe('Cross-app SSO (real, single-origin ingress)', () => {
     const tabBaru = await context.newPage();
     const getCaptchaAnswer = trackCaptchaChallenges(tabBaru);
     await tabBaru.goto(tujuan, { waitUntil: 'domcontentloaded' });
-    await expect(tabBaru).toHaveURL(/\/portal\/login$/, { timeout: 30000 });
+    await expect(tabBaru).toHaveURL(/\/portal\/login\?redirect_uri=/, { timeout: 30000 });
     await loginViaSameOriginUi(tabBaru, USER, getCaptchaAnswer);
     await tabBaru.waitForURL(/\/perlengkapan\/.*dashboard/, { timeout: 30000 });
     await expect(tabBaru.locator('button[title="Profil"]')).toBeVisible({ timeout: 30000 });
@@ -152,7 +148,7 @@ test.describe('Cross-app SSO (real, single-origin ingress)', () => {
     expect(token).not.toBe('mock-jwt-token-for-e2e');
   });
 
-  test('logout from perlengkapan returns to the plain portal login, and the next login lands in perlengkapan', async ({
+  test('logout from perlengkapan returns to the portal login with the way back, and the next login lands in perlengkapan', async ({
     page,
   }) => {
     await skipUnlessCaptchaDebug(page.request, '');
@@ -168,8 +164,10 @@ test.describe('Cross-app SSO (real, single-origin ingress)', () => {
     await page.locator('button[title="Profil"]').click();
     await page.getByRole('button', { name: /keluar/i }).click();
 
-    // Perlengkapan logout hard-redirects to the portal login (not its own), with nothing in the URL.
-    await page.waitForURL(/\/portal\/login$/, { timeout: 30000 });
+    // Perlengkapan logout hard-redirects to the portal login (not its own), with the way back.
+    await page.waitForURL(/\/portal\/login\?redirect_uri=/, { timeout: 30000 });
+    const tujuan = new URL(page.url());
+    expect(tujuan.searchParams.get('redirect_uri')).toBe('/perlengkapan/simpel/dashboard');
     const token = await page.evaluate(() => localStorage.getItem('auth_token'));
     expect(token, 'logout cleared the JWT').toBeFalsy();
 

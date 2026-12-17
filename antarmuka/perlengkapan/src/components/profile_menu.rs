@@ -173,9 +173,7 @@ pub fn ProfileMenu() -> impl IntoView {
                         {
                             AuthService::logout();
                             // Straight to the Portal login (Perlengkapan's own login page is only a
-                            // link to it), with the way back noted in the tab so the next sign-in
-                            // returns to Perlengkapan without anything in the URL.
-                            AuthService::ingat_kembali_ke_perlengkapan();
+                            // link to it), with the dashboard as the way back.
                             if let Some(window) = web_sys::window() {
                                 let origin = window
                                     .location()
@@ -184,7 +182,7 @@ pub fn ProfileMenu() -> impl IntoView {
                                 let _ = window.location().set_href(&format!(
                                     "{}{}",
                                     origin,
-                                    crate::routes::path::PORTAL_LOGIN
+                                    crate::routes::path::PORTAL_LOGIN_WITH_REDIRECT
                                 ));
                             }
                         }

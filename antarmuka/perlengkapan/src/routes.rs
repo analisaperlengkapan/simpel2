@@ -5,12 +5,10 @@ pub mod path {
 
     #[cfg(target_arch = "wasm32")]
     pub const LOGIN: &str = "/perlengkapan/simpel/login";
-    /// The Portal sign-in. The way back to Perlengkapan travels in the tab, not in this URL: call
-    /// `AuthService::ingat_kembali_ke_perlengkapan` before sending the browser here.
-    pub const PORTAL_LOGIN: &str = "/portal/login";
-    /// Public hand-off page that notes the way back in the tab it loads in, then replaces itself with
-    /// [`PORTAL_LOGIN`]. Links point here so that a link opened in a new tab keeps the way back too.
-    pub const MASUK_PORTAL: &str = "/perlengkapan/simpel/masuk-portal";
+    /// The Portal sign-in, with the dashboard as the validated way back. The Portal login saves this
+    /// target before the request so MFA verification and a required password change still return here.
+    pub const PORTAL_LOGIN_WITH_REDIRECT: &str =
+        "/portal/login?redirect_uri=%2Fperlengkapan%2Fsimpel%2Fdashboard";
 }
 pub mod url {
     pub fn kebutuhan_detail(id: &str) -> String {
