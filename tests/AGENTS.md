@@ -132,8 +132,10 @@ Unit Tests dan Integration Tests berada di dalam *crate* masing-masing, bukan di
   meniru Istio VS prod: `/portal`+`/perlengkapan`+`/api/*` satu origin). Alur =
   **dua-hop**: `/perlengkapan/` → login-page perlengkapan sendiri → link "Masuk
   via Portal" (`/portal/login?redirect_uri=…dashboard`) → login authenc nyata →
-  portal honor redirect_uri → dashboard perlengkapan mount dari JWT same-origin
-  (`localStorage["auth_token"]`). **JANGAN** `page.addInitScript(localStorage.
+  portal memvalidasi target (`lib_core::perlengkapan::kembali`, hanya path
+  same-origin `/perlengkapan…`) dan menyimpannya di tab sebelum request, jadi
+  MFA/ganti password tetap kembali ke Perlengkapan → dashboard perlengkapan
+  mount dari JWT same-origin (`localStorage["auth_token"]`). **JANGAN** `page.addInitScript(localStorage.
   clear())` (re-run tiap navigasi → hapus token saat hard-redirect ke dashboard;
   Playwright sudah isolasi context per-test). Ada di `ci-summary.needs`. Gate
   `E2E_INTEGRATION_ENABLED` / `run_e2e`.

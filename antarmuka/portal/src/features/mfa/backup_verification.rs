@@ -293,6 +293,13 @@ pub fn MfaBackupVerificationPage() -> impl IntoView {
                                                                 if is_mounted.load(Ordering::SeqCst) {
                                                                     if session.require_password_change {
                                                                         nav("/password", Default::default());
+                                                                    } else if let Some(target) = AuthService::take_post_login_redirect() {
+                                                                        // Same as the authenticator-code page: a
+                                                                        // sign-in that started from Perlengkapan
+                                                                        // returns there.
+                                                                        if let Some(window) = web_sys::window() {
+                                                                            let _ = window.location().set_href(&target);
+                                                                        }
                                                                     } else {
                                                                         nav("/dashboard", Default::default());
                                                                     }

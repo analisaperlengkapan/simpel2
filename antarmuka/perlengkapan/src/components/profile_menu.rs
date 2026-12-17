@@ -172,14 +172,18 @@ pub fn ProfileMenu() -> impl IntoView {
                         #[cfg(target_arch = "wasm32")]
                         {
                             AuthService::logout();
+                            // Straight to the Portal login (Perlengkapan's own login page is only a
+                            // link to it), with the dashboard as the way back.
                             if let Some(window) = web_sys::window() {
                                 let origin = window
                                     .location()
                                     .origin()
                                     .unwrap_or_else(|_| String::new());
-                                let _ = window
-                                    .location()
-                                    .set_href(&format!("{}/portal/login", origin));
+                                let _ = window.location().set_href(&format!(
+                                    "{}{}",
+                                    origin,
+                                    crate::routes::path::PORTAL_LOGIN_WITH_REDIRECT
+                                ));
                             }
                         }
                         #[cfg(not(target_arch = "wasm32"))] AuthService::clear_session();
