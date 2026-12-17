@@ -13,7 +13,9 @@ use leptos::task::spawn_local;
 use lib_ui::components::captcha::Captcha;
 use web_sys;
 
-fn resolve_perlengkapan_redirect_target() -> Option<String> {
+/// `tersimpan` is the way back that Perlengkapan saved in this tab, claimed when the page opened
+/// (see `LoginPage`).
+fn resolve_perlengkapan_redirect_target(tersimpan: Option<&str>) -> Option<String> {
     let search = web_sys::window()
         .and_then(|w| w.location().search().ok())
         .unwrap_or_default();
@@ -25,7 +27,7 @@ fn resolve_perlengkapan_redirect_target() -> Option<String> {
     lib_core::perlengkapan::kembali::pilih(
         param("redirect_uri").as_deref(),
         param("redirect").as_deref(),
-        AuthService::peek_post_login_redirect().as_deref(),
+        tersimpan,
     )
 }
 
@@ -46,6 +48,11 @@ pub fn LoginPage(
     // dikembalikan saat ia pergi.
     let kunci_tema = lib_ui::core::theme::kunci_tema_terang();
     on_cleanup(move || kunci_tema.lepas());
+
+    // The way back to Perlengkapan, claimed for this visit of the page only: it is taken out of the
+    // tab now, so opening the Portal login again later in the same tab (to sign in to the Portal)
+    // finds nothing there. Sending the form writes it back for the MFA and password-change steps.
+    let tujuan_tersimpan = StoredValue::new(AuthService::take_post_login_redirect());
 
     let (username, set_username) = signal(String::new());
     let (password, set_password) = signal(String::new());
@@ -79,7 +86,8 @@ pub fn LoginPage(
             if count == 0 {
                 return;
             }
-            let redirect_target = resolve_perlengkapan_redirect_target();
+            let redirect_target =
+                tujuan_tersimpan.with_value(|t| resolve_perlengkapan_redirect_target(t.as_deref()));
             if let Some(ref target) = redirect_target {
                 AuthService::save_post_login_redirect(target);
             }
@@ -231,7 +239,8 @@ pub fn LoginPage(
         };
 
         // Resolve redirect target here (synchronous, in reactive context) before entering async
-        let redirect_target = resolve_perlengkapan_redirect_target();
+        let redirect_target =
+            tujuan_tersimpan.with_value(|t| resolve_perlengkapan_redirect_target(t.as_deref()));
         // Kept in the tab BEFORE the request: MFA verification and a required password change navigate
         // away from this page and only read the target from there. Without it the user finished the
         // sign-in on the Portal dashboard instead of the Perlengkapan page they came from.
@@ -308,6 +317,9 @@ pub fn LoginPage(
                     nav("/password", Default::default());
                 }
                 LoginResult::Error(msg) => {
+                    // Not signed in: take the way back out of the tab again (this page still holds
+                    // it for the next try), so it is not left behind for a later Portal login.
+                    let _ = AuthService::take_post_login_redirect();
                     // Increment failed attempts
                     let new_attempts = failed_attempts.get() + 1;
                     set_failed_attempts.set(new_attempts);

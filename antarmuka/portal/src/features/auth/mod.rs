@@ -584,12 +584,16 @@ impl AuthService {
 
     /// Remember a deep-link redirect target across MFA/password-change
     /// detours. Stored in sessionStorage so it's scoped to the tab and
-    /// cleared automatically when the tab closes. Only `/perlengkapan/…`
-    /// paths on this origin are accepted to prevent open-redirect abuse
-    /// (see [`lib_core::perlengkapan::kembali`]). Perlengkapan writes the
-    /// same key before it sends the tab here, so the login URL carries nothing.
+    /// cleared automatically when the tab closes, with the time it was saved so
+    /// it lapses after [`lib_core::perlengkapan::kembali::BERLAKU_MS`]. Only
+    /// `/perlengkapan/…` paths on this origin are accepted to prevent
+    /// open-redirect abuse (see [`lib_core::perlengkapan::kembali`]).
+    /// Perlengkapan writes the same key before it sends the tab here, so the
+    /// login URL carries nothing.
     pub fn save_post_login_redirect(target: &str) {
-        let Some(_target) = lib_core::perlengkapan::kembali::tujuan_sah(target) else {
+        let Some(_value) =
+            lib_core::perlengkapan::kembali::nilai_tersimpan(target, Self::sekarang_ms())
+        else {
             return;
         };
         #[cfg(target_arch = "wasm32")]
@@ -598,32 +602,13 @@ impl AuthService {
                 .and_then(|w| w.session_storage().ok())
                 .flatten()
             {
-                let _ = storage.set_item(lib_core::perlengkapan::kembali::KUNCI, _target);
+                let _ = storage.set_item(lib_core::perlengkapan::kembali::KUNCI, &_value);
             }
         }
     }
 
-    /// Read the stored post-login redirect without consuming it (the login
-    /// page decides from it; the step that completes the sign-in consumes it).
-    pub fn peek_post_login_redirect() -> Option<String> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            let storage = web_sys::window()
-                .and_then(|w| w.session_storage().ok())
-                .flatten()?;
-            let value = storage
-                .get_item(lib_core::perlengkapan::kembali::KUNCI)
-                .ok()
-                .flatten()?;
-            lib_core::perlengkapan::kembali::tujuan_sah(&value).map(str::to_string)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            None
-        }
-    }
-
     /// Consume any stored post-login redirect, clearing it so it fires once.
+    /// A value that has lapsed is cleared and ignored.
     pub fn take_post_login_redirect() -> Option<String> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -635,11 +620,23 @@ impl AuthService {
                 .ok()
                 .flatten()?;
             let _ = storage.remove_item(lib_core::perlengkapan::kembali::KUNCI);
-            lib_core::perlengkapan::kembali::tujuan_sah(&value).map(str::to_string)
+            lib_core::perlengkapan::kembali::baca_tersimpan(&value, Self::sekarang_ms())
+                .map(str::to_string)
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             None
+        }
+    }
+
+    fn sekarang_ms() -> u64 {
+        #[cfg(target_arch = "wasm32")]
+        {
+            js_sys::Date::now() as u64
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            0
         }
     }
 

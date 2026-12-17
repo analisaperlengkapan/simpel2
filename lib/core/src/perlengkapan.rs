@@ -75,6 +75,29 @@ pub mod kembali {
         (di_perlengkapan && satu_asal).then_some(candidate)
     }
 
+    /// How long a saved way back stays good, in milliseconds. Long enough to sign in (password, MFA
+    /// code, a required password change), short enough that a Portal login started much later in the
+    /// same tab, by someone who meant the Portal, is not sent to Perlengkapan.
+    pub const BERLAKU_MS: u64 = 15 * 60 * 1000;
+
+    /// The value to keep under [`KUNCI`]: the destination and when it was saved (`<path>|<ms>`).
+    /// `None` for a destination that [`tujuan_sah`] rejects.
+    pub fn nilai_tersimpan(tujuan: &str, sekarang_ms: u64) -> Option<String> {
+        tujuan_sah(tujuan).map(|tujuan| format!("{tujuan}|{sekarang_ms}"))
+    }
+
+    /// The destination in a value written by [`nilai_tersimpan`], if it is still good at
+    /// `sekarang_ms`: saved at most [`BERLAKU_MS`] ago (and not more than a minute in the future, for
+    /// clock changes). A value without a time, from before the time was added, is not trusted.
+    pub fn baca_tersimpan(nilai: &str, sekarang_ms: u64) -> Option<&str> {
+        let (tujuan, disimpan) = nilai.rsplit_once('|')?;
+        let disimpan: u64 = disimpan.parse().ok()?;
+        let masih_berlaku = sekarang_ms.saturating_sub(disimpan) <= BERLAKU_MS
+            && disimpan <= sekarang_ms.saturating_add(60_000);
+        masih_berlaku.then_some(())?;
+        tujuan_sah(tujuan)
+    }
+
     /// Where to go after the Portal sign-in: the `redirect_uri` query parameter, then the legacy
     /// `redirect=perlengkapan` flag, then the value Perlengkapan saved in the tab. `None` stays on the
     /// Portal.
@@ -350,5 +373,34 @@ mod tests {
         );
         assert_eq!(pilih(None, None, Some("/portal/admin")), None);
         assert_eq!(pilih(None, None, None), None);
+    }
+
+    #[test]
+    fn kembali_saved_value_expires_so_a_later_portal_login_stays_on_the_portal() {
+        use super::kembali::{BERLAKU_MS, baca_tersimpan, nilai_tersimpan};
+        let saat_simpan = 1_700_000_000_000;
+        let nilai = nilai_tersimpan(path::DASHBOARD, saat_simpan).expect("sah");
+        assert_eq!(nilai, format!("{}|{saat_simpan}", path::DASHBOARD));
+
+        assert_eq!(baca_tersimpan(&nilai, saat_simpan), Some(path::DASHBOARD));
+        assert_eq!(
+            baca_tersimpan(&nilai, saat_simpan + BERLAKU_MS),
+            Some(path::DASHBOARD)
+        );
+        // Too old: someone signing in to the Portal later in the same tab stays on the Portal.
+        assert_eq!(baca_tersimpan(&nilai, saat_simpan + BERLAKU_MS + 1), None);
+        // Saved "in the future" (clock moved back by more than a minute): not trusted.
+        assert_eq!(baca_tersimpan(&nilai, saat_simpan - 60_001), None);
+        // No time (the old format), a bad time, or a path outside Perlengkapan: not trusted.
+        assert_eq!(baca_tersimpan(path::DASHBOARD, saat_simpan), None);
+        assert_eq!(
+            baca_tersimpan("/perlengkapan/simpel/dashboard|kemarin", saat_simpan),
+            None
+        );
+        assert_eq!(
+            baca_tersimpan(&format!("/portal/admin|{saat_simpan}"), saat_simpan),
+            None
+        );
+        assert_eq!(nilai_tersimpan("//evil.example", saat_simpan), None);
     }
 }

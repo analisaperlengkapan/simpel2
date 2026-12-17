@@ -8,6 +8,9 @@ pub mod path {
     /// The Portal sign-in. The way back to Perlengkapan travels in the tab, not in this URL: call
     /// `AuthService::ingat_kembali_ke_perlengkapan` before sending the browser here.
     pub const PORTAL_LOGIN: &str = "/portal/login";
+    /// Public hand-off page that notes the way back in the tab it loads in, then replaces itself with
+    /// [`PORTAL_LOGIN`]. Links point here so that a link opened in a new tab keeps the way back too.
+    pub const MASUK_PORTAL: &str = "/perlengkapan/simpel/masuk-portal";
 }
 pub mod url {
     pub fn kebutuhan_detail(id: &str) -> String {

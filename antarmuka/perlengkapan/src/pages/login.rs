@@ -57,8 +57,8 @@ pub fn LoginPage() -> impl IntoView {
                         </p>
 
                         <a
-                            href=routes::path::PORTAL_LOGIN
-                            on:click=|_| crate::features::auth::AuthService::ingat_kembali_ke_perlengkapan()
+                            href=routes::path::MASUK_PORTAL
+                            rel="external"
                             class="w-full flex items-center justify-center gap-2 py-3 px-6 text-sm font-semibold rounded-xl bg-gradient-to-r from-[#d4a843] to-[#be9231] hover:from-[#be9231] hover:to-[#a07a22] text-[#102a43] shadow-lg hover:shadow-xl transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#d4a843] focus:ring-offset-surface-panel"
                         >
                             <span class="text-base">

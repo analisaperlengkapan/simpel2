@@ -17,7 +17,7 @@
  *   state, so the page loads for real. The active-role endpoint is stubbed; the test asserts what the
  *   browser sends to it and what it stores afterwards. The enforcement-off test uses the real token.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { storageStatePath, AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY } from './helpers/real-auth';
 
 const BASE = '/perlengkapan/simpel';
@@ -213,16 +213,35 @@ test.describe('Profile menu — the employee photo', () => {
   });
 });
 
+/** The way back that Perlengkapan notes in the tab: the dashboard and when it was noted (it lapses). */
+const JALAN_KEMBALI = /^\/perlengkapan\/simpel\/dashboard\|\d+$/;
+
+/** Stand-in for the Portal login. Perlengkapan is tested on its own here, and the real Portal login
+ *  takes the note out of the tab as it opens; the stand-in leaves it for the assertion. */
+async function portalLoginTiruan(context: BrowserContext): Promise<void> {
+  await context.route('**/portal/login', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<!doctype html><title>Portal</title><p>Portal login</p>',
+    }),
+  );
+}
+
 test.describe('Profile menu — signing out', () => {
   test.use({ storageState: storageStatePath('operator_a') });
 
-  test('Keluar goes to the Portal login and notes the way back to Perlengkapan in the tab', async ({ page }) => {
+  test('Keluar goes to the Portal login and notes the way back to Perlengkapan in the tab', async ({
+    page,
+    context,
+  }) => {
     // The next login used to land on the Portal. The way back now travels in sessionStorage (same origin,
     // same tab), so the Portal login URL carries nothing.
     // The logout call is answered here so the shared storage-state session is not revoked for later specs.
     await page.route('**/api/v1/auth/logout', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
     );
+    await portalLoginTiruan(context);
     await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('header').getByTestId('logo-simpel')).toBeVisible({ timeout: 30000 });
     await profil(page).click();
@@ -231,6 +250,54 @@ test.describe('Profile menu — signing out', () => {
     const tujuan = new URL(page.url());
     expect(tujuan.pathname).toBe('/portal/login');
     expect(tujuan.search, 'nothing added to the login URL').toBe('');
-    expect(await page.evaluate(() => sessionStorage.getItem('post_login_redirect'))).toBe('/perlengkapan/simpel/dashboard');
+    expect(await page.evaluate(() => sessionStorage.getItem('post_login_redirect'))).toMatch(JALAN_KEMBALI);
+  });
+});
+
+test.describe('Login page — "Masuk via Portal"', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('the link goes through the hand-off page, which notes the way back and leaves no step in history', async ({
+    page,
+    context,
+  }) => {
+    await portalLoginTiruan(context);
+    await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
+    const masuk = page.getByRole('link', { name: /Masuk via Portal/i });
+    await expect(masuk).toBeVisible({ timeout: 30000 });
+    expect(await masuk.getAttribute('href')).toBe('/perlengkapan/simpel/masuk-portal');
+
+    await masuk.click();
+    await page.waitForURL(/\/portal\/login$/, { timeout: 30000 });
+    expect(new URL(page.url()).search, 'nothing added to the login URL').toBe('');
+    expect(await page.evaluate(() => sessionStorage.getItem('post_login_redirect'))).toMatch(JALAN_KEMBALI);
+
+    // The hand-off replaced itself: Back returns to the Perlengkapan login, not to the hand-off again.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/perlengkapan\/simpel\/login$/, { timeout: 30000 });
+  });
+
+  test('opened in a new tab (no click on this page), the link still notes the way back in that tab', async ({
+    page,
+    context,
+  }) => {
+    // "Open in new tab", a middle click or a copied address load the link target in another tab with its
+    // own sessionStorage, and nothing on this page runs. The old link noted the way back on click, so that
+    // tab signed in and stayed on the Portal.
+    await portalLoginTiruan(context);
+    await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' });
+    const masuk = page.getByRole('link', { name: /Masuk via Portal/i });
+    await expect(masuk).toBeVisible({ timeout: 30000 });
+    const tujuan = new URL((await masuk.getAttribute('href')) ?? '', page.url()).toString();
+
+    const tabBaru = await context.newPage();
+    await tabBaru.goto(tujuan, { waitUntil: 'domcontentloaded' });
+    await tabBaru.waitForURL(/\/portal\/login$/, { timeout: 30000 });
+    expect(new URL(tabBaru.url()).search, 'nothing added to the login URL').toBe('');
+    expect(await tabBaru.evaluate(() => sessionStorage.getItem('post_login_redirect'))).toMatch(JALAN_KEMBALI);
+    expect(
+      await page.evaluate(() => sessionStorage.getItem('post_login_redirect')),
+      'the first tab is left as it was',
+    ).toBeNull();
   });
 });

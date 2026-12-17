@@ -40,6 +40,7 @@ use pages::bank_aset::{
 use pages::dashboard::DashboardHome;
 use pages::kebutuhan_bmn::PeriodManagement;
 use pages::login::LoginPage;
+use pages::masuk_portal::MasukPortalPage;
 use pages::not_found::NotFound;
 use pages::notifikasi::NotifikasiInboxPage;
 use pages::pakaian_dinas::SpesifikasiPage;
@@ -149,6 +150,7 @@ pub fn App() -> impl IntoView {
                         normalized == "/perlengkapan/simpel/login"
                             || normalized == "/perlengkapan/login" || normalized == "/login"
                             || normalized.ends_with("/login")
+                            || normalized.ends_with("/masuk-portal")
                     };
                     let main_class = move || {
                         if is_login_page() {
@@ -209,6 +211,12 @@ pub fn App() -> impl IntoView {
                                                     view! { <LoginPage /> }.into_any()
                                                 }
                                             }
+                                        />
+                                        // Hand-off to the Portal sign-in (public): notes the way back in this
+                                        // tab, then replaces itself with /portal/login.
+                                        <Route
+                                            path=path!("/masuk-portal")
+                                            view=MasukPortalPage
                                         />
                                         <Route
                                             path=path!("/")

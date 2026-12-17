@@ -4,6 +4,7 @@ pub mod dashboard;
 pub mod dashboard_panels;
 pub mod kebutuhan_bmn;
 pub mod login;
+pub mod masuk_portal;
 pub mod not_found;
 pub mod notifikasi;
 pub mod pakaian_dinas;
