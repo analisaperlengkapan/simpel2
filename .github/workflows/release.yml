@@ -52,6 +52,15 @@ jobs:
             echo "is-prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # An rc whose final tag already exists can never be promoted: promote.yml refuses a final tag that
+      # points at another commit. Asking here stops the run before six images are built for a version that
+      # is already out, instead of after staging was redeployed and the owner approved.
+      - name: Refuse a version whose final tag already exists
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I infra/scripts/check-release-tag-window.py --tag "$GITHUB_REF_NAME" --final-only
+
       - name: Find previous tag
         id: previous
         shell: bash
@@ -645,8 +654,18 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
+
+      # Staging is what promote.yml compares against: deploying this rc makes it the newest staging
+      # deployment, which turns a promotion of another rc of the same version into "staging has moved
+      # on" at approval time. Superseding a pending promotion is a decision, not a side effect.
+      - name: Refuse to supersede a promotion that is waiting for approval
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I infra/scripts/check-release-tag-window.py --tag "$GITHUB_REF_NAME" --pending-only
 
       - name: Cluster access
         uses: ./.github/actions/cluster-access
