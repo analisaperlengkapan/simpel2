@@ -571,6 +571,12 @@ jobs:
       - name: Release gate runs before the staging deployment record exists
         shell: bash
         run: python3 -I ./infra/scripts/check-release-tag-window.py --check-workflows
+      # The dispatch job holds the staging lock until it exits, and the next candidate only sees this
+      # promotion through the promote.yml run listing. Stopping at GitHub's acknowledgement would release
+      # the lock on a promotion that is not listed yet.
+      - name: Promotion dispatch waits until the run is listed
+        shell: bash
+        run: python3 -I ./infra/scripts/dispatch-promotion.py --self-test
       # `npx playwright test` only runs specs a *project* collects: matched by
       # its `testMatch` and NOT excluded by a `testIgnore` (project-level, or the
       # inherited top-level one). A spec on disk that no project collects is

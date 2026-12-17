@@ -72,7 +72,9 @@ Urutan baku:
 >    `.github/workflows/staging-release.yml`, dan `release.yml` memanggilnya dari job yang memegang
 >    concurrency group `deploy-staging`. Job yang memanggil reusable workflow memegang group itu sampai
 >    seluruh job di dalamnya selesai, jadi kandidat berikutnya baru boleh memeriksa setelah promosi
->    kandidat ini sudah ter-dispatch dan terlihat olehnya.
+>    kandidat ini ter-dispatch _dan terlihat di listing run_ — `infra/scripts/dispatch-promotion.py`
+>    menunggu run `promote.yml` muncul di listing yang dibaca gerbang, dan gagal keras kalau tidak muncul,
+>    karena jawaban 204 dari dispatch belum berarti run-nya terlihat.
 >
 > Konsekuensinya: bila rc perlu diganti sementara promosi rc sebelumnya menunggu approval, **batalkan run
 > promosi itu dulu** (atau setujui), baru jalankan `Prepare Release`; dan versi yang tag finalnya sudah ada

@@ -60,6 +60,7 @@ RC_BRANCH_RE = re.compile(r"^v(\d+\.\d+\.\d+)-rc\d+$")
 PENDING_STATUSES = {"queued", "in_progress", "waiting", "requested", "pending"}
 API = "https://api.github.com"
 GATE_SCRIPT = "check-release-tag-window.py"
+DISPATCH_SCRIPT = "dispatch-promotion.py"
 STAGING_GROUP = "deploy-staging"
 
 
@@ -243,7 +244,7 @@ def workflow_jobs(text: str) -> dict[str, dict[str, object]]:
             collecting = None
         if GATE_SCRIPT in line:
             jobs[current]["runs_gate"] = True
-        if "promote.yml/dispatches" in line:
+        if DISPATCH_SCRIPT in line:
             jobs[current]["dispatches_promotion"] = True
     return jobs
 
@@ -275,7 +276,10 @@ def check_workflows(workflow_dir: Path) -> list[str]:
             )
     dispatchers = sorted(name for name, job in reusable.items() if job["dispatches_promotion"])
     if not dispatchers:
-        problems.append("staging-release.yml: no job dispatches promote.yml")
+        problems.append(
+            f"staging-release.yml: no job runs {DISPATCH_SCRIPT}, so nothing dispatches promote.yml and waits "
+            f"for the run to be listed"
+        )
     for name in dispatchers:
         if not any(deploy in reusable[name]["needs"] for deploy in deploys):
             problems.append(
@@ -387,7 +391,7 @@ GOOD_REUSABLE = """jobs:
   request-promotion:
     needs: [deploy]
     steps:
-      - run: curl -X POST .../actions/workflows/promote.yml/dispatches
+      - run: python3 -I infra/scripts/dispatch-promotion.py --repo o/r --tag x
 """
 
 GOOD = {"release.yml": GOOD_RELEASE, "staging-release.yml": GOOD_REUSABLE, "prepare-release.yml": GOOD_PREPARE}
@@ -413,13 +417,20 @@ BAD_NO_CALLER_LOCK = GOOD_RELEASE.replace("""    concurrency:
       cancel-in-progress: false
 """, "")
 BAD_DISPATCH_UNLOCKED = GOOD_REUSABLE.replace("    needs: [deploy]\n", "    needs: [preflight]\n")
+# A dispatch that stops at GitHub's acknowledgement: the run may not be listed yet, and the next
+# candidate's gate would see no pending promotion.
+BAD_DISPATCH_UNCONFIRMED = GOOD_REUSABLE.replace(
+    "      - run: python3 -I infra/scripts/dispatch-promotion.py --repo o/r --tag x\n",
+    "      - run: curl -fsS -X POST .../actions/workflows/promote.yml/dispatches\n",
+)
+
 BAD_PREPARE = """jobs:
   prepare:
     steps:
       - uses: actions/checkout@v7
 """
 
-CASES = 16
+CASES = 17
 
 
 def self_test() -> int:
@@ -493,6 +504,12 @@ def self_test() -> int:
         {**GOOD, "staging-release.yml": BAD_DISPATCH_UNLOCKED},
         False,
         "one lock covers",
+    )
+    problems += _workflow_case(
+        "a dispatch that does not confirm the run is listed is caught",
+        {**GOOD, "staging-release.yml": BAD_DISPATCH_UNCONFIRMED},
+        False,
+        "waits for the run to be listed",
     )
     problems += _workflow_case(
         "a prepare-release that never asks is caught", {**GOOD, "prepare-release.yml": BAD_PREPARE}, False, "before the bump PR"
