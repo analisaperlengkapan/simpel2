@@ -31,6 +31,7 @@ use crate::api::bank_aset::{
 };
 use crate::api::dashboard::{PerlengkapanDashboardMetrics, fetch_perlengkapan_metrics};
 use crate::components::feature_access::use_features;
+use crate::components::layout::ErrorState;
 use crate::components::pakaian_dinas_progres::progres_ringkas;
 use crate::components::session_authz::use_session;
 use crate::pages::dashboard_panels::{
@@ -43,229 +44,193 @@ use leptos::prelude::*;
 use leptos_fetch::QueryClient;
 use leptos_meta::Title;
 use lib_core::authz::{Feature, FeatureSet};
+use lib_ui::components::charts::{BatangKomposisi, PotonganBatang, format_persen};
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
-use phosphor_leptos::{BUILDINGS, CALENDAR, CARET_RIGHT, SHIELD};
+use phosphor_leptos::{ARROWS_CLOCKWISE, CARET_RIGHT, DOWNLOAD_SIMPLE};
 
+/// One group of panels under its heading.
 #[component]
-fn SectionHeader(title: &'static str, tone: &'static str) -> impl IntoView {
-    let tone_class = match tone {
-        "gold" => "from-gold-400 to-amber-300",
-        "teal" => "from-teal-400 to-cyan-300",
-        "red" => "from-red-400 to-rose-300",
-        _ => "from-slate-400 to-slate-300",
-    };
-
+fn Bagian(title: &'static str, children: Children) -> impl IntoView {
     view! {
-        <div class="mb-4 flex items-center gap-3">
-            <div class=format!("h-8 w-1 rounded-full bg-gradient-to-b {}", tone_class)></div>
-            <h2 class="text-lg font-bold tracking-wide text-slate-100 sm:text-xl">{title}</h2>
-        </div>
+        <section class="flex min-w-0 flex-col gap-3">
+            <h2 class="text-lg font-semibold text-slate-50">{title}</h2>
+            {children()}
+        </section>
     }
 }
 
+/// One figure in the strip under "Perlu tindakan": what it counts, the number, what it means.
+/// Every tile looks the same; `perhatian` puts a status dot on the ones that ask for a decision.
 #[component]
-fn StatCard(
-    icon: &'static str,
+fn Angka(
     label: &'static str,
     #[prop(into)] value: String,
     subtitle: &'static str,
-    tone: &'static str,
-    /// Share of the whole, 0-100. An absolute count alone does not say whether
-    /// 76 459 damaged assets is a crisis or a rounding error; against 624 533
-    /// it is 12%, and that is the figure a reader actually reasons with.
-    #[prop(default = None)]
-    share: Option<f64>,
+    #[prop(default = false)] perhatian: bool,
 ) -> impl IntoView {
-    let (icon_bg, icon_text, glow, bar) = match tone {
-        "blue" => (
-            "bg-blue-500/15",
-            "text-blue-300",
-            "shadow-blue-500/30",
-            "bg-blue-400",
-        ),
-        "green" => (
-            "bg-emerald-500/15",
-            "text-emerald-300",
-            "shadow-emerald-500/30",
-            "bg-emerald-400",
-        ),
-        "amber" => (
-            "bg-amber-500/15",
-            "text-amber-300",
-            "shadow-amber-500/30",
-            "bg-amber-400",
-        ),
-        "red" => (
-            "bg-rose-500/15",
-            "text-rose-300",
-            "shadow-rose-500/30",
-            "bg-rose-400",
-        ),
-        "violet" => (
-            "bg-violet-500/15",
-            "text-violet-300",
-            "shadow-violet-500/30",
-            "bg-violet-400",
-        ),
-        _ => (
-            "bg-slate-500/15",
-            "text-slate-300",
-            "shadow-slate-500/30",
-            "bg-slate-400",
-        ),
-    };
-
     view! {
-        <article class="group relative overflow-hidden rounded-2xl border border-tinta/10 bg-slate-900/60 p-5 backdrop-blur transition-all duration-300 hover:-translate-y-0.5 hover:border-tinta/20 hover:bg-slate-900/80">
-            <div class="absolute -right-8 -top-8 h-20 w-20 rounded-full bg-tinta/5 blur-2xl"></div>
-            <div class="relative z-10">
-                <div class="mb-4 flex items-center justify-between">
-                    <div class=format!(
-                        "flex h-11 w-11 items-center justify-center rounded-xl {} {} shadow-lg",
-                        icon_bg,
-                        glow,
-                    )>
-                        <span class=format!("inline-flex {}", icon_text)>
-                            <AppIcon icon=icon_from_fa_class(icon) size=16 />
-                        </span>
-                    </div>
-                </div>
-                <p class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
-                    {label}
-                </p>
-                <p class="mt-2 text-3xl font-extrabold leading-none text-slate-50">{value}</p>
-                {share
-                    .map(|pct| {
-                        let pct = pct.clamp(0.0, 100.0);
+        <div class="h-full bg-surface-panel p-4 sm:px-5">
+            <p class="flex items-center gap-2 text-sm text-slate-400">
+                {perhatian
+                    .then(|| {
                         view! {
-                            <div class="mt-3">
-                                <div class="h-1.5 w-full overflow-hidden rounded-full bg-tinta/5">
-                                    <div
-                                        class=format!("h-full rounded-full {}", bar)
-                                        style=format!("width:{pct:.1}%")
-                                    ></div>
-                                </div>
-                                <p class="mt-1.5 text-xs font-semibold text-slate-400">
-                                    {format!("{pct:.1}% dari total")}
-                                </p>
-                            </div>
+                            <span
+                                class="h-2 w-2 shrink-0 rounded-full bg-warning-500"
+                                aria-hidden="true"
+                            ></span>
                         }
                     })}
-                <p class="mt-2 text-xs text-slate-500">{subtitle}</p>
-            </div>
-        </article>
-    }
-}
-
-#[component]
-fn StatCardSkeleton() -> impl IntoView {
-    view! {
-        <div class="rounded-2xl border border-tinta/10 bg-slate-900/50 p-5 animate-pulse">
-            <div class="mb-4 h-11 w-11 rounded-xl bg-slate-700/70"></div>
-            <div class="mb-2 h-3 w-24 rounded bg-slate-700/70"></div>
-            <div class="mb-2 h-8 w-16 rounded bg-slate-700/70"></div>
-            <div class="h-3 w-32 rounded bg-slate-700/70"></div>
+                {label}
+            </p>
+            <p class="mt-1 text-2xl font-semibold tabular-nums text-slate-50">{value}</p>
+            <p class="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p>
         </div>
     }
 }
 
+/// Holds the height of a panel while its figures load. Still, and named for a screen reader.
+#[component]
+fn PanelMemuat() -> impl IntoView {
+    view! {
+        <div class="kartu flex min-h-[9rem] items-center justify-center p-5" role="status">
+            <p class="text-sm text-slate-500">"Memuat data…"</p>
+        </div>
+    }
+}
+
+/// The asset base by condition: the total, one bar, and what each part asks of the reader.
+///
+/// "Perlu Perbaikan" used to be ONE card summing every RUSAK* bucket. Measured on staging that card
+/// read 76 459, of which 64 522 (84%) are "Rusak Berat" — in BMN practice a candidate for
+/// PENGHAPUSAN, not repair. The single label therefore pointed the reader at the wrong next action
+/// for most of what it counted, so the buckets stay apart and each names the action it implies.
+///
+/// An absolute count alone does not say whether 76 459 damaged assets is a crisis or a rounding
+/// error; against 624 533 it is 12%, and that is the figure a reader reasons with. Hence the share.
+#[component]
+fn KondisiAset(data: BankAsetDashboard) -> impl IntoView {
+    let total = data.total_aset;
+    let baik = count_kondisi(&data, |k| k == "BAIK");
+    let ringan = count_kondisi(&data, |k| k == "RUSAK RINGAN");
+    let berat = count_kondisi(&data, |k| k == "RUSAK BERAT");
+    // Assets SIMAN gives no condition for (or one outside the three). Said, not hidden: without it
+    // the parts would silently not add up to the total.
+    let lain = (total - baik - ringan - berat).max(0);
+
+    let rincian = [
+        (
+            "Kondisi baik",
+            baik,
+            "Layak digunakan",
+            "rgb(var(--success-500))",
+        ),
+        (
+            "Rusak ringan",
+            ringan,
+            "Kandidat perbaikan",
+            "rgb(var(--warning-500))",
+        ),
+        (
+            "Rusak berat",
+            berat,
+            "Kandidat penghapusan",
+            "rgb(var(--danger-500))",
+        ),
+        (
+            "Kondisi belum tercatat",
+            lain,
+            "Lengkapi di SIMAN",
+            "var(--garis-kuat)",
+        ),
+    ];
+    let rincian: Vec<_> = rincian
+        .into_iter()
+        .enumerate()
+        .filter(|(i, r)| *i != 3 || r.1 > 0)
+        .map(|(_, r)| r)
+        .collect();
+    let bagian: Vec<PotonganBatang> = rincian
+        .iter()
+        .map(|(label, n, _, color)| PotonganBatang {
+            label: label.to_string(),
+            value: *n as f64,
+            color,
+        })
+        .collect();
+
+    view! {
+        <section class="kartu p-4 sm:p-5">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+                <h2 class="text-base font-semibold text-slate-50">"Total aset BMN"</h2>
+                <p class="text-xs text-slate-500">"Sumber: SIMAN"</p>
+            </div>
+            <p class="mt-1 text-4xl font-semibold leading-tight tabular-nums text-slate-50">
+                {format_number(total)}
+            </p>
+            <div class="mt-4">
+                <BatangKomposisi bagian=bagian />
+            </div>
+            <dl class="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:flex lg:flex-wrap">
+                {rincian
+                    .into_iter()
+                    .map(|(label, n, arti, color)| {
+                        view! {
+                            <div class="min-w-0 lg:min-w-[11rem]">
+                                <dt class="flex items-center gap-2 text-sm text-slate-300">
+                                    <span
+                                        class="h-2.5 w-2.5 shrink-0 rounded-sm"
+                                        style=format!("background-color:{color}")
+                                        aria-hidden="true"
+                                    ></span>
+                                    {label}
+                                </dt>
+                                <dd class="mt-0.5 pl-[1.125rem]">
+                                    <span class="text-xl font-semibold tabular-nums text-slate-50">
+                                        {format_number(n)}
+                                    </span>
+                                    <span class="ml-2 text-sm tabular-nums text-slate-400">
+                                        {format_persen(n as f64, total as f64)}
+                                    </span>
+                                    <span class="block text-xs leading-5 text-slate-500">{arti}</span>
+                                </dd>
+                            </div>
+                        }
+                    })
+                    .collect_view()}
+            </dl>
+        </section>
+    }
+}
+
+/// A shortcut to one module. Quiet rows, one icon colour: the label says where it goes.
 #[component]
 fn QuickNav(
     href: &'static str,
     icon: &'static str,
     label: &'static str,
     description: &'static str,
-    tone: &'static str,
     /// The menu this shortcut opens. The dashboard is reachable with a narrow
     /// feature set, so it must not offer a shortcut the route guard will refuse.
     #[prop(optional)]
     feature: Option<Feature>,
 ) -> impl IntoView {
     let features = use_features();
-    let (icon_bg, icon_text, ring) = match tone {
-        "emerald" => (
-            "bg-emerald-500/15",
-            "text-emerald-300",
-            "group-hover:ring-emerald-400/30",
-        ),
-        "blue" => (
-            "bg-blue-500/15",
-            "text-blue-300",
-            "group-hover:ring-blue-400/30",
-        ),
-        "indigo" => (
-            "bg-indigo-500/15",
-            "text-indigo-300",
-            "group-hover:ring-indigo-400/30",
-        ),
-        "purple" => (
-            "bg-purple-500/15",
-            "text-purple-300",
-            "group-hover:ring-purple-400/30",
-        ),
-        "red" => (
-            "bg-red-500/15",
-            "text-red-300",
-            "group-hover:ring-red-400/30",
-        ),
-        "amber" => (
-            "bg-amber-500/15",
-            "text-amber-300",
-            "group-hover:ring-amber-400/30",
-        ),
-        "teal" => (
-            "bg-teal-500/15",
-            "text-teal-300",
-            "group-hover:ring-teal-400/30",
-        ),
-        "pink" => (
-            "bg-pink-500/15",
-            "text-pink-300",
-            "group-hover:ring-pink-400/30",
-        ),
-        "orange" => (
-            "bg-orange-500/15",
-            "text-orange-300",
-            "group-hover:ring-orange-400/30",
-        ),
-        "cyan" => (
-            "bg-cyan-500/15",
-            "text-cyan-300",
-            "group-hover:ring-cyan-400/30",
-        ),
-        _ => (
-            "bg-slate-500/15",
-            "text-slate-300",
-            "group-hover:ring-slate-400/30",
-        ),
-    };
-
     view! {
         <Show when=move || feature.is_none_or(|f| features.get().contains(f))>
             <a
                 href=href
-                class="group block rounded-xl border border-tinta/10 bg-slate-900/50 p-4 transition-all duration-300 hover:border-tinta/20 hover:bg-slate-900/80"
+                class="kartu flex items-center gap-3 p-4 transition-colors hover:border-garis-kuat"
             >
-            <div class="flex items-start gap-3">
-                <div class=format!(
-                    "mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg {} {} ring-1 ring-transparent transition-all",
-                    icon_bg,
-                    ring,
-                )>
-                    <span class=format!("inline-flex {}", icon_text)>
-                        <AppIcon icon=icon_from_fa_class(icon) size=14 />
-                    </span>
-                </div>
-                <div class="min-w-0 flex-1">
-                    <h3 class="text-sm font-semibold text-slate-100 transition-colors group-hover:text-gold-300">
-                        {label}
-                    </h3>
-                    <p class="mt-1 text-xs leading-relaxed text-slate-500">{description}</p>
-                </div>
-                <span class="pt-1 text-[10px] text-slate-600 transition-colors group-hover:text-slate-300">
-                    <AppIcon icon=CARET_RIGHT />
+                <span class="shrink-0 text-slate-400">
+                    <AppIcon icon=icon_from_fa_class(icon) size=20 />
                 </span>
-            </div>
+                <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-medium text-slate-50">{label}</span>
+                    <span class="mt-0.5 block text-xs leading-5 text-slate-400">{description}</span>
+                </span>
+                <span class="shrink-0 text-slate-500">
+                    <AppIcon icon=CARET_RIGHT size=14 />
+                </span>
             </a>
         </Show>
     }
@@ -479,11 +444,11 @@ pub fn DashboardHome() -> impl IntoView {
             .map(|s| s.authz())
             .unwrap_or_default();
         if authz.is_cross_satker() {
-            "Nasional"
+            "nasional"
         } else if authz.roles().has("validator_wilayah") {
-            "Wilayah Anda"
+            "wilayah Anda"
         } else {
-            "Satuan Kerja Anda"
+            "satuan kerja Anda"
         }
     };
     let scope_sentence = move || {
@@ -624,61 +589,31 @@ pub fn DashboardHome() -> impl IntoView {
     };
 
     view! {
-        <Title text="Dashboard — SIMPEL Perlengkapan" />
-        <div class="mx-auto max-w-7xl space-y-8 px-1 sm:px-2">
-            <section class="relative overflow-hidden rounded-3xl border border-tinta/10 bg-[image:var(--hero-gradien)] p-6 shadow-panel sm:p-8 lg:p-10">
-                <div class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-gold-400/10 blur-3xl"></div>
-                <div class="pointer-events-none absolute -bottom-16 left-1/4 h-44 w-44 rounded-full bg-blue-400/10 blur-3xl"></div>
-
-                <div class="relative z-10">
-                    <div class="inline-flex items-center gap-2 rounded-full border border-tinta/15 bg-tinta/5 px-3 py-1 text-xs font-semibold text-gold-300">
-                        <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
-                        // "Portal" is a DIFFERENT application here
-                        // (antarmuka/portal, the SSO landing app). Naming this
-                        // microfrontend "Portal" too made the two
-                        // indistinguishable in the one place a user looks to
-                        // find out where they are.
-                        "Perlengkapan · Kejaksaan RI"
-                    </div>
-
-                    <h1 class="mt-4 text-2xl font-black leading-tight text-slate-50 sm:text-4xl">
-                        "Ringkasan "
-                        <span class="bg-gradient-to-r from-gold-300 to-amber-400 bg-clip-text text-transparent">
-                            {scope_word}
-                        </span>
-                    </h1>
-
-                    <p class="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-                        {scope_sentence}
-                    </p>
-
-                    <div class="mt-6 flex flex-wrap gap-3">
-                        <div class="inline-flex items-center gap-2 rounded-xl border border-tinta/10 bg-hero-chip/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
-                            <span class="text-emerald-300">
-                                <AppIcon icon=SHIELD />
-                            </span>
-                            <span>"Role: " <strong class="text-slate-50">{role_label}</strong></span>
+        <Title text="Dasbor — SIMPEL Perlengkapan" />
+        <div class="mx-auto flex w-full max-w-[1440px] flex-col gap-6">
+            <header class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                <div class="min-w-0">
+                    <h1 class="text-2xl font-semibold text-slate-50">"Ringkasan " {scope_word}</h1>
+                    <p class="mt-1 max-w-3xl text-sm text-slate-400">{scope_sentence}</p>
+                    <dl class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-400">
+                        <div class="flex gap-1.5">
+                            <dt>"Peran:"</dt>
+                            <dd class="font-medium text-slate-200">{role_label}</dd>
                         </div>
-                        <div class="inline-flex items-center gap-2 rounded-xl border border-tinta/10 bg-hero-chip/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
-                            <span class="text-blue-300">
-                                <AppIcon icon=CALENDAR />
-                            </span>
-                            "Tahun Anggaran "
-                            {tahun_anggaran}
+                        <div class="flex gap-1.5">
+                            <dt>"Tahun anggaran:"</dt>
+                            <dd class="font-medium tabular-nums text-slate-200">{tahun_anggaran}</dd>
                         </div>
                         // Coverage, beside the role that grants it. This used
                         // to be a headline metric ("Satuan Kerja / Unit kerja
                         // aktif"), wrong twice over: nothing here measures
                         // whether a satker is active, and once scoped the number
                         // is a constant 1 for every operator — the majority of
-                        // users — while the four headline slots are needed for
+                        // users — while the headline is needed for
                         // figures that actually move.
-                        <div class="inline-flex items-center gap-2 rounded-xl border border-tinta/10 bg-hero-chip/50 px-3 py-2 text-xs text-slate-300 sm:text-sm">
-                            <span class="text-violet-300">
-                                <AppIcon icon=BUILDINGS />
-                            </span>
-                            "Cakupan: "
-                            <strong class="text-slate-50">
+                        <div class="flex gap-1.5">
+                            <dt>"Cakupan:"</dt>
+                            <dd class="font-medium tabular-nums text-slate-200">
                                 {move || {
                                     // A satker-tier reader's coverage is their one satker. The
                                     // figure below counts SIMAN finance CODES, and one satker can
@@ -692,35 +627,74 @@ pub fn DashboardHome() -> impl IntoView {
                                         .map(|s| format_number(s.total_satker))
                                         .unwrap_or_else(|| "—".to_string())
                                 }}
-                            </strong>
-                            " satuan kerja"
+                                " satuan kerja"
+                            </dd>
                         </div>
-                        // When the figures were last actually fetched, and a way
-                        // to force it. Stated rather than implied: the page
-                        // polls, it does not receive push updates, and a reader
-                        // deciding on these numbers is entitled to know how old
-                        // they are.
-                        <div class="inline-flex items-center gap-2 rounded-xl border border-tinta/10 bg-hero-chip/50 px-3 py-2 text-xs text-slate-400 sm:text-sm">
-                            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                            "Diperbarui "
-                            <strong class="text-slate-200">
-                                {move || {
-                                    let t = refreshed_at.get();
-                                    if t.is_empty() { "—".to_string() } else { t }
-                                }}
-                            </strong>
-                            <button
-                                type="button"
-                                class="ml-1 rounded-md border border-tinta/10 px-2 py-0.5 text-[11px] font-semibold text-slate-300 transition-colors hover:border-tinta/25 hover:text-slate-50"
-                                on:click=move |_| tick.update(|t| *t = t.wrapping_add(1))
-                                aria-label="Muat ulang data dasbor"
-                            >
-                                "Muat ulang"
-                            </button>
-                        </div>
+                    </dl>
+                </div>
+
+                <div class="flex shrink-0 flex-wrap items-center gap-2">
+                    // When the figures were last actually fetched, and a way
+                    // to force it. Stated rather than implied: the page
+                    // polls, it does not receive push updates, and a reader
+                    // deciding on these numbers is entitled to know how old
+                    // they are.
+                    <p class="mr-1 text-xs tabular-nums text-slate-500">
+                        "Diperbarui "
+                        {move || {
+                            let t = refreshed_at.get();
+                            if t.is_empty() { "—".to_string() } else { t }
+                        }}
+                    </p>
+                    <button
+                        type="button"
+                        class="tombol tombol-garis"
+                        on:click=move |_| tick.update(|t| *t = t.wrapping_add(1))
+                        aria-label="Muat ulang data dasbor"
+                    >
+                        <AppIcon icon=ARROWS_CLOCKWISE />
+                        "Muat ulang"
+                    </button>
+                    // Rekap dashboard export (#97/#116). These two endpoints existed but
+                    // had no FE caller at all, which is why the 500 they returned went
+                    // unnoticed until an e2e probed them directly. They sit in the page's own
+                    // action row: the recap covers the whole page, under the filters shown below.
+                    <div class="flex items-center gap-2" role="group" aria-label="Unduh rekap">
+                        <button
+                            type="button"
+                            class="tombol tombol-garis"
+                            title="Unduh rekap sebagai Excel"
+                            on:click=move |_| {
+                                download_dashboard_export(
+                                    "excel",
+                                    f_tahun.get_untracked(),
+                                    f_satker.get_untracked(),
+                                    f_wilayah.get_untracked(),
+                                )
+                            }
+                        >
+                            <AppIcon icon=DOWNLOAD_SIMPLE />
+                            "Excel"
+                        </button>
+                        <button
+                            type="button"
+                            class="tombol tombol-garis"
+                            title="Unduh rekap dalam bentuk PDF"
+                            on:click=move |_| {
+                                download_dashboard_export(
+                                    "pdf",
+                                    f_tahun.get_untracked(),
+                                    f_satker.get_untracked(),
+                                    f_wilayah.get_untracked(),
+                                )
+                            }
+                        >
+                            <AppIcon icon=DOWNLOAD_SIMPLE />
+                            "PDF"
+                        </button>
                     </div>
                 </div>
-            </section>
+            </header>
 
             // Drill-down, for every role, showing only the selectors its scope can use: a satker
             // operator's scope IS one satker, so they get no satker or region selector, but they
@@ -750,87 +724,13 @@ pub fn DashboardHome() -> impl IntoView {
                     })
             }}
 
-            <Suspense fallback=move || {
-                view! {
-                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                        <StatCardSkeleton />
-                        <StatCardSkeleton />
-                        <StatCardSkeleton />
-                        <StatCardSkeleton />
-                    </div>
-                }
-            }>
+            <Suspense fallback=move || view! { <PanelMemuat /> }>
                 {move || {
-                    let stats = stats_resource.get().and_then(|r| r.ok());
-                    let (total, baik, ringan, berat) = match &stats {
-                        Some(s) => {
-                            (
-                                format_number(s.total_aset),
-                                format_number(count_kondisi(s, |k| k == "BAIK")),
-                                format_number(count_kondisi(s, |k| k == "RUSAK RINGAN")),
-                                format_number(count_kondisi(s, |k| k == "RUSAK BERAT")),
-                            )
-                        }
-                        None => ("-".into(), "-".into(), "-".into(), "-".into()),
-                    };
-                    let share = |n: i64| {
-                        stats
-                            .as_ref()
-                            .filter(|s| s.total_aset > 0)
-                            .map(|s| n as f64 / s.total_aset as f64 * 100.0)
-                    };
-                    let (sh_baik, sh_ringan, sh_berat) = match &stats {
-                        Some(s) => {
-                            (
-                                share(count_kondisi(s, |k| k == "BAIK")),
-                                share(count_kondisi(s, |k| k == "RUSAK RINGAN")),
-                                share(count_kondisi(s, |k| k == "RUSAK BERAT")),
-                            )
-                        }
-                        None => (None, None, None),
-                    };
-                    // "Perlu Perbaikan" used to be ONE card summing every
-                    // RUSAK* bucket. Measured on staging that card read 76 459,
-                    // of which 64 522 (84%) are "Rusak Berat" — in BMN practice
-                    // a candidate for PENGHAPUSAN, not repair. The single label
-                    // therefore pointed the reader at the wrong next action for
-                    // most of what it counted, so the bucket is split and each
-                    // half names the action it actually implies.
-
-                    view! {
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            <StatCard
-                                icon="fas fa-box"
-                                label="Total Aset BMN"
-                                value=total
-                                subtitle="Sumber: SIMAN"
-                                tone="blue"
-                            />
-                            <StatCard
-                                icon="fas fa-check-circle"
-                                label="Kondisi Baik"
-                                value=baik
-                                subtitle="Layak digunakan"
-                                tone="green"
-                                share=sh_baik
-                            />
-                            <StatCard
-                                icon="fas fa-screwdriver-wrench"
-                                label="Rusak Ringan"
-                                value=ringan
-                                subtitle="Kandidat perbaikan"
-                                tone="amber"
-                                share=sh_ringan
-                            />
-                            <StatCard
-                                icon="fas fa-trash-can"
-                                label="Rusak Berat"
-                                value=berat
-                                subtitle="Kandidat penghapusan"
-                                tone="red"
-                                share=sh_berat
-                            />
-                        </div>
+                    match stats_resource.get() {
+                        Some(Ok(data)) => view! { <KondisiAset data=data /> }.into_any(),
+                        // A figure that could not be loaded says so; a row of dashes reads as "no assets".
+                        Some(Err(e)) => view! { <ErrorState error=e /> }.into_any(),
+                        None => view! { <PanelMemuat /> }.into_any(),
                     }
                 }}
             </Suspense>
@@ -840,16 +740,7 @@ pub fn DashboardHome() -> impl IntoView {
             // The condition row above describes the asset base; this one is
             // about today. Both read `/dashboard/perlengkapan`, whose seven
             // aggregates had reached no screen at all until now (#97).
-            <Suspense fallback=move || {
-                view! {
-                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                        <StatCardSkeleton />
-                        <StatCardSkeleton />
-                        <StatCardSkeleton />
-                        <StatCardSkeleton />
-                    </div>
-                }
-            }>
+            <Suspense fallback=move || view! { <PanelMemuat /> }>
                 {move || {
                     let m = metrics_resource.get().and_then(|r| r.ok());
                     let (sla, avg, pakai, hapus) = match &m {
@@ -859,13 +750,13 @@ pub fn DashboardHome() -> impl IntoView {
                                 // A dash, not 0, while nothing has completed: 0 hours reads as instant.
                                 m.workflow_metrics
                                     .average_processing_time_hours
-                                    .map(|h| format!("{h:.0}"))
-                                    .unwrap_or_else(|| "-".to_string()),
+                                    .map(|h| format!("{h:.0} jam"))
+                                    .unwrap_or_else(|| "—".to_string()),
                                 format_number(m.pemakaian_metrics.total),
                                 format_number(m.penghapusan_metrics.total),
                             )
                         }
-                        None => ("-".into(), "-".into(), "-".into(), "-".into()),
+                        None => ("—".into(), "—".into(), "—".into(), "—".into()),
                     };
                     // The pakaian dinas tile only exists for a role that has a turn in
                     // the flow (the server answers an empty `peran` for the rest).
@@ -873,11 +764,6 @@ pub fn DashboardHome() -> impl IntoView {
                         .get()
                         .and_then(|r| r.ok())
                         .filter(|m| !m.peran.is_empty());
-                    let kolom = if menunggu.is_some() {
-                        "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5"
-                    } else {
-                        "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
-                    };
                     let pakaian_ok = pakaian_links_enabled(&features.get());
                     let tile_pakaian = menunggu.map(|m| {
                         let subtitle = match m.peran.as_str() {
@@ -886,12 +772,11 @@ pub fn DashboardHome() -> impl IntoView {
                             _ => "Satker dikembalikan untuk diperbaiki",
                         };
                         let kartu = view! {
-                            <StatCard
-                                icon="fas fa-shirt"
-                                label="Pakaian Dinas Menunggu"
+                            <Angka
+                                label="Pakaian dinas menunggu"
                                 value=format_number(m.jumlah)
                                 subtitle=subtitle
-                                tone="amber"
+                                perhatian=m.jumlah != 0
                             />
                         };
                         if pakaian_ok {
@@ -899,51 +784,56 @@ pub fn DashboardHome() -> impl IntoView {
                                 <a
                                     data-testid="menunggu-pakaian-dinas"
                                     href=routes::path::PAKAIAN_PENGAJUAN
-                                    class="block transition hover:opacity-90"
+                                    class="min-w-[12rem] flex-1 transition-opacity hover:opacity-80"
                                 >
                                     {kartu}
                                 </a>
                             }
                             .into_any()
                         } else {
-                            kartu.into_any()
+                            view! { <div class="min-w-[12rem] flex-1">{kartu}</div> }.into_any()
                         }
                     });
+                    let lewat = m
+                        .as_ref()
+                        .is_some_and(|m| m.workflow_metrics.sla_breaches_today != 0);
+                    // One card, its tiles set apart by the 1px gap: they are one answer to one
+                    // question ("what needs me today"), not five separate things.
                     view! {
-                        <div>
-                            <SectionHeader title="Perlu Tindakan" tone="gold" />
-                            <div class=kolom>
-                                <StatCard
-                                    icon="fas fa-triangle-exclamation"
-                                    label="Melewati Batas Waktu"
-                                    value=sla
-                                    subtitle="Berkas belum selesai lebih dari 2 hari"
-                                    tone="red"
-                                />
-                                <StatCard
-                                    icon="fas fa-clock"
-                                    label="Rata-rata Proses"
-                                    value=avg
-                                    subtitle="Jam, dari diajukan sampai selesai"
-                                    tone="blue"
-                                />
-                                <StatCard
-                                    icon="fas fa-id-badge"
-                                    label="Izin Pemakaian"
-                                    value=pakai
-                                    subtitle="Seluruh berkas izin pemakaian BMN"
-                                    tone="violet"
-                                />
-                                <StatCard
-                                    icon="fas fa-file-circle-minus"
-                                    label="Usulan Penghapusan"
-                                    value=hapus
-                                    subtitle="Seluruh usulan SK penghapusan"
-                                    tone="amber"
-                                />
+                        <Bagian title="Perlu tindakan">
+                            <div class="flex flex-wrap gap-px overflow-hidden rounded-xl border border-garis bg-garis">
+                                <div class="min-w-[12rem] flex-1">
+                                    <Angka
+                                        label="Melewati batas waktu"
+                                        value=sla
+                                        subtitle="Berkas belum selesai lebih dari 2 hari"
+                                        perhatian=lewat
+                                    />
+                                </div>
                                 {tile_pakaian}
+                                <div class="min-w-[12rem] flex-1">
+                                    <Angka
+                                        label="Rata-rata proses"
+                                        value=avg
+                                        subtitle="Dari diajukan sampai selesai"
+                                    />
+                                </div>
+                                <div class="min-w-[12rem] flex-1">
+                                    <Angka
+                                        label="Izin pemakaian"
+                                        value=pakai
+                                        subtitle="Seluruh berkas izin pemakaian BMN"
+                                    />
+                                </div>
+                                <div class="min-w-[12rem] flex-1">
+                                    <Angka
+                                        label="Usulan penghapusan"
+                                        value=hapus
+                                        subtitle="Seluruh usulan SK penghapusan"
+                                    />
+                                </div>
                             </div>
-                        </div>
+                        </Bagian>
                     }
                 }}
             </Suspense>
@@ -964,15 +854,15 @@ pub fn DashboardHome() -> impl IntoView {
                     return ().into_any();
                 }
                 view! {
-                    <div data-testid="progres-pakaian-dashboard">
-                        <SectionHeader title="Progres Pakaian Dinas" tone="teal" />
+                    <section data-testid="progres-pakaian-dashboard" class="flex min-w-0 flex-col gap-3">
+                        <h2 class="text-lg font-semibold text-slate-50">"Progres pakaian dinas"</h2>
                         <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
                             {kegiatan
                                 .into_iter()
                                 .map(|k| {
                                     let blok = k.progres.as_ref().map(progres_ringkas);
                                     let kartu = view! {
-                                        <h3 class="truncate text-sm font-semibold text-slate-100">
+                                        <h3 class="truncate text-sm font-medium text-slate-100">
                                             {k.nama.clone()}
                                         </h3>
                                         <p class="text-xs text-slate-400">
@@ -986,7 +876,7 @@ pub fn DashboardHome() -> impl IntoView {
                                             <a
                                                 data-testid="progres-pakaian-kegiatan"
                                                 href=tautan
-                                                class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10"
+                                                class="kartu block p-4 transition-colors hover:border-garis-kuat"
                                             >
                                                 {kartu}
                                             </a>
@@ -996,7 +886,7 @@ pub fn DashboardHome() -> impl IntoView {
                                         view! {
                                             <div
                                                 data-testid="progres-pakaian-kegiatan"
-                                                class="block rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5"
+                                                class="kartu block p-4"
                                             >
                                                 {kartu}
                                             </div>
@@ -1006,20 +896,13 @@ pub fn DashboardHome() -> impl IntoView {
                                 })
                                 .collect_view()}
                         </div>
-                    </div>
+                    </section>
                 }
                     .into_any()
             }}
 
             // ── Analisis aset ────────────────────────────────────────────
-            <Suspense fallback=move || {
-                view! {
-                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                        <StatCardSkeleton />
-                        <StatCardSkeleton />
-                    </div>
-                }
-            }>
+            <Suspense fallback=move || view! { <PanelMemuat /> }>
                 {move || {
                     stats_resource
                         .get()
@@ -1027,28 +910,23 @@ pub fn DashboardHome() -> impl IntoView {
                         .map(|d| {
                             let multi = is_multi_satker();
                             view! {
-                                <div class="space-y-4">
-                                    <SectionHeader title="Analisis Aset" tone="teal" />
+                                <Bagian title="Analisis aset">
                                     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
                                         <KomposisiAset data=d.clone() />
                                         <NilaiPerJenis data=d.clone() />
-                                    </div>
-                                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
                                         <TrenPerolehan data=d.clone() />
                                         <Show when=move || multi>
                                             <SatkerTeratas data=d.clone() />
                                         </Show>
                                     </div>
-                                </div>
+                                </Bagian>
                             }
                         })
                 }}
             </Suspense>
 
             // ── Analisis kebutuhan & alur ────────────────────────────────
-            <Suspense fallback=|| {
-                view! { <StatCardSkeleton /> }
-            }>
+            <Suspense fallback=move || view! { <PanelMemuat /> }>
                 {move || {
                     metrics_resource
                         .get()
@@ -1060,23 +938,17 @@ pub fn DashboardHome() -> impl IntoView {
                             // many times, so it needs its own value rather than
                             // borrowing one the rest of the view still uses.
                             view! {
-                                <div class="space-y-4">
-                                    <SectionHeader
-                                        title="Kebutuhan & Alur Persetujuan"
-                                        tone="gold"
-                                    />
+                                <Bagian title="Kebutuhan dan alur persetujuan">
                                     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
                                         <StatusKebutuhan m=m.clone() />
                                         <Hambatan m=m.clone() />
-                                    </div>
-                                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
                                         <TrenKebutuhan m=m.clone() />
                                         <Show when=move || multi_k>
                                             <KebutuhanPerSatker m=m_satker.clone() />
                                         </Show>
                                     </div>
                                     <KesenjanganKebutuhan m=m.clone() />
-                                </div>
+                                </Bagian>
                             }
                         })
                 }}
@@ -1087,9 +959,7 @@ pub fn DashboardHome() -> impl IntoView {
             // The last three series in the payload, none of which had ever
             // reached a screen: uniform sizes (what procurement orders), and
             // the status split of the two pengelolaan modules.
-            <Suspense fallback=|| {
-                view! { <StatCardSkeleton /> }
-            }>
+            <Suspense fallback=move || view! { <PanelMemuat /> }>
                 {move || {
                     metrics_resource
                         .get()
@@ -1098,168 +968,117 @@ pub fn DashboardHome() -> impl IntoView {
                             let pemakaian = m.pemakaian_metrics.total_by_status.clone();
                             let penghapusan = m.penghapusan_metrics.total_by_status.clone();
                             view! {
-                                <div class="space-y-4">
-                                    <SectionHeader title="Perlengkapan & Pengelolaan" tone="teal" />
-                                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                                <Bagian title="Perlengkapan dan pengelolaan">
+                                    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
                                         <DistribusiUkuran m=m.clone() />
                                         <StatusModul
-                                            title="Status Izin Pemakaian"
+                                            title="Status izin pemakaian"
                                             subtitle="Seluruh berkas izin pemakaian BMN"
                                             statuses=pemakaian
                                         />
+                                        <StatusModul
+                                            title="Status usulan penghapusan"
+                                            subtitle="Seluruh usulan SK penghapusan BMN"
+                                            statuses=penghapusan
+                                        />
                                     </div>
-                                    <StatusModul
-                                        title="Status Usulan Penghapusan"
-                                        subtitle="Seluruh usulan SK penghapusan BMN"
-                                        statuses=penghapusan
-                                    />
-                                </div>
+                                </Bagian>
                             }
                         })
                 }}
             </Suspense>
 
-            // Rekap dashboard export (#97/#116). These two endpoints existed but
-            // had no FE caller at all, which is why the 500 they returned went
-            // unnoticed until an e2e probed them directly.
-            <section class="flex flex-wrap items-center gap-3">
-                <span class="text-xs font-semibold uppercase tracking-[0.08em] text-slate-400">
-                    "Unduh rekap"
-                </span>
-                <button
-                    type="button"
-                    class="rounded-lg border border-tinta/10 bg-slate-900/60 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-tinta/20 hover:bg-slate-900/80"
-                    on:click=move |_| {
-                        download_dashboard_export(
-                            "excel",
-                            f_tahun.get_untracked(),
-                            f_satker.get_untracked(),
-                            f_wilayah.get_untracked(),
-                        )
-                    }
-                >
-                    "Excel"
-                </button>
-                <button
-                    type="button"
-                    class="rounded-lg border border-tinta/10 bg-slate-900/60 px-3 py-2 text-xs font-semibold text-slate-100 transition-colors hover:border-tinta/20 hover:bg-slate-900/80"
-                    on:click=move |_| {
-                        download_dashboard_export(
-                            "pdf",
-                            f_tahun.get_untracked(),
-                            f_satker.get_untracked(),
-                            f_wilayah.get_untracked(),
-                        )
-                    }
-                >
-                    "PDF"
-                </button>
-            </section>
-
             <Show when=move || show_modul.get()>
-            <section>
-                <SectionHeader title="Modul Utama" tone="gold" />
-                <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    <QuickNav
-                        href=routes::path::BANK_ASET_DAFTAR
-                        icon="fas fa-boxes"
-                        label="Bank Aset"
-                        description="Katalog aset BMN dari SIMAN"
-                        tone="emerald"
-                        feature=Feature::BankAsetDaftar
-                    />
-                    <QuickNav
-                        href=routes::path::KEBUTUHAN_DAFTAR
-                        icon="fas fa-clipboard-list"
-                        label="Kebutuhan BMN"
-                        description="Pengajuan RKBMN dan analisis kelayakan"
-                        tone="blue"
-                        feature=Feature::KebutuhanDaftar
-                    />
-                    <QuickNav
-                        href=routes::path::PAKAIAN_PENGAJUAN
-                        icon="fas fa-tshirt"
-                        label="Pakaian Dinas"
-                        description="Pengajuan dan rekap ukuran pakaian dinas"
-                        tone="purple"
-                        feature=Feature::PakaianPengajuan
-                    />
-                    <QuickNav
-                        href=routes::path::PENGELOLAAN_PEMAKAIAN
-                        icon="fas fa-file-signature"
-                        label="Pemakaian BMN"
-                        description="Izin pemakaian dan pemantauannya"
-                        tone="indigo"
-                        feature=Feature::PengelolaanPemakaian
-                    />
-                    <QuickNav
-                        href=routes::path::PENGELOLAAN_PENGHAPUSAN
-                        icon="fas fa-trash-alt"
-                        label="Penghapusan BMN"
-                        description="Usulan SK penghapusan aset"
-                        tone="red"
-                        feature=Feature::PengelolaanPenghapusan
-                    />
-                </div>
-            </section>
+                <Bagian title="Modul utama">
+                    <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                        <QuickNav
+                            href=routes::path::BANK_ASET_DAFTAR
+                            icon="fas fa-boxes"
+                            label="Bank aset"
+                            description="Katalog aset BMN dari SIMAN"
+                            feature=Feature::BankAsetDaftar
+                        />
+                        <QuickNav
+                            href=routes::path::KEBUTUHAN_DAFTAR
+                            icon="fas fa-clipboard-list"
+                            label="Kebutuhan BMN"
+                            description="Pengajuan RKBMN dan analisis kelayakan"
+                            feature=Feature::KebutuhanDaftar
+                        />
+                        <QuickNav
+                            href=routes::path::PAKAIAN_PENGAJUAN
+                            icon="fas fa-tshirt"
+                            label="Pakaian dinas"
+                            description="Pengajuan dan rekap ukuran pakaian dinas"
+                            feature=Feature::PakaianPengajuan
+                        />
+                        <QuickNav
+                            href=routes::path::PENGELOLAAN_PEMAKAIAN
+                            icon="fas fa-file-signature"
+                            label="Pemakaian BMN"
+                            description="Izin pemakaian dan pemantauannya"
+                            feature=Feature::PengelolaanPemakaian
+                        />
+                        <QuickNav
+                            href=routes::path::PENGELOLAAN_PENGHAPUSAN
+                            icon="fas fa-trash-alt"
+                            label="Penghapusan BMN"
+                            description="Usulan SK penghapusan aset"
+                            feature=Feature::PengelolaanPenghapusan
+                        />
+                    </div>
+                </Bagian>
             </Show>
 
             <Show when=move || show_analitik.get()>
-            <section>
-                <SectionHeader title="Analitik" tone="teal" />
-                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <QuickNav
-                        href=routes::path::ANALITIK_ROADMAP
-                        icon="fas fa-road"
-                        label="Analisis Kebutuhan"
-                        description="Analisis dan usulan kebutuhan sarana prasarana"
-                        tone="teal"
-                        feature=Feature::AnalitikRoadmap
-                    />
-                </div>
-            </section>
+                <Bagian title="Analitik">
+                    <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                        <QuickNav
+                            href=routes::path::ANALITIK_ROADMAP
+                            icon="fas fa-road"
+                            label="Analisis kebutuhan"
+                            description="Analisis dan usulan kebutuhan sarana prasarana"
+                            feature=Feature::AnalitikRoadmap
+                        />
+                    </div>
+                </Bagian>
             </Show>
 
             <Show when=move || show_admin.get()>
-                <section>
-                    <SectionHeader title="Panel Administrator" tone="red" />
-                    <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <Bagian title="Administrasi">
+                    <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
                         // No "Manajemen Pengguna" tile: that page was removed
                         // (user administration lives in portal, against authenc).
                         <QuickNav
                             href=routes::path::ADMIN_ROLES
                             icon="fas fa-user-tag"
-                            label="Otorisasi Peran"
+                            label="Otorisasi peran"
                             description="Konfigurasi hak akses peran"
-                            tone="orange"
                             feature=Feature::AdminOtorisasi
                         />
                         <QuickNav
                             href=routes::path::ADMIN_AUDIT
                             icon="fas fa-history"
-                            label="Jejak Audit"
+                            label="Jejak audit"
                             description="Riwayat seluruh aktivitas pengguna"
-                            tone="indigo"
                             feature=Feature::AdminAudit
                         />
                         <QuickNav
                             href=routes::path::ADMIN_MASTER
                             icon="fas fa-database"
-                            label="Master Data"
+                            label="Master data"
                             description="Pengelolaan data referensi"
-                            tone="cyan"
                             feature=Feature::AdminMaster
                         />
                         <QuickNav
                             href=routes::path::ADMIN_WORKFLOW
                             icon="fas fa-project-diagram"
-                            label="Konfigurasi Alur Kerja"
+                            label="Konfigurasi alur kerja"
                             description="Alur dan tahapan persetujuan"
-                            tone="blue"
                             feature=Feature::AdminWorkflow
                         />
                     </div>
-                </section>
+                </Bagian>
             </Show>
         </div>
     }

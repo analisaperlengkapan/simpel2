@@ -34,9 +34,7 @@ mod unduh;
 pub use baris::{BarisTabel, jumlah_cocok, tabel_tersaring};
 pub use ekspor::{PEMISAH_CSV, TabelEkspor, csv, nama_berkas, nama_lembar, netralkan_rumus, xlsx};
 pub use export_bar::ExportBar;
-pub use search::{
-    SearchBox, SearchEmpty, TableSearch, TableTone, matches_all, search_haystack, search_terms,
-};
+pub use search::{SearchBox, SearchEmpty, TableSearch, matches_all, search_haystack, search_terms};
 pub use toolbar::TableToolbar;
 pub use unduh::{
     ID_AREA_CETAK, MIME_CSV, MIME_XLSX, cetak_tabel, tanggal_hari_ini, tanggal_iso, tanggal_tampil,

@@ -21,7 +21,10 @@ Derivation, not a list:
   * the frontends are every `antarmuka/*/tailwind.config.js`;
   * the files each one covers come from ITS OWN `content` globs, so a shared
     crate like `lib/ui` is checked against every config that pulls it in;
-  * the shades it defines come from parsing that same config.
+  * the shades it defines come from parsing that same config AND the presets it
+    `require`s (`lib/ui/tailwind-preset.js` holds every SIMPEL token). A preset
+    path that does not resolve exits 2: Tailwind would refuse the build, and the
+    guard would otherwise report every colour as undefined.
 
 A config whose globs match no file, or that defines no scale the tree uses,
 exits 2 — a derivation that comes back empty must not read as a pass.
@@ -64,6 +67,18 @@ USE_RE = re.compile(
 )
 CONTENT_RE = re.compile(r"content:\s*\[(.*?)\]", re.S)
 GLOB_RE = re.compile(r"['\"]([^'\"]+)['\"]")
+PRESETS_RE = re.compile(r"presets:\s*\[(.*?)\]", re.S)
+REQUIRE_RE = re.compile(r"require\(\s*['\"]([^'\"]+)['\"]\s*\)")
+
+
+def config_source(config: Path) -> str:
+    """The config's own text plus that of every preset it requires by path."""
+    src = config.read_text(encoding="utf-8")
+    m = PRESETS_RE.search(src)
+    for rel in REQUIRE_RE.findall(m.group(1)) if m else []:
+        if rel.startswith("."):
+            src += "\n" + (config.parent / rel).read_text(encoding="utf-8")
+    return src
 
 
 def scale_shades(src: str, token: str) -> set[str] | None:
@@ -115,7 +130,11 @@ def main() -> int:
     problems: list[str] = []
     checked_pairs = 0
     for config in configs:
-        src = config.read_text(encoding="utf-8")
+        try:
+            src = config_source(config)
+        except FileNotFoundError as e:
+            print(f"FAIL: {config.relative_to(ROOT)}: preset not found — {e}", file=sys.stderr)
+            return 2
         files = files_for(config)
         if not files:
             print(

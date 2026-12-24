@@ -26,7 +26,7 @@ const ADMIN_ROUTE = '/perlengkapan/simpel/admin/audit';
 // ForbiddenPage (route guard) and the page-level guard both render this.
 const FORBIDDEN = /Akses Ditolak/i;
 // AdminAuditPage renders this title only once the admin gate passes.
-const ADMIN_HEADING = /Audit Log/i;
+const ADMIN_HEADING = /Jejak audit/i;
 const LOGIN_HINT = /login/i;
 
 // Non-admin: admin route → forbidden, no admin content, no login redirect.

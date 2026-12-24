@@ -10,35 +10,35 @@ pub fn FaqPage() -> impl IntoView {
     let faqs = vec![
         (
             "Bagaimana cara mengajukan kebutuhan BMN?",
-            "Buka menu 'Kebutuhan BMN' → 'Buat Baru', isi formulir analisis kebutuhan, lalu submit. Pengajuan akan diproses sesuai alur persetujuan (Operator → Validator Wilayah → Validator Pusat).",
+            "Buka menu Kebutuhan BMN, Buat baru, isi formulirnya, lalu ajukan. Pengajuan diperiksa berurutan oleh validator wilayah dan validator pusat.",
         ),
         (
-            "Bagaimana cara mengganti role aktif?",
-            "Klik ikon profil di pojok kanan atas header, lalu pilih role yang diinginkan pada daftar 'Role Anda'. Halaman dimuat ulang dan menu serta hak akses mengikuti role yang dipilih. Bila daftar tidak bisa diklik, semua role Anda sudah berlaku bersamaan sehingga tidak ada yang perlu diganti.",
+            "Bagaimana cara mengganti peran aktif?",
+            "Buka menu profil di kanan atas, lalu pilih peran pada daftar Peran Anda. Halaman dimuat ulang, dan menu serta hak akses mengikuti peran itu. Bila daftarnya tidak bisa diklik, semua peran Anda sudah berlaku bersamaan.",
         ),
         (
-            "Apa saja role yang tersedia?",
-            "Ada 6 role: Operator Satker (mengelola perlengkapan di satuan kerja), Validator Satker (memverifikasi usulan izin pemakaian BMN di satuan kerja), Approver Satker (kuasa pengguna barang: menyetujui izin pemakaian BMN), Validator Wilayah (verifikasi tingkat Kejaksaan Tinggi), Validator Pusat (verifikasi akhir di Kejaksaan Agung), dan Administrator (data master, template, audit log, pengguna, dan role). Rincian hak akses tiap role ada di Admin → Otorisasi.",
+            "Apa saja peran yang tersedia?",
+            "Ada enam peran: Operator Satker (mengelola perlengkapan di satuan kerja), Validator Satker (memverifikasi usulan izin pemakaian BMN di satuan kerja), Approver Satker (kuasa pengguna barang: menyetujui izin pemakaian BMN), Validator Wilayah (verifikasi tingkat Kejaksaan Tinggi), Validator Pusat (verifikasi akhir di Kejaksaan Agung), dan Administrator (data master, templat, jejak audit, pengguna, dan peran). Hak akses tiap peran ada di menu Admin, Otorisasi.",
         ),
         (
-            "Bagaimana cara cetak QR Code aset?",
-            "Buka menu 'Bank Aset' → 'Cetak QR Code'. Pilih aset yang ingin dicetak QR-nya dengan checkbox, lalu klik tombol 'Cetak'.",
+            "Bagaimana cara mencetak kode QR aset?",
+            "Buka menu Bank aset, Cetak kode QR. Centang aset yang labelnya ingin dicetak, lalu tekan Pratinjau dan cetak.",
         ),
         (
             "Bagaimana proses penghapusan BMN?",
-            "Buka menu 'Pengelolaan BMN' → 'Penghapusan' → 'Buat'. Isi formulir penghapusan, lampirkan dokumen pendukung. Pengajuan akan melalui alur workflow sampai terbit SK penghapusan.",
+            "Buka menu Pengelolaan BMN, Penghapusan, lalu buat usulan baru. Isi formulirnya dan lampirkan dokumen pendukung. Usulan diperiksa berjenjang sampai SK penghapusan terbit.",
         ),
         (
             "Bagaimana cara melihat laporan?",
-            "Setiap modul memiliki sub-menu 'Laporan'. Laporan bisa di-filter berdasarkan tahun dan status, serta di-export ke format XLSX atau PDF.",
+            "Kebutuhan BMN dan Pakaian dinas punya menu Laporan. Isinya bisa disaring, lalu diunduh sebagai Excel atau PDF.",
         ),
         (
-            "Data SIMAN tidak sinkron, bagaimana?",
-            "Sinkronisasi data SIMAN dilakukan secara otomatis oleh sistem. Jika ada ketidaksesuaian, hubungi layanan LAPAK (WhatsApp Business Biro Perlengkapan) melalui menu 'Bantuan' → 'Helpdesk'.",
+            "Data SIMAN tidak cocok, bagaimana?",
+            "Data SIMAN diperbarui otomatis. Bila ada yang tidak cocok, hubungi layanan LAPAK (WhatsApp Biro Perlengkapan) lewat menu Bantuan, Helpdesk.",
         ),
         (
             "Bagaimana cara mengajukan pakaian dinas?",
-            "Pastikan data ukuran pegawai sudah terisi di menu 'Pakaian Dinas' → 'Ukuran'. Kemudian buat pengajuan melalui menu 'Pengajuan'.",
+            "Buka menu Pakaian dinas, Pengajuan, pilih periode yang sedang dibuka, isi ukuran pegawai satker Anda, lalu ajukan.",
         ),
     ];
 
@@ -46,26 +46,25 @@ pub fn FaqPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="FAQ"
-            icon="fas fa-circle-question"
+            title="Tanya jawab"
             description="Pertanyaan yang sering diajukan tentang SIMPEL"
         >
-            <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
+            <div class="kartu overflow-hidden">
                 {faqs
                     .into_iter()
                     .enumerate()
                     .map(|(i, (question, answer))| {
                         view! {
-                            <div class="border-b border-tinta/[0.04] last:border-b-0">
+                            <div class="border-b border-garis last:border-b-0">
                                 <button
                                     type="button"
                                     on:click=move |_| {
                                         open_idx
                                             .update(|o| *o = if *o == Some(i) { None } else { Some(i) })
                                     }
-                                    class="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-tinta/[0.02]"
+                                    class="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-surface-muted"
                                 >
-                                    <span class="text-sm font-semibold text-slate-100">
+                                    <span class="text-sm font-medium text-slate-100">
                                         {question}
                                     </span>
                                     <span
@@ -81,9 +80,9 @@ pub fn FaqPage() -> impl IntoView {
                                 // to the rest.
                                 <div class=move || {
                                     if open_idx.get() == Some(i) {
-                                        "grid grid-rows-[1fr] transition-[grid-template-rows] duration-200"
+                                        "grid grid-rows-[1fr] transition-[grid-template-rows]"
                                     } else {
-                                        "grid grid-rows-[0fr] transition-[grid-template-rows] duration-200"
+                                        "grid grid-rows-[0fr] transition-[grid-template-rows]"
                                     }
                                 }>
                                     <div class="overflow-hidden">

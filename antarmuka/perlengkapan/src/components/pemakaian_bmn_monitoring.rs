@@ -4,17 +4,22 @@
 //! Requirements: REQ-P011, REQ-P012, REQ-P013
 
 use crate::api::pemakaian_bmn::{
-    MonitoringSummaryCards, PemakaianBmnMonitoringPage, fetch_monitoring_summary,
-    fetch_pemakaian_monitoring,
+    MonitoringSummaryCards, PemakaianBmnMonitoringPage, PemakaianBmnMonitoringRow,
+    PermitHistoryEntry, fetch_monitoring_summary, fetch_pemakaian_monitoring,
 };
 use crate::api::{
     BmnUsageStats, IzinPemakaianBmn, PegawaiUsageStats, fetch_bmn_usage_history,
     fetch_expiring_permits, fetch_pegawai_usage_history,
 };
+use crate::components::layout::{
+    EmptyState, LoadingState, PageBreadcrumb, PageLayout, SectionCard, StatCard, StatTone,
+};
+use crate::components::pagination_controls::PaginationControls;
+use crate::components::status_badge::status_badge_classes;
+use crate::routes::{path, url};
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
-use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::{MAGNIFYING_GLASS, SPINNER, WARNING};
+use lib_ui::utils::{format_iso_local, format_tanggal};
 
 /// Phase 6 pilot — leptos-fetch query for the expiring-permits widget.
 ///
@@ -54,6 +59,8 @@ async fn query_pemakaian_monitoring(key: (i64, String)) -> Option<PemakaianBmnMo
         .map(|response| response.data)
 }
 
+const TAK_KETEMU: &str = "Tidak ada riwayat untuk nomor itu. Periksa penulisannya, lalu cari lagi.";
+
 #[component]
 pub fn PemakaianBmnMonitoring() -> impl IntoView {
     // State for search
@@ -77,9 +84,9 @@ pub fn PemakaianBmnMonitoring() -> impl IntoView {
         (pemakaian_page.get(), pemakaian_search.get())
     });
 
-    // Handle search
-    let handle_search = move |_| {
-        let query = search_query.get();
+    let handle_search = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let query = search_query.get().trim().to_string();
         if query.is_empty() {
             return;
         }
@@ -96,9 +103,7 @@ pub fn PemakaianBmnMonitoring() -> impl IntoView {
                         set_search_result.set(Some(SearchResult::Bmn(response.data)));
                     }
                     Err(_) => {
-                        set_search_result.set(Some(SearchResult::Error(
-                            "Data tidak ditemukan".to_string(),
-                        )));
+                        set_search_result.set(Some(SearchResult::Error(TAK_KETEMU.to_string())));
                     }
                 }
             } else {
@@ -107,9 +112,7 @@ pub fn PemakaianBmnMonitoring() -> impl IntoView {
                         set_search_result.set(Some(SearchResult::Pegawai(response.data)));
                     }
                     Err(_) => {
-                        set_search_result.set(Some(SearchResult::Error(
-                            "Data tidak ditemukan".to_string(),
-                        )));
+                        set_search_result.set(Some(SearchResult::Error(TAK_KETEMU.to_string())));
                     }
                 }
             }
@@ -117,613 +120,366 @@ pub fn PemakaianBmnMonitoring() -> impl IntoView {
         });
     };
 
+    let breadcrumbs = vec![
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
+        PageBreadcrumb::new("Pemakaian BMN", path::PENGELOLAAN_PEMAKAIAN),
+        PageBreadcrumb::leaf("Pemantauan"),
+    ];
+    let halaman = Signal::derive(move || pemakaian_page.get() as i32);
+
     view! {
-        <div class="p-6 space-y-6">
-            <div>
-                <h2 class="text-2xl font-bold text-slate-100">"Monitoring Pemakaian BMN"</h2>
-                <p class="text-sm text-slate-300 mt-1">
-                    "Pantau penggunaan dan riwayat pemakaian BMN"
-                </p>
-            </div>
+        <PageLayout
+            title="Pemantauan pemakaian BMN"
+            description="Barang yang sedang dipakai, siapa pemakainya, dan izin yang hampir berakhir"
+            breadcrumbs=breadcrumbs
+        >
+            <div class="space-y-6">
+                <Suspense fallback=|| view! { <LoadingState message="Memuat ringkasan…" /> }>
+                    {move || kartu_ringkasan(monitoring_summary.get().flatten())}
+                </Suspense>
 
-            // Kartu ringkasan headline (Fase 2.6, read-only):
-            // sedang dipakai / tidak dipakai / akan expired (30 hari)
-            <Suspense fallback=move || {
-                view! {
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        {(0..3)
-                            .map(|_| {
-                                view! {
-                                    <div class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.04] p-6 animate-pulse h-24"></div>
-                                }
-                            })
-                            .collect_view()}
-                    </div>
-                }
-            }>
-                {move || {
-                    let s = monitoring_summary.get().flatten();
-                    let sedang = s
-                        .as_ref()
-                        .map(|c| c.sedang_dipakai.to_string())
-                        .unwrap_or_else(|| "-".to_string());
-                    let (tidak, tidak_sub) = match s.as_ref().and_then(|c| c.tidak_dipakai) {
-                        Some(v) => (v.to_string(), "BMN berkondisi baik tanpa izin aktif".to_string()),
-                        None => ("—".to_string(), "Data SIMAN tidak tersedia".to_string()),
-                    };
-                    let expired = s
-                        .as_ref()
-                        .map(|c| c.akan_expired_30d.to_string())
-                        .unwrap_or_else(|| "-".to_string());
-                    view! {
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <div class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.04] p-6">
-                                <p class="text-sm text-slate-300">"BMN Sedang Dipakai"</p>
-                                <p class="text-3xl font-bold text-emerald-600 mt-1">{sedang}</p>
-                                <p class="text-xs text-slate-400 mt-1">"Izin pemakaian aktif"</p>
-                            </div>
-                            <div class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.04] p-6">
-                                <p class="text-sm text-slate-300">"BMN Tidak Dipakai"</p>
-                                <p class="text-3xl font-bold text-info-400 mt-1">{tidak}</p>
-                                <p class="text-xs text-slate-400 mt-1">{tidak_sub}</p>
-                            </div>
-                            <div class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.04] p-6">
-                                <p class="text-sm text-slate-300">"Akan Expired (30 hari)"</p>
-                                <p class="text-3xl font-bold text-yellow-600 mt-1">{expired}</p>
-                                <p class="text-xs text-slate-400 mt-1">
-                                    "Izin berakhir ≤ 30 hari"
-                                </p>
-                            </div>
-                        </div>
-                    }
-                }}
-            </Suspense>
-
-            // Daftar pemakaian BMN — batas per-role diturunkan backend dari
-            // klaim: pusat semua, wilayah sebatas wilayahnya, satker sebatas
-            // satkernya. Frontend tidak mengirim satker apa pun.
-            <div class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.04] p-6">
-                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-                    <h3 class="text-lg font-semibold text-slate-100">
-                        "Daftar Pemakaian BMN"
-                    </h3>
+                <SectionCard title="Daftar pemakaian">
                     <input
-                        type="text"
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-gold-500/40 focus:ring-2 focus:ring-gold-500/30 w-full sm:w-80"
-                        placeholder="Cari nama barang / NUP / pegawai"
+                        type="search"
+                        class="isian mb-4 w-full sm:w-80"
+                        placeholder="Cari nama barang, NUP, atau pegawai"
+                        aria-label="Cari pemakaian BMN"
                         prop:value=move || pemakaian_search.get()
                         on:input=move |ev| {
                             set_pemakaian_page.set(1);
                             set_pemakaian_search.set(event_target_value(&ev));
                         }
                     />
-                </div>
-                <Suspense fallback=move || {
-                    view! {
-                        <div class="text-center py-4">
-                            <span class="fa-spin text-slate-500">
-                                <AppIcon icon=SPINNER />
-                            </span>
-                        </div>
-                    }
-                }>
-                    {move || {
-                        match pemakaian_rows.get().flatten() {
-                            None => {
-                                view! {
-                                    <p class="text-slate-300 text-center py-4">"Gagal memuat data"</p>
-                                }
-                                    .into_any()
-                            }
-                            Some(page) if page.data.is_empty() => {
-                                view! {
-                                    <p class="text-slate-300 text-center py-4">
-                                        "Tidak ada pemakaian BMN pada cakupan Anda"
-                                    </p>
-                                }
-                                    .into_any()
-                            }
-                            Some(page) => {
-                                let total = page.total;
-                                let current = page.page;
-                                let total_pages = page.total_pages;
-                                let rows = page.data.clone();
-                                view! {
-                                    <div class="overflow-x-auto">
-                                        <table class="w-full" data-testid="tabel-pemakaian-bmn">
-                                            <thead class="bg-tinta/[0.02] border-b">
-                                                <tr>
-                                                    <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                        "Satker"
-                                                    </th>
-                                                    <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                        "Nama Barang"
-                                                    </th>
-                                                    <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                        "NUP"
-                                                    </th>
-                                                    <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                        "Pegawai Pemakai"
-                                                    </th>
-                                                    <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                        "Jangka Waktu"
-                                                    </th>
-                                                    <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                        "Status"
-                                                    </th>
-                                                    <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                        "Aksi"
-                                                    </th>
-                                                </tr>
-                                            </thead>
-                                            <tbody class="divide-y">
-                                                <For
-                                                    each=move || rows.clone()
-                                                    key=|r| r.id.clone()
-                                                    children=move |row| {
-                                                        let satker = row
-                                                            .satker_nama
-                                                            .clone()
-                                                            .or_else(|| row.satker_code.clone())
-                                                            .unwrap_or_else(|| "-".to_string());
-                                                        let satker_code = row.satker_code.clone();
-                                                        // merk/tipe = label bebas operator SIMAN,
-                                                        // ditaruh di baris kedua supaya tidak
-                                                        // tertukar dengan nama resmi barang.
-                                                        let merk_tipe = row.merk_tipe.clone();
-                                                        let jabatan = row.pegawai_jabatan.clone();
-                                                        let sisa = row.sisa_hari;
-                                                        let sisa_label = if sisa < 0 {
-                                                            format!("lewat {} hari", -sisa)
-                                                        } else {
-                                                            format!("sisa {sisa} hari")
-                                                        };
-                                                        let sisa_class = if sisa < 0 {
-                                                            "text-xs text-red-600"
-                                                        } else if sisa <= 30 {
-                                                            "text-xs text-yellow-600"
-                                                        } else {
-                                                            "text-xs text-slate-400"
-                                                        };
-                                                        view! {
-                                                            <tr class="hover:bg-tinta/[0.02]">
-                                                                <td class="px-4 py-3 text-sm">
-                                                                    <div>{satker}</div>
-                                                                    {satker_code
-                                                                        .map(|c| {
-                                                                            view! {
-                                                                                <div class="text-xs text-slate-400">{c}</div>
-                                                                            }
-                                                                        })}
-                                                                </td>
-                                                                <td class="px-4 py-3 text-sm">
-                                                                    <div>{row.nama_barang.clone()}</div>
-                                                                    <div class="text-xs text-slate-400">
-                                                                        {row.kode_barang.clone()}
-                                                                    </div>
-                                                                    {merk_tipe
-                                                                        .map(|m| {
-                                                                            view! {
-                                                                                <div class="text-xs text-slate-500">{m}</div>
-                                                                            }
-                                                                        })}
-                                                                </td>
-                                                                <td class="px-4 py-3 text-sm">{row.nup.clone()}</td>
-                                                                <td class="px-4 py-3 text-sm">
-                                                                    <div>{row.pegawai_nama.clone()}</div>
-                                                                    <div class="text-xs text-slate-400">
-                                                                        {row.pegawai_nip.clone()}
-                                                                    </div>
-                                                                    {jabatan
-                                                                        .map(|j| {
-                                                                            view! {
-                                                                                <div class="text-xs text-slate-500">{j}</div>
-                                                                            }
-                                                                        })}
-                                                                </td>
-                                                                <td class="px-4 py-3 text-sm">
-                                                                    <div>
-                                                                        {format!(
-                                                                            "{} s.d. {}",
-                                                                            row.tanggal_mulai,
-                                                                            row.tanggal_selesai,
-                                                                        )}
-                                                                    </div>
-                                                                    <div class="text-xs text-slate-400">
-                                                                        {format!("{} hari", row.durasi_hari)}
-                                                                    </div>
-                                                                    <div class=sisa_class>{sisa_label}</div>
-                                                                </td>
-                                                                <td class="px-4 py-3 text-sm">
-                                                                    <span class=crate::components::status_badge::status_badge_classes(
-                                                                        &row.status_tone,
-                                                                    )>{row.status_label.clone()}</span>
-                                                                </td>
-                                                                <td class="px-4 py-3 text-sm">
-                                                                    <a
-                                                                        href=crate::routes::url::pemakaian_detail(&row.id)
-                                                                        class="text-info-400 hover:text-blue-800"
-                                                                    >
-                                                                        "Detail"
-                                                                    </a>
-                                                                </td>
-                                                            </tr>
-                                                        }
-                                                    }
-                                                />
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                    <div class="flex items-center justify-between mt-4">
-                                        <p class="text-sm text-slate-300">
-                                            {format!("{total} pemakaian — halaman {current} dari {}", total_pages.max(1))}
-                                        </p>
-                                        <div class="flex gap-2">
-                                            <button
-                                                class="px-3 py-1 border rounded disabled:opacity-40"
-                                                prop:disabled=move || current <= 1
-                                                on:click=move |_| set_pemakaian_page.update(|p| *p = (*p - 1).max(1))
-                                            >
-                                                "Sebelumnya"
-                                            </button>
-                                            <button
-                                                class="px-3 py-1 border rounded disabled:opacity-40"
-                                                prop:disabled=move || { current >= total_pages }
-                                                on:click=move |_| set_pemakaian_page.update(|p| *p += 1)
-                                            >
-                                                "Berikutnya"
-                                            </button>
-                                        </div>
-                                    </div>
-                                }
-                                    .into_any()
-                            }
-                        }
-                    }}
-                </Suspense>
-            </div>
-
-            // Expiring Permits Alert
-            <div class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.04] p-6">
-                <h3 class="text-lg font-semibold text-slate-100 mb-4 flex items-center gap-2">
-                    <span class="text-yellow-500">
-                        <AppIcon icon=WARNING />
-                    </span>
-                    "Izin yang Akan Berakhir (30 Hari)"
-                </h3>
-                <Suspense fallback=move || {
-                    view! {
-                        <div class="text-center py-4">
-                            <span class="fa-spin text-slate-500">
-                                <AppIcon icon=SPINNER />
-                            </span>
-                        </div>
-                    }
-                }>
-                    {move || {
-                        expiring_permits
-                            .get()
-                            .flatten()
-                            .map(|permits: Vec<IzinPemakaianBmn>| {
-                                if permits.is_empty() {
+                    <Suspense fallback=|| view! { <LoadingState message="Memuat pemakaian BMN…" /> }>
+                        {move || {
+                            match pemakaian_rows.get().flatten() {
+                                None => gagal_dimuat().into_any(),
+                                Some(hasil) if hasil.data.is_empty() => {
                                     view! {
-                                        <p class="text-slate-300 text-center py-4">
-                                            "Tidak ada izin yang akan berakhir dalam 30 hari"
-                                        </p>
-                                    }
-                                        .into_any()
-                                } else {
-                                    view! {
-                                        <div class="overflow-x-auto">
-                                            <table class="w-full">
-                                                <thead class="bg-tinta/[0.02] border-b">
-                                                    <tr>
-                                                        <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                            "Nomor Izin"
-                                                        </th>
-                                                        <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                            "Pemohon"
-                                                        </th>
-                                                        <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                            "BMN"
-                                                        </th>
-                                                        <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                            "Berakhir"
-                                                        </th>
-                                                        <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                            "Aksi"
-                                                        </th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody class="divide-y">
-                                                    <For
-                                                        each=move || permits.clone()
-                                                        key=|p| p.id.clone()
-                                                        children=move |permit| {
-                                                            view! {
-                                                                <tr class="hover:bg-tinta/[0.02]">
-                                                                    <td class="px-4 py-3 text-sm">
-                                                                        {permit
-                                                                            .nomor_izin
-                                                                            .clone()
-                                                                            .unwrap_or_else(|| "-".to_string())}
-                                                                    </td>
-                                                                    <td class="px-4 py-3 text-sm">
-                                                                        {permit.pegawai_nama.clone()}
-                                                                    </td>
-                                                                    <td class="px-4 py-3 text-sm">
-                                                                        {permit.ringkasan_bmn()}
-                                                                    </td>
-                                                                    <td class="px-4 py-3 text-sm">
-                                                                        {permit.tanggal_selesai.clone()}
-                                                                    </td>
-                                                                    <td class="px-4 py-3 text-sm">
-                                                                        <a
-                                                                            href=crate::routes::url::pemakaian_detail(&permit.id)
-                                                                            class="text-info-400 hover:text-blue-800"
-                                                                        >
-                                                                            "Detail"
-                                                                        </a>
-                                                                    </td>
-                                                                </tr>
-                                                            }
-                                                        }
-                                                    />
-                                                </tbody>
-                                            </table>
-                                        </div>
+                                        <EmptyState
+                                            title="Tidak ada pemakaian BMN"
+                                            description="Belum ada izin pada cakupan Anda, atau tidak ada yang cocok dengan pencarian."
+                                        />
                                     }
                                         .into_any()
                                 }
-                            })
-                            .unwrap_or_else(|| {
-                                view! {
-                                    <p class="text-slate-300 text-center py-4">
-                                        "Gagal memuat data"
-                                    </p>
+                                Some(hasil) => {
+                                    let jumlah_halaman = hasil.total_pages.max(1) as i32;
+                                    let total = hasil.total;
+                                    view! {
+                                        {tabel_pemakaian(hasil.data)}
+                                        <PaginationControls
+                                            current_page=halaman
+                                            total_pages=Signal::derive(move || jumlah_halaman)
+                                            total_items=Some(total)
+                                            on_prev=Callback::new(move |()| {
+                                                set_pemakaian_page.update(|p| *p = (*p - 1).max(1))
+                                            })
+                                            on_next=Callback::new(move |()| {
+                                                set_pemakaian_page.update(|p| *p += 1)
+                                            })
+                                        />
+                                    }
+                                        .into_any()
                                 }
-                                    .into_any()
-                            })
-                    }}
-                </Suspense>
-            </div>
-
-            // Search Section
-            <div class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.04] p-6">
-                <h3 class="text-lg font-semibold text-slate-100 mb-4">"Cari Riwayat Pemakaian"</h3>
-                <div class="flex gap-4 mb-6">
-                    <select
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-gold-500/40 focus:ring-2 focus:ring-gold-500/30"
-                        prop:value=move || search_type.get()
-                        on:change=move |ev| set_search_type.set(event_target_value(&ev))
-                    >
-                        <option value="bmn">"Berdasarkan NUP BMN"</option>
-                        <option value="pegawai">"Berdasarkan NIP Pegawai"</option>
-                    </select>
-                    <input
-                        type="text"
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-gold-500/40 focus:ring-2 focus:ring-gold-500/30 flex-1"
-                        placeholder=move || {
-                            if search_type.get() == "bmn" {
-                                "Masukkan NUP BMN"
-                            } else {
-                                "Masukkan NIP Pegawai"
                             }
-                        }
-                        prop:value=move || search_query.get()
-                        on:input=move |ev| set_search_query.set(event_target_value(&ev))
-                    />
-                    <button
-                        class="px-6 py-2 bg-info-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
-                        on:click=handle_search
-                        prop:disabled=move || searching.get() || search_query.get().is_empty()
-                    >
-                        <Show
-                            when=move || searching.get()
-                            fallback=|| view! { <AppIcon icon=MAGNIFYING_GLASS /> }
+                        }}
+                    </Suspense>
+                </SectionCard>
+
+                <SectionCard title="Izin yang berakhir dalam 30 hari">
+                    <Suspense fallback=|| view! { <LoadingState message="Memuat izin…" /> }>
+                        {move || {
+                            match expiring_permits.get().flatten() {
+                                None => gagal_dimuat().into_any(),
+                                Some(izin) if izin.is_empty() => {
+                                    view! {
+                                        <p class="text-sm text-slate-400">
+                                            "Tidak ada izin yang berakhir dalam 30 hari."
+                                        </p>
+                                    }
+                                        .into_any()
+                                }
+                                Some(izin) => tabel_hampir_berakhir(izin).into_any(),
+                            }
+                        }}
+                    </Suspense>
+                </SectionCard>
+
+                <SectionCard title="Riwayat pemakaian">
+                    <form on:submit=handle_search class="flex flex-wrap gap-2">
+                        <select
+                            class="isian"
+                            aria-label="Cari berdasarkan"
+                            prop:value=move || search_type.get()
+                            on:change=move |ev| set_search_type.set(event_target_value(&ev))
                         >
-                            <span class="fa-spin">
-                                <AppIcon icon=SPINNER />
-                            </span>
-                        </Show>
-                    </button>
-                </div>
-
-                // Search Results
-                <Show when=move || {
-                    search_result.get().is_some()
-                }>
+                            <option value="bmn">"NUP barang"</option>
+                            <option value="pegawai">"NIP pegawai"</option>
+                        </select>
+                        <input
+                            type="search"
+                            class="isian w-full sm:w-72"
+                            aria-label="Nomor yang dicari"
+                            placeholder=move || {
+                                if search_type.get() == "bmn" { "NUP barang" } else { "NIP pegawai" }
+                            }
+                            prop:value=move || search_query.get()
+                            on:input=move |ev| set_search_query.set(event_target_value(&ev))
+                        />
+                        <button
+                            type="submit"
+                            class="tombol tombol-garis"
+                            prop:disabled=move || {
+                                searching.get() || search_query.get().trim().is_empty()
+                            }
+                        >
+                            {move || if searching.get() { "Mencari…" } else { "Cari" }}
+                        </button>
+                    </form>
                     {move || {
-                        match search_result.get().unwrap() {
-                            SearchResult::Bmn(stats) => {
-                                view! {
-                                    <div class="space-y-4">
-                                        <div class="grid grid-cols-4 gap-4">
-                                            <div class="bg-blue-50 p-4 rounded-lg">
-                                                <p class="text-sm text-blue-700">"Total Izin"</p>
-                                                <p class="text-2xl font-bold text-blue-900">
-                                                    {stats.total_permits}
-                                                </p>
-                                            </div>
-                                            <div class="bg-green-50 p-4 rounded-lg">
-                                                <p class="text-sm text-green-700">"Izin Aktif"</p>
-                                                <p class="text-2xl font-bold text-green-900">
-                                                    {stats.active_permits}
-                                                </p>
-                                            </div>
-                                            <div class="bg-purple-50 p-4 rounded-lg">
-                                                <p class="text-sm text-purple-700">
-                                                    "Total Hari Digunakan"
-                                                </p>
-                                                <p class="text-2xl font-bold text-purple-900">
-                                                    {stats.total_days_used}
-                                                </p>
-                                            </div>
-                                            <div class="bg-orange-50 p-4 rounded-lg">
-                                                <p class="text-sm text-orange-700">"Pemegang Saat Ini"</p>
-                                                <p class="text-lg font-bold text-orange-900">
-                                                    {stats
-                                                        .current_holder
-                                                        .clone()
-                                                        .unwrap_or_else(|| "-".to_string())}
-                                                </p>
-                                            </div>
-                                        </div>
-
-                                        <div>
-                                            <h4 class="font-semibold text-slate-100 mb-2">
-                                                "Riwayat Pemakaian"
-                                            </h4>
-                                            <div class="overflow-x-auto">
-                                                <table class="w-full">
-                                                    <thead class="bg-tinta/[0.02] border-b">
-                                                        <tr>
-                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                                "Nomor Izin"
-                                                            </th>
-                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                                "Periode"
-                                                            </th>
-                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                                "Status"
-                                                            </th>
-                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                                "Dibuat"
-                                                            </th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody class="divide-y">
-                                                        <For
-                                                            each=move || stats.permit_history.clone()
-                                                            key=|h| h.id.clone()
-                                                            children=move |history| {
-                                                                view! {
-                                                                    <tr class="hover:bg-tinta/[0.02]">
-                                                                        <td class="px-4 py-3 text-sm">
-                                                                            {history
-                                                                                .nomor_izin
-                                                                                .clone()
-                                                                                .unwrap_or_else(|| "-".to_string())}
-                                                                        </td>
-                                                                        <td class="px-4 py-3 text-sm">
-                                                                            {history.tanggal_mulai.clone()} " - "
-                                                                            {history.tanggal_selesai.clone()}
-                                                                        </td>
-                                                                        <td class="px-4 py-3 text-sm">
-                                                                            <span class=crate::components::status_badge::status_badge_classes(
-                                                                                &history.status_tone,
-                                                                            )>{history.status_label.clone()}</span>
-                                                                        </td>
-                                                                        <td class="px-4 py-3 text-sm">
-                                                                            {history.created_at.clone()}
-                                                                        </td>
-                                                                    </tr>
-                                                                }
-                                                            }
-                                                        />
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-                                    </div>
-                                }
-                                    .into_any()
-                            }
-                            SearchResult::Pegawai(stats) => {
-                                view! {
-                                    <div class="space-y-4">
-                                        <div class="grid grid-cols-3 gap-4">
-                                            <div class="bg-blue-50 p-4 rounded-lg">
-                                                <p class="text-sm text-blue-700">"Total Izin"</p>
-                                                <p class="text-2xl font-bold text-blue-900">
-                                                    {stats.total_permits}
-                                                </p>
-                                            </div>
-                                            <div class="bg-green-50 p-4 rounded-lg">
-                                                <p class="text-sm text-green-700">"Izin Aktif"</p>
-                                                <p class="text-2xl font-bold text-green-900">
-                                                    {stats.active_permits}
-                                                </p>
-                                            </div>
-                                            <div class="bg-purple-50 p-4 rounded-lg">
-                                                <p class="text-sm text-purple-700">"Pegawai"</p>
-                                                <p class="text-lg font-bold text-purple-900">
-                                                    {stats.pegawai_nama.clone()}
-                                                </p>
-                                            </div>
-                                        </div>
-
-                                        <div>
-                                            <h4 class="font-semibold text-slate-100 mb-2">
-                                                "Riwayat Pemakaian"
-                                            </h4>
-                                            <div class="overflow-x-auto">
-                                                <table class="w-full">
-                                                    <thead class="bg-tinta/[0.02] border-b">
-                                                        <tr>
-                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                                "Nomor Izin"
-                                                            </th>
-                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                                "Periode"
-                                                            </th>
-                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                                "Status"
-                                                            </th>
-                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-slate-300">
-                                                                "Dibuat"
-                                                            </th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody class="divide-y">
-                                                        <For
-                                                            each=move || stats.permit_history.clone()
-                                                            key=|h| h.id.clone()
-                                                            children=move |history| {
-                                                                view! {
-                                                                    <tr class="hover:bg-tinta/[0.02]">
-                                                                        <td class="px-4 py-3 text-sm">
-                                                                            {history
-                                                                                .nomor_izin
-                                                                                .clone()
-                                                                                .unwrap_or_else(|| "-".to_string())}
-                                                                        </td>
-                                                                        <td class="px-4 py-3 text-sm">
-                                                                            {history.tanggal_mulai.clone()} " - "
-                                                                            {history.tanggal_selesai.clone()}
-                                                                        </td>
-                                                                        <td class="px-4 py-3 text-sm">
-                                                                            <span class=crate::components::status_badge::status_badge_classes(
-                                                                                &history.status_tone,
-                                                                            )>{history.status_label.clone()}</span>
-                                                                        </td>
-                                                                        <td class="px-4 py-3 text-sm">
-                                                                            {history.created_at.clone()}
-                                                                        </td>
-                                                                    </tr>
-                                                                }
-                                                            }
-                                                        />
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-                                    </div>
-                                }
-                                    .into_any()
-                            }
-                            SearchResult::Error(msg) => {
-                                view! {
-                                    <div class="p-4 bg-red-50 text-red-700 rounded-lg border border-red-100">
-                                        {msg}
-                                    </div>
-                                }
-                                    .into_any()
-                            }
-                        }
+                        search_result
+                            .get()
+                            .map(|hasil| {
+                                let isi = match hasil {
+                                    SearchResult::Bmn(r) => riwayat_barang(r).into_any(),
+                                    SearchResult::Pegawai(r) => riwayat_pegawai(r).into_any(),
+                                    SearchResult::Error(pesan) => {
+                                        view! { <p class="pesan">{pesan}</p> }.into_any()
+                                    }
+                                };
+                                view! { <div class="mt-5">{isi}</div> }
+                            })
                     }}
-                </Show>
+                </SectionCard>
             </div>
+        </PageLayout>
+    }
+}
+
+fn gagal_dimuat() -> impl IntoView {
+    view! {
+        <p class="pesan pesan-bahaya" role="alert">
+            "Data gagal dimuat. Periksa jaringan Anda, lalu muat ulang halaman."
+        </p>
+    }
+}
+
+fn kartu_ringkasan(ringkasan: Option<MonitoringSummaryCards>) -> impl IntoView {
+    let angka = |nilai: Option<String>| nilai.unwrap_or_else(|| "—".to_string());
+    let sedang = angka(ringkasan.as_ref().map(|c| c.sedang_dipakai.to_string()));
+    let tidak = ringkasan
+        .as_ref()
+        .and_then(|c| c.tidak_dipakai)
+        .map(|n| n.to_string());
+    let ket_tidak = if tidak.is_some() {
+        "Kondisi baik, tanpa izin aktif"
+    } else {
+        "Data SIMAN tidak tersedia"
+    };
+    let berakhir = angka(ringkasan.as_ref().map(|c| c.akan_expired_30d.to_string()));
+    view! {
+        <div class="grid gap-4 sm:grid-cols-3">
+            <StatCard label="Sedang dipakai" value=sedang caption="Izin pemakaian aktif" />
+            <StatCard label="Tidak dipakai" value=angka(tidak) caption=ket_tidak />
+            <StatCard
+                label="Hampir berakhir"
+                value=berakhir
+                caption="Izin berakhir dalam 30 hari"
+                tone=StatTone::Warning
+            />
+        </div>
+    }
+}
+
+fn tabel_pemakaian(baris: Vec<PemakaianBmnMonitoringRow>) -> impl IntoView {
+    view! {
+        <div class="overflow-x-auto">
+            <table class="tabel" data-testid="tabel-pemakaian-bmn">
+                <thead>
+                    <tr>
+                        <th scope="col">"Satker"</th>
+                        <th scope="col">"Nama barang"</th>
+                        <th scope="col">"NUP"</th>
+                        <th scope="col">"Pegawai pemakai"</th>
+                        <th scope="col">"Jangka waktu"</th>
+                        <th scope="col">"Status"</th>
+                        <th scope="col">
+                            <span class="sr-only">"Aksi"</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>{baris.into_iter().map(baris_pemakaian).collect_view()}</tbody>
+            </table>
+        </div>
+    }
+}
+
+fn baris_pemakaian(row: PemakaianBmnMonitoringRow) -> impl IntoView {
+    let satker = row
+        .satker_nama
+        .clone()
+        .or_else(|| row.satker_code.clone())
+        .unwrap_or_else(|| "-".to_string());
+    // merk/tipe = label bebas operator SIMAN, di baris kedua supaya tidak tertukar dengan nama resmi.
+    let kedua =
+        |isi: Option<String>| isi.map(|t| view! { <div class="text-xs text-slate-500">{t}</div> });
+    let sisa = row.sisa_hari;
+    let sisa_label = if sisa < 0 {
+        format!("lewat {} hari", -sisa)
+    } else {
+        format!("sisa {sisa} hari")
+    };
+    let sisa_warna = if sisa < 0 {
+        "text-danger-300"
+    } else if sisa <= 30 {
+        "text-warning-300"
+    } else {
+        "text-slate-500"
+    };
+    let periode = format!(
+        "{} s.d. {}",
+        format_tanggal(&row.tanggal_mulai),
+        format_tanggal(&row.tanggal_selesai)
+    );
+    view! {
+        <tr>
+            <td>{satker} {kedua(row.satker_code.clone())}</td>
+            <td>
+                <span class="text-slate-50">{row.nama_barang.clone()}</span>
+                {kedua(Some(row.kode_barang.clone()))}
+                {kedua(row.merk_tipe.clone())}
+            </td>
+            <td class="whitespace-nowrap tabular-nums">{row.nup.clone()}</td>
+            <td>
+                {row.pegawai_nama.clone()} {kedua(Some(row.pegawai_nip.clone()))}
+                {kedua(row.pegawai_jabatan.clone())}
+            </td>
+            <td class="whitespace-nowrap tabular-nums">
+                {periode} <div class="text-xs text-slate-500">
+                    {format!("{} hari, ", row.durasi_hari)}
+                    <span class=sisa_warna>{sisa_label}</span>
+                </div>
+            </td>
+            <td>
+                <span class=status_badge_classes(&row.status_tone)>{row.status_label.clone()}</span>
+            </td>
+            <td>
+                <a href=url::pemakaian_detail(&row.id) class="tautan">
+                    "Detail"
+                </a>
+            </td>
+        </tr>
+    }
+}
+
+fn tabel_hampir_berakhir(izin: Vec<IzinPemakaianBmn>) -> impl IntoView {
+    view! {
+        <div class="overflow-x-auto">
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th scope="col">"Nomor izin"</th>
+                        <th scope="col">"Pemohon"</th>
+                        <th scope="col">"BMN"</th>
+                        <th scope="col">"Berakhir"</th>
+                        <th scope="col">
+                            <span class="sr-only">"Aksi"</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {izin
+                        .into_iter()
+                        .map(|p| {
+                            view! {
+                                <tr>
+                                    <td>{p.nomor_izin.clone().unwrap_or_else(|| "-".to_string())}</td>
+                                    <td>{p.pegawai_nama.clone()}</td>
+                                    <td>{p.ringkasan_bmn()}</td>
+                                    <td class="tabular-nums">{format_tanggal(&p.tanggal_selesai)}</td>
+                                    <td>
+                                        <a href=url::pemakaian_detail(&p.id) class="tautan">
+                                            "Detail"
+                                        </a>
+                                    </td>
+                                </tr>
+                            }
+                        })
+                        .collect_view()}
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+/// Satu angka hasil pencarian riwayat: label di atas, nilai di bawah.
+fn angka_riwayat(label: &'static str, nilai: String) -> impl IntoView {
+    view! {
+        <div class="kotak px-4 py-3">
+            <dt class="text-sm text-slate-400">{label}</dt>
+            <dd class="mt-0.5 break-words text-lg font-semibold tabular-nums text-slate-50">{nilai}</dd>
+        </div>
+    }
+}
+
+fn riwayat_barang(r: BmnUsageStats) -> impl IntoView {
+    view! {
+        <dl class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {angka_riwayat("Pemegang saat ini", r.current_holder.unwrap_or_else(|| "-".to_string()))}
+            {angka_riwayat("Total izin", r.total_permits.to_string())}
+            {angka_riwayat("Izin aktif", r.active_permits.to_string())}
+            {angka_riwayat("Total hari dipakai", r.total_days_used.to_string())}
+        </dl>
+        {tabel_riwayat(r.permit_history)}
+    }
+}
+
+fn riwayat_pegawai(r: PegawaiUsageStats) -> impl IntoView {
+    view! {
+        <dl class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {angka_riwayat("Pegawai", r.pegawai_nama)}
+            {angka_riwayat("Total izin", r.total_permits.to_string())}
+            {angka_riwayat("Izin aktif", r.active_permits.to_string())}
+        </dl>
+        {tabel_riwayat(r.permit_history)}
+    }
+}
+
+fn tabel_riwayat(riwayat: Vec<PermitHistoryEntry>) -> impl IntoView {
+    view! {
+        <div class="overflow-x-auto">
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th scope="col">"Nomor izin"</th>
+                        <th scope="col">"Periode"</th>
+                        <th scope="col">"Status"</th>
+                        <th scope="col">"Dibuat"</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {riwayat
+                        .into_iter()
+                        .map(|h| {
+                            view! {
+                                <tr>
+                                    <td>{h.nomor_izin.clone().unwrap_or_else(|| "-".to_string())}</td>
+                                    <td class="tabular-nums">
+                                        {format_tanggal(&h.tanggal_mulai)} " s.d. " {format_tanggal(&h.tanggal_selesai)}
+                                    </td>
+                                    <td>
+                                        <span class=status_badge_classes(
+                                            &h.status_tone,
+                                        )>{h.status_label.clone()}</span>
+                                    </td>
+                                    <td class="tabular-nums">{format_iso_local(&h.created_at)}</td>
+                                </tr>
+                            }
+                        })
+                        .collect_view()}
+                </tbody>
+            </table>
         </div>
     }
 }

@@ -1,8 +1,7 @@
 //! Role matrix — which role owns each state, with quick summary by role.
 
 use leptos::prelude::*;
-use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::USER_LIST;
+use lib_core::authz::role_label;
 use std::collections::BTreeMap;
 
 use crate::api::workflow::WorkflowStep;
@@ -11,9 +10,7 @@ use crate::api::workflow::WorkflowStep;
 pub fn RoleMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
     if steps.is_empty() {
         return view! {
-            <div class="rounded-xl border border-dashed border-tinta/[0.08] bg-tinta/[0.02] p-6 text-center text-sm text-slate-400">
-                "Belum ada langkah pada workflow ini."
-            </div>
+            <p class="py-6 text-center text-sm text-slate-400">"Belum ada langkah pada alur kerja ini."</p>
         }
         .into_any();
     }
@@ -22,8 +19,9 @@ pub fn RoleMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
     for step in &steps {
         let role = step
             .required_role
-            .clone()
-            .unwrap_or_else(|| "(tanpa role)".to_string());
+            .as_deref()
+            .map(role_label)
+            .unwrap_or_else(|| "Tanpa peran khusus".to_string());
         groups
             .entry(role)
             .or_default()
@@ -35,25 +33,14 @@ pub fn RoleMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
         .map(|step| {
             let role = step
                 .required_role
-                .clone()
+                .as_deref()
+                .map(role_label)
                 .unwrap_or_else(|| "—".to_string());
-            let has_role = step.required_role.is_some();
             let state_label = step.state_name.clone();
             view! {
-                <tr class="border-b border-tinta/[0.04]">
-                    <td class="px-3 py-2 text-xs font-semibold text-slate-200">{state_label}</td>
-                    <td class="px-3 py-2">
-                        <span class=if has_role {
-                            "inline-flex items-center gap-1.5 rounded-lg border border-info-500/30 bg-info-500/10 px-2.5 py-1 text-[0.7rem] font-semibold text-info-300"
-                        } else {
-                            "inline-flex items-center gap-1.5 rounded-lg border border-tinta/[0.06] bg-tinta/[0.02] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-500"
-                        }>
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=USER_LIST />
-                            </span>
-                            {role}
-                        </span>
-                    </td>
+                <tr>
+                    <td class="font-medium text-slate-50">{state_label}</td>
+                    <td>{role}</td>
                 </tr>
             }
         })
@@ -63,13 +50,9 @@ pub fn RoleMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
         .into_iter()
         .map(|(role, states)| {
             view! {
-                <div class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] p-3">
-                    <div class="mb-1 text-[0.65rem] font-semibold uppercase tracking-wider text-slate-500">
-                        {role}
-                    </div>
-                    <div class="text-xs text-slate-200">
-                        {format!("{} langkah — {}", states.len(), states.join(", "))}
-                    </div>
+                <div class="min-w-0">
+                    <dt>{role}</dt>
+                    <dd>{format!("{} langkah: {}", states.len(), states.join(", "))}</dd>
                 </div>
             }
         })
@@ -77,15 +60,15 @@ pub fn RoleMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
 
     view! {
         <div class="flex flex-col gap-4">
-            <div class="overflow-x-auto rounded-xl border border-tinta/[0.06] bg-tinta/[0.02]">
-                <table class="min-w-full border-collapse">
+            <div class="overflow-x-auto">
+                <table class="tabel">
                     <thead>
                         <tr>
-                            <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
-                                "State"
+                            <th>
+                                "Tahap"
                             </th>
-                            <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
-                                "Required Role"
+                            <th>
+                                "Peran yang diperlukan"
                             </th>
                         </tr>
                     </thead>
@@ -94,8 +77,8 @@ pub fn RoleMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
             </div>
 
             <div>
-                <div class="mb-2 text-xs font-semibold text-slate-300">"Rangkuman per Role"</div>
-                <div class="grid gap-2 sm:grid-cols-2">{summary}</div>
+                <div class="mb-2 text-xs font-medium text-slate-300">"Ringkasan per peran"</div>
+                <dl class="rincian lg:grid-cols-2">{summary}</dl>
             </div>
         </div>
     }

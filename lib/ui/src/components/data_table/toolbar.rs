@@ -10,7 +10,7 @@ use leptos::prelude::*;
 use super::baris::{BarisTabel, jumlah_cocok, tabel_tersaring};
 use super::ekspor::TabelEkspor;
 use super::export_bar::ExportBar;
-use super::search::{SearchBox, SearchEmpty, TableSearch, TableTone};
+use super::search::{SearchBox, SearchEmpty, TableSearch};
 
 #[component]
 pub fn TableToolbar(
@@ -29,7 +29,6 @@ pub fn TableToolbar(
     /// Nama barisnya untuk pesan kosong, mis. "wilayah": "Tidak ada wilayah yang cocok dengan …".
     #[prop(into)]
     noun: String,
-    #[prop(optional)] tone: TableTone,
     /// Dasar `data-testid`: kotak cari (`<dasar>`, `<dasar>-hasil`, `<dasar>-kosong`).
     #[prop(default = "tabel-cari")]
     testid_cari: &'static str,
@@ -62,20 +61,18 @@ pub fn TableToolbar(
                         search=search
                         placeholder=placeholder
                         count=Signal::derive(move || cocok.get())
-                        tone=tone
                         testid=testid_cari
                     />
                 </div>
                 <ExportBar
                     ambil=ambil
                     nonaktif=Signal::derive(move || cocok.get() == 0)
-                    tone=tone
                     testid=testid_ekspor
                     on_export=on_export.unwrap_or_else(|| Callback::new(|_: String| {}))
                 />
             </div>
             <Show when=move || tidak_ada.get()>
-                <SearchEmpty search=search noun=noun.clone() tone=tone testid=testid_cari />
+                <SearchEmpty search=search noun=noun.clone() testid=testid_cari />
             </Show>
         </div>
     }

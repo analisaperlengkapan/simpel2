@@ -64,7 +64,7 @@ function satkerCells(page: Page) {
  * satker select is identified by the reset option only it contains.
  */
 function satkerSelect(page: Page) {
-  return page.locator('select:has(option:text-is("Semua Satker"))');
+  return page.locator('select:has(option:text-is("Semua satker"))');
 }
 
 /** Pure reader — no assertions inside, so it is safe to drive from
@@ -73,7 +73,7 @@ async function dropdownSatkerNames(page: Page): Promise<string[]> {
   const labels = await satkerSelect(page).locator('option').allTextContents();
   return labels
     .map((l) => l.trim())
-    .filter((l) => l && l !== 'Semua Satker')
+    .filter((l) => l && l !== 'Semua satker')
     // Options render as `{nama_satker} ({count})` — strip the trailing count.
     .map((l) => l.replace(/\s*\(\d+\)\s*$/, ''))
     .sort();

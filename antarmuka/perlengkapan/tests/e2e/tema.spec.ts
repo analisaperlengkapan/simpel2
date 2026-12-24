@@ -42,17 +42,21 @@ const jumlahLogoTerlihat = (page: Page, testid: string) =>
     }).length;
   }, testid);
 /**
- * Warna latar yang tampil: `background-color` bila buram, kalau tidak warna pertama gradiennya.
- * Menu kiri berlatar GRADIEN (`background-image`), sehingga `background-color`-nya transparan: dibaca
- * apa adanya ia selalu "gelap" dan pemeriksaan tema terang gagal (CI #1195), sedangkan pemeriksaan
- * tema gelap lolos tanpa mengukur apa pun.
+ * Warna latar yang TAMPIL di belakang elemen ini: `background-color`-nya bila buram, kalau tidak warna
+ * pertama gradiennya, kalau tidak milik induk terdekat. Menu kiri dan footer boleh tembus pandang; dibaca
+ * apa adanya warnanya selalu "gelap", sehingga tema terang gagal (CI #1195) dan tema gelap lolos tanpa
+ * mengukur apa pun.
  */
 const latarEfektif = (page: Page, selektor: string) =>
-  page.locator(selektor).first().evaluate((e) => {
-    const cs = getComputedStyle(e);
-    const warna = cs.backgroundColor;
-    if (!/rgba\([^)]*,\s*0\)$/.test(warna) && warna !== 'transparent') return warna;
-    return cs.backgroundImage.match(/rgba?\([^)]*\)/)?.[0] ?? warna;
+  page.locator(selektor).first().evaluate((awal) => {
+    for (let e: Element | null = awal; e; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      const warna = cs.backgroundColor;
+      if (!/rgba\([^)]*,\s*0\)$/.test(warna) && warna !== 'transparent') return warna;
+      const gradien = cs.backgroundImage.match(/rgba?\([^)]*\)/)?.[0];
+      if (gradien) return gradien;
+    }
+    return 'transparent';
   });
 const latar = (page: Page, selektor: string) =>
   page.locator(selektor).first().evaluate((e) => getComputedStyle(e).backgroundColor);
@@ -94,7 +98,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
     expect(kecerahan(await latarBody(page))).toBeGreaterThan(200);
     expect(kecerahan(await latar(page, 'header'))).toBeGreaterThan(200);
     expect(kecerahan(await latarEfektif(page, '#sidebar-utama'))).toBeGreaterThan(200);
-    expect(kecerahan(await latar(page, 'footer'))).toBeGreaterThan(200);
+    expect(kecerahan(await latarEfektif(page, 'footer'))).toBeGreaterThan(200);
     expect(await logoTerlihat(page, 'logo-header')).toMatch(/simpel-logo-kecil-terang\.png$/);
     expect(await jumlahLogoTerlihat(page, 'logo-header'), 'satu logo terlihat, bukan dua').toBe(1);
     expect(await page.evaluate((k) => localStorage.getItem(k), KUNCI)).toBe('light');
@@ -112,7 +116,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
     expect(kecerahan(await latarBody(page))).toBeLessThan(60);
     expect(kecerahan(await latar(page, 'header'))).toBeLessThan(60);
     expect(kecerahan(await latarEfektif(page, '#sidebar-utama'))).toBeLessThan(60);
-    expect(kecerahan(await latar(page, 'footer'))).toBeLessThan(60);
+    expect(kecerahan(await latarEfektif(page, 'footer'))).toBeLessThan(60);
     expect(await logoTerlihat(page, 'logo-header')).toMatch(/simpel-logo-kecil\.png$/);
     expect(await jumlahLogoTerlihat(page, 'logo-header'), 'satu logo terlihat, bukan dua').toBe(1);
   });
@@ -142,7 +146,7 @@ test.describe('Perlengkapan — tema terang/gelap', () => {
         await buka(page, path, mode);
         await page.waitForLoadState('networkidle');
         // Grafik dasbor memuat datanya belakangan; audit hanya berarti bila nilainya sudah tergambar.
-        if (path === 'dashboard') await expect(page.locator('svg text').first()).toBeVisible({ timeout: 30_000 });
+        if (path === 'dashboard') await expect(page.locator('main svg[role="img"]').first()).toBeVisible({ timeout: 30_000 });
         await page.waitForTimeout(800);
         expect(await tema(page)).toBe(mode);
         const temuan = await teksTakTerbaca(page, 3);
@@ -173,15 +177,12 @@ test.describe('Perlengkapan — halaman masuk: tampilan sama di kedua tema', () 
       expect(await page.evaluate((k) => localStorage.getItem(k), KUNCI), 'pilihan pengguna tak diubah').toBe(mode);
       const judul = page.locator('h1').first();
       await expect(judul).toBeVisible({ timeout: 30_000 });
-      // Judul berada di atas latar navy, jadi terang.
-      expect(kecerahan(await judul.evaluate((e) => getComputedStyle(e).color)), 'judul terang di atas navy').toBeGreaterThan(200);
       // Kartu putih dengan judul gelap, apa pun tema tersimpannya.
-      const judulKartu = page.locator('h2').first();
-      expect(kecerahan(await judulKartu.evaluate((e) => getComputedStyle(e).color)), 'judul kartu gelap').toBeLessThan(100);
-      const kartu = judulKartu.locator('xpath=..');
+      expect(kecerahan(await judul.evaluate((e) => getComputedStyle(e).color)), 'judul gelap').toBeLessThan(100);
+      const kartu = page.locator('.kartu', { has: judul });
       expect(kecerahan(await kartu.evaluate((e) => getComputedStyle(e).backgroundColor)), 'kartu terang').toBeGreaterThan(240);
-      // Logo versi permukaan gelap (latarnya navy), tepat satu.
-      expect(await logoTerlihat(page, 'logo-login')).toMatch(/simpel-logo\.png$/);
+      // Logo versi permukaan terang, tepat satu.
+      expect(await logoTerlihat(page, 'logo-login')).toMatch(/simpel-logo-terang\.png$/);
       expect(await jumlahLogoTerlihat(page, 'logo-login'), 'satu logo terlihat, bukan dua').toBe(1);
       // Tautan masuk tetap ada dan menuju Portal dengan tujuan kembali ke Perlengkapan.
       const masuk = page.getByRole('link', { name: /Masuk via Portal/i });

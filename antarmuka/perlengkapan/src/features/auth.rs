@@ -195,8 +195,8 @@ pub fn switch_error_message(status: u16, body: &str) -> String {
         .filter(|m| !m.trim().is_empty());
     from_server.unwrap_or_else(|| match status {
         401 => "Sesi berakhir; masuk ulang.".to_string(),
-        403 | 409 => "Pergantian role tidak diizinkan.".to_string(),
-        _ => format!("Gagal mengganti role (HTTP {status})."),
+        403 | 409 => "Pergantian peran tidak diizinkan.".to_string(),
+        _ => format!("Gagal mengganti peran (HTTP {status})."),
     })
 }
 
@@ -328,7 +328,7 @@ impl AuthService {
     /// Host builds have no browser to switch in.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn switch_active_role(_role: &str) -> Result<(), String> {
-        Err("Pergantian role hanya tersedia di peramban.".to_string())
+        Err("Pergantian peran hanya tersedia di peramban.".to_string())
     }
 
     /// Persist a freshly minted pair, refresh token FIRST. Each write emits a storage event so other
@@ -587,11 +587,11 @@ mod tests {
         assert_eq!(switch_error_message(401, ""), "Sesi berakhir; masuk ulang.");
         assert_eq!(
             switch_error_message(409, "bukan json"),
-            "Pergantian role tidak diizinkan."
+            "Pergantian peran tidak diizinkan."
         );
         assert_eq!(
             switch_error_message(500, "{}"),
-            "Gagal mengganti role (HTTP 500)."
+            "Gagal mengganti peran (HTTP 500)."
         );
     }
 }

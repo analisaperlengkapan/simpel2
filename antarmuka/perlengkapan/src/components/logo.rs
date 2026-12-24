@@ -17,7 +17,7 @@ pub fn LogoSimpel() -> impl IntoView {
     view! {
         <A
             href=routes::path::DASHBOARD
-            attr:class="focus-ring inline-flex items-center rounded-md no-underline"
+            attr:class="inline-flex items-center rounded-md no-underline"
             attr:data-testid="logo-simpel"
         >
             <img

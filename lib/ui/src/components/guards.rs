@@ -67,11 +67,11 @@ pub fn AuthGate(
 #[component]
 pub fn ForbiddenPage() -> impl IntoView {
     view! {
-        <div class="min-h-screen flex items-center justify-center bg-gray-50">
+        <div class="min-h-screen flex items-center justify-center bg-surface-muted">
             <div class="text-center p-8">
-                <p class="text-6xl font-bold text-gray-300">"403"</p>
-                <h1 class="mt-4 text-2xl font-semibold text-gray-800">"Akses Ditolak"</h1>
-                <p class="mt-2 text-gray-600">
+                <p class="text-6xl font-semibold text-slate-600">"403"</p>
+                <h1 class="mt-4 text-2xl font-semibold text-slate-100">"Akses Ditolak"</h1>
+                <p class="mt-2 text-slate-300">
                     "Anda tidak memiliki izin untuk mengakses halaman ini."
                 </p>
             </div>

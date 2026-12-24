@@ -10,7 +10,6 @@
 use leptos::prelude::*;
 
 use super::ekspor::{TabelEkspor, csv, nama_berkas, xlsx};
-use super::search::TableTone;
 use super::unduh::{MIME_CSV, MIME_XLSX, cetak_tabel, tanggal_hari_ini, unduh_berkas};
 
 #[derive(Clone, Copy)]
@@ -100,7 +99,6 @@ pub fn ExportBar(
     /// Matikan tombol bila tak ada baris yang bisa diekspor (mis. pencarian tanpa hasil).
     #[prop(optional, into)]
     nonaktif: Signal<bool>,
-    #[prop(optional)] tone: TableTone,
     /// Dasar `data-testid`: grupnya, `<dasar>-excel`, `<dasar>-csv`, `<dasar>-pdf`.
     #[prop(default = "tabel-ekspor")]
     testid: &'static str,
@@ -116,7 +114,7 @@ pub fn ExportBar(
         view! {
             <button
                 type="button"
-                class=tone.tombol()
+                class="tombol tombol-garis"
                 data-testid=format!("{testid}-{}", format.label().to_lowercase())
                 title=match format {
                     Format::Pdf => "Buka dialog cetak, lalu pilih Simpan sebagai PDF",
@@ -145,14 +143,14 @@ pub fn ExportBar(
                 data-testid=testid
                 class="flex flex-wrap items-center gap-2"
             >
-                <span class=tone.quiet()>"Ekspor"</span> {tombol(Format::Excel)}
+                <span class="text-sm text-slate-400">"Ekspor"</span> {tombol(Format::Excel)}
                 {tombol(Format::Csv)} {tombol(Format::Pdf)}
             </div>
             <Show when=move || galat.get().is_some()>
                 <p
                     role="alert"
                     data-testid=format!("{testid}-galat")
-                    class=tone.galat()
+                    class="galat-isian"
                 >
                     {move || galat.get().unwrap_or_default()}
                 </p>

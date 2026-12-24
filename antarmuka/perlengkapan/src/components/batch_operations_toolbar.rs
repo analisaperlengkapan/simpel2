@@ -5,7 +5,7 @@
 
 use leptos::prelude::*;
 use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::{CHECK, CHECK_CIRCLE, CHECK_SQUARE, DOTS_THREE, SPINNER, WARNING, X};
+use phosphor_leptos::{CHECK, CHECK_CIRCLE, DOTS_THREE, SPINNER, WARNING, X};
 use uuid::Uuid;
 
 use crate::api::{batch_approve_kebutuhan, batch_reject_kebutuhan};
@@ -52,7 +52,7 @@ pub fn BatchOperationsToolbar(
                     });
                 }
                 Err(e) => {
-                    set_error_message.set(Some(format!("Gagal melakukan approval: {}", e)));
+                    set_error_message.set(Some(format!("Persetujuan gagal: {}", e.user_message())));
                 }
             }
 
@@ -85,7 +85,7 @@ pub fn BatchOperationsToolbar(
                     });
                 }
                 Err(e) => {
-                    set_error_message.set(Some(format!("Gagal melakukan penolakan: {}", e)));
+                    set_error_message.set(Some(format!("Penolakan gagal: {}", e.user_message())));
                 }
             }
 
@@ -95,53 +95,42 @@ pub fn BatchOperationsToolbar(
 
     view! {
         <Show when=move || selected_count.get() != 0>
-            <div class="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-popover">
-                <div class="bg-surface-panel rounded-lg shadow-2xl border border-tinta/[0.06] p-4 flex items-center gap-4">
+            <div class="fixed inset-x-4 bottom-6 z-popover mx-auto w-fit max-w-full">
+                <div class="menu-melayang flex flex-wrap items-center gap-4 px-4 py-3">
                     // Selection count
-                    <div class="flex items-center gap-2 px-3 py-2 bg-info-500/10 rounded-lg">
-                        <span class="text-info-400">
-                            <AppIcon icon=CHECK_SQUARE />
-                        </span>
-                        <span class="font-semibold text-blue-900">
-                            {move || selected_count.get()} " item dipilih"
-                        </span>
-                    </div>
+                    <p class="text-sm font-medium tabular-nums text-slate-50">
+                        {move || selected_count.get()} " dipilih"
+                    </p>
 
                     // Action buttons
                     <div class="flex gap-2">
                         // Approve button
                         <button
-                            class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors inline-flex items-center"
+                            class="tombol tombol-utama"
                             on:click=move |_| set_show_approve_dialog.set(true)
                             disabled=move || is_processing.get()
                         >
-                            <span class="mr-2">
-                                <AppIcon icon=CHECK />
-                            </span>
+                            <AppIcon icon=CHECK />
                             "Setujui"
                         </button>
 
                         // Reject button
                         <button
-                            class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors inline-flex items-center"
+                            class="tombol tombol-bahaya"
                             on:click=move |_| set_show_reject_dialog.set(true)
                             disabled=move || is_processing.get()
                         >
-                            <span class="mr-2">
-                                <AppIcon icon=X />
-                            </span>
+                            <AppIcon icon=X />
                             "Tolak"
                         </button>
 
                         // More actions button
                         <button
-                            class="px-4 py-2 rounded-lg border border-tinta/10 bg-tinta/[0.06] text-slate-100 hover:bg-tinta/[0.1] transition-colors inline-flex items-center"
+                            class="tombol tombol-garis"
                             on:click=move |_| set_show_status_dialog.set(true)
                             disabled=move || is_processing.get()
                         >
-                            <span class="mr-2">
-                                <AppIcon icon=DOTS_THREE />
-                            </span>
+                            <AppIcon icon=DOTS_THREE />
                             "Lainnya"
                         </button>
                     </div>
@@ -191,44 +180,32 @@ fn BatchApproveDialog(
     on_cancel: Callback<()>,
 ) -> impl IntoView {
     view! {
-        <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-modal">
-            <div class="mx-4 w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
-                <div class="flex items-center gap-3 mb-4">
-                    <div class="w-12 h-12 bg-success-500/15 rounded-full flex items-center justify-center">
-                        <span class="text-success-400 text-xl">
-                            <AppIcon icon=CHECK />
-                        </span>
-                    </div>
-                    <div>
-                        <h3 class="text-lg font-bold text-slate-100">"Konfirmasi Approval"</h3>
-                        <p class="text-sm text-slate-500">"Batch operation"</p>
-                    </div>
-                </div>
+        <div class="tirai">
+            <div class="dialog max-w-md">
+                <h3 class="mb-2 text-lg font-semibold text-slate-50">"Setujui pengajuan"</h3>
 
                 <p class="text-slate-200 mb-6">
                     "Anda akan menyetujui "
-                    <span class="font-bold">{move || selected_count.get()}</span>
-                    " pengajuan kebutuhan BMN. Operasi ini tidak dapat dibatalkan."
+                    <span class="font-semibold">{move || selected_count.get()}</span>
+                    " pengajuan kebutuhan BMN. Tindakan ini tidak dapat dibatalkan."
                 </p>
 
                 <Show when=move || error_message.get().is_some()>
-                    <div class="mb-4 p-3 bg-danger-500/10 border border-danger-500/20 rounded-lg">
-                        <p class="text-sm text-danger-300">
-                            {move || error_message.get().unwrap_or_default()}
-                        </p>
+                    <div class="pesan pesan-bahaya mb-4">
+                        {move || error_message.get().unwrap_or_default()}
                     </div>
                 </Show>
 
                 <div class="flex gap-3 justify-end">
                     <button
-                        class="px-4 py-2 border border-tinta/10 rounded-lg hover:bg-tinta/[0.04] transition-colors"
+                        class="tombol tombol-garis"
                         on:click=move |_| on_cancel.run(())
                         disabled=move || is_processing.get()
                     >
                         "Batal"
                     </button>
                     <button
-                        class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors inline-flex items-center"
+                        class="tombol tombol-utama"
                         on:click=move |_| on_confirm.run(())
                         disabled=move || is_processing.get()
                     >
@@ -237,7 +214,7 @@ fn BatchApproveDialog(
                                 <AppIcon icon=SPINNER />
                             </span>
                         </Show>
-                        "Ya, Setujui"
+                        "Ya, setujui"
                     </button>
                 </div>
             </div>
@@ -256,34 +233,24 @@ fn BatchRejectDialog(
     on_cancel: Callback<()>,
 ) -> impl IntoView {
     view! {
-        <div class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-modal">
-            <div class="mx-4 w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
-                <div class="flex items-center gap-3 mb-4">
-                    <div class="w-12 h-12 bg-danger-500/15 rounded-full flex items-center justify-center">
-                        <span class="text-danger-400 text-xl">
-                            <AppIcon icon=X />
-                        </span>
-                    </div>
-                    <div>
-                        <h3 class="text-lg font-bold text-slate-100">"Konfirmasi Penolakan"</h3>
-                        <p class="text-sm text-slate-500">"Batch operation"</p>
-                    </div>
-                </div>
+        <div class="tirai">
+            <div class="dialog max-w-md">
+                <h3 class="mb-2 text-lg font-semibold text-slate-50">"Tolak pengajuan"</h3>
 
                 <p class="text-slate-200 mb-4">
                     "Anda akan menolak "
-                    <span class="font-bold">{move || selected_count.get()}</span>
+                    <span class="font-semibold">{move || selected_count.get()}</span>
                     " pengajuan kebutuhan BMN."
                 </p>
 
                 <div class="mb-4">
-                    <label class="block text-sm font-medium text-slate-200 mb-2">
-                        "Alasan Penolakan" <span class="text-danger-400">"*"</span>
+                    <label class="label-isian mb-1">
+                        "Alasan penolakan " <span class="text-danger-400">"*"</span>
                     </label>
                     <textarea
-                        class="w-full px-3 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors focus:border-danger-400/60 focus:ring-2 focus:ring-danger-400/40"
+                        class="isian w-full"
                         rows="4"
-                        placeholder="Masukkan alasan penolakan (minimal 10 karakter)..."
+                        placeholder="Jelaskan apa yang harus diperbaiki"
                         on:input=move |ev| set_reject_reason.set(event_target_value(&ev))
                         prop:value=move || reject_reason.get()
                     />
@@ -293,23 +260,21 @@ fn BatchRejectDialog(
                 </div>
 
                 <Show when=move || error_message.get().is_some()>
-                    <div class="mb-4 p-3 bg-danger-500/10 border border-danger-500/20 rounded-lg">
-                        <p class="text-sm text-danger-300">
-                            {move || error_message.get().unwrap_or_default()}
-                        </p>
+                    <div class="pesan pesan-bahaya mb-4">
+                        {move || error_message.get().unwrap_or_default()}
                     </div>
                 </Show>
 
                 <div class="flex gap-3 justify-end">
                     <button
-                        class="px-4 py-2 border border-tinta/10 rounded-lg hover:bg-tinta/[0.04] transition-colors"
+                        class="tombol tombol-garis"
                         on:click=move |_| on_cancel.run(())
                         disabled=move || is_processing.get()
                     >
                         "Batal"
                     </button>
                     <button
-                        class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors inline-flex items-center"
+                        class="tombol tombol-bahaya"
                         on:click=move |_| on_confirm.run(())
                         disabled=move || is_processing.get() || reject_reason.get().len() < 10
                     >
@@ -318,7 +283,7 @@ fn BatchRejectDialog(
                                 <AppIcon icon=SPINNER />
                             </span>
                         </Show>
-                        "Ya, Tolak"
+                        "Ya, tolak"
                     </button>
                 </div>
             </div>
@@ -338,33 +303,31 @@ pub fn BatchResultSummary(
             {move || {
                 let r = result.get().unwrap();
                 let is_success = r.failed_items == 0;
-                let bg_color = if is_success { "bg-success-500/10" } else { "bg-warning-500/10" };
-                let border_color = if is_success {
-                    "border-success-500/25"
+                let kelas = if is_success {
+                    "pesan pesan-baik mb-6"
                 } else {
-                    "border-warning-500/25"
+                    "pesan pesan-awas mb-6"
                 };
-                let icon_color = if is_success { "text-success-400" } else { "text-warning-400" };
                 let icon = if is_success { CHECK_CIRCLE } else { WARNING };
 
                 view! {
-                    <div class=format!("mb-6 p-4 {} border {} rounded-lg", bg_color, border_color)>
+                    <div class=kelas>
                         <div class="flex items-start justify-between">
                             <div class="flex items-start gap-3">
-                                <span class=format!("mt-1 inline-flex {}", icon_color)>
+                                <span class="mt-0.5 inline-flex">
                                     <AppIcon icon=icon size=20 />
                                 </span>
                                 <div>
                                     <h4 class="font-semibold text-slate-100 mb-1">
                                         {if is_success {
-                                            "Operasi Berhasil"
+                                            "Semua pengajuan diproses"
                                         } else {
-                                            "Operasi Selesai dengan Peringatan"
+                                            "Sebagian pengajuan gagal diproses"
                                         }}
                                     </h4>
                                     <p class="text-sm text-slate-200 mb-2">
-                                        "Batch ID: "
-                                        <code class="rounded bg-tinta/[0.06] px-2 py-1 text-xs text-slate-200">
+                                        "Nomor proses: "
+                                        <code class="lencana">
                                             {r.batch_id.to_string()}
                                         </code>
                                     </p>

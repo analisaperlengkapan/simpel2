@@ -29,7 +29,6 @@ pub mod optimized_image;
 pub mod route_suspense;
 pub mod search;
 pub mod security_meta;
-pub mod theme_editor;
 
 // Re-exports - using specific imports to avoid conflicts
 pub use accessibility::Heading;
@@ -38,7 +37,7 @@ pub use advanced::*;
 pub use captcha::*;
 pub use custom_branding::*;
 pub use dashboard::*;
-pub use data_table::{SearchBox, SearchEmpty, TableSearch, TableTone};
+pub use data_table::{SearchBox, SearchEmpty, TableSearch};
 pub use date_input::DateInput;
 pub use display::{Badge, Table};
 pub use error_boundary::*;
@@ -62,4 +61,3 @@ pub use lib_core::foto_pegawai::{MEDIA_MYSIMKARI, foto_pegawai_url};
 pub use optimized_image::*;
 pub use search::*;
 pub use security_meta::*;
-pub use theme_editor::*;

@@ -3,11 +3,14 @@
 //! Self-service password change for authenticated users.
 //! REQ-PORTAL-006
 
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::feedback::{ErrorBanner, SuccessBanner};
+use crate::components::layout::{KepalaHalaman, MainLayout};
 use crate::utils::app_state::{use_api_client, use_app_state};
 use crate::utils::authenc_api::ChangePasswordRequest;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::icon::AppIcon;
+use phosphor_leptos::{CHECK_CIRCLE, CIRCLE, EYE, EYE_SLASH};
 
 /// Password strength level
 #[derive(Clone, Copy, PartialEq)]
@@ -30,10 +33,10 @@ impl PasswordStrength {
 
     fn color(&self) -> &'static str {
         match self {
-            Self::Weak => "bg-red-500",
-            Self::Fair => "bg-yellow-500",
-            Self::Good => "bg-blue-500",
-            Self::Strong => "bg-green-500",
+            Self::Weak => "bg-danger-500",
+            Self::Fair => "bg-warning-500",
+            Self::Good => "bg-info-500",
+            Self::Strong => "bg-success-500",
         }
     }
 
@@ -76,6 +79,9 @@ fn calculate_strength(password: &str) -> PasswordStrength {
         _ => PasswordStrength::Strong,
     }
 }
+
+/// Satu syarat kata sandi: teksnya, dan apakah sandi yang diketik sudah memenuhinya.
+type Syarat = (&'static str, fn(&str) -> bool);
 
 /// Password change page
 #[component]
@@ -141,7 +147,7 @@ pub fn PasswordChangePage() -> impl IntoView {
             match api.change_password(&req).await {
                 Ok(()) => {
                     set_success.set(Some(
-                        "Kata sandi berhasil diubah. Mengalihkan ke halaman utama...".to_string(),
+                        "Kata sandi berhasil diubah. Mengalihkan ke halaman utama…".to_string(),
                     ));
                     set_current_password.set(String::new());
                     set_new_password.set(String::new());
@@ -222,224 +228,183 @@ pub fn PasswordChangePage() -> impl IntoView {
         });
     };
 
+    // authenc's policy requires a lower-case letter too (see `PasswordPolicyConfig::default`); the list
+    // used to omit it, so a password that ticked every box could be refused.
+    let syarat: [Syarat; 5] = [
+        ("Minimal 8 karakter", |p| p.len() >= 8),
+        ("Huruf besar", |p| p.chars().any(|c| c.is_uppercase())),
+        ("Huruf kecil", |p| p.chars().any(|c| c.is_lowercase())),
+        ("Angka", |p| p.chars().any(|c| c.is_ascii_digit())),
+        ("Karakter khusus", |p| {
+            p.chars().any(|c| !c.is_alphanumeric())
+        }),
+    ];
+
     view! {
         <MainLayout>
-            <div class="max-w-lg mx-auto px-4 py-8">
-                <h1 class="text-2xl font-bold text-gray-900 mb-2">"Ubah Kata Sandi"</h1>
-                <p class="text-gray-600 mb-6">"Pastikan kata sandi baru Anda kuat dan unik."</p>
+            <KepalaHalaman
+                judul="Ubah kata sandi"
+                keterangan="Jangan memakai kata sandi yang sama dengan aplikasi lain."
+            />
 
-                {move || {
-                    success
-                        .get()
-                        .map(|msg| {
-                            view! {
-                                <div class="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-700">
-                                    "✅ " {msg}
-                                </div>
-                            }
-                        })
-                }}
-                {move || {
-                    error
-                        .get()
-                        .map(|msg| {
-                            view! {
-                                <div class="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700">
-                                    "❌ " {msg}
-                                </div>
-                            }
-                        })
-                }}
+            <div class="max-w-lg">
+                {move || success.get().map(|msg| view! { <SuccessBanner message=msg /> })}
+                {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
 
-                <form
-                    on:submit=handle_submit
-                    class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-5"
-                >
-                    // Current password
+                <form on:submit=handle_submit class="kartu space-y-5 p-5">
+                    <IsianSandi
+                        id="sandi-sekarang"
+                        label="Kata sandi saat ini"
+                        autocomplete="current-password"
+                        nilai=current_password
+                        set_nilai=set_current_password
+                        tampak=show_current
+                        set_tampak=set_show_current
+                    />
+
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                            "Kata Sandi Saat Ini"
-                        </label>
-                        <div class="relative">
-                            <input
-                                type=move || if show_current.get() { "text" } else { "password" }
-                                prop:value=current_password
-                                on:input=move |ev| set_current_password.set(event_target_value(&ev))
-                                required=true
-                                class="w-full px-3 py-2 pr-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                            />
-                            <button
-                                type="button"
-                                on:click=move |_| set_show_current.set(!show_current.get())
-                                class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                            >
-                                {move || if show_current.get() { "🙈" } else { "👁️" }}
-                            </button>
-                        </div>
-                    </div>
-
-                    // New password
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                            "Kata Sandi Baru"
-                        </label>
-                        <div class="relative">
-                            <input
-                                type=move || if show_new.get() { "text" } else { "password" }
-                                prop:value=new_password
-                                on:input=move |ev| set_new_password.set(event_target_value(&ev))
-                                required=true
-                                minlength=8
-                                class="w-full px-3 py-2 pr-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                            />
-                            <button
-                                type="button"
-                                on:click=move |_| set_show_new.set(!show_new.get())
-                                class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                            >
-                                {move || if show_new.get() { "🙈" } else { "👁️" }}
-                            </button>
-                        </div>
-
-                        // Password strength indicator
+                        <IsianSandi
+                            id="sandi-baru"
+                            label="Kata sandi baru"
+                            autocomplete="new-password"
+                            nilai=new_password
+                            set_nilai=set_new_password
+                            tampak=show_new
+                            set_tampak=set_show_new
+                        />
                         {move || {
                             password_strength
                                 .get()
                                 .map(|strength| {
                                     view! {
-                                        <div class="mt-2">
-                                            <div class="h-2 bg-gray-200 rounded-full overflow-hidden">
+                                        <div class="mt-2.5 flex items-center gap-3">
+                                            <div class="h-1.5 flex-1 overflow-hidden rounded-sm bg-grafik-jalur">
                                                 <div class=format!(
-                                                    "h-full {} {} transition-all duration-300",
+                                                    "h-full rounded-sm {} {}",
                                                     strength.color(),
                                                     strength.width(),
                                                 )></div>
                                             </div>
-                                            <p class="text-xs text-gray-500 mt-1">
-                                                "Kekuatan: " <strong>{strength.label()}</strong>
+                                            <p class="shrink-0 text-xs text-slate-400">
+                                                "Kekuatan: "
+                                                <span class="font-medium text-slate-200">
+                                                    {strength.label()}
+                                                </span>
                                             </p>
                                         </div>
                                     }
                                 })
                         }}
-
-                        // Password requirements
-                        <div class="mt-2 text-xs text-gray-500 space-y-1">
-                            <p class=move || {
-                                if new_password.get().len() >= 8 {
-                                    "text-green-600"
-                                } else {
-                                    "text-gray-400"
-                                }
-                            }>
-                                {move || if new_password.get().len() >= 8 { "✅" } else { "○" }}
-                                " Minimal 8 karakter"
-                            </p>
-                            <p class=move || {
-                                if new_password.get().chars().any(|c| c.is_uppercase()) {
-                                    "text-green-600"
-                                } else {
-                                    "text-gray-400"
-                                }
-                            }>
-                                {move || {
-                                    if new_password.get().chars().any(|c| c.is_uppercase()) {
-                                        "✅"
-                                    } else {
-                                        "○"
+                        <ul class="mt-2.5 grid gap-1 text-sm sm:grid-cols-2">
+                            {syarat
+                                .into_iter()
+                                .map(|(teks, lulus)| {
+                                    let sudah = Memo::new(move |_| lulus(&new_password.get()));
+                                    view! {
+                                        <li
+                                            class="flex items-center gap-2"
+                                            class=("text-success-400", move || sudah.get())
+                                            class=("text-slate-400", move || !sudah.get())
+                                        >
+                                            {move || {
+                                                if sudah.get() {
+                                                    view! { <AppIcon icon=CHECK_CIRCLE /> }
+                                                } else {
+                                                    view! { <AppIcon icon=CIRCLE /> }
+                                                }
+                                            }}
+                                            {teks}
+                                            <span class="sr-only">
+                                                {move || {
+                                                    if sudah.get() { "(terpenuhi)" } else { "(belum)" }
+                                                }}
+                                            </span>
+                                        </li>
                                     }
-                                }} " Huruf besar"
-                            </p>
-                            // authenc's policy requires a lower-case letter too (see
-                            // `PasswordPolicyConfig::default`); the list used to omit
-                            // it, so a password that ticked every box could be refused.
-                            <p class=move || {
-                                if new_password.get().chars().any(|c| c.is_lowercase()) {
-                                    "text-green-600"
-                                } else {
-                                    "text-gray-400"
-                                }
-                            }>
-                                {move || {
-                                    if new_password.get().chars().any(|c| c.is_lowercase()) {
-                                        "✅"
-                                    } else {
-                                        "○"
-                                    }
-                                }} " Huruf kecil"
-                            </p>
-                            <p class=move || {
-                                if new_password.get().chars().any(|c| c.is_ascii_digit()) {
-                                    "text-green-600"
-                                } else {
-                                    "text-gray-400"
-                                }
-                            }>
-                                {move || {
-                                    if new_password.get().chars().any(|c| c.is_ascii_digit()) {
-                                        "✅"
-                                    } else {
-                                        "○"
-                                    }
-                                }} " Angka"
-                            </p>
-                            <p class=move || {
-                                if new_password.get().chars().any(|c| !c.is_alphanumeric()) {
-                                    "text-green-600"
-                                } else {
-                                    "text-gray-400"
-                                }
-                            }>
-                                {move || {
-                                    if new_password.get().chars().any(|c| !c.is_alphanumeric()) {
-                                        "✅"
-                                    } else {
-                                        "○"
-                                    }
-                                }} " Karakter khusus"
-                            </p>
-                        </div>
+                                })
+                                .collect_view()}
+                        </ul>
                     </div>
 
-                    // Confirm password
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                            "Konfirmasi Kata Sandi Baru"
+                        <label class="label-isian" for="sandi-ulang">
+                            "Ulangi kata sandi baru"
                         </label>
                         <input
+                            id="sandi-ulang"
                             type="password"
+                            autocomplete="new-password"
                             prop:value=confirm_password
                             on:input=move |ev| set_confirm_password.set(event_target_value(&ev))
                             required=true
-                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                            class="isian w-full"
                         />
                         {move || {
-                            let cp = confirm_password.get();
-                            if !cp.is_empty() && !passwords_match.get() {
-                                Some(
+                            (!confirm_password.get().is_empty() && !passwords_match.get())
+                                .then(|| {
                                     view! {
-                                        <p class="text-red-500 text-xs mt-1">
-                                            "Kata sandi tidak cocok"
-                                        </p>
-                                    },
-                                )
-                            } else {
-                                None
-                            }
+                                        <p class="galat-isian">"Belum sama dengan kata sandi baru"</p>
+                                    }
+                                })
                         }}
                     </div>
 
-                    <div class="flex justify-end pt-2">
-                        <button
-                            type="submit"
-                            disabled=move || !can_submit.get()
-                            class="px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                            {move || if loading.get() { "Menyimpan..." } else { "Ubah Kata Sandi" }}
-                        </button>
-                    </div>
+                    <button
+                        type="submit"
+                        disabled=move || !can_submit.get()
+                        class="tombol tombol-utama"
+                    >
+                        {move || if loading.get() { "Menyimpan…" } else { "Ubah kata sandi" }}
+                    </button>
                 </form>
             </div>
         </MainLayout>
+    }
+}
+
+/// Isian kata sandi dengan tombol lihat/sembunyikan.
+#[component]
+fn IsianSandi(
+    id: &'static str,
+    label: &'static str,
+    autocomplete: &'static str,
+    nilai: ReadSignal<String>,
+    set_nilai: WriteSignal<String>,
+    tampak: ReadSignal<bool>,
+    set_tampak: WriteSignal<bool>,
+) -> impl IntoView {
+    view! {
+        <div>
+            <label class="label-isian" for=id>
+                {label}
+            </label>
+            <div class="relative">
+                <input
+                    id=id
+                    type=move || if tampak.get() { "text" } else { "password" }
+                    autocomplete=autocomplete
+                    prop:value=nilai
+                    on:input=move |ev| set_nilai.set(event_target_value(&ev))
+                    required=true
+                    class="isian w-full !pr-11"
+                />
+                <button
+                    type="button"
+                    on:click=move |_| set_tampak.update(|t| *t = !*t)
+                    class="tombol tombol-hantu tombol-ikon tombol-kecil absolute right-1 top-1/2 -translate-y-1/2"
+                    aria-label=move || {
+                        if tampak.get() { "Sembunyikan kata sandi" } else { "Tampilkan kata sandi" }
+                    }
+                >
+                    {move || {
+                        if tampak.get() {
+                            view! { <AppIcon icon=EYE_SLASH /> }
+                        } else {
+                            view! { <AppIcon icon=EYE /> }
+                        }
+                    }}
+                </button>
+            </div>
+        </div>
     }
 }

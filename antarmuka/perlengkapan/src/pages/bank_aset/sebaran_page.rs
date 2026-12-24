@@ -54,9 +54,9 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
     });
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
         PageBreadcrumb::gated(
-            "Bank Aset",
+            "Bank aset",
             path::BANK_ASET_DASHBOARD,
             Feature::BankAsetDashboard,
         ),
@@ -65,21 +65,18 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Sebaran Aset per Satker"
+            title="Sebaran aset per satker"
             description="Di mana aset BMN berada: seluruh Indonesia, tiap wilayah, hingga tiap satuan kerja."
-            icon="fas fa-map-location-dot"
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <Show when=move || aksi.get().daftar>
                         <A
                             href=path::BANK_ASET_DAFTAR
-                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                            attr:class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.7rem]">
-                                <AppIcon icon=LIST />
-                            </span>
-                            "Daftar Aset"
+                            <AppIcon icon=LIST />
+                            "Daftar aset"
                         </A>
                     </Show>
                 }
@@ -88,7 +85,7 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
         >
             {move || {
                 if loading.get() && data.get().is_none() {
-                    view! { <LoadingState message="Memuat data sebaran..." /> }.into_any()
+                    view! { <LoadingState message="Memuat data sebaran…" /> }.into_any()
                 } else if let Some(err) = error.get() {
                     view! {
                         <ErrorState
@@ -113,7 +110,7 @@ pub fn BankAsetSebaranPage() -> impl IntoView {
                         isi_halaman(d.satker, daftar_boleh).into_any()
                     }
                 } else {
-                    view! { <LoadingState message="Memuat data sebaran..." /> }.into_any()
+                    view! { <LoadingState message="Memuat data sebaran…" /> }.into_any()
                 }
             }}
         </PageLayout>
@@ -131,23 +128,20 @@ fn isi_halaman(satker: Vec<SebaranSatker>, daftar_boleh: Signal<bool>) -> impl I
     view! {
         <div class="space-y-6">
             <SectionCard
-                title="Peta Sebaran"
+                title="Peta sebaran"
                 description="Pilih sebuah titik wilayah untuk memperbesar, lalu pilih satuan kerja untuk melihat rinciannya."
-                icon="fas fa-map-location-dot"
             >
                 <PetaSebaran satker=satker_peta wilayah=wilayah_peta tingkat=tingkat />
             </SectionCard>
             <SectionCard
-                title="Ringkasan per Wilayah"
+                title="Ringkasan per wilayah"
                 description="Satu wilayah per Kejaksaan Tinggi, diurutkan dari jumlah aset terbanyak."
-                icon="fas fa-map"
             >
                 <TabelWilayah wilayah=wilayah_tabel tingkat=tingkat />
             </SectionCard>
             <SectionCard
-                title="Ringkasan per Satker"
+                title="Ringkasan per satker"
                 description="Satker diurutkan dari jumlah aset terbanyak. Memilih wilayah di peta menyaring tabel ini."
-                icon="fas fa-building"
             >
                 <TabelSatker
                     satker=satker
@@ -186,16 +180,16 @@ fn TabelWilayah(wilayah: Arc<Vec<Wilayah>>, tingkat: RwSignal<Tingkat>) -> impl 
     let total_aset: i64 = wilayah.iter().map(|w| w.ringkasan.aset).sum();
     view! {
         <div class="overflow-x-auto">
-            <table class="w-full">
-                <thead class="border-b border-tinta/[0.08]">
-                    <tr class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                        <th class="py-2 pr-3 text-left font-medium">"#"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Wilayah"</th>
-                        <th class="py-2 pr-3 text-right font-medium">"Satker"</th>
-                        <th class="py-2 pr-3 text-right font-medium">"Total Aset"</th>
-                        <th class="py-2 pr-3 text-right font-medium">"Rusak"</th>
-                        <th class="py-2 pr-3 text-right font-medium">"Nilai"</th>
-                        <th class="py-2 text-right font-medium">"% dari Total"</th>
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th>"#"</th>
+                        <th>"Wilayah"</th>
+                        <th class="text-right">"Satker"</th>
+                        <th class="text-right">"Total aset"</th>
+                        <th class="text-right">"Rusak"</th>
+                        <th class="text-right">"Nilai"</th>
+                        <th class="text-right">"% dari Total"</th>
                     </tr>
                 </thead>
                 <tbody data-testid="baris-wilayah">
@@ -211,14 +205,14 @@ fn TabelWilayah(wilayah: Arc<Vec<Wilayah>>, tingkat: RwSignal<Tingkat>) -> impl 
                             let nama = w.nama.clone();
                             let r = w.ringkasan.clone();
                             view! {
-                                <tr class="border-b border-tinta/[0.04] last:border-0">
-                                    <td class="py-3 pr-3 text-xs font-semibold text-gold-300">
+                                <tr>
+                                    <td class="tabular-nums text-slate-500">
                                         {(i + 1).to_string()}
                                     </td>
-                                    <td class="py-3 pr-3">
+                                    <td>
                                         <button
                                             type="button"
-                                            class="text-left text-sm font-semibold text-slate-100 hover:text-gold-300"
+                                            class="text-left text-sm font-medium text-slate-100 hover:text-tautan"
                                             on:click=move |_| {
                                                 tingkat.set(Tingkat::Wilayah(i));
                                                 scroll_ke_peta();
@@ -227,19 +221,19 @@ fn TabelWilayah(wilayah: Arc<Vec<Wilayah>>, tingkat: RwSignal<Tingkat>) -> impl 
                                             {nama}
                                         </button>
                                     </td>
-                                    <td class="py-3 pr-3 text-right text-sm text-slate-300">
+                                    <td class="text-right">
                                         {format_thousands(r.satker as i64)}
                                     </td>
-                                    <td class="py-3 pr-3 text-right text-sm text-slate-200">
+                                    <td class="text-right">
                                         {format_thousands(r.aset)}
                                     </td>
-                                    <td class="py-3 pr-3 text-right text-xs text-danger-300">
+                                    <td class="text-right text-xs text-danger-300">
                                         {format_thousands(r.rusak)}
                                     </td>
-                                    <td class="py-3 pr-3 text-right text-sm text-slate-300">
+                                    <td class="text-right">
                                         {format_rupiah(r.nilai)}
                                     </td>
-                                    <td class="py-3 text-right text-xs text-slate-400">
+                                    <td class="text-right text-xs text-slate-400">
                                         {format!("{pct:.1}%")}
                                     </td>
                                 </tr>
@@ -305,7 +299,7 @@ fn TabelSatker(
                 let nama = wilayah[w].nama.clone();
                 view! {
                     <span class="text-xs text-slate-300">
-                        "Hanya wilayah " <span class="font-semibold text-gold-300">{nama}</span>
+                        "Hanya wilayah " <span class="font-medium text-slate-50">{nama}</span>
                     </span>
                     <button
                         type="button"
@@ -349,7 +343,7 @@ fn TabelSatker(
                 <input
                     type="search"
                     data-testid="cari-sebaran"
-                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 md:max-w-md"
+                    class="isian w-full md:max-w-md"
                     placeholder="Cari nama satker, kode, atau provinsi"
                     aria-label="Cari satker"
                     prop:value=move || kata.get()
@@ -367,16 +361,16 @@ fn TabelSatker(
                 }}
             </p>
             <div class="overflow-x-auto">
-                <table class="w-full">
-                    <thead class="border-b border-tinta/[0.08]">
-                        <tr class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                            <th class="py-2 pr-3 text-left font-medium">"#"</th>
-                            <th class="py-2 pr-3 text-left font-medium">"Satker"</th>
-                            <th class="py-2 pr-3 text-right font-medium">"Total Aset"</th>
-                            <th class="py-2 pr-3 text-right font-medium">"Baik"</th>
-                            <th class="py-2 pr-3 text-right font-medium">"Rusak"</th>
-                            <th class="py-2 pr-3 text-right font-medium">"Nilai"</th>
-                            <th class="py-2 text-right font-medium">"% dari Total"</th>
+                <table class="tabel">
+                    <thead>
+                        <tr>
+                            <th>"#"</th>
+                            <th>"Satker"</th>
+                            <th class="text-right">"Total aset"</th>
+                            <th class="text-right">"Baik"</th>
+                            <th class="text-right">"Rusak"</th>
+                            <th class="text-right">"Nilai"</th>
+                            <th class="text-right">"% dari Total"</th>
                         </tr>
                     </thead>
                     <tbody data-testid="baris-sebaran">{isi}</tbody>
@@ -419,9 +413,9 @@ fn baris(
     let nama_satker = s.nama_satker.clone();
     let nama_satker_teks = nama_satker.clone();
     view! {
-        <tr class="border-b border-tinta/[0.04] last:border-0">
-            <td class="py-3 pr-3 text-xs font-semibold text-gold-300">{peringkat.to_string()}</td>
-            <td class="py-3 pr-3">
+        <tr>
+            <td class="tabular-nums text-slate-500">{peringkat.to_string()}</td>
+            <td>
                 {move || {
                     if daftar_boleh.get() {
                         let href = href.clone();
@@ -429,7 +423,7 @@ fn baris(
                         view! {
                             <A
                                 href=href
-                                attr:class="text-sm font-semibold text-slate-100 hover:text-gold-300"
+                                attr:class="text-sm font-medium text-slate-100 hover:text-tautan"
                             >
                                 {nama}
                             </A>
@@ -438,12 +432,12 @@ fn baris(
                     } else {
                         let nama = nama_satker_teks.clone();
                         view! {
-                            <span class="text-sm font-semibold text-slate-100">{nama}</span>
+                            <span class="text-sm font-medium text-slate-100">{nama}</span>
                         }
                             .into_any()
                     }
                 }}
-                <p class="mt-0.5 text-[0.7rem] text-slate-500">
+                <p class="mt-0.5 text-xs text-slate-500">
                     {sub}
                     {if belum_di_peta {
                         view! { <span class="ml-2 text-slate-600">"· belum di peta"</span> }
@@ -465,19 +459,19 @@ fn baris(
                     </button>
                 </p>
             </td>
-            <td class="py-3 pr-3 text-right text-sm text-slate-200">
+            <td class="text-right">
                 {format_thousands(s.total_aset)}
             </td>
-            <td class="py-3 pr-3 text-right text-xs text-success-300">
+            <td class="text-right text-xs text-success-300">
                 {format_thousands(s.aset_baik)}
             </td>
-            <td class="py-3 pr-3 text-right text-xs text-danger-300">
+            <td class="text-right text-xs text-danger-300">
                 {format_thousands(s.aset_rusak)}
             </td>
-            <td class="py-3 pr-3 text-right text-sm text-slate-300">
+            <td class="text-right">
                 {format_rupiah(s.nilai_perolehan)}
             </td>
-            <td class="py-3 text-right text-xs text-slate-400">{format!("{pct:.1}%")}</td>
+            <td class="text-right text-xs text-slate-400">{format!("{pct:.1}%")}</td>
         </tr>
     }
 }

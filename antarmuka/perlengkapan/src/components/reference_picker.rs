@@ -51,10 +51,7 @@ use crate::api::bank_aset::{
 use crate::api::pemakaian_bmn::{CekPegawaiResponse, fetch_cek_pegawai};
 
 /// Kelas satu field pencarian, sama dengan konvensi form lain.
-const FIELD: &str = "w-full rounded-lg border border-tinta/10 bg-slate-900/70 px-4 py-2 \
-                     text-slate-100 placeholder:text-slate-500 outline-none transition-colors \
-                     hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 \
-                     focus:ring-gold-400/40";
+const FIELD: &str = "isian w-full";
 
 /// Panjang NIP. Pencarian baru dijalankan setelah operator selesai mengetiknya
 /// — NIP unik, jadi tidak ada gunanya menembak server pada prefix.
@@ -131,8 +128,8 @@ pub fn PegawaiPicker(
     view! {
         <div class="space-y-3">
             <div>
-                <label class="mb-1 block text-sm font-medium text-slate-300" for="pegawai-nip">
-                    "NIP Pegawai"
+                <label class="label-isian mb-1" for="pegawai-nip">
+                    "NIP pegawai"
                 </label>
                 <input
                     id="pegawai-nip"
@@ -165,7 +162,7 @@ pub fn PegawaiPicker(
                     .get()
                     .map(|msg| {
                         view! {
-                            <p class="rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-2 text-sm text-danger-300">
+                            <p class="pesan pesan-bahaya">
                                 {msg}
                             </p>
                         }
@@ -186,7 +183,7 @@ pub fn PegawaiPicker(
                             // pernah lulus sambil membaca elemen lain.
                             <div
                                 data-testid="pegawai-terpilih"
-                                class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-4"
+                                class="kotak p-4"
                             >
                                 // Foto pegawai dari MySIMKARI. Kolomnya sudah
                                 // ada, sinkronisasi sudah menulisnya, API sudah
@@ -207,7 +204,7 @@ pub fn PegawaiPicker(
                                 <dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
                                     <ReadOnlyField label="NIP" value=p.nip.clone() />
                                     <ReadOnlyField
-                                        label="Pangkat / Golongan"
+                                        label="Pangkat / golongan"
                                         value=p.pangkat.clone().unwrap_or_else(|| "-".to_string())
                                     />
                                     <ReadOnlyField
@@ -215,14 +212,14 @@ pub fn PegawaiPicker(
                                         value=p.jabatan.clone().unwrap_or_else(|| "-".to_string())
                                     />
                                     <ReadOnlyField
-                                        label="Satuan Kerja"
+                                        label="Satuan kerja"
                                         value=p.nama_satker.clone().unwrap_or_else(|| "-".to_string())
                                     />
                                 </dl>
                                 {(aktif > 0)
                                     .then(|| {
                                         view! {
-                                            <p class="mt-3 flex items-start gap-2 rounded-lg border border-warning-500/20 bg-warning-500/10 px-3 py-2 text-sm text-warning-300">
+                                            <p class="pesan pesan-awas mt-3">
                                                 <span class="mt-0.5">
                                                     <AppIcon icon=WARNING size=16 />
                                                 </span>
@@ -337,7 +334,7 @@ pub fn AsetPicker(
                         // pernah lulus sambil membaca elemen lain.
                         <div
                             data-testid=id_terpilih.get_value()
-                            class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-4"
+                            class="kotak p-4"
                         >
                             <div class="flex items-start justify-between gap-3">
                                 <p class="text-base font-semibold text-slate-100">
@@ -345,23 +342,23 @@ pub fn AsetPicker(
                                 </p>
                                 <button
                                     type="button"
-                                    class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-tinta/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-tinta/[0.06]"
+                                    class="tombol tombol-garis tombol-kecil shrink-0"
                                     on:click=clear
                                 >
-                                    <AppIcon icon=ARROW_COUNTER_CLOCKWISE size=14 />
+                                    <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
                                     "Ganti"
                                 </button>
                             </div>
                             <dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-                                <ReadOnlyField label="Kode Barang" value=item.kode_barang.clone().unwrap_or_else(|| "-".to_string()) />
+                                <ReadOnlyField label="Kode barang" value=item.kode_barang.clone().unwrap_or_else(|| "-".to_string()) />
                                 <ReadOnlyField label="NUP" value=item.no_aset.clone() />
                                 <ReadOnlyField
-                                    label="Merk / Tipe"
+                                    label="Merk / tipe"
                                     value=merk_tipe(&item)
                                 />
                                 <ReadOnlyField label="Kondisi" value=item.kondisi.clone().unwrap_or_else(|| "-".to_string()) />
-                                <ReadOnlyField label="Satuan Kerja" value=item.satker.clone().unwrap_or_else(|| "-".to_string()) />
-                                <ReadOnlyField label="Kode Satker" value=item.kode_satker.clone().unwrap_or_else(|| "-".to_string()) />
+                                <ReadOnlyField label="Satuan kerja" value=item.satker.clone().unwrap_or_else(|| "-".to_string()) />
+                                <ReadOnlyField label="Kode satker" value=item.kode_satker.clone().unwrap_or_else(|| "-".to_string()) />
                             </dl>
                         </div>
                     }
@@ -369,7 +366,7 @@ pub fn AsetPicker(
             >
                 <div>
                     <label
-                        class="mb-1 block text-sm font-medium text-slate-300"
+                        class="label-isian mb-1"
                         for=id_cari.get_value()
                     >
                         {move || label.get_value()}
@@ -405,7 +402,7 @@ pub fn AsetPicker(
                         .get()
                         .map(|msg| {
                             view! {
-                                <p class="rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-2 text-sm text-danger-300">
+                                <p class="pesan pesan-bahaya">
                                     {msg}
                                 </p>
                             }
@@ -415,7 +412,7 @@ pub fn AsetPicker(
                 <Show when=move || searched.get() && results.get().is_empty() && !busy.get()>
                     <p
                         data-testid=id_kosong.get_value()
-                        class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] px-3 py-2 text-sm text-slate-400"
+                        class="rounded-lg border border-garis bg-surface-muted px-3 py-2 text-sm text-slate-400"
                     >
                         "Tidak ada BMN yang cocok di lingkup satker Anda."
                     </p>
@@ -424,7 +421,7 @@ pub fn AsetPicker(
                 <Show when=move || !results.get().is_empty()>
                     <ul
                         data-testid=id_hasil.get_value()
-                        class="max-h-72 divide-y divide-tinta/[0.06] overflow-y-auto rounded-xl border border-tinta/[0.06] bg-surface-panel"
+                        class="kartu max-h-72 divide-y divide-garis overflow-y-auto"
                     >
                         <For
                             each=move || results.get()
@@ -435,7 +432,7 @@ pub fn AsetPicker(
                                     <li>
                                         <button
                                             type="button"
-                                            class="w-full px-4 py-3 text-left transition-colors hover:bg-tinta/[0.04]"
+                                            class="w-full px-4 py-3 text-left transition-colors hover:bg-surface-muted"
                                             on:click=move |_| {
                                                 set_chosen.set(Some(picked.clone()));
                                                 on_pick.run(Some(picked.clone()));
@@ -456,7 +453,7 @@ pub fn AsetPicker(
                                                     merk_tipe(&item),
                                                 )}
                                             </p>
-                                            <p class="mt-0.5 text-[0.7rem] text-slate-500">
+                                            <p class="mt-0.5 text-xs text-slate-500">
                                                 {item.satker.clone().unwrap_or_else(|| "-".to_string())}
                                             </p>
                                         </button>
@@ -499,7 +496,7 @@ pub fn merk_tipe(item: &BankAsetItem) -> String {
 fn ReadOnlyField(#[prop(into)] label: String, #[prop(into)] value: String) -> impl IntoView {
     view! {
         <div>
-            <dt class="text-[0.7rem] font-semibold uppercase tracking-wider text-slate-500">
+            <dt class="text-xs font-medium text-slate-500">
                 {label}
             </dt>
             <dd class="mt-0.5 text-sm text-slate-100">{value}</dd>
@@ -523,8 +520,8 @@ fn ReadOnlyField(#[prop(into)] label: String, #[prop(into)] value: String) -> im
 /// Analyzer"). Jadi sebuah nama tidak menentukan sebuah kode, dan pemilih ini
 /// mengembalikan barisnya utuh — kodenya yang mengikat.
 ///
-/// Formulir kebutuhan sebelumnya meminta **keduanya diketik**: "Nama Barang"
-/// wajib dan bebas, "Kode Barang" opsional dan bebas. Itu dua kegagalan
+/// Formulir kebutuhan sebelumnya meminta **keduanya diketik**: "Nama barang"
+/// wajib dan bebas, "Kode barang" opsional dan bebas. Itu dua kegagalan
 /// sekaligus — kode yang salah, dan dua ejaan satu barang yang tidak lagi
 /// beragregasi jadi satu.
 ///
@@ -609,7 +606,7 @@ pub fn KodefikasiPicker(
                     view! {
                         <div
                             data-testid="kodefikasi-terpilih"
-                            class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-4"
+                            class="kotak p-4"
                         >
                             <div class="flex items-start justify-between gap-3">
                                 <p class="text-base font-semibold text-slate-100">
@@ -617,15 +614,15 @@ pub fn KodefikasiPicker(
                                 </p>
                                 <button
                                     type="button"
-                                    class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-tinta/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-tinta/[0.06]"
+                                    class="tombol tombol-garis tombol-kecil shrink-0"
                                     on:click=clear
                                 >
-                                    <AppIcon icon=ARROW_COUNTER_CLOCKWISE size=14 />
+                                    <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
                                     "Ganti"
                                 </button>
                             </div>
                             <dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-                                <ReadOnlyField label="Kode Barang" value=item.kode_barang.clone() />
+                                <ReadOnlyField label="Kode barang" value=item.kode_barang.clone() />
                                 <ReadOnlyField
                                     label="Tercatat di SIMAN"
                                     value=format!(
@@ -641,10 +638,10 @@ pub fn KodefikasiPicker(
             >
                 <div>
                     <label
-                        class="mb-1 block text-sm font-medium text-slate-300"
+                        class="label-isian mb-1"
                         for="kodefikasi-cari"
                     >
-                        "Cari Barang"
+                        "Cari barang"
                     </label>
                     <div class="relative">
                         <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
@@ -677,7 +674,7 @@ pub fn KodefikasiPicker(
                         .get()
                         .map(|msg| {
                             view! {
-                                <p class="rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-2 text-sm text-danger-300">
+                                <p class="pesan pesan-bahaya">
                                     {msg}
                                 </p>
                             }
@@ -687,7 +684,7 @@ pub fn KodefikasiPicker(
                 <Show when=move || !results.get().is_empty()>
                     <ul
                         data-testid="kodefikasi-hasil"
-                        class="max-h-72 divide-y divide-tinta/[0.06] overflow-y-auto rounded-xl border border-tinta/[0.06] bg-surface-panel"
+                        class="kartu max-h-72 divide-y divide-garis overflow-y-auto"
                     >
                         <For
                             each=move || results.get()
@@ -703,7 +700,7 @@ pub fn KodefikasiPicker(
                                     <li>
                                         <button
                                             type="button"
-                                            class="w-full px-4 py-3 text-left transition-colors hover:bg-tinta/[0.04]"
+                                            class="w-full px-4 py-3 text-left transition-colors hover:bg-surface-muted"
                                             on:click=move |_| {
                                                 set_chosen.set(Some(picked.clone()));
                                                 set_manual.set(false);
@@ -738,7 +735,7 @@ pub fn KodefikasiPicker(
                 <Show when=move || searched.get() && results.get().is_empty() && !busy.get()>
                     <div
                         data-testid="kodefikasi-kosong"
-                        class="rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] px-3 py-2 text-sm text-slate-400"
+                        class="kotak px-3 py-2 text-sm text-slate-400"
                     >
                         <p>
                             "Tidak ada barang yang cocok di kodefikasi SIMAN."
@@ -750,7 +747,7 @@ pub fn KodefikasiPicker(
                         <Show when=move || !manual.get()>
                             <button
                                 type="button"
-                                class="mt-2 rounded-lg border border-tinta/10 px-3 py-1.5 text-xs text-slate-200 transition-colors hover:bg-tinta/[0.06]"
+                                class="tombol tombol-garis tombol-kecil mt-2"
                                 on:click=move |_| {
                                     set_manual.set(true);
                                     set_manual_nama.set(query.get_untracked().trim().to_string());
@@ -766,7 +763,7 @@ pub fn KodefikasiPicker(
                 <Show when=move || manual.get()>
                     <div
                         data-testid="kodefikasi-manual"
-                        class="space-y-3 rounded-xl border border-warning-500/20 bg-warning-500/10 p-4"
+                        class="pesan pesan-awas"
                     >
                         <p class="flex items-start gap-2 text-xs text-warning-300">
                             <span class="mt-0.5">
@@ -777,10 +774,10 @@ pub fn KodefikasiPicker(
                         </p>
                         <div>
                             <label
-                                class="mb-1 block text-sm font-medium text-slate-300"
+                                class="label-isian mb-1"
                                 for="kodefikasi-manual-nama"
                             >
-                                "Nama Barang"
+                                "Nama barang"
                             </label>
                             <input
                                 id="kodefikasi-manual-nama"
@@ -794,10 +791,10 @@ pub fn KodefikasiPicker(
                         </div>
                         <div>
                             <label
-                                class="mb-1 block text-sm font-medium text-slate-300"
+                                class="label-isian mb-1"
                                 for="kodefikasi-manual-kode"
                             >
-                                "Kode Barang (opsional)"
+                                "Kode barang (opsional)"
                             </label>
                             <input
                                 id="kodefikasi-manual-kode"

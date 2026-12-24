@@ -68,7 +68,7 @@ pub fn resolve_menu_sections(session: Option<&UserSession>) -> Vec<PortalMenuSec
             items: vec![
                 PortalMenuItem::leaf(
                     "dashboard",
-                    "Dashboard",
+                    "Dasbor",
                     routes::path::DASHBOARD,
                     MenuVisibility::Authenticated,
                 ),
@@ -109,13 +109,13 @@ pub fn resolve_menu_sections(session: Option<&UserSession>) -> Vec<PortalMenuSec
                 ),
                 PortalMenuItem::leaf(
                     "password",
-                    "Ubah Kata Sandi",
+                    "Ubah kata sandi",
                     routes::path::PASSWORD,
                     MenuVisibility::Authenticated,
                 ),
                 PortalMenuItem::leaf(
                     "sessions",
-                    "Sesi Aktif",
+                    "Sesi aktif",
                     routes::path::SESSIONS,
                     MenuVisibility::Authenticated,
                 ),
@@ -125,7 +125,7 @@ pub fn resolve_menu_sections(session: Option<&UserSession>) -> Vec<PortalMenuSec
             title: "Administrasi",
             items: vec![PortalMenuItem::parent(
                 "admin",
-                "Panel Administrasi",
+                "Ringkasan administrasi",
                 routes::path::ADMIN,
                 MenuVisibility::AdminOnly,
                 vec![
@@ -149,7 +149,7 @@ pub fn resolve_menu_sections(session: Option<&UserSession>) -> Vec<PortalMenuSec
                     ),
                     PortalMenuItem::leaf(
                         "admin-audit",
-                        "Audit Log",
+                        "Jejak audit",
                         routes::path::ADMIN_AUDIT,
                         MenuVisibility::AdminOnly,
                     ),
@@ -177,14 +177,6 @@ pub fn resolve_menu_sections(session: Option<&UserSession>) -> Vec<PortalMenuSec
             }
         })
         .collect()
-}
-
-pub fn topbar_items(session: Option<&UserSession>) -> Vec<PortalMenuItem> {
-    resolve_menu_sections(session)
-        .into_iter()
-        .find(|section| section.title == "Utama")
-        .map(|section| section.items)
-        .unwrap_or_default()
 }
 
 fn filter_item(item: PortalMenuItem, session: Option<&UserSession>) -> Option<PortalMenuItem> {

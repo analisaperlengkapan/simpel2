@@ -5,6 +5,7 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
+use lib_ui::utils::formatters::format_rentang_tanggal;
 use phosphor_leptos::{
     ARROW_COUNTER_CLOCKWISE, CARET_LEFT, CARET_RIGHT, EYE, MAGNIFYING_GLASS, PLUS,
 };
@@ -50,7 +51,7 @@ impl LifecycleFilter {
             Self::Draft => "Draft",
             Self::Diajukan => "Diajukan",
             Self::Aktif => "Aktif",
-            Self::AkanExpire => "Akan Expire ≤7 hari",
+            Self::AkanExpire => "Berakhir dalam 7 hari",
             Self::Kadaluarsa => "Kadaluarsa",
             Self::Dicabut => "Dicabut",
         }
@@ -193,35 +194,31 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
     };
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
         PageBreadcrumb::leaf("Pemakaian BMN"),
     ];
 
     view! {
         <PageLayout
-            title="Izin Pemakaian BMN"
+            title="Izin pemakaian BMN"
             description="Kelola permohonan dan siklus hidup izin pemakaian BMN."
-            icon="fas fa-handshake"
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <A
                         href=path::PENGELOLAAN_PEMAKAIAN_BUAT
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                        attr:class="tombol tombol-utama"
                     >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=PLUS />
-                        </span>
-                        "Ajukan Izin Baru"
+                        <AppIcon icon=PLUS />
+                        "Ajukan izin baru"
                     </A>
                 }
                     .into_any()
             })
         >
             <SectionCard
-                title="Filter Lifecycle"
-                description="Pilih fase izin untuk mempersempit daftar."
-                icon="fas fa-filter"
+                title="Tahap"
+                description="Pilih tahap izin untuk mempersempit daftar."
             >
                 <div class="flex flex-wrap gap-2">
                     {LifecycleFilter::all()
@@ -233,16 +230,8 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
                                 <button
                                     type="button"
                                     on:click=move |_| on_lifecycle(f)
-                                    class=move || {
-                                        let base = "focus-ring inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition";
-                                        if is_active() {
-                                            format!("{base} bg-gold-gradient text-navy-950 shadow-sm")
-                                        } else {
-                                            format!(
-                                                "{base} border border-tinta/10 bg-tinta/[0.04] text-slate-200 hover:bg-tinta/[0.08]",
-                                            )
-                                        }
-                                    }
+                                    class="saringan"
+                                    aria-pressed=move || is_active().to_string()
                                 >
                                     {f.label()}
                                 </button>
@@ -256,17 +245,17 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
                 >
                     <input
                         type="text"
-                        placeholder="Cari nomor izin, pemohon, NUP, BMN..."
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        placeholder="Cari nomor izin, pemohon, NUP, BMN…"
+                        class="isian"
                         on:input=on_search_input
                         prop:value=move || search.get()
                     />
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         on:change=on_jenis
                         prop:value=move || jenis.get()
                     >
-                        <option value="">"Semua Jenis BMN"</option>
+                        <option value="">"Semua jenis BMN"</option>
                         <option value="KENDARAAN_BERMOTOR">"Kendaraan Bermotor"</option>
                         <option value="RUMAH_NEGARA">"Rumah Negara"</option>
                         <option value="LAPTOP">"Laptop / Komputer"</option>
@@ -275,21 +264,17 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
                     <div class="flex gap-2">
                         <button
                             type="submit"
-                            class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                            class="tombol tombol-garis"
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=MAGNIFYING_GLASS />
-                            </span>
+                            <AppIcon icon=MAGNIFYING_GLASS />
                             "Cari"
                         </button>
                         <button
                             type="button"
                             on:click=reset_filters
-                            class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 transition hover:bg-tinta/[0.08]"
+                            class="tombol tombol-garis"
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
-                            </span>
+                            <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
                             "Reset"
                         </button>
                     </div>
@@ -297,9 +282,8 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
             </SectionCard>
 
             <SectionCard
-                title="Daftar Izin"
-                description="Urutkan berdasarkan status untuk mengawasi lifecycle izin."
-                icon="fas fa-list"
+                title="Daftar izin"
+                description="Izin beserta pemegang, BMN, dan sisa waktunya."
             >
                 <p class="mb-3 text-xs text-slate-400">
                     "Total: "
@@ -309,7 +293,7 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
                 </p>
                 {move || {
                     if loading.get() && items.get().is_empty() {
-                        view! { <LoadingState message="Memuat daftar izin..." /> }.into_any()
+                        view! { <LoadingState message="Memuat daftar izin…" /> }.into_any()
                     } else if let Some(err) = error.get() {
                         view! {
                             <ErrorState
@@ -324,7 +308,7 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
                         view! {
                             <EmptyState
                                 title="Tidak ada izin yang cocok"
-                                description="Ubah filter lifecycle atau kata kunci untuk menemukan izin."
+                                description="Ubah tahap atau kata kunci untuk menemukan izin."
                                 icon="fas fa-clipboard"
                             />
                         }
@@ -334,7 +318,7 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
                     }
                 }}
 
-                <div class="mt-4 flex items-center justify-between border-t border-tinta/[0.06] pt-3 text-xs text-slate-400">
+                <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-garis pt-3 text-xs text-slate-400">
                     <span>
                         "Halaman "
                         <span class="font-semibold text-slate-200">
@@ -349,23 +333,19 @@ pub fn PemakaianBmnListPage() -> impl IntoView {
                             type="button"
                             on:click=prev_page
                             disabled=move || page.get() <= 1
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                            class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=CARET_LEFT />
-                            </span>
+                            <AppIcon icon=CARET_LEFT />
                             "Sebelumnya"
                         </button>
                         <button
                             type="button"
                             on:click=next_page
                             disabled=move || { page.get() >= total_pages.get() }
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                            class="tombol tombol-garis tombol-kecil"
                         >
-                            "Berikutnya"
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=CARET_RIGHT />
-                            </span>
+                            "Selanjutnya"
+                            <AppIcon icon=CARET_RIGHT />
                         </button>
                     </div>
                 </div>
@@ -384,47 +364,45 @@ fn render_table(items: Vec<IzinPemakaianBmn>) -> impl IntoView + use<> {
             let nip = p.pegawai_nip.clone();
             let bmn = p.ringkasan_bmn();
             let bmn_ket = p.keterangan_bmn();
-            let periode = format!("{} → {}", p.tanggal_mulai, p.tanggal_selesai);
+            let periode = format_rentang_tanggal(&p.tanggal_mulai, &p.tanggal_selesai);
             let countdown = countdown_label(&p.tanggal_selesai, &p.status);
             let status_label = p.status_label.clone();
             let status_tone = status_tone_classes(&p.status_tone);
             view! {
-                <tr class="border-b border-tinta/[0.04] last:border-0">
-                    <td class="py-3 pr-3">
-                        <p class="text-sm font-semibold text-slate-100">{no}</p>
-                        <p class="mt-0.5 text-[0.7rem] text-slate-500">{periode}</p>
+                <tr>
+                    <td>
+                        <p class="text-sm font-medium text-slate-100">{no}</p>
+                        <p class="mt-0.5 text-xs text-slate-500">{periode}</p>
                     </td>
-                    <td class="py-3 pr-3">
+                    <td>
                         <p class="text-sm font-medium text-slate-100">{nama}</p>
-                        <p class="mt-0.5 text-[0.7rem] text-slate-500">{nip}</p>
+                        <p class="mt-0.5 text-xs text-slate-500">{nip}</p>
                     </td>
-                    <td class="py-3 pr-3">
+                    <td>
                         <p class="text-sm text-slate-100">{bmn}</p>
-                        <p class="mt-0.5 text-[0.7rem] text-slate-500">{bmn_ket}</p>
+                        <p class="mt-0.5 text-xs text-slate-500">{bmn_ket}</p>
                     </td>
-                    <td class="py-3 pr-3">
+                    <td>
                         <span class=format!(
-                            "inline-flex rounded-full px-2.5 py-0.5 text-[0.65rem] font-semibold ring-1 {}",
+                            "lencana {}",
                             status_tone,
                         )>{status_label}</span>
                         {countdown
                             .map(|(text, tone)| {
                                 view! {
                                     <p class=format!(
-                                        "mt-1 text-[0.65rem] font-medium {}",
+                                        "mt-1 text-xs font-medium {}",
                                         tone,
                                     )>{text}</p>
                                 }
                             })}
                     </td>
-                    <td class="py-3 text-right">
+                    <td class="text-right">
                         <A
                             href=id_href
-                            attr:class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2.5 py-1 text-xs text-slate-100 transition hover:bg-tinta/[0.08]"
+                            attr:class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=EYE />
-                            </span>
+                            <AppIcon icon=EYE />
                             "Detail"
                         </A>
                     </td>
@@ -435,14 +413,14 @@ fn render_table(items: Vec<IzinPemakaianBmn>) -> impl IntoView + use<> {
 
     view! {
         <div class="overflow-x-auto">
-            <table class="w-full">
-                <thead class="border-b border-tinta/[0.08]">
-                    <tr class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                        <th class="py-2 pr-3 text-left font-medium">"Nomor Izin"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Pemohon"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"BMN"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Status"</th>
-                        <th class="py-2 text-right font-medium">"Aksi"</th>
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th>"Nomor izin"</th>
+                        <th>"Pemohon"</th>
+                        <th>"BMN"</th>
+                        <th>"Status"</th>
+                        <th class="text-right">"Aksi"</th>
                     </tr>
                 </thead>
                 <tbody>{rows}</tbody>

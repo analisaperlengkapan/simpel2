@@ -58,7 +58,7 @@ impl LabelSize {
     }
     fn label(self) -> &'static str {
         match self {
-            Self::Small => "30×60 mm (kompatibel legacy)",
+            Self::Small => "30×60 mm (ukuran lama)",
             Self::Medium => "40×80 mm",
             Self::Large => "50×100 mm",
         }
@@ -180,31 +180,28 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
     };
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
         PageBreadcrumb::gated(
-            "Bank Aset",
+            "Bank aset",
             path::BANK_ASET_DASHBOARD,
             Feature::BankAsetDashboard,
         ),
-        PageBreadcrumb::leaf("QR Code"),
+        PageBreadcrumb::leaf("Kode QR"),
     ];
 
     view! {
         <PageLayout
-            title="Generator QR Code Aset"
-            description="Pilih aset, tentukan ukuran label, lalu cetak batch untuk penandaan fisik BMN."
-            icon="fas fa-qrcode"
+            title="Cetak kode QR aset"
+            description="Pilih aset dan ukuran label, lalu cetak kode QR untuk ditempel pada barang."
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <Show when=move || aksi.get().daftar>
                         <A
                             href=path::BANK_ASET_DAFTAR
-                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                            attr:class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.7rem]">
-                                <AppIcon icon=ARROW_LEFT />
-                            </span>
+                            <AppIcon icon=ARROW_LEFT />
                             "Kembali"
                         </A>
                     </Show>
@@ -215,15 +212,14 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
             <SectionCard
                 title="Konfigurasi"
                 description="Filter aset yang ingin dicetak dan pilih ukuran label."
-                icon="fas fa-sliders"
             >
                 <form class="grid gap-3 md:grid-cols-[1fr_1fr_2fr_auto]" on:submit=on_search_submit>
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         on:change=on_kategori
                         prop:value=move || kategori.get()
                     >
-                        <option value="">"Semua Kategori"</option>
+                        <option value="">"Semua kategori"</option>
                         <option value="TANAH">"Tanah"</option>
                         <option value="GEDUNG_BANGUNAN">"Gedung & Bangunan"</option>
                         <option value="PERALATAN_MESIN">"Peralatan & Mesin"</option>
@@ -231,7 +227,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                         <option value="ASET_LAINNYA">"Aset Lainnya"</option>
                     </select>
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         on:change=on_size
                         prop:value=move || label_size.get().value().to_string()
                     >
@@ -241,62 +237,53 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                     </select>
                     <input
                         type="text"
-                        placeholder="Cari nama/kode/NUP..."
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        placeholder="Cari nama/kode/NUP…"
+                        class="isian"
                         on:input=on_search_input
                         prop:value=move || search.get()
                     />
                     <button
                         type="submit"
-                        class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                        class="tombol tombol-garis"
                     >
-                        <span class="text-xs">
-                            <AppIcon icon=MAGNIFYING_GLASS />
-                        </span>
+                        <AppIcon icon=MAGNIFYING_GLASS />
                         "Cari"
                     </button>
                 </form>
             </SectionCard>
 
             <SectionCard
-                title="Pilih Aset"
-                description="Centang aset yang ingin dicetak. Gunakan tombol bulk untuk mempercepat."
-                icon="fas fa-list-check"
+                title="Pilih aset"
+                description="Centang aset yang labelnya ingin dicetak."
                 actions=Box::new(move || {
                     view! {
-                        <span class="text-xs font-semibold text-slate-300">
+                        <span class="text-xs font-medium text-slate-300">
                             {move || format!("{} terpilih", selected.get().len())}
                         </span>
                         <button
                             type="button"
                             on:click=select_all
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
+                            class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=CHECKS />
-                            </span>
+                            <AppIcon icon=CHECKS />
                             "Pilih semua"
                         </button>
                         <button
                             type="button"
                             on:click=clear_all
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
+                            class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=ERASER />
-                            </span>
+                            <AppIcon icon=ERASER />
                             "Bersihkan"
                         </button>
                         <button
                             type="button"
                             on:click=open_preview
                             disabled=move || selected.get().is_empty()
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-40"
+                            class="tombol tombol-utama tombol-kecil"
                         >
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=PRINTER />
-                            </span>
-                            "Pratinjau & Cetak"
+                            <AppIcon icon=PRINTER />
+                            "Pratinjau dan cetak"
                         </button>
                     }
                         .into_any()
@@ -304,7 +291,7 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
             >
                 {move || {
                     if loading.get() && items.get().is_empty() {
-                        view! { <LoadingState message="Memuat daftar aset..." /> }.into_any()
+                        view! { <LoadingState message="Memuat daftar aset…" /> }.into_any()
                     } else if let Some(err) = error.get() {
                         view! {
                             <ErrorState
@@ -331,12 +318,12 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
             </SectionCard>
 
             <Show when=move || show_preview.get()>
-                <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/70 backdrop-blur-sm print:static print:bg-transparent print:backdrop-blur-none">
-                    <div class="flex h-[90vh] w-[95vw] max-w-5xl flex-col rounded-2xl border border-tinta/[0.06] bg-surface-panel shadow-2xl print:h-auto print:w-full print:max-w-none print:rounded-none print:border-0 print:shadow-none">
-                        <header class="flex items-center justify-between border-b border-tinta/[0.06] px-5 py-3 print:hidden">
+                <div class="tirai print:static print:bg-transparent">
+                    <div class="kartu flex h-[90vh] w-[95vw] max-w-5xl flex-col print:h-auto print:w-full print:max-w-none print:rounded-none print:border-0 print:shadow-none">
+                        <header class="flex items-center justify-between border-b border-garis px-5 py-3 print:hidden">
                             <div>
-                                <h2 class="text-sm font-semibold text-slate-50">
-                                    "Pratinjau Label QR Code"
+                                <h2 class="text-sm font-medium text-slate-50">
+                                    "Pratinjau label"
                                 </h2>
                                 <p class="text-xs text-slate-400">
                                     {move || {
@@ -352,21 +339,17 @@ pub fn BankAsetQrCodePage() -> impl IntoView {
                                 <button
                                     type="button"
                                     on:click=print_labels
-                                    class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                                    class="tombol tombol-utama tombol-kecil"
                                 >
-                                    <span class="text-[0.7rem]">
-                                        <AppIcon icon=PRINTER />
-                                    </span>
+                                    <AppIcon icon=PRINTER />
                                     "Cetak"
                                 </button>
                                 <button
                                     type="button"
                                     on:click=close_preview
-                                    class="focus-ring inline-flex items-center gap-1 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
+                                    class="tombol tombol-garis tombol-kecil"
                                 >
-                                    <span class="text-[0.7rem]">
-                                        <AppIcon icon=X />
-                                    </span>
+                                    <AppIcon icon=X />
                                     "Tutup"
                                 </button>
                             </div>
@@ -392,34 +375,38 @@ fn render_selection_list(
     selected: ReadSignal<HashSet<String>>,
     toggle: impl Fn(String) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
-    let rows: Vec<_> = items.into_iter().map(|item| {
-        let id = item.id.clone();
-        let id_for_toggle = id.clone();
-        let id_for_check = id.clone();
-        let nama = item.nama_aset.clone().unwrap_or_else(|| "-".to_string());
-        let kode = item.kode_barang.clone().unwrap_or_else(|| "-".to_string());
-        let nup = item.nup.clone().unwrap_or_else(|| "-".to_string());
-        let satker = item.satker.clone().unwrap_or_else(|| "-".to_string());
-        let checked = move || selected.get().contains(&id_for_check);
+    let rows: Vec<_> = items
+        .into_iter()
+        .map(|item| {
+            let id = item.id.clone();
+            let id_for_toggle = id.clone();
+            let id_for_check = id.clone();
+            let nama = item.nama_aset.clone().unwrap_or_else(|| "-".to_string());
+            let kode = item.kode_barang.clone().unwrap_or_else(|| "-".to_string());
+            let nup = item.nup.clone().unwrap_or_else(|| "-".to_string());
+            let satker = item.satker.clone().unwrap_or_else(|| "-".to_string());
+            let checked = move || selected.get().contains(&id_for_check);
 
-        view! {
-            <li class="flex items-center gap-3 rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] px-3 py-2 transition hover:bg-tinta/[0.04]">
-                <input
-                    type="checkbox"
-                    class="h-4 w-4 cursor-pointer rounded border-tinta/20 bg-tinta/[0.08] accent-gold-400"
-                    prop:checked=checked
-                    on:change=move |_| toggle(id_for_toggle.clone())
-                />
-                <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-semibold text-slate-100">{nama}</p>
-                    <p class="mt-0.5 truncate text-[0.7rem] text-slate-500">
-                        {"Kode: "} {kode} {" · NUP: "} {nup} {" · "} {satker}
-                    </p>
-                </div>
-            </li>
-        }
-    }).collect();
-    view! { <ul class="flex flex-col gap-2">{rows}</ul> }.into_any()
+            view! {
+                <li class="flex items-center gap-3 px-3 py-2.5 hover:bg-surface-muted">
+                    <input
+                        type="checkbox"
+                        class="h-4 w-4 shrink-0"
+                        prop:checked=checked
+                        on:change=move |_| toggle(id_for_toggle.clone())
+                    />
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate text-sm font-medium text-slate-100">{nama}</p>
+                        <p class="mt-0.5 truncate text-xs text-slate-500">
+                            {"Kode: "} {kode} {" · NUP: "} {nup} {" · "} {satker}
+                        </p>
+                    </div>
+                </li>
+            }
+        })
+        .collect();
+    view! { <ul class="divide-y divide-garis rounded-lg border border-garis">{rows}</ul> }
+        .into_any()
 }
 
 fn render_label_sheet(items: Vec<BankAsetItem>, size: LabelSize) -> impl IntoView {

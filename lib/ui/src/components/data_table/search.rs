@@ -31,84 +31,6 @@ pub fn matches_all(haystack: &str, terms: &[String]) -> bool {
     terms.iter().all(|t| haystack.contains(t.as_str()))
 }
 
-/// Tema kotak pencarian. Perlengkapan selalu gelap, portal terang; varian `dark:` Tailwind tak bisa
-/// diandalkan karena kedua aplikasi menentukannya dengan cara berbeda, jadi temanya eksplisit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TableTone {
-    #[default]
-    Dark,
-    Light,
-}
-
-impl TableTone {
-    fn input(self) -> &'static str {
-        match self {
-            Self::Dark => {
-                "focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] py-2 pl-9 pr-3 \
-                 text-sm text-slate-100 placeholder:text-slate-500"
-            }
-            Self::Light => {
-                "focus-ring w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 \
-                 text-sm text-gray-900 placeholder:text-gray-400"
-            }
-        }
-    }
-
-    fn icon(self) -> &'static str {
-        match self {
-            Self::Dark => "text-slate-500",
-            Self::Light => "text-gray-400",
-        }
-    }
-
-    pub(super) fn quiet(self) -> &'static str {
-        match self {
-            Self::Dark => "text-xs text-slate-400",
-            Self::Light => "text-xs text-gray-500",
-        }
-    }
-
-    pub(super) fn tombol(self) -> &'static str {
-        match self {
-            Self::Dark => {
-                "focus-ring inline-flex min-h-10 items-center gap-2 rounded-lg border border-tinta/10 \
-                 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 transition-colors \
-                 hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
-            }
-            Self::Light => {
-                "focus-ring inline-flex min-h-10 items-center gap-2 rounded-lg border border-gray-300 \
-                 bg-white px-3 py-2 text-sm text-gray-800 transition-colors \
-                 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-            }
-        }
-    }
-
-    pub(super) fn galat(self) -> &'static str {
-        match self {
-            Self::Dark => "text-xs text-red-300",
-            Self::Light => "text-xs text-red-700",
-        }
-    }
-
-    fn message(self) -> &'static str {
-        match self {
-            Self::Dark => {
-                "rounded-lg border border-tinta/10 bg-tinta/[0.02] px-4 py-3 text-sm text-slate-300"
-            }
-            Self::Light => {
-                "rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600"
-            }
-        }
-    }
-
-    fn link(self) -> &'static str {
-        match self {
-            Self::Dark => "focus-ring rounded-sm text-slate-200 underline hover:text-slate-50",
-            Self::Light => "focus-ring rounded-sm text-gray-800 underline hover:text-gray-950",
-        }
-    }
-}
-
 /// Keadaan pencarian satu tabel. Dipegang di tingkat halaman (bukan di dalam daftar yang dimuat ulang)
 /// supaya kueri bertahan ketika daftar dimuat ulang.
 #[derive(Clone, Copy)]
@@ -168,7 +90,6 @@ pub fn SearchBox(
     /// Jumlah baris yang cocok; dihitung pemakai karena hanya ia yang tahu barisnya.
     #[prop(optional, into)]
     count: Option<Signal<usize>>,
-    #[prop(optional)] tone: TableTone,
     /// Dasar `data-testid`: kotaknya, `<dasar>-hasil` untuk jumlah.
     #[prop(default = "tabel-cari")]
     testid: &'static str,
@@ -179,10 +100,7 @@ pub fn SearchBox(
         <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <label class="relative block w-full max-w-sm">
                 <span class="sr-only">{label}</span>
-                <span class=format!(
-                    "pointer-events-none absolute inset-y-0 left-3 flex items-center {}",
-                    tone.icon(),
-                )>
+                <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-500">
                     <AppIcon icon=MAGNIFYING_GLASS size=16 />
                 </span>
                 <input
@@ -190,7 +108,7 @@ pub fn SearchBox(
                     data-testid=testid
                     autocomplete="off"
                     placeholder=placeholder
-                    class=tone.input()
+                    class="isian w-full pl-9"
                     prop:value=move || query.get()
                     on:input=move |ev| query.set(event_target_value(&ev))
                     on:keydown=move |ev| {
@@ -204,7 +122,7 @@ pub fn SearchBox(
                 <p
                     data-testid=format!("{testid}-hasil")
                     aria-live="polite"
-                    class=format!("tabular-nums {}", tone.quiet())
+                    class="text-sm tabular-nums text-slate-400"
                 >
                     {move || format!("{} cocok", count.map(|c| c.get()).unwrap_or(0))}
                 </p>
@@ -221,15 +139,14 @@ pub fn SearchEmpty(
     /// Nama barisnya, mis. "pegawai": "Tidak ada pegawai yang cocok dengan …".
     #[prop(into)]
     noun: String,
-    #[prop(optional)] tone: TableTone,
     #[prop(default = "tabel-cari")] testid: &'static str,
 ) -> impl IntoView {
     let query = search.query();
     view! {
-        <p data-testid=format!("{testid}-kosong") role="status" class=tone.message()>
+        <p data-testid=format!("{testid}-kosong") role="status" class="pesan">
             "Tidak ada " {noun} " yang cocok dengan “" {move || query.get().trim().to_string()}
             "”. "
-            <button type="button" class=tone.link() on:click=move |_| search.clear()>
+            <button type="button" class="tautan" on:click=move |_| search.clear()>
                 "Hapus pencarian"
             </button>
         </p>

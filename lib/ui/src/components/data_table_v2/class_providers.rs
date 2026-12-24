@@ -29,31 +29,30 @@ impl TableClassesProvider for SimpelTableClasses {
     }
 
     fn thead(&self, prop_class: &str) -> String {
-        format!("bg-gray-50 border-b border-gray-200 {prop_class}")
+        format!("bg-surface-muted border-b border-garis {prop_class}")
     }
 
     fn thead_cell(&self, sort: ColumnSort, macro_class: &str) -> String {
         format!(
-            "px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider \
-             text-gray-600 select-none {} {macro_class}",
+            "px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 select-none {} {macro_class}",
             sort.as_class()
         )
     }
 
     fn tbody(&self, prop_class: &str) -> String {
-        format!("divide-y divide-gray-200 {prop_class}")
+        format!("divide-y divide-garis {prop_class}")
     }
 
     fn row(&self, _row_index: usize, selected: bool, prop_class: &str) -> String {
         let state = if selected {
-            "bg-amber-50"
+            "bg-warning-500/10"
         } else {
-            "hover:bg-gray-50"
+            "hover:bg-surface-muted"
         };
         format!("transition-colors {state} {prop_class}")
     }
 
     fn cell(&self, macro_class: &str) -> String {
-        format!("px-4 py-2.5 text-sm text-gray-800 {macro_class}")
+        format!("px-4 py-2.5 text-sm text-slate-100 {macro_class}")
     }
 }

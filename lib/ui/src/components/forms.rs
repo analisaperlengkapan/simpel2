@@ -1,7 +1,9 @@
 //! Form components: Input, Button, Select, Textarea, Checkbox, OtpInput
 
+use crate::components::icon::AppIcon;
 use crate::core::types::{ButtonSize, ButtonVariant};
 use leptos::prelude::*;
+use phosphor_leptos::CIRCLE_NOTCH;
 
 // ============================================================================
 // BUTTON COMPONENT
@@ -23,24 +25,16 @@ pub fn Button(
     let type_attr = type_attr.unwrap_or_else(|| "button".to_string());
     let width_class = if full_width { "w-full" } else { "" };
 
-    let base_class = "inline-flex items-center justify-center font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed";
-
     let variant_class = match variant {
-        ButtonVariant::Primary => {
-            "bg-emerald-700 hover:bg-emerald-800 text-white focus:ring-emerald-500"
-        }
-        ButtonVariant::Secondary => {
-            "bg-gray-200 hover:bg-gray-300 text-gray-900 focus:ring-gray-500"
-        }
-        ButtonVariant::Danger => "bg-red-600 hover:bg-red-700 text-white focus:ring-red-500",
-        ButtonVariant::Success => "bg-green-600 hover:bg-green-700 text-white focus:ring-green-500",
-        ButtonVariant::Ghost => "hover:bg-gray-100 text-gray-700 focus:ring-gray-500",
+        ButtonVariant::Primary | ButtonVariant::Success => "tombol-utama",
+        ButtonVariant::Secondary => "tombol-garis",
+        ButtonVariant::Danger => "tombol-bahaya",
+        ButtonVariant::Ghost => "tombol-hantu",
     };
 
     let size_class = match size {
-        ButtonSize::Small => "px-3 py-1.5 text-sm rounded",
-        ButtonSize::Medium => "px-4 py-2 text-base rounded-md",
-        ButtonSize::Large => "px-6 py-3 text-lg rounded-lg",
+        ButtonSize::Small => "tombol-kecil",
+        ButtonSize::Medium | ButtonSize::Large => "",
     };
 
     let handle_click = move |_| {
@@ -52,41 +46,16 @@ pub fn Button(
     view! {
         <button
             type=type_attr
-            class=format!(
-                "{} {} {} {} {} {}",
-                base_class,
-                variant_class,
-                size_class,
-                width_class,
-                class,
-                if loading { "cursor-wait" } else { "" },
-            )
+            class=format!("tombol {variant_class} {size_class} {width_class} {class}")
             disabled=disabled || loading
             on:click=handle_click
         >
             {loading
                 .then(|| {
                     view! {
-                        <svg
-                            class="animate-spin -ml-1 mr-2 h-4 w-4"
-                            xmlns="http://www.w3.org/2000/svg"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                        >
-                            <circle
-                                class="opacity-25"
-                                cx="12"
-                                cy="12"
-                                r="10"
-                                stroke="currentColor"
-                                stroke-width="4"
-                            ></circle>
-                            <path
-                                class="opacity-75"
-                                fill="currentColor"
-                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                            ></path>
-                        </svg>
+                        <span class="inline-flex animate-spin">
+                            <AppIcon icon=CIRCLE_NOTCH />
+                        </span>
                     }
                 })}
             {children()}
@@ -118,9 +87,9 @@ pub fn Input(
     let has_error = error.is_some();
 
     let input_class = if has_error {
-        "border-red-300 focus:border-red-500 focus:ring-red-500"
+        "border-danger-500/30"
     } else {
-        "border-gray-300 focus:border-emerald-500 focus:ring-emerald-500"
+        "border-garis-kuat"
     };
 
     let handle_input = move |ev| {
@@ -140,10 +109,10 @@ pub fn Input(
                     view! {
                         <label
                             for=id.clone()
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                            class="block text-sm font-medium text-slate-200"
                         >
                             {l}
-                            {required.then(|| view! { <span class="text-red-500 ml-1">"*"</span> })}
+                            {required.then(|| view! { <span class="text-danger-400 ml-1">"*"</span> })}
                         </label>
                     }
                 })}
@@ -156,12 +125,12 @@ pub fn Input(
                 required=required
                 disabled=disabled
                 class=format!(
-                    "block w-full rounded-md shadow-sm sm:text-sm disabled:bg-gray-100 disabled:cursor-not-allowed {}",
+                    "block w-full rounded-md shadow-sm sm:text-sm disabled:bg-surface-muted disabled:cursor-not-allowed {}",
                     input_class,
                 )
                 on:input=handle_input
-            /> {error.map(|e| view! { <p class="mt-1 text-sm text-red-600">{e}</p> })}
-            {hint.map(|h| view! { <p class="mt-1 text-sm text-gray-500">{h}</p> })}
+            /> {error.map(|e| view! { <p class="mt-1 text-sm text-danger-400">{e}</p> })}
+            {hint.map(|h| view! { <p class="mt-1 text-sm text-slate-400">{h}</p> })}
         </div>
     }
 }
@@ -189,9 +158,9 @@ pub fn OtpInput(
     let has_error = error.is_some();
 
     let input_class = if has_error {
-        "border-red-300 focus:border-red-500 focus:ring-red-500"
+        "border-danger-500/30"
     } else {
-        "border-gray-300 focus:border-emerald-500 focus:ring-emerald-500"
+        "border-garis-kuat"
     };
 
     let handle_input = move |ev| {
@@ -224,7 +193,7 @@ pub fn OtpInput(
                     view! {
                         <label
                             for=id.clone()
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                            class="block text-sm font-medium text-slate-200"
                         >
                             {l}
                         </label>
@@ -241,7 +210,7 @@ pub fn OtpInput(
                     prop:value=move || value.get()
                     disabled=disabled || loading
                     class=format!(
-                        "block w-full text-center text-2xl font-mono tracking-widest rounded-lg shadow-sm sm:text-xl disabled:bg-gray-100 disabled:cursor-not-allowed px-4 py-3 {}",
+                        "block w-full text-center text-2xl font-mono tracking-widest rounded-lg shadow-sm sm:text-xl disabled:bg-surface-muted disabled:cursor-not-allowed px-4 py-3 {}",
                         input_class,
                     )
                     on:input=handle_input
@@ -253,7 +222,7 @@ pub fn OtpInput(
                         view! {
                             <div class="absolute inset-y-0 right-0 flex items-center pr-3">
                                 <svg
-                                    class="animate-spin h-5 w-5 text-gray-400"
+                                    class="animate-spin h-5 w-5 text-slate-500"
                                     xmlns="http://www.w3.org/2000/svg"
                                     fill="none"
                                     viewBox="0 0 24 24"
@@ -279,12 +248,12 @@ pub fn OtpInput(
             </div> <div class="flex justify-between items-center text-xs">
                 <div class=format!(
                     "{}",
-                    if value.get().len() == 6 { "text-emerald-600" } else { "text-gray-500" },
+                    if value.get().len() == 6 { "text-success-400" } else { "text-slate-400" },
                 )>{move || format!("{}/6 digits", value.get().len())}</div>
                 {(value.get().len() == 6)
                     .then(|| {
                         view! {
-                            <div class="text-emerald-600 flex items-center">
+                            <div class="text-success-400 flex items-center">
                                 <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
                                     <path
                                         fill-rule="evenodd"
@@ -300,7 +269,7 @@ pub fn OtpInput(
             {error
                 .map(|e| {
                     view! {
-                        <p class="mt-1 text-sm text-red-600 flex items-center">
+                        <p class="mt-1 text-sm text-danger-400 flex items-center">
                             <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
                                 <path
                                     fill-rule="evenodd"
@@ -311,7 +280,7 @@ pub fn OtpInput(
                             {e}
                         </p>
                     }
-                })} {hint.map(|h| view! { <p class="mt-1 text-sm text-gray-500">{h}</p> })}
+                })} {hint.map(|h| view! { <p class="mt-1 text-sm text-slate-400">{h}</p> })}
         </div>
     }
 }
@@ -338,9 +307,9 @@ pub fn Select(
     let has_error = error.is_some();
 
     let select_class = if has_error {
-        "border-red-300 focus:border-red-500 focus:ring-red-500"
+        "border-danger-500/30"
     } else {
-        "border-gray-300 focus:border-emerald-500 focus:ring-emerald-500"
+        "border-garis-kuat"
     };
 
     let handle_change = move |ev| {
@@ -360,10 +329,10 @@ pub fn Select(
                     view! {
                         <label
                             for=id.clone()
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                            class="block text-sm font-medium text-slate-200"
                         >
                             {l}
-                            {required.then(|| view! { <span class="text-red-500 ml-1">"*"</span> })}
+                            {required.then(|| view! { <span class="text-danger-400 ml-1">"*"</span> })}
                         </label>
                     }
                 })}
@@ -374,13 +343,13 @@ pub fn Select(
                 required=required
                 disabled=disabled
                 class=format!(
-                    "block w-full rounded-md shadow-sm sm:text-sm disabled:bg-gray-100 disabled:cursor-not-allowed {}",
+                    "block w-full rounded-md shadow-sm sm:text-sm disabled:bg-surface-muted disabled:cursor-not-allowed {}",
                     select_class,
                 )
                 on:change=handle_change
             >
                 {children()}
-            </select> {error.map(|e| view! { <p class="mt-1 text-sm text-red-600">{e}</p> })}
+            </select> {error.map(|e| view! { <p class="mt-1 text-sm text-danger-400">{e}</p> })}
         </div>
     }
 }
@@ -408,9 +377,9 @@ pub fn Textarea(
     let has_error = error.is_some();
 
     let textarea_class = if has_error {
-        "border-red-300 focus:border-red-500 focus:ring-red-500"
+        "border-danger-500/30"
     } else {
-        "border-gray-300 focus:border-emerald-500 focus:ring-emerald-500"
+        "border-garis-kuat"
     };
 
     let handle_input = move |ev| {
@@ -430,10 +399,10 @@ pub fn Textarea(
                     view! {
                         <label
                             for=id.clone()
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                            class="block text-sm font-medium text-slate-200"
                         >
                             {l}
-                            {required.then(|| view! { <span class="text-red-500 ml-1">"*"</span> })}
+                            {required.then(|| view! { <span class="text-danger-400 ml-1">"*"</span> })}
                         </label>
                     }
                 })}
@@ -445,13 +414,13 @@ pub fn Textarea(
                 required=required
                 disabled=disabled
                 class=format!(
-                    "block w-full rounded-md shadow-sm sm:text-sm disabled:bg-gray-100 disabled:cursor-not-allowed {}",
+                    "block w-full rounded-md shadow-sm sm:text-sm disabled:bg-surface-muted disabled:cursor-not-allowed {}",
                     textarea_class,
                 )
                 on:input=handle_input
             >
                 {value}
-            </textarea> {error.map(|e| view! { <p class="mt-1 text-sm text-red-600">{e}</p> })}
+            </textarea> {error.map(|e| view! { <p class="mt-1 text-sm text-danger-400">{e}</p> })}
         </div>
     }
 }
@@ -488,13 +457,13 @@ pub fn Checkbox(
                 name=name
                 checked=checked
                 disabled=disabled
-                class="h-4 w-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 disabled:cursor-not-allowed"
+                class="h-4 w-4"
                 on:change=handle_change
             />
             {label
                 .map(|l| {
                     view! {
-                        <label for=id class="ml-2 block text-sm text-gray-700 dark:text-gray-300">
+                        <label for=id class="ml-2 block text-sm text-slate-200">
                             {l}
                         </label>
                     }
@@ -537,13 +506,13 @@ pub fn Radio(
                 value=value
                 checked=checked
                 disabled=disabled
-                class="h-4 w-4 border-gray-300 text-emerald-600 focus:ring-emerald-500 disabled:cursor-not-allowed"
+                class="h-4 w-4"
                 on:change=handle_change
             />
             {label
                 .map(|l| {
                     view! {
-                        <label for=id class="ml-2 block text-sm text-gray-700 dark:text-gray-300">
+                        <label for=id class="ml-2 block text-sm text-slate-200">
                             {l}
                         </label>
                     }
@@ -591,7 +560,7 @@ pub fn RadioGroup(
             {label
                 .map(|l| {
                     view! {
-                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                        <label class="block text-sm font-medium text-slate-200">
                             {l}
                         </label>
                     }
@@ -618,7 +587,7 @@ pub fn RadioGroup(
                         }
                     })
                     .collect_view()}
-            </div> {error.map(|e| view! { <p class="mt-1 text-sm text-red-600">{e}</p> })}
+            </div> {error.map(|e| view! { <p class="mt-1 text-sm text-danger-400">{e}</p> })}
         </div>
     }
 }
@@ -651,8 +620,8 @@ pub fn Switch(
                 id=id.clone()
                 disabled=disabled
                 class=format!(
-                    "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 {}",
-                    if checked { "bg-emerald-600" } else { "bg-gray-200 dark:bg-gray-700" },
+                    "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out disabled:cursor-not-allowed disabled:opacity-50 {}",
+                    if checked { "bg-success-600" } else { "bg-tinta/10" },
                 )
                 on:click={
                     let on_change = Rc::clone(&on_change_rc);
@@ -664,14 +633,14 @@ pub fn Switch(
                 }
             >
                 <span class=format!(
-                    "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out {}",
+                    "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-panel shadow ring-0 transition duration-200 ease-in-out {}",
                     if checked { "translate-x-5" } else { "translate-x-0" },
                 )></span>
             </button>
             {label
                 .map(|l| {
                     view! {
-                        <label for=id class="ml-3 text-sm text-gray-700 dark:text-gray-300">
+                        <label for=id class="ml-3 text-sm text-slate-200">
                             {l}
                         </label>
                     }
@@ -732,10 +701,10 @@ pub fn FileInput(
                     view! {
                         <label
                             for=id.clone()
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                            class="block text-sm font-medium text-slate-200"
                         >
                             {l}
-                            {required.then(|| view! { <span class="text-red-500 ml-1">"*"</span> })}
+                            {required.then(|| view! { <span class="text-danger-400 ml-1">"*"</span> })}
                         </label>
                     }
                 })}
@@ -748,15 +717,15 @@ pub fn FileInput(
                 required=required
                 disabled=disabled
                 class=format!(
-                    "block w-full text-sm text-gray-900 dark:text-gray-100 border rounded-md cursor-pointer bg-gray-50 dark:bg-gray-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 {}",
+                    "block w-full text-sm text-slate-50 border rounded-md cursor-pointer bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50 {}",
                     if has_error {
-                        "border-red-300"
+                        "border-danger-500/30"
                     } else {
-                        "border-gray-300 dark:border-gray-600"
+                        "border-garis-kuat"
                     },
                 )
                 on:change=handle_change
-            /> {error.map(|e| view! { <p class="mt-1 text-sm text-red-600">{e}</p> })}
+            /> {error.map(|e| view! { <p class="mt-1 text-sm text-danger-400">{e}</p> })}
         </div>
     }
 }
@@ -782,9 +751,9 @@ pub fn FormGroup(
             {label
                 .map(|l| {
                     view! {
-                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                        <label class="block text-sm font-medium text-slate-200">
                             {l}
-                            {required.then(|| view! { <span class="text-red-500 ml-1">"*"</span> })}
+                            {required.then(|| view! { <span class="text-danger-400 ml-1">"*"</span> })}
                         </label>
                     }
                 })} {children()}
@@ -817,9 +786,9 @@ pub fn DatePicker(
     let has_error = error.is_some();
 
     let input_class = if has_error {
-        "border-red-300 focus:border-red-500 focus:ring-red-500"
+        "border-danger-500/30"
     } else {
-        "border-gray-300 focus:border-emerald-500 focus:ring-emerald-500"
+        "border-garis-kuat"
     };
 
     let handle_change = move |ev| {
@@ -839,10 +808,10 @@ pub fn DatePicker(
                     view! {
                         <label
                             for=id.clone()
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                            class="block text-sm font-medium text-slate-200"
                         >
                             {l}
-                            {required.then(|| view! { <span class="text-red-500 ml-1">"*"</span> })}
+                            {required.then(|| view! { <span class="text-danger-400 ml-1">"*"</span> })}
                         </label>
                     }
                 })}
@@ -856,7 +825,7 @@ pub fn DatePicker(
                 required=required
                 disabled=disabled
                 class=format!(
-                    "block w-full rounded-md shadow-sm sm:text-sm disabled:bg-gray-100 disabled:cursor-not-allowed {}",
+                    "block w-full rounded-md shadow-sm sm:text-sm disabled:bg-surface-muted disabled:cursor-not-allowed {}",
                     input_class,
                 )
                 on:change=handle_change
@@ -864,7 +833,7 @@ pub fn DatePicker(
             {error
                 .map(|e| {
                     view! {
-                        <p class="mt-1 text-sm text-red-600 flex items-center">
+                        <p class="mt-1 text-sm text-danger-400 flex items-center">
                             <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
                                 <path
                                     fill-rule="evenodd"
@@ -875,7 +844,7 @@ pub fn DatePicker(
                             {e}
                         </p>
                     }
-                })} {hint.map(|h| view! { <p class="mt-1 text-sm text-gray-500">{h}</p> })}
+                })} {hint.map(|h| view! { <p class="mt-1 text-sm text-slate-400">{h}</p> })}
         </div>
     }
 }
@@ -941,19 +910,19 @@ pub fn FileUpload(
                     view! {
                         <label
                             for=id.clone()
-                            class="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                            class="block text-sm font-medium text-slate-200"
                         >
                             {l}
-                            {required.then(|| view! { <span class="text-red-500 ml-1">"*"</span> })}
+                            {required.then(|| view! { <span class="text-danger-400 ml-1">"*"</span> })}
                         </label>
                     }
                 })}
             <div class=format!(
                 "relative border-2 border-dashed rounded-lg p-6 transition-colors {}",
                 if has_error {
-                    "border-red-300 bg-red-50 dark:bg-red-900/20"
+                    "border-danger-500/30 bg-danger-500/10"
                 } else {
-                    "border-gray-300 dark:border-gray-600 hover:border-emerald-400"
+                    "border-garis-kuat hover:border-success-500/30"
                 },
             )>
                 <input
@@ -976,7 +945,7 @@ pub fn FileUpload(
                     )
                 >
                     <svg
-                        class="w-12 h-12 text-gray-400 mb-3"
+                        class="w-12 h-12 text-slate-500 mb-3"
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"
@@ -988,12 +957,12 @@ pub fn FileUpload(
                             d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
                         />
                     </svg>
-                    <p class="text-sm text-gray-600 dark:text-gray-400 mb-1">
-                        <span class="font-semibold text-emerald-600 dark:text-emerald-400">
+                    <p class="text-sm text-slate-300 mb-1">
+                        <span class="font-semibold text-success-400">
                             "Click to upload"
                         </span>
                     </p>
-                    <p class="text-xs text-gray-500 dark:text-gray-500">
+                    <p class="text-xs text-slate-400">
                         {if let Some(ref a) = accept {
                             format!("Accepted: {}", a)
                         } else {
@@ -1013,10 +982,10 @@ pub fn FileUpload(
                                     .into_iter()
                                     .map(|file_name| {
                                         view! {
-                                            <div class="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-800 rounded-md">
+                                            <div class="flex items-center justify-between p-2 bg-surface-muted rounded-md">
                                                 <div class="flex items-center space-x-2">
                                                     <svg
-                                                        class="w-5 h-5 text-gray-400"
+                                                        class="w-5 h-5 text-slate-500"
                                                         fill="currentColor"
                                                         viewBox="0 0 20 20"
                                                     >
@@ -1026,12 +995,12 @@ pub fn FileUpload(
                                                             clip-rule="evenodd"
                                                         />
                                                     </svg>
-                                                    <span class="text-sm text-gray-700 dark:text-gray-300 truncate">
+                                                    <span class="text-sm text-slate-200 truncate">
                                                         {file_name}
                                                     </span>
                                                 </div>
                                                 <svg
-                                                    class="w-5 h-5 text-green-500"
+                                                    class="w-5 h-5 text-success-400"
                                                     fill="currentColor"
                                                     viewBox="0 0 20 20"
                                                 >
@@ -1052,7 +1021,7 @@ pub fn FileUpload(
             {error
                 .map(|e| {
                     view! {
-                        <p class="mt-1 text-sm text-red-600 flex items-center">
+                        <p class="mt-1 text-sm text-danger-400 flex items-center">
                             <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
                                 <path
                                     fill-rule="evenodd"
@@ -1063,7 +1032,7 @@ pub fn FileUpload(
                             {e}
                         </p>
                     }
-                })} {hint.map(|h| view! { <p class="mt-1 text-sm text-gray-500">{h}</p> })}
+                })} {hint.map(|h| view! { <p class="mt-1 text-sm text-slate-400">{h}</p> })}
         </div>
     }
 }

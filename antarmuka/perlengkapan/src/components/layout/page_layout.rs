@@ -1,7 +1,7 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
 use lib_core::authz::Feature;
-use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
+use lib_ui::components::icon::AppIcon;
 use phosphor_leptos::CARET_RIGHT;
 
 use crate::components::feature_access::use_features;
@@ -42,15 +42,13 @@ impl PageBreadcrumb {
     }
 }
 
-/// Top-level wrapper every page mounts inside. Provides the navy surface,
-/// the standard heading row (title + description + actions), optional
-/// breadcrumbs, and a scrollable content region that pages fill with
-/// `SectionCard`s.
+/// Top-level wrapper every page mounts inside: optional breadcrumbs, the heading row
+/// (title, description, actions on the right), and the content that pages fill with
+/// `SectionCard`s. The heading carries no icon: the sidebar already marks the page.
 #[component]
 pub fn PageLayout(
     #[prop(into)] title: String,
     #[prop(optional, into)] description: Option<String>,
-    #[prop(optional, into)] icon: Option<String>,
     #[prop(default = vec![])] breadcrumbs: Vec<PageBreadcrumb>,
     #[prop(optional)] actions: Option<Children>,
     children: Children,
@@ -68,7 +66,7 @@ pub fn PageLayout(
                     let label_for_link = label.clone();
                     let label_for_text = label.clone();
                     view! {
-                        <li class="flex items-center gap-2">
+                        <li class="flex items-center gap-1.5">
                             {move || {
                                 if required.is_none_or(|feature| features.get().contains(feature)) {
                                     let href = href_for_link.clone();
@@ -76,7 +74,7 @@ pub fn PageLayout(
                                     view! {
                                         <A
                                             href=href
-                                            attr:class="text-xs font-medium text-slate-400 transition hover:text-gold-300"
+                                            attr:class="rounded-sm text-slate-400 transition-colors hover:text-slate-100"
                                         >
                                             {label}
                                         </A>
@@ -85,21 +83,21 @@ pub fn PageLayout(
                                 } else {
                                     let label = label_for_text.clone();
                                     view! {
-                                        <span class="text-xs font-semibold text-slate-200">
+                                        <span class="text-slate-400">
                                             {label}
                                         </span>
                                     }
                                         .into_any()
                                 }
                             }}
-                            <span class="text-[0.55rem] text-slate-600">
+                            <span class="text-xs text-slate-500">
                                 <AppIcon icon=CARET_RIGHT />
                             </span>
                         </li>
                     }
                     .into_any()
                 }
-                None => view! { <li class="text-xs font-semibold text-slate-200">{label.clone()}</li> }
+                None => view! { <li class="text-slate-300">{label.clone()}</li> }
                     .into_any(),
             }
         })
@@ -107,38 +105,28 @@ pub fn PageLayout(
 
     view! {
         <section class="mx-auto flex w-full max-w-[1440px] flex-col gap-6">
-            {has_breadcrumbs
-                .then(|| {
-                    view! {
-                        <nav aria-label="breadcrumb">
-                            <ol class="flex flex-wrap items-center gap-2">{breadcrumb_items}</ol>
-                        </nav>
-                    }
-                })}
-            <header class="flex flex-col gap-4 border-b border-tinta/5 pb-6 lg:flex-row lg:items-start lg:justify-between">
-                <div class="flex items-start gap-4">
-                    {icon
-                        .map(|i| {
+            <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div class="min-w-0">
+                    {has_breadcrumbs
+                        .then(|| {
                             view! {
-                                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gold-500/10 text-gold-400 ring-1 ring-gold-500/20">
-                                    <AppIcon icon=icon_from_fa_class(&i) size=18 />
-                                </span>
+                                <nav aria-label="breadcrumb" class="mb-1.5">
+                                    <ol class="flex flex-wrap items-center gap-1.5 text-[0.8125rem] leading-5">
+                                        {breadcrumb_items}
+                                    </ol>
+                                </nav>
                             }
-                        })} <div>
-                        <h1 class="text-2xl font-bold tracking-tight text-slate-50">{title}</h1>
-                        {description
-                            .map(|d| {
-                                view! {
-                                    <p class="mt-1 max-w-3xl text-sm leading-relaxed text-slate-400">
-                                        {d}
-                                    </p>
-                                }
-                            })}
-                    </div>
+                        })}
+                    <h1 class="text-2xl font-semibold text-slate-50">{title}</h1>
+                    {description
+                        .map(|d| view! { <p class="mt-1 max-w-3xl text-sm text-slate-400">{d}</p> })}
                 </div>
                 {actions
-                    .map(|a| view! { <div class="flex flex-wrap items-center gap-2">{a()}</div> })}
-            </header> <div class="flex flex-col gap-6">{children()}</div>
+                    .map(|a| {
+                        view! { <div class="flex shrink-0 flex-wrap items-center gap-2">{a()}</div> }
+                    })}
+            </header>
+            {children()}
         </section>
     }
 }

@@ -29,7 +29,8 @@ stateDiagram-v2
    - Komponen UI sebisa mungkin tidak menyimpan integrasi URL langsung ke *backend* menggunakan HTTP Client/Gloo. Komponen UI itu *"bodoh - dumb components"* dan meminta properti seperti `on_submit` atau parameter *props value* dari penginduknya.
 
 4. **Kaidah Modular CSS Styling**
-   - Di `lib-ui`, gunakan *Utility-Classes* (Tailwind-style) yang terdaftar di konfigurasi proyek. Hindari menulis gaya *inline* seperti `style="color: red"`.
+   - Tombol, isian, kartu, tabel, lencana, pesan, dan dialog memakai kelas komponen dari `styles/komponen.css`; token warnanya di `styles/tema.css`, dipetakan ke Tailwind oleh `tailwind-preset.js`. Ketiganya dipakai Portal dan Perlengkapan, jadi satu perubahan di sini tampil di kedua aplikasi: periksa keduanya, di tema terang dan gelap.
+   - Utility Tailwind untuk tata letak. Hindari gaya *inline* seperti `style="color: red"` dan warna mentah (`bg-white`, `text-gray-500`, hex). Aturan lengkap: `antarmuka/AGENTS.md` → "Tampilan bersama".
 
 5. **Pengepakan WASM**
    - `lib-ui` akan ditautkan dan dikompilasi secara dinamis (*cdylib*/ *rlib*). Setiap penambahan pustaka Cargo pihak ketiga yang Anda berikan harus kompatibel dengan OS arsitektur WASM (`wasm32-unknown-unknown`).
@@ -137,19 +138,21 @@ pub fn TabelBarangBMN(
 
 ### CSS Optimization
 
-Gunakan utility classes dan hindari inline styles:
+Bentuk yang berulang memakai kelas komponen bersama (`lib/ui/styles/komponen.css`), tata letaknya
+utility Tailwind. Warna mentah (`bg-white`, `bg-blue-600`, hex) tidak ikut tema gelap dan ditolak
+`infra/scripts/check-dark-theme-palette.py`:
 
 ```rust
-// ✅ Gunakan utility classes
+// ✅ Kelas komponen untuk rupa, utility untuk tata letak
 view! {
-    <div class="flex items-center justify-between p-4 bg-white rounded-lg shadow">
+    <div class="kartu flex items-center justify-between p-4">
         // Content
     </div>
 }
 
-// ❌ Hindari inline styles
+// ❌ Inline style dan warna mentah
 view! {
-    <div style="display: flex; align-items: center; justify-content: space-between; padding: 1rem; background: white; border-radius: 0.5rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+    <div class="bg-white shadow" style="padding: 1rem; border-radius: 0.5rem;">
         // Content
     </div>
 }

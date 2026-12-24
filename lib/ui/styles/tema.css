@@ -1,0 +1,180 @@
+/* Token desain SIMPEL: satu sumber untuk Portal dan Perlengkapan.
+ *
+ * Diimpor paling atas oleh `antarmuka/<app>/styles/tailwind.css`. Dua tema, dipilih lewat atribut
+ * `data-theme` pada <html>; awalnya terang di kedua aplikasi. Halaman masuk selalu terang.
+ * Tailwind membacanya lewat `lib/ui/tailwind-preset.js`: `slate-*`, `tinta`, dan status berupa triplet
+ * RGB supaya alfa (`bg-tinta/5`) bekerja; `surface-*`, `aksi`, dan `kuningan` berupa warna utuh.
+ *
+ * Arah: buku besar dan alat tulis dinas. Tinta navy di atas kertas, satu kuningan sebagai penanda.
+ * Kedalaman datang dari lapisan permukaan dan garis tipis, bukan bayangan atau gradien.
+ *
+ * Token baru wajib ada di KEDUA blok. `infra/scripts/check-color-contrast.py` menjaga kontrasnya. */
+@layer base {
+  :root,
+  [data-theme="dark"] {
+    color-scheme: dark;
+
+    --tinta: 255 255 255;
+    --slate-50: 244 247 251;
+    --slate-100: 232 238 246;
+    --slate-200: 214 223 235;
+    --slate-300: 188 200 216;
+    --slate-400: 154 169 190;
+    --slate-500: 133 150 173;
+    --slate-600: 92 108 131;
+    --slate-700: 58 75 100;
+    --slate-800: 32 48 73;
+    --slate-900: 17 30 50;
+    --slate-950: 8 16 28;
+
+    --success-200: 172 230 207;
+    --success-300: 126 210 172;
+    --success-400: 94 192 150;
+    --success-500: 59 178 131;
+    --warning-200: 245 220 165;
+    --warning-300: 236 196 110;
+    --warning-400: 222 175 76;
+    --warning-500: 201 146 31;
+    --danger-200: 249 200 197;
+    --danger-300: 242 160 156;
+    --danger-400: 232 124 121;
+    --danger-500: 204 70 80;
+    --info-200: 196 217 245;
+    --info-300: 156 192 238;
+    --info-400: 125 169 224;
+    --info-500: 93 141 201;
+
+    --peta-laut: #0a1626;
+    --peta-tetangga: #12294a;
+    --peta-tetangga-garis: #1d3d66;
+    --peta-darat: #1d4268;
+    --peta-darat-garis: #3a6a9a;
+    --peta-titik-garis: #06101e;
+    --peta-titik-pilih: #ffffff;
+    --peta-fokus: #facc15;
+
+    --bayangan-card:    0 1px 2px rgba(0, 0, 0, 0.24);
+    --bayangan-panel:   0 12px 32px rgba(0, 0, 0, 0.45);
+    --bayangan-overlay: 0 20px 56px rgba(0, 0, 0, 0.55);
+
+    --surface-base:   #0c1626;
+    --surface-raised: #17273f;
+    --surface-sunken: #08111d;
+    --surface-panel:  #111f34;
+    --surface-border: rgba(160, 182, 212, 0.16);
+    --surface-muted:  rgba(160, 182, 212, 0.07);
+
+    /* Tombol utama. Terang: tinta navy dengan huruf putih. Gelap: kuningan dengan huruf navy. */
+    --aksi: #d4a843;
+    --aksi-hover: #e3c162;
+    --aksi-teks: #061523;
+
+    /* Kuningan: garis tanda tangan di puncak header, entri menu yang aktif, pilihan. Bukan hiasan. */
+    --kuningan: #d4a843;
+    --kuningan-tipis: rgba(212, 168, 67, 0.12);
+
+    --tautan: #9cc0ee;
+    --garis-kuat: rgba(160, 182, 212, 0.30);
+    --isian-latar: #0c1828;
+    --fokus: #e3c162;
+    --panah-pilih: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239aa9be' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.5 4 4 4-4'/%3E%3C/svg%3E");
+
+    /* Grafik: satu warna untuk seri tunggal, satu untuk yang disorot; warna status hanya untuk status. */
+    --grafik-utama: #7ea6d9;
+    --grafik-redup: #3a5680;
+    --grafik-jalur: rgba(160, 182, 212, 0.12);
+
+    --text-primary:   #f4f7fb;
+    --text-secondary: #bcc8d8;
+    --text-muted:     #9aa9be;
+    --text-dim:       #8596ad;
+
+    --state-success: #7ed2ac;
+    --state-warning: #ecc46e;
+    --state-danger: #f2a09c;
+    --state-info: #9cc0ee;
+  }
+
+  /* Tema terang: skala netral dibalik (slate-100 jadi hampir hitam), lapisan `tinta` jadi navy tua, dan
+   * warna aksen/status yang dipakai sebagai TEKS digelapkan supaya tetap >= 4.5:1 di atas putih. */
+  [data-theme="light"] {
+    color-scheme: light;
+
+    --tinta: 17 34 61;
+    --slate-50: 16 28 48;
+    --slate-100: 22 36 59;
+    --slate-200: 36 52 78;
+    --slate-300: 55 71 97;
+    --slate-400: 74 90 115;
+    --slate-500: 86 102 126;
+    --slate-600: 86 102 126;
+    --slate-700: 148 162 183;
+    --slate-800: 204 213 225;
+    --slate-900: 226 232 240;
+    --slate-950: 241 244 248;
+
+    --success-200: 8 84 60;
+    --success-300: 10 102 72;
+    --success-400: 14 112 80;
+    --success-500: 44 154 107;
+    --warning-200: 112 58 12;
+    --warning-300: 134 70 12;
+    --warning-400: 146 78 14;
+    --warning-500: 221 160 46;
+    --danger-200: 140 30 26;
+    --danger-300: 165 36 30;
+    --danger-400: 180 44 37;
+    --danger-500: 192 57 47;
+    --info-200: 28 66 118;
+    --info-300: 34 78 136;
+    --info-400: 40 86 143;
+    --info-500: 61 106 159;
+
+    --peta-laut: #d4e3f3;
+    --peta-tetangga: #e6edf6;
+    --peta-tetangga-garis: #b8cbe0;
+    --peta-darat: #f7f9fc;
+    --peta-darat-garis: #7ea0c6;
+    --peta-titik-garis: #ffffff;
+    --peta-titik-pilih: #0f172a;
+    --peta-fokus: #1e3a8a;
+
+    --bayangan-card:    0 1px 2px rgba(17, 34, 61, 0.05);
+    --bayangan-panel:   0 12px 32px rgba(17, 34, 61, 0.14);
+    --bayangan-overlay: 0 20px 56px rgba(17, 34, 61, 0.22);
+
+    --surface-base:   #f4f6f9;
+    --surface-raised: #ffffff;
+    --surface-sunken: #ebeff4;
+    --surface-panel:  #ffffff;
+    --surface-border: rgba(17, 34, 61, 0.12);
+    --surface-muted:  rgba(17, 34, 61, 0.045);
+
+    --aksi: #1e3a5f;
+    --aksi-hover: #102a43;
+    --aksi-teks: #ffffff;
+
+    --kuningan: #a87f26;
+    --kuningan-tipis: rgba(168, 127, 38, 0.12);
+
+    --tautan: #28568f;
+    --garis-kuat: rgba(17, 34, 61, 0.24);
+    --isian-latar: #ffffff;
+    --fokus: #2f5f9e;
+    --panah-pilih: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%234a5a73' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6.5 4 4 4-4'/%3E%3C/svg%3E");
+
+    --grafik-utama: #3d6a9f;
+    --grafik-redup: #b4c6dc;
+    --grafik-jalur: rgba(17, 34, 61, 0.08);
+
+    --text-primary:   #101c30;
+    --text-secondary: #374761;
+    --text-muted:     #4a5a73;
+    --text-dim:       #56667e;
+
+    --state-success: #0a6648;
+    --state-warning: #86460c;
+    --state-danger: #a5241e;
+    --state-info: #224e88;
+  }
+}

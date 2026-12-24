@@ -3,7 +3,8 @@
 //! Authentication page with WebAuthn/Passkey as PRIMARY login method (MANDATORY),
 //! plus traditional username+password with CAPTCHA as fallback.
 
-use crate::components::layout::AuthLayout;
+use crate::components::feedback::Pemutar;
+use crate::components::layout::{AuthLayout, LogoMasuk};
 use crate::features::auth::{AuthService, LoginCredentials, LoginResult, UserSession};
 use crate::utils::app_state::{AppState, use_api_client, use_app_state};
 use crate::utils::webauthn;
@@ -11,6 +12,8 @@ use gloo_timers::callback::Timeout;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use lib_ui::components::captcha::Captcha;
+use lib_ui::components::icon::AppIcon;
+use phosphor_leptos::{FINGERPRINT, WARNING_CIRCLE};
 use web_sys;
 
 /// The validated Perlengkapan target in this visit's URL, if any.
@@ -40,8 +43,7 @@ pub fn LoginPage(
     on_login_success: WriteSignal<Option<UserSession>>,
 ) -> impl IntoView {
     // Halaman masuk tampil sama di tema terang maupun gelap: `<html>` dikunci terang selama halaman
-    // terpasang (kartu, kolom isian, dan CAPTCHA memakai kelas `dark:`), tema pilihan pengguna
-    // dikembalikan saat ia pergi.
+    // terpasang, tema pilihan pengguna dikembalikan saat ia pergi.
     let kunci_tema = lib_ui::core::theme::kunci_tema_terang();
     on_cleanup(move || kunci_tema.lepas());
 
@@ -327,260 +329,157 @@ pub fn LoginPage(
         });
     };
 
+    // Tanpa dukungan passkey, form kata sandi satu-satunya jalan: langsung terbuka.
+    let form_terbuka = move || !webauthn_supported || show_password_form.get();
+
     view! {
         <AuthLayout>
-            <div class="max-w-md mx-auto">
-                // Logo dan Header
-                <div class="text-center mb-6">
-                    <img
-                        src="/portal/assets/simpel-logo.png"
-                        alt="SIMPEL v2"
-                        data-testid="logo-login"
-                        class="mx-auto mb-4 block h-14 w-auto sm:h-16"
-                    />
-                    <h1 class="text-2xl font-bold text-white">
-                        "Masuk ke " <span class="text-gold-400">"SIMPEL"</span>
-                    </h1>
-                    <p class="text-sm text-slate-400">"Kejaksaan Republik Indonesia"</p>
-                </div>
+            <div class="mx-auto max-w-sm">
+                <LogoMasuk />
 
-                // Login Card
-                <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-6 sm:p-8">
-                    <h2 class="text-xl font-bold text-center text-gray-900 dark:text-white mb-6">
-                        "Masuk ke Sistem"
-                    </h2>
+                <div class="kartu mt-6 p-6 sm:p-8">
+                    <h1 class="text-center text-xl font-semibold text-slate-50">"Masuk ke sistem"</h1>
 
-                    // ═══ PRIMARY: Passkey / WebAuthn ═══
                     <Show when=move || webauthn_supported>
-                        <div class="mb-6">
-                            <button
-                                type="button"
-                                on:click=move |_| set_passkey_trigger.set(passkey_trigger.get() + 1)
-                                class="w-full flex items-center justify-center gap-3 py-3 px-6 text-sm font-semibold rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-lg hover:shadow-xl transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                                disabled=move || passkey_loading.get() || is_loading.get()
-                            >
-                                <Show
-                                    when=move || passkey_loading.get()
-                                    fallback=|| {
-                                        view! {
-                                            <svg
-                                                class="w-5 h-5"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
-                                            >
-                                                <path
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                    stroke-width="2"
-                                                    d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
-                                                />
-                                            </svg>
-                                            "Masuk dengan Passkey"
-                                        }
+                        <button
+                            type="button"
+                            on:click=move |_| set_passkey_trigger.set(passkey_trigger.get() + 1)
+                            class="tombol tombol-utama mt-6 w-full"
+                            disabled=move || passkey_loading.get() || is_loading.get()
+                        >
+                            {move || {
+                                if passkey_loading.get() {
+                                    view! {
+                                        <Pemutar />
+                                        "Memverifikasi passkey…"
                                     }
-                                >
-                                    <svg
-                                        class="animate-spin h-5 w-5"
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                    >
-                                        <circle
-                                            class="opacity-25"
-                                            cx="12"
-                                            cy="12"
-                                            r="10"
-                                            stroke="currentColor"
-                                            stroke-width="4"
-                                        ></circle>
-                                        <path
-                                            class="opacity-75"
-                                            fill="currentColor"
-                                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 714 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                        ></path>
-                                    </svg>
-                                    "Memverifikasi Passkey..."
-                                </Show>
-                            </button>
-                            <p class="text-xs text-center text-gray-400 dark:text-gray-500 mt-2">
-                                "Gunakan sidik jari, wajah, atau kunci keamanan"
-                            </p>
-                        </div>
-
-                        // Divider and Toggle
-                        <div class="relative my-6">
-                            <div class="absolute inset-0 flex items-center">
-                                <div class="w-full border-t border-gray-200 dark:border-gray-700"></div>
-                            </div>
-                            <div class="relative flex justify-center">
-                                <button
-                                    type="button"
-                                    on:click=move |_| {
-                                        set_show_password_form.set(!show_password_form.get())
+                                        .into_any()
+                                } else {
+                                    view! {
+                                        <AppIcon icon=FINGERPRINT />
+                                        "Masuk dengan passkey"
                                     }
-                                    class="bg-white dark:bg-gray-800 px-4 py-1.5 text-sm font-medium text-gold-600 dark:text-gold-400 border border-gold-300 dark:border-gold-600/50 rounded-full shadow-sm hover:bg-gold-50 dark:hover:bg-gray-700 transition-colors focus:outline-none focus:ring-2 focus:ring-gold-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800"
-                                >
-                                    {move || {
-                                        if show_password_form.get() {
-                                            "Tutup login password"
-                                        } else {
-                                            "Atau masuk dengan password"
-                                        }
-                                    }}
-                                </button>
-                            </div>
-                        </div>
+                                        .into_any()
+                                }
+                            }}
+                        </button>
+                        <p class="mt-2 text-center text-sm text-slate-400">
+                            "Dengan sidik jari, wajah, atau PIN perangkat ini"
+                        </p>
+                        <button
+                            type="button"
+                            on:click=move |_| set_show_password_form.update(|t| *t = !*t)
+                            class="tombol tombol-garis mt-5 w-full"
+                            aria-expanded=move || show_password_form.get().to_string()
+                            aria-controls="form-sandi"
+                        >
+                            {move || {
+                                if show_password_form.get() {
+                                    "Tutup form kata sandi"
+                                } else {
+                                    "Atau masuk dengan kata sandi"
+                                }
+                            }}
+                        </button>
                     </Show>
 
-                    // ═══ SECONDARY: Username + Password + CAPTCHA ═══
-                    <div class=move || {
-                        if !webauthn_supported || show_password_form.get() {
-                            "space-y-4"
-                        } else {
-                            "hidden"
-                        }
-                    }>
-                        <form on:submit=handle_submit class="space-y-4">
-                            // Username
-                            <div>
-                                <label
-                                    for="username"
-                                    class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5"
-                                >
-                                    "Username"
-                                </label>
-                                <input
-                                    type="text"
-                                    id="username"
-                                    name="username"
-                                    class="w-full px-4 py-2.5 text-sm border border-slate-200 dark:border-navy-600 rounded-xl focus:ring-2 focus:ring-navy-500 focus:border-navy-500 dark:focus:ring-gold-500 dark:focus:border-gold-500 bg-white dark:bg-navy-700 dark:text-white transition-colors"
-                                    placeholder="Masukkan username"
-                                    prop:value=move || username.get()
-                                    on:input=move |ev| set_username.set(event_target_value(&ev))
-                                    required
-                                    disabled=move || is_loading.get()
-                                />
-                            </div>
+                    <form
+                        id="form-sandi"
+                        on:submit=handle_submit
+                        class="mt-6 space-y-4"
+                        class:hidden=move || !form_terbuka()
+                    >
+                        <div>
+                            <label for="username" class="label-isian">
+                                "Nama pengguna"
+                            </label>
+                            <input
+                                type="text"
+                                id="username"
+                                name="username"
+                                autocomplete="username"
+                                class="isian w-full"
+                                prop:value=move || username.get()
+                                on:input=move |ev| set_username.set(event_target_value(&ev))
+                                required
+                                disabled=move || is_loading.get()
+                            />
+                            <p class="petunjuk-isian">"Biasanya NIP Anda"</p>
+                        </div>
 
-                            // Password
-                            <div>
-                                <label
-                                    for="password"
-                                    class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5"
-                                >
-                                    "Password"
-                                </label>
-                                <input
-                                    type="password"
-                                    id="password"
-                                    name="password"
-                                    class="w-full px-4 py-2.5 text-sm border border-gray-300 dark:border-gray-600 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-red-500 dark:bg-gray-700 dark:text-white transition-colors"
-                                    placeholder="Masukkan password"
-                                    prop:value=move || password.get()
-                                    on:input=move |ev| set_password.set(event_target_value(&ev))
-                                    required
-                                    disabled=move || is_loading.get()
-                                />
-                            </div>
+                        <div>
+                            <label for="password" class="label-isian">
+                                "Kata sandi"
+                            </label>
+                            <input
+                                type="password"
+                                id="password"
+                                name="password"
+                                autocomplete="current-password"
+                                class="isian w-full"
+                                prop:value=move || password.get()
+                                on:input=move |ev| set_password.set(event_target_value(&ev))
+                                required
+                                disabled=move || is_loading.get()
+                            />
+                        </div>
 
-                            // CAPTCHA — compact wrapper
-                            <div class="bg-gray-50 dark:bg-gray-700/50 rounded-xl p-3 border border-gray-200 dark:border-gray-600">
-                                <Captcha
-                                    on_success=Callback::new(handle_captcha_success)
-                                    on_failure=Callback::new(handle_captcha_failure)
-                                    difficulty=3u8
-                                    accessibility_enabled=true
-                                    behavioral_analysis=true
-                                    reset=captcha_reset
-                                    class="captcha-login"
-                                />
-                            </div>
+                        <div class="rounded-lg border border-garis bg-surface-muted p-3">
+                            <Captcha
+                                on_success=Callback::new(handle_captcha_success)
+                                on_failure=Callback::new(handle_captcha_failure)
+                                difficulty=3u8
+                                accessibility_enabled=true
+                                behavioral_analysis=true
+                                reset=captcha_reset
+                                class="captcha-login"
+                            />
+                        </div>
 
-                            // Submit Button
+                        <div>
                             <button
                                 type="submit"
-                                class=move || {
-                                    format!(
-                                        "w-full py-3 px-6 text-sm font-semibold rounded-xl transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed {}",
-                                        if captcha_token.get().is_none() {
-                                            "bg-slate-300 dark:bg-slate-600 text-slate-500 dark:text-slate-400 cursor-not-allowed"
-                                        } else {
-                                            "bg-gradient-to-r from-gold-500 to-gold-600 hover:from-gold-600 hover:to-gold-700 text-navy-900 shadow-lg hover:shadow-xl focus:ring-gold-500"
-                                        },
-                                    )
-                                }
+                                class="tombol tombol-utama w-full"
                                 disabled=move || is_loading.get() || captcha_token.get().is_none()
                             >
-                                <Show
-                                    when=move || is_loading.get()
-                                    fallback=move || {
-                                        if captcha_token.get().is_none() {
-                                            view! { "Selesaikan Verifikasi Keamanan" }
-                                        } else {
-                                            view! { "Masuk ke Portal" }
+                                {move || {
+                                    if is_loading.get() {
+                                        view! {
+                                            <Pemutar />
+                                            "Memeriksa…"
                                         }
+                                            .into_any()
+                                    } else {
+                                        "Masuk ke Portal".into_any()
                                     }
-                                >
-                                    <span class="inline-flex items-center gap-2">
-                                        <svg
-                                            class="animate-spin h-4 w-4"
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            fill="none"
-                                            viewBox="0 0 24 24"
-                                        >
-                                            <circle
-                                                class="opacity-25"
-                                                cx="12"
-                                                cy="12"
-                                                r="10"
-                                                stroke="currentColor"
-                                                stroke-width="4"
-                                            ></circle>
-                                            <path
-                                                class="opacity-75"
-                                                fill="currentColor"
-                                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 714 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                            ></path>
-                                        </svg>
-                                        "Memverifikasi..."
-                                    </span>
-                                </Show>
+                                }}
                             </button>
+                            <p
+                                class="petunjuk-isian text-center"
+                                class:hidden=move || captcha_token.get().is_some()
+                            >
+                                "Selesaikan verifikasi keamanan di atas lebih dulu"
+                            </p>
+                        </div>
+                    </form>
 
-                            // Info: Admin-only password reset
-                            <div class="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-xl">
-                                <p class="text-xs text-blue-700 dark:text-blue-400 text-center">
-                                    "Lupa password? Hubungi administrator unit kerja Anda."
-                                </p>
-                            </div>
-                        </form>
-                    // end password form wrapper
-                    </div>
-
-                    // ═══ Error messages (shared between passkey and password) ═══
                     {move || {
-                        (!error_message.get().is_empty())
+                        let pesan = error_message.get();
+                        (!pesan.is_empty())
                             .then(|| {
                                 view! {
-                                    <div class="mt-4 flex items-start gap-2 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl text-sm text-red-700 dark:text-red-400">
-                                        <svg
-                                            class="w-4 h-4 mt-0.5 flex-shrink-0"
-                                            fill="currentColor"
-                                            viewBox="0 0 20 20"
-                                        >
-                                            <path
-                                                fill-rule="evenodd"
-                                                d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-                                                clip-rule="evenodd"
-                                            />
-                                        </svg>
-                                        <span>{error_message.get()}</span>
+                                    <div class="pesan pesan-bahaya mt-4" role="alert">
+                                        <AppIcon icon=WARNING_CIRCLE />
+                                        <span>{pesan}</span>
                                     </div>
                                 }
                             })
                     }}
                 </div>
+
+                <p class="mt-5 text-center text-sm text-slate-400">
+                    "Lupa kata sandi? Hubungi administrator satuan kerja Anda."
+                </p>
             </div>
         </AuthLayout>
     }

@@ -40,8 +40,7 @@ use phosphor_leptos::{CARET_DOWN, CARET_RIGHT, LIST, PLUS, TRASH, WARNING_CIRCLE
 /// that concern them.
 const GENDERS: [(&str, &str); 3] = [("SEMUA", "Semua"), ("L", "Laki-laki"), ("P", "Perempuan")];
 
-const FIELD: &str = "focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] \
-                     px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500";
+const FIELD: &str = "isian w-full";
 
 /// Active size groups, from the reference table (V019): the server accepts only a group that
 /// exists there, so they are offered rather than typed, and a group an admin adds shows up
@@ -59,7 +58,7 @@ fn label_of(table: &[(&str, &str)], code: &str) -> String {
 }
 
 /// Kepala kolom berkas ekspor: kolom data tabelnya, tanpa Gambar dan Aksi (bukan teks).
-const KOLOM_SPESIFIKASI: [&str; 4] = ["Nama", "Grup Ukuran", "Gender", "Keterangan"];
+const KOLOM_SPESIFIKASI: [&str; 4] = ["Nama", "Grup ukuran", "Gender", "Keterangan"];
 
 /// Satu spesifikasi sebagai baris tabel. Yang dicari persis yang tertulis di layar: nama, grup, gender,
 /// keterangan. Subspesifikasi tak ikut: ia dimuat saat barisnya dibuka, bukan bersama daftar ini.
@@ -189,7 +188,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                     set_show_form.set(false);
                     refresh.update(|v| *v += 1);
                 }
-                Err(e) => set_error.set(Some(format!("Gagal menyimpan: {e}"))),
+                Err(e) => set_error.set(Some(format!("Gagal menyimpan: {}", e.user_message()))),
             }
             set_saving.set(false);
         });
@@ -197,35 +196,37 @@ pub fn SpesifikasiPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Spesifikasi Pakaian Dinas"
-            icon="fas fa-list"
-            description="Rincian pakaian yang diminta pada satu jenis — tiap baris menjadi satu kolom ukuran saat satker mengisi."
+            title="Spesifikasi pakaian dinas"
+            description="Rincian pakaian yang diminta pada satu jenis. Tiap baris menjadi satu kolom ukuran saat satker mengisi."
+            actions=Box::new(move || {
+                view! {
+                    <Show when=move || is_admin && !show_form.get()>
+                        <button
+                            type="button"
+                            data-testid="tambah-spesifikasi"
+                            class="tombol tombol-utama"
+                            on:click=move |_| set_show_form.set(true)
+                        >
+                            <AppIcon icon=PLUS />
+                            "Tambah spesifikasi"
+                        </button>
+                    </Show>
+                }
+                    .into_any()
+            })
         >
-            <Show when=move || is_admin>
-                <div class="mb-5 flex justify-end">
-                    <button
-                        type="button"
-                        data-testid="tambah-spesifikasi"
-                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
-                        on:click=move |_| set_show_form.update(|v| *v = !*v)
-                    >
-                        <AppIcon icon=PLUS />
-                        "Tambah Spesifikasi"
-                    </button>
-                </div>
-            </Show>
 
             <Show when=move || show_form.get() && is_admin>
-                <SectionCard title="Tambah Spesifikasi">
+                <SectionCard title="Tambah spesifikasi">
                     <Show when=move || error.get().is_some()>
-                        <div class="mb-4 flex items-center gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300">
+                        <div class="pesan pesan-bahaya mb-4">
                             <AppIcon icon=WARNING_CIRCLE />
                             {move || error.get()}
                         </div>
                     </Show>
                     <form on:submit=on_submit>
                         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                            <FormField label="Nama Spesifikasi" for_id="spek-nama" required=true>
+                            <FormField label="Nama spesifikasi" for_id="spek-nama" required=true>
                                 <input
                                     id="spek-nama"
                                     type="text"
@@ -237,7 +238,7 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                 />
                             </FormField>
                             <FormField
-                                label="Grup Ukuran"
+                                label="Grup ukuran"
                                 for_id="spek-grup"
                                 helper="Menentukan daftar ukuran yang ditawarkan saat pengisian."
                                 required=true
@@ -298,17 +299,17 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                 />
                             </FormField>
                         </div>
-                        <div class="mt-5 flex gap-3 border-t border-tinta/[0.04] pt-4">
+                        <div class="mt-5 flex gap-3 border-t border-garis pt-4">
                             <button
                                 type="submit"
-                                class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                                class="tombol tombol-utama"
                                 prop:disabled=move || saving.get()
                             >
-                                {move || if saving.get() { "Menyimpan..." } else { "Simpan" }}
+                                {move || if saving.get() { "Menyimpan…" } else { "Simpan" }}
                             </button>
                             <button
                                 type="button"
-                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                                class="tombol tombol-garis"
                                 on:click=move |_| set_show_form.set(false)
                             >
                                 "Batal"
@@ -355,14 +356,14 @@ pub fn SpesifikasiPage() -> impl IntoView {
                             view! {
                                 <EmptyState
                                     icon="fas fa-list"
-                                    title="Belum Ada Spesifikasi"
+                                    title="Belum ada spesifikasi"
                                     description="Tanpa spesifikasi, pengajuan pakaian dinas tidak dapat dibuat. Tambahkan minimal satu."
                                 />
                             }
                                 .into_any()
                         } else {
                             view! {
-                                <SectionCard title="Daftar Spesifikasi">
+                                <SectionCard title="Daftar spesifikasi">
                                     {boleh_gambar.then(|| view! { <PetunjukGambar /> })}
                                     <div class="mb-4">
                                         <TableToolbar
@@ -377,27 +378,27 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                             on_export=catat_ekspor
                                         />
                                     </div>
-                                    <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
+                                    <div class="kartu overflow-hidden">
                                         <div class="overflow-x-auto">
                                             <table
                                                 data-testid="spesifikasi-tabel"
-                                                class="min-w-full divide-y divide-tinta/[0.04]"
+                                                class="tabel"
                                             >
-                                                <thead class="bg-tinta/[0.02]">
+                                                <thead>
                                                     <tr>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th>
                                                             "Nama"
                                                         </th>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th>
                                                             "Gambar"
                                                         </th>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                                            "Grup Ukuran"
+                                                        <th>
+                                                            "Grup ukuran"
                                                         </th>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th>
                                                             "Gender"
                                                         </th>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th>
                                                             "Keterangan"
                                                         </th>
                                                         // Kolom aksi hanya ada
@@ -406,13 +407,13 @@ pub fn SpesifikasiPage() -> impl IntoView {
                                                         // kolom kosong yang
                                                         // tak pernah terisi.
                                                         <Show when=move || is_admin>
-                                                            <th class="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                            <th class="text-right">
                                                                 "Aksi"
                                                             </th>
                                                         </Show>
                                                     </tr>
                                                 </thead>
-                                                <tbody class="divide-y divide-tinta/[0.04]">
+                                                <tbody>
                                                     {items
                                                         .into_iter()
                                                         .zip(grup)
@@ -472,11 +473,11 @@ fn baris_spesifikasi(
         move || terbuka.with(|v| id_sv.with_value(|id| v.as_deref() == Some(id.as_str())));
 
     view! {
-        <tr class="transition hover:bg-tinta/[0.02]" class:hidden=move || !cocok.get()>
-            <td class="px-4 py-3 text-sm text-slate-100">
+        <tr class:hidden=move || !cocok.get()>
+            <td class="text-slate-100">
                 <button
                     type="button"
-                    class="inline-flex items-center gap-2 text-left font-medium hover:text-gold-300"
+                    class="inline-flex items-center gap-2 text-left font-medium hover:text-tautan"
                     on:click=move |_| {
                         terbuka
                             .update(|v| {
@@ -500,7 +501,7 @@ fn baris_spesifikasi(
                     {nama}
                 </button>
             </td>
-            <td class="px-4 py-3">
+            <td>
                 <div class="flex flex-col items-start gap-1.5">
                     <GambarReferensi
                         pemilik=PemilikGambar::Spesifikasi
@@ -521,19 +522,19 @@ fn baris_spesifikasi(
                         })}
                 </div>
             </td>
-            <td class="px-4 py-3 text-sm text-slate-300">
+            <td>
                 {grup_label}
             </td>
-            <td class="px-4 py-3 text-sm text-slate-300">{label_of(&GENDERS, &item.gender)}</td>
-            <td class="px-4 py-3 text-sm text-slate-400">
+            <td>{label_of(&GENDERS, &item.gender)}</td>
+            <td class="text-slate-400">
                 {item.deskripsi.clone().unwrap_or_else(|| "-".to_string())}
             </td>
             <Show when=move || is_admin>
-                <td class="px-4 py-3 text-right">
+                <td class="text-right">
                     <button
                         type="button"
                         aria-label="Hapus spesifikasi"
-                        class="text-danger-400 transition hover:text-danger-300"
+                        class="text-danger-400 transition-colors hover:text-danger-300"
                         on:click={
                             let id_hapus = id_hapus.clone();
                             move |_| {
@@ -553,7 +554,7 @@ fn baris_spesifikasi(
         </tr>
         <Show when=is_open>
             <tr class:hidden=move || !cocok.get()>
-                <td colspan=move || if is_admin { "6" } else { "5" } class="bg-tinta/[0.015] px-4 py-4">
+                <td colspan=move || if is_admin { "6" } else { "5" }>
                     <SubSpesifikasiPanel spesifikasi_id=id.clone() is_admin=is_admin />
                 </td>
             </tr>
@@ -598,7 +599,7 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
                     set_nama.set(String::new());
                     refresh.update(|v| *v += 1);
                 }
-                Err(e) => set_error.set(Some(format!("Gagal menyimpan: {e}"))),
+                Err(e) => set_error.set(Some(format!("Gagal menyimpan: {}", e.user_message()))),
             }
             set_saving.set(false);
         });
@@ -606,7 +607,7 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
 
     view! {
         <div class="flex flex-col gap-3">
-            <p class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <p class="flex items-center gap-2 text-xs font-medium text-slate-400">
                 <AppIcon icon=LIST size=14 />
                 "Subspesifikasi"
             </p>
@@ -637,7 +638,7 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
                                         .map(|sub| {
                                             let sub_id = sub.id.clone();
                                             view! {
-                                                <li class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-sm text-slate-200">
+                                                <li class="kotak inline-flex items-center gap-2 px-3 py-1.5 text-sm text-slate-200">
                                                     <span>{sub.nama.clone()}</span>
                                                     <span class="text-xs text-slate-500">
                                                         {label_of(&GENDERS, &sub.gender)}
@@ -646,7 +647,7 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
                                                         <button
                                                             type="button"
                                                             aria-label="Hapus subspesifikasi"
-                                                            class="text-danger-400 transition hover:text-danger-300"
+                                                            class="text-danger-400 transition-colors hover:text-danger-300"
                                                             on:click={
                                                                 let sub_id = sub_id.clone();
                                                                 move |_| {
@@ -677,7 +678,7 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
             <Show when=move || is_admin>
                 <form class="flex flex-wrap items-end gap-3" on:submit=on_submit>
                     <div class="min-w-[16rem] flex-1">
-                        <FormField label="Nama Subspesifikasi" for_id=id_nama.get_value()>
+                        <FormField label="Nama subspesifikasi" for_id=id_nama.get_value()>
                             <input
                                 id=id_nama.get_value()
                                 type="text"
@@ -706,7 +707,7 @@ fn SubSpesifikasiPanel(spesifikasi_id: String, is_admin: bool) -> impl IntoView 
                     </div>
                     <button
                         type="submit"
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.06] px-4 py-2.5 text-sm text-slate-200 transition hover:bg-tinta/[0.1] disabled:opacity-50"
+                        class="tombol tombol-garis"
                         prop:disabled=move || saving.get()
                     >
                         {move || if saving.get() { "Menyimpan…" } else { "Tambah" }}

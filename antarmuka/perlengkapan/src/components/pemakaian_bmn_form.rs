@@ -20,12 +20,14 @@ use leptos::prelude::*;
 
 use crate::api::bank_aset::BankAsetItem;
 use crate::api::pemakaian_bmn::CekPegawaiResponse;
+use crate::components::layout::PageLayout;
 use crate::components::reference_picker::{AsetPicker, PegawaiPicker, merk_tipe};
 use leptos_router::hooks::use_navigate;
 use lib_perlengkapan::jenis_bmn::{jenis_bmn_dari_jenis_aset, label_jenis_bmn};
 use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
+use lib_ui::utils::formatters::format_tanggal;
 use phosphor_leptos::{CHECK_CIRCLE, PAPER_PLANE_TILT, PLUS, SPINNER, WARNING_CIRCLE, X};
 
 /// Satu BMN dalam permohonan.
@@ -99,7 +101,7 @@ fn bukan_kosong(s: String) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
 
-const KELAS_ISIAN: &str = "w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40";
+const KELAS_ISIAN: &str = "isian w-full";
 
 /// Satu isian teks/angka/tanggal yang membaca dan menulis satu field baris.
 ///
@@ -141,7 +143,7 @@ fn isian(
     };
     view! {
         <div>
-            <label for=id class="block text-sm font-medium text-slate-200 mb-1">
+            <label for=id class="label-isian mb-1">
                 {label}
                 {wajib.then(|| view! { <span class="text-danger-400">" *"</span> })}
             </label>
@@ -287,7 +289,10 @@ fn KartuBmn(
             }
             match hasil {
                 Ok(response) => ketersediaan.set(Some(response.data)),
-                Err(e) => galat.set(Some(format!("Gagal memeriksa ketersediaan: {e}"))),
+                Err(e) => galat.set(Some(format!(
+                    "Ketersediaan gagal diperiksa: {}",
+                    e.user_message()
+                ))),
             }
             memeriksa.set(false);
         });
@@ -299,15 +304,15 @@ fn KartuBmn(
     view! {
         <div
             data-testid=format!("kartu-bmn-{kunci}")
-            class="relative rounded-lg border border-tinta/10 bg-tinta/[0.03] p-4 space-y-4"
+            class="kotak relative p-4 space-y-4"
         >
             <div class="flex items-center justify-between">
-                <h4 class="text-sm font-semibold text-slate-200">
+                <h4 class="text-sm font-medium text-slate-200">
                     {move || format!("BMN {}", nomor.get())}
                     <Show when=move || !jenis.get().is_empty()>
                         <span
                             data-testid=format!("jenis-bmn-{kunci}")
-                            class="ml-2 rounded-full bg-info-500/15 px-2 py-0.5 text-xs font-medium text-info-300"
+                            class="lencana lencana-info ml-2"
                         >
                             {move || label_jenis_bmn(&jenis.get())}
                         </span>
@@ -351,7 +356,7 @@ fn KartuBmn(
                                 <div
                                     data-testid=testid
                                     data-status="PEMAKAIAN_BERURUTAN"
-                                    class="p-3 bg-warning-500/10 text-warning-300 rounded-lg border border-warning-500/20"
+                                    class="pesan pesan-awas"
                                 >
                                     <div class="flex items-center gap-2 mb-1">
                                         <AppIcon icon=WARNING_CIRCLE />
@@ -361,7 +366,7 @@ fn KartuBmn(
                                     </div>
                                     <p class="text-sm">
                                         "Masih dipegang " {k.active_permit_holder.unwrap_or_default()}
-                                        " sampai " {k.active_permit_expires.unwrap_or_default()}
+                                        " sampai " {format_tanggal(&k.active_permit_expires.unwrap_or_default())}
                                         ". Permohonan Anda berlaku sesudahnya, jadi tidak bertabrakan."
                                     </p>
                                 </div>
@@ -371,7 +376,7 @@ fn KartuBmn(
                             view! {
                                 <div
                                     data-testid=testid
-                                    class="p-3 bg-success-500/10 text-success-300 rounded-lg border border-success-500/20 flex items-center gap-2"
+                                    class="pesan pesan-baik"
                                 >
                                     <AppIcon icon=CHECK_CIRCLE />
                                     "BMN tersedia untuk digunakan"
@@ -382,7 +387,7 @@ fn KartuBmn(
                             view! {
                                 <div
                                     data-testid=testid
-                                    class="p-3 bg-danger-500/10 text-danger-300 rounded-lg border border-danger-500/20"
+                                    class="pesan pesan-bahaya"
                                 >
                                     <div class="flex items-center gap-2 mb-1">
                                         <AppIcon icon=WARNING_CIRCLE />
@@ -392,7 +397,7 @@ fn KartuBmn(
                                         "Pemegang: " {k.active_permit_holder.unwrap_or_default()}
                                     </p>
                                     <p class="text-sm">
-                                        "Berlaku hingga: " {k.active_permit_expires.unwrap_or_default()}
+                                        "Berlaku hingga " {format_tanggal(&k.active_permit_expires.unwrap_or_default())}
                                     </p>
                                 </div>
                             }
@@ -406,7 +411,7 @@ fn KartuBmn(
             // `integrasi.siman_aset`, jadi memang harus diisi di sini.
             <Show when=move || jenis.get() == "KENDARAAN_BERMOTOR">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {isian(id("no-polisi"), "Nomor Polisi", "text", true,
+                    {isian(id("no-polisi"), "Nomor polisi", "text", true,
                         move || isi.with(|it| it.no_polisi.clone().unwrap_or_default()),
                         move |v| isi.update(|it| it.no_polisi = bukan_kosong(v)))}
                     {isian(id("no-bpkb"), "Nomor BPKB", "text", true,
@@ -415,10 +420,10 @@ fn KartuBmn(
                     {isian(id("no-stnk"), "Nomor STNK", "text", false,
                         move || isi.with(|it| it.no_stnk.clone().unwrap_or_default()),
                         move |v| isi.update(|it| it.no_stnk = bukan_kosong(v)))}
-                    {isian(id("no-rangka"), "Nomor Rangka", "text", false,
+                    {isian(id("no-rangka"), "Nomor rangka", "text", false,
                         move || isi.with(|it| it.no_rangka.clone().unwrap_or_default()),
                         move |v| isi.update(|it| it.no_rangka = bukan_kosong(v)))}
-                    {isian(id("no-mesin"), "Nomor Mesin", "text", false,
+                    {isian(id("no-mesin"), "Nomor mesin", "text", false,
                         move || isi.with(|it| it.no_mesin.clone().unwrap_or_default()),
                         move |v| isi.update(|it| it.no_mesin = bukan_kosong(v)))}
                 </div>
@@ -430,16 +435,16 @@ fn KartuBmn(
                             move || isi.with(|it| it.alamat.clone().unwrap_or_default()),
                             move |v| isi.update(|it| it.alamat = bukan_kosong(v)))}
                     </div>
-                    {isian(id("luas-tanah"), "Luas Tanah (m²)", "number", true,
+                    {isian(id("luas-tanah"), "Luas tanah (m²)", "number", true,
                         move || isi.with(|it| it.luas_tanah.map(|n| n.to_string()).unwrap_or_default()),
                         move |v| isi.update(|it| it.luas_tanah = v.trim().parse().ok()))}
-                    {isian(id("luas-bangunan"), "Luas Bangunan (m²)", "number", true,
+                    {isian(id("luas-bangunan"), "Luas bangunan (m²)", "number", true,
                         move || isi.with(|it| it.luas_bangunan.map(|n| n.to_string()).unwrap_or_default()),
                         move |v| isi.update(|it| it.luas_bangunan = v.trim().parse().ok()))}
                 </div>
             </Show>
             <Show when=move || jenis.get() == "LAPTOP">
-                {isian(id("serial-number"), "Serial Number", "text", true,
+                {isian(id("serial-number"), "Nomor seri", "text", true,
                     move || isi.with(|it| it.serial_number.clone().unwrap_or_default()),
                     move |v| isi.update(|it| it.serial_number = bukan_kosong(v)))}
             </Show>
@@ -447,7 +452,7 @@ fn KartuBmn(
             <Show when=sudah_dipilih>
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div class="md:col-span-3">
-                        {isian(id("lokasi"), "Lokasi Pemakaian", "text", false,
+                        {isian(id("lokasi"), "Lokasi pemakaian", "text", false,
                             move || isi.with(|it| it.lokasi_pemakaian.clone().unwrap_or_default()),
                             move |v| isi.update(|it| it.lokasi_pemakaian = bukan_kosong(v)))}
                     </div>
@@ -590,7 +595,10 @@ pub fn PemakaianBmnForm() -> impl IntoView {
                     .forget();
                 }
                 Err(e) => {
-                    set_error.set(Some(format!("Gagal mengajukan permohonan: {}", e)));
+                    set_error.set(Some(format!(
+                        "Permohonan gagal diajukan: {}",
+                        e.user_message()
+                    )));
                     set_loading.set(false);
                 }
             }
@@ -598,51 +606,52 @@ pub fn PemakaianBmnForm() -> impl IntoView {
     };
 
     view! {
-        <div class="max-w-4xl mx-auto p-6 bg-surface-panel rounded-xl shadow-sm border border-tinta/[0.06]">
-            <h2 class="text-2xl font-bold text-slate-100 mb-6">"Permohonan Izin Pemakaian BMN"</h2>
-
+        <PageLayout
+            title="Permohonan izin pemakaian BMN"
+            description="Pilih pegawai, periode, dan BMN yang akan dipakai"
+        >
             <Show when=move || success.get()>
-                <div class="mb-4 p-4 bg-success-500/10 text-success-300 rounded-lg border border-success-500/20 flex items-center gap-2">
+                <div class="pesan pesan-baik mb-4">
                     <AppIcon icon=CHECK_CIRCLE />
-                    "Permohonan izin berhasil diajukan!"
+                    "Permohonan izin sudah diajukan"
                 </div>
             </Show>
 
             <Show when=move || error.get().is_some()>
                 <div
                     data-testid="form-error"
-                    class="mb-4 p-4 bg-danger-500/10 text-danger-300 rounded-lg border border-danger-500/20 flex items-center gap-2"
+                    class="pesan pesan-bahaya mb-4"
                 >
                     <AppIcon icon=WARNING_CIRCLE />
                     {error.get()}
                 </div>
             </Show>
 
-            <form on:submit=on_submit class="space-y-6">
+            <form on:submit=on_submit class="kartu w-full max-w-4xl space-y-6 p-5">
                 // Pegawai — identitasnya datang dari data kepegawaian
                 // (`cek-pegawai/{nip}`), tidak diketik ulang.
                 <div>
-                    <h3 class="text-lg font-semibold text-slate-100 mb-4">
-                        "Pegawai yang Akan Menggunakan BMN"
+                    <h3 class="mb-4 text-base font-semibold text-slate-50">
+                        "Pegawai yang akan menggunakan BMN"
                     </h3>
                     <PegawaiPicker on_pick=on_pick_pegawai />
                 </div>
 
-                <div class="border-t border-tinta/[0.06] pt-6">
-                    <h3 class="text-lg font-semibold text-slate-100 mb-1">"Periode Izin"</h3>
+                <div class="border-t border-garis pt-6">
+                    <h3 class="mb-1 text-base font-semibold text-slate-50">"Periode izin"</h3>
                     <p class="text-sm text-slate-400 mb-4">
                         "Berlaku untuk setiap BMN di bawah, kecuali yang diberi jangka waktu sendiri."
                     </p>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {isian("periode-mulai".to_string(), "Tanggal Mulai", "date", true,
+                        {isian("periode-mulai".to_string(), "Tanggal mulai", "date", true,
                             move || tanggal_mulai.get(), move |v| set_tanggal_mulai.set(v))}
-                        {isian("periode-selesai".to_string(), "Tanggal Selesai", "date", true,
+                        {isian("periode-selesai".to_string(), "Tanggal selesai", "date", true,
                             move || tanggal_selesai.get(), move |v| set_tanggal_selesai.set(v))}
                     </div>
                 </div>
 
                 <div>
-                    <label for="keperluan" class="block text-sm font-medium text-slate-200 mb-1">"Keperluan"</label>
+                    <label for="keperluan" class="label-isian mb-1">"Keperluan"</label>
                     <textarea
                         id="keperluan"
                         class=KELAS_ISIAN
@@ -656,9 +665,9 @@ pub fn PemakaianBmnForm() -> impl IntoView {
 
                 // Daftar BMN — semua setara. Halaman 2 SK mencetak baris-baris
                 // ini dengan nomor urut yang sama dengan nomor di kartu.
-                <div class="border-t border-tinta/[0.06] pt-6">
+                <div class="border-t border-garis pt-6">
                     <div class="flex items-center justify-between mb-4">
-                        <h3 class="text-lg font-semibold text-slate-100">
+                        <h3 class="text-base font-semibold text-slate-50">
                             "Daftar BMN"
                             <span class="text-sm font-normal text-slate-500 ml-2">
                                 {move || format!("({} BMN)", daftar.with(Vec::len))}
@@ -667,7 +676,7 @@ pub fn PemakaianBmnForm() -> impl IntoView {
                         <button
                             type="button"
                             data-testid="tambah-bmn"
-                            class="px-3 py-1.5 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700 flex items-center gap-1"
+                            class="tombol tombol-garis tombol-kecil"
                             on:click=move |_| {
                                 let kunci = kunci_berikutnya.get_value();
                                 kunci_berikutnya.set_value(kunci + 1);
@@ -707,16 +716,16 @@ pub fn PemakaianBmnForm() -> impl IntoView {
                     </div>
                 </div>
 
-                <div class="pt-6 flex justify-end gap-3 border-t border-tinta/[0.06]">
+                <div class="pt-6 flex justify-end gap-3 border-t border-garis">
                     <a
                         href=routes::path::PENGELOLAAN_PEMAKAIAN
-                        class="px-6 py-2 text-slate-200 bg-tinta/[0.05] rounded-lg hover:bg-tinta/[0.09] transition-colors"
+                        class="tombol tombol-garis"
                     >
                         "Batal"
                     </a>
                     <button
                         type="submit"
-                        class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+                        class="tombol tombol-utama"
                         prop:disabled=move || loading.get() || !semua_siap()
                     >
                         <Show
@@ -727,11 +736,11 @@ pub fn PemakaianBmnForm() -> impl IntoView {
                                 <AppIcon icon=SPINNER />
                             </span>
                         </Show>
-                        "Ajukan Permohonan"
+                        "Ajukan permohonan"
                     </button>
                 </div>
             </form>
-        </div>
+        </PageLayout>
     }
 }
 

@@ -190,7 +190,7 @@ pub fn halaman_tersisa(total: i64, per_halaman: i32) -> std::ops::RangeInclusive
 /// berkas. Satu permintaan yang gagal membatalkan semuanya (daftar separuh jalan lebih buruk daripada galat).
 ///
 /// `total_jumlah` dari server hanya menjumlah barang pada halaman yang ia kirim, jadi dihitung ulang dari
-/// seluruh barang; kalau tidak kartu "Total Jumlah Diminta" salah untuk satker dengan lebih dari satu halaman.
+/// seluruh barang; kalau tidak kartu "Total jumlah diminta" salah untuk satker dengan lebih dari satu halaman.
 pub async fn fetch_satker_with_barang(
     satker_id: &str,
 ) -> Result<ApiResponse<SatkerWithBarangResponse>, crate::api::AppError> {

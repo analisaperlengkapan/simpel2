@@ -14,7 +14,7 @@ fn main() {
         .without_time()
         .init();
 
-    tracing::info!("🚀 Perlengkapan Microfrontend starting...");
+    tracing::info!("🚀 Perlengkapan Microfrontend starting…");
 
     leptos::mount::mount_to_body(App);
 }

@@ -148,25 +148,25 @@ fn AuditPageView(mine: bool) -> impl IntoView {
 
     let breadcrumbs = if mine {
         vec![
-            PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
-            PageBreadcrumb::leaf("Aktivitas Saya"),
+            PageBreadcrumb::new("Dasbor", crate::routes::path::DASHBOARD),
+            PageBreadcrumb::leaf("Aktivitas saya"),
         ]
     } else {
         vec![
-            PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
+            PageBreadcrumb::new("Dasbor", crate::routes::path::DASHBOARD),
             // Admin has no index route; Otorisasi is the always-reachable admin home.
             PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_ROLES),
-            PageBreadcrumb::leaf("Audit Log"),
+            PageBreadcrumb::leaf("Jejak audit"),
         ]
     };
     let (judul, keterangan) = if mine {
         (
-            "Aktivitas Saya",
+            "Aktivitas saya",
             "Jejak aktivitas Anda sendiri: apa yang Anda lakukan, kapan, dan rekaman yang terdampak.",
         )
     } else {
         (
-            "Audit Log",
+            "Jejak audit",
             "Jejak audit lintas modul: siapa, apa, kapan, dan rekaman yang terdampak.",
         )
     };
@@ -189,23 +189,22 @@ fn AuditPageView(mine: bool) -> impl IntoView {
         <PageLayout
             title=judul
             description=keterangan
-            icon="fas fa-history"
             breadcrumbs=breadcrumbs
         >
-            <SectionCard title="Filter" icon="fas fa-filter" dense=true>
+            <SectionCard title="Filter" dense=true>
                 <form class="flex flex-col gap-3" on:submit=apply_filters>
                     <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                         {(!mine)
                             .then(|| {
                                 view! {
-                                    <label class="flex flex-col gap-1 text-xs">
-                                        <span class="font-semibold text-slate-300">"Pengguna"</span>
+                                    <label class="flex flex-col gap-1">
+                                        <span class="label-isian">"Pengguna"</span>
                                         <input
                                             type="text"
-                                            placeholder="nama pengguna atau ID pengguna"
+                                            placeholder="Nama atau ID pengguna"
                                             prop:value=move || actor.get()
                                             on:input=move |e| set_actor.set(event_target_value(&e))
-                                            class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
+                                            class="isian"
                                         />
                                     </label>
                                 }
@@ -218,7 +217,7 @@ fn AuditPageView(mine: bool) -> impl IntoView {
                             on_change=reset_page
                         />
                         <FacetSelect
-                            label="Jenis Entitas"
+                            label="Jenis entitas"
                             value=entity
                             set_value=set_entity
                             options=Signal::derive(move || facets.with(|f| f.entities.clone()))
@@ -239,8 +238,8 @@ fn AuditPageView(mine: bool) -> impl IntoView {
                             label_for=lib_core::authz::role_label
                             on_change=reset_page
                         />
-                        <label class="flex flex-col gap-1 text-xs">
-                            <span class="font-semibold text-slate-300">"Dari tanggal"</span>
+                        <label class="flex flex-col gap-1">
+                            <span class="label-isian">"Dari tanggal"</span>
                             <DateInput
                                 aria_label="Dari tanggal"
                                 data_testid="audit-dari"
@@ -249,8 +248,8 @@ fn AuditPageView(mine: bool) -> impl IntoView {
                                 on_change=move |v: String| set_date_from.set(v)
                             />
                         </label>
-                        <label class="flex flex-col gap-1 text-xs">
-                            <span class="font-semibold text-slate-300">"Sampai tanggal"</span>
+                        <label class="flex flex-col gap-1">
+                            <span class="label-isian">"Sampai tanggal"</span>
                             <DateInput
                                 aria_label="Sampai tanggal"
                                 data_testid="audit-sampai"
@@ -259,39 +258,37 @@ fn AuditPageView(mine: bool) -> impl IntoView {
                                 on_change=move |v: String| set_date_to.set(v)
                             />
                         </label>
-                        <label class="flex flex-col gap-1 text-xs">
-                            <span class="font-semibold text-slate-300">"Pencarian bebas"</span>
+                        <label class="flex flex-col gap-1">
+                            <span class="label-isian">"Pencarian bebas"</span>
                             <input
                                 type="search"
-                                placeholder="ringkasan, nama aksi, pengguna..."
+                                placeholder="Ringkasan, aksi, atau pengguna"
                                 prop:value=move || search.get()
                                 on:input=move |e| set_search.set(event_target_value(&e))
-                                class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
+                                class="isian"
                             />
                         </label>
                     </div>
                     <div class="flex flex-wrap justify-end gap-2 pt-1">
                         <button
                             type="button"
-                            class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
+                            class="tombol tombol-garis"
                             on:click=clear_filters
                         >
                             "Reset"
                         </button>
                         <button
                             type="submit"
-                            class="focus-ring rounded-lg bg-gold-gradient px-4 py-2 text-sm font-semibold text-navy-950 shadow-card transition hover:brightness-105"
+                            class="tombol tombol-utama"
                         >
-                            <span class="mr-1.5">
-                                <AppIcon icon=MAGNIFYING_GLASS />
-                            </span>
+                            <AppIcon icon=MAGNIFYING_GLASS />
                             "Terapkan"
                         </button>
                     </div>
                 </form>
             </SectionCard>
 
-            <SectionCard title="Aktivitas" icon="fas fa-scroll">
+            <SectionCard title="Aktivitas">
                 <div class="mb-3 text-xs text-slate-400">
                     "Menampilkan "
                     <strong class="text-slate-50" data-testid="audit-total">
@@ -301,7 +298,7 @@ fn AuditPageView(mine: bool) -> impl IntoView {
                 </div>
                 {move || {
                     if loading.get() {
-                        view! { <LoadingState message="Memuat audit log..." /> }.into_any()
+                        view! { <LoadingState message="Memuat jejak audit…" /> }.into_any()
                     } else if let Some(e) = error.get() {
                         let retry: Box<dyn Fn()> = Box::new(move || {
                             set_reload_tick.update(|t| *t += 1);
@@ -351,8 +348,8 @@ fn FacetSelect(
     on_change: Option<Callback<()>>,
 ) -> impl IntoView {
     view! {
-        <label class="flex flex-col gap-1 text-xs">
-            <span class="font-semibold text-slate-300">{label}</span>
+        <label class="flex flex-col gap-1">
+            <span class="label-isian">{label}</span>
             // A <select> inside its <label> is named after the label's whole text,
             // option texts included ("Modul Semua bantuan ..."), which is what a
             // screen reader announces and what `getByLabel("Modul")` fails to match.
@@ -368,7 +365,7 @@ fn FacetSelect(
                         }
                     }
                 }
-                class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50"
+                class="isian"
             >
                 <option value="" selected=move || value.get().is_empty()>
                     "Semua"
@@ -401,25 +398,23 @@ fn FacetSelect(
 /// can write). Anything else — `custom`, `export`, ... — stays neutral.
 fn action_class(verb: &str) -> &'static str {
     match verb {
-        "create" | "approve" | "submit" => {
-            "border-success-500/30 bg-success-500/10 text-success-400"
-        }
-        "update" | "import" => "border-info-500/30 bg-info-500/10 text-info-300",
-        "delete" => "border-danger-500/30 bg-danger-500/10 text-danger-400",
-        "reject" | "cancel" => "border-warning-500/30 bg-warning-500/10 text-warning-400",
-        _ => "border-tinta/[0.08] bg-tinta/[0.04] text-slate-300",
+        "create" | "approve" | "submit" => "lencana-baik",
+        "update" | "import" => "lencana-info",
+        "delete" => "lencana-bahaya",
+        "reject" | "cancel" => "lencana-awas",
+        _ => "",
     }
 }
 
-const TH: &str = "border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400";
+const TH: &str = "border-b border-garis px-3 py-2 text-left text-xs font-medium text-slate-400";
 
 #[component]
 fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
     view! {
-        <div class="overflow-x-auto rounded-xl border border-tinta/[0.06]">
-            <table class="min-w-full border-collapse">
+        <div class="overflow-x-auto rounded-xl border border-garis">
+            <table class="tabel">
                 <thead>
-                    <tr class="bg-tinta/[0.02]">
+                    <tr>
                         <th class=TH>"Waktu"</th>
                         <th class=TH>"Pengguna"</th>
                         <th class=TH>"Peran"</th>
@@ -461,12 +456,12 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                 let (result_label, result_class) = if entry.success {
                                     (
                                         "Berhasil",
-                                        "border-success-500/30 bg-success-500/10 text-success-400",
+                                        "lencana-baik",
                                     )
                                 } else {
                                     (
                                         "Gagal",
-                                        "border-danger-500/30 bg-danger-500/10 text-danger-400",
+                                        "lencana-bahaya",
                                     )
                                 };
                                 // A client-reported export is a claim, not proof of a
@@ -479,7 +474,7 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                     == Some("client_reported");
                                 view! {
                                     <tr
-                                        class="border-b border-tinta/[0.04] align-top text-xs"
+                                        class="align-top"
                                         data-testid="audit-row"
                                         data-module=entry.module.clone()
                                         data-entity=entry.resource_type.clone()
@@ -487,55 +482,55 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                         data-resource-id=resource_id_attr
                                     >
                                         <td
-                                            class="px-3 py-2 whitespace-nowrap text-slate-400"
+                                            class="text-slate-400"
                                             title=entry.occurred_at.clone()
                                         >
                                             {format_iso_local(&entry.occurred_at)}
                                         </td>
-                                        <td class="px-3 py-2 font-semibold text-slate-50 break-all">
+                                        <td class="font-medium text-slate-50 [overflow-wrap:anywhere]">
                                             {actor_label}
                                         </td>
-                                        <td class="px-3 py-2 text-[0.7rem] text-slate-400">
+                                        <td class="text-xs text-slate-400">
                                             {role}
                                         </td>
-                                        <td class="px-3 py-2">
+                                        <td>
                                             <span class=format!(
-                                                "inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[0.7rem] font-semibold {verb_class}",
+                                                "lencana {verb_class}",
                                             )>{entry.action.clone()}</span>
                                             {(!action_name.is_empty())
                                                 .then(|| {
                                                     view! {
-                                                        <div class="mt-1 text-[0.65rem] text-slate-500">
+                                                        <div class="mt-1 text-xs text-slate-500">
                                                             {action_name}
                                                         </div>
                                                     }
                                                 })}
                                         </td>
-                                        <td class="px-3 py-2">
+                                        <td>
                                             <div class="font-medium text-slate-200">
                                                 {entry.resource_type.clone()}
                                             </div>
-                                            <div class="text-[0.65rem] text-slate-500">
+                                            <div class="text-xs text-slate-500">
                                                 {entry.module.clone()}
                                             </div>
                                             {(!resource_id.is_empty())
                                                 .then(|| {
                                                     view! {
-                                                        <div class="text-[0.65rem] text-slate-500 break-all">
+                                                        <div class="text-xs text-slate-500 [overflow-wrap:anywhere]">
                                                             {resource_id}
                                                         </div>
                                                     }
                                                 })}
                                         </td>
-                                        <td class="px-3 py-2">
+                                        <td>
                                             <span class=format!(
-                                                "inline-flex items-center rounded-lg border px-2 py-0.5 text-[0.7rem] font-semibold {result_class}",
+                                                "lencana {result_class}",
                                             )>{result_label}</span>
                                             {client_reported
                                                 .then(|| {
                                                     view! {
                                                         <div
-                                                            class="mt-1 inline-flex items-center rounded-lg border border-warning-500/30 bg-warning-500/10 px-2 py-0.5 text-[0.65rem] text-warning-300"
+                                                            class="lencana lencana-awas mt-1"
                                                             title="Berkas dibuat di browser; server tidak memverifikasi bahwa berkas tersimpan"
                                                             data-testid="audit-client-reported"
                                                         >
@@ -544,8 +539,8 @@ fn AuditTable(rows: ReadSignal<Vec<AuditTrailEntry>>) -> impl IntoView {
                                                     }
                                                 })}
                                         </td>
-                                        <td class="px-3 py-2 text-slate-300">{message}</td>
-                                        <td class="px-3 py-2 text-[0.7rem] text-slate-500">{ip}</td>
+                                        <td>{message}</td>
+                                        <td class="text-xs text-slate-500">{ip}</td>
                                     </tr>
                                 }
                             })
@@ -595,25 +590,21 @@ fn Pagination(
             <div class="flex gap-2">
                 <button
                     type="button"
-                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                    class="tombol tombol-garis tombol-kecil"
                     prop:disabled=move || page.get() <= 1
                     on:click=prev_handler
                 >
-                    <span class="mr-1">
-                        <AppIcon icon=CARET_LEFT />
-                    </span>
+                    <AppIcon icon=CARET_LEFT />
                     "Sebelumnya"
                 </button>
                 <button
                     type="button"
-                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                    class="tombol tombol-garis tombol-kecil"
                     prop:disabled=move || { page.get() >= total_pages.get() }
                     on:click=next_handler
                 >
-                    "Berikutnya"
-                    <span class="ml-1">
-                        <AppIcon icon=CARET_RIGHT />
-                    </span>
+                    "Selanjutnya"
+                    <AppIcon icon=CARET_RIGHT />
                 </button>
             </div>
         </div>

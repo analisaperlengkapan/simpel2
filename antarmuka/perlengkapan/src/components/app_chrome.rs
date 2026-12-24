@@ -38,37 +38,33 @@ pub fn AppHeader(
         simpan_sidebar_tersembunyi(tersembunyi.get_untracked());
     };
     view! {
-        <header class="sticky top-0 z-50 border-b border-tinta/[0.06] bg-surface-panel">
-            <div class="flex h-14 items-center justify-between px-5">
-                <div class="flex items-center gap-3">
+        <header class="sticky top-0 z-50 h-14 border-b border-t-2 border-b-garis border-t-kuningan bg-surface-panel">
+            <div class="flex h-full items-center justify-between px-3 sm:px-4">
+                <div class="flex items-center gap-1 sm:gap-2">
                     <button
                         type="button"
                         data-testid="sidebar-ganti"
                         on:click=ganti_tersembunyi
-                        class="focus-ring hidden h-10 w-10 items-center justify-center rounded-md text-slate-400 hover:text-slate-100 lg:inline-flex"
+                        class="tombol tombol-hantu tombol-ikon hidden lg:inline-flex"
                         aria-label=move || {
                             if tersembunyi.get() { "Tampilkan menu" } else { "Sembunyikan menu" }
                         }
                         aria-controls="sidebar-utama"
                         aria-expanded=move || (!tersembunyi.get()).to_string()
                     >
-                        <span class="text-xl">
-                            <AppIcon icon=SIDEBAR_SIMPLE />
-                        </span>
+                        <AppIcon icon=SIDEBAR_SIMPLE />
                     </button>
                     <button
                         type="button"
                         on:click=move |_| on_toggle_sidebar.run(())
-                        class="focus-ring rounded-md p-1 text-slate-400 hover:text-slate-100 lg:hidden"
+                        class="tombol tombol-hantu tombol-ikon lg:hidden"
                         aria-label="Buka menu"
                     >
-                        <span class="text-lg">
-                            <AppIcon icon=LIST />
-                        </span>
+                        <AppIcon icon=LIST />
                     </button>
                     <LogoSimpel />
                 </div>
-                <div class="flex items-center gap-3">
+                <div class="flex items-center gap-1">
                     <PengalihTema />
                     <NotifikasiBadge />
                     <ProfileMenu />
@@ -131,7 +127,7 @@ fn NotifikasiBadge() -> impl IntoView {
             node_ref=trigger_ref
             type="button"
             on:click=move |_| is_open.update(|open| *open = !*open)
-            class="relative focus-ring rounded-md p-1.5 text-slate-300 hover:text-slate-50"
+            class="tombol tombol-hantu tombol-ikon relative"
             title="Notifikasi"
             aria-label=move || {
                 match count.get() {
@@ -142,13 +138,11 @@ fn NotifikasiBadge() -> impl IntoView {
             aria-haspopup="dialog"
             aria-expanded=move || is_open.get().to_string()
         >
-            <span class="text-xl">
-                <AppIcon icon=BELL />
-            </span>
+            <AppIcon icon=BELL />
             <Show when=move || { count.get() > 0_i64 }>
                 <span
                     aria-hidden="true"
-                    class="absolute -top-0.5 -right-0.5 min-w-[1.25rem] h-5 px-1 rounded-full bg-rose-500 text-white text-[0.65rem] font-bold flex items-center justify-center"
+                    class="absolute -right-0.5 -top-0.5 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-danger-600 px-1 text-[0.6875rem] font-medium leading-none tabular-nums text-white"
                 >
                     {move || {
                         let n = count.get();
@@ -163,7 +157,7 @@ fn NotifikasiBadge() -> impl IntoView {
             set_open=is_open.write_only()
             trigger_ref=trigger_ref
             offset=10.0
-            class="flex flex-col w-[360px] max-w-[calc(100vw-1rem)] max-h-[calc(100vh-5rem)] rounded-[18px] border border-tinta/10 bg-surface-panel overflow-hidden shadow-panel"
+            class="menu-melayang flex max-h-[calc(100vh-5rem)] w-[360px] max-w-[calc(100vw-1rem)] flex-col"
                 .to_string()
         >
             <NotifikasiPanel set_open=is_open.write_only() count=count set_count=set_count />
@@ -228,13 +222,13 @@ fn NotifikasiPanel(
     };
 
     view! {
-        <div class="flex shrink-0 items-center justify-between px-4 py-3 border-b border-tinta/[0.06]">
-            <h3 class="text-[0.95rem] font-bold text-slate-100">"Notifikasi"</h3>
+        <div class="flex shrink-0 items-center justify-between border-b border-garis px-4 py-3">
+            <h3 class="text-sm font-medium text-slate-100">"Notifikasi"</h3>
             <Show when=move || { count.get() > 0_i64 }>
                 <button
                     type="button"
                     on:click=on_mark_all
-                    class="focus-ring rounded text-[0.75rem] font-semibold text-amber-300 hover:underline"
+                    class="tautan rounded-sm text-[0.8125rem]"
                 >
                     "Tandai semua dibaca"
                 </button>
@@ -247,7 +241,7 @@ fn NotifikasiPanel(
                     view! {
                         <p
                             role="status"
-                            class="px-4 py-8 text-center text-[0.82rem] text-slate-400"
+                            class="px-4 py-8 text-center text-sm text-slate-400"
                         >
                             "Memuat notifikasi…"
                         </p>
@@ -257,13 +251,13 @@ fn NotifikasiPanel(
                 (PanelState::Failed, true) => {
                     view! {
                         <div class="px-4 py-8 text-center">
-                            <p class="text-[0.82rem] text-slate-400">
+                            <p class="text-sm text-slate-400">
                                 "Notifikasi tidak dapat dimuat."
                             </p>
                             <button
                                 type="button"
                                 on:click=move |_| load()
-                                class="focus-ring mt-3 rounded text-[0.78rem] font-semibold text-amber-300 hover:underline"
+                                class="tombol tombol-garis tombol-kecil mt-3"
                             >
                                 "Coba lagi"
                             </button>
@@ -273,7 +267,7 @@ fn NotifikasiPanel(
                 }
                 (_, true) => {
                     view! {
-                        <p class="px-4 py-8 text-center text-[0.82rem] text-slate-400">
+                        <p class="px-4 py-8 text-center text-sm text-slate-400">
                             "Belum ada notifikasi."
                         </p>
                     }
@@ -295,7 +289,7 @@ fn NotifikasiPanel(
         <a
             href=routes::path::NOTIFIKASI
             on:click=move |_| set_open.set(false)
-            class="focus-ring block shrink-0 border-t border-tinta/[0.06] py-3 text-center text-[0.8rem] font-semibold text-sky-400 hover:underline"
+            class="tautan block shrink-0 border-t border-garis py-3 text-center text-sm font-medium"
         >
             "Lihat semua notifikasi"
         </a>
@@ -304,14 +298,14 @@ fn NotifikasiPanel(
 
 fn notifikasi_body(n: &NotifikasiItem, is_unread: bool) -> impl IntoView {
     view! {
-        <span class="block text-[0.85rem] font-bold text-slate-200">
+        <span class="block text-sm font-medium text-slate-200">
             {n.title.clone()}
             {is_unread.then(|| view! { <span class="sr-only">" (belum dibaca)"</span> })}
         </span>
-        <span class="mt-1 block text-[0.8rem] leading-snug text-slate-300">
+        <span class="mt-1 block text-sm leading-snug text-slate-300">
             {n.message.clone()}
         </span>
-        <span class="mt-1 block text-[0.72rem] text-slate-500">
+        <span class="mt-1 block text-xs text-slate-500">
             {format_iso_local(&n.created_at)}
         </span>
     }
@@ -339,9 +333,9 @@ fn NotifikasiRow(
     let id = n.id.clone();
     let is_unread = !n.read;
     let row_class = format!(
-        "block w-full text-left px-4 py-3 border-b border-tinta/[0.06] border-l-[3px] hover:bg-tinta/[0.04] focus-visible:bg-tinta/[0.06] focus-visible:outline-none {}",
+        "block w-full border-b border-l-2 border-b-garis px-4 py-3 text-left hover:bg-surface-muted focus-visible:bg-surface-muted {}",
         if is_unread {
-            "border-l-amber-400"
+            "border-l-kuningan"
         } else {
             "border-l-transparent"
         },
@@ -395,7 +389,7 @@ fn NotifikasiRow(
                         {is_unread
                             .then(|| {
                                 view! {
-                                    <span class="mt-1 block text-[0.7rem] text-amber-300">
+                                    <span class="mt-1 block text-xs text-warning-300">
                                         "Halaman tujuan tidak lagi tersedia. Tandai dibaca untuk membersihkan."
                                     </span>
                                 }
@@ -466,11 +460,11 @@ pub fn IntegrasiHealthBanner() -> impl IntoView {
                 view! {
                     <div
                         role="status"
-                        class="border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-sm text-amber-200"
+                        class="border-b border-warning-400/30 bg-warning-400/10 px-4 py-2 text-sm text-warning-300 sm:px-6"
                     >
-                        <span class="font-semibold">"Integrasi terganggu: "</span>
+                        <span class="font-medium">"Integrasi terganggu: "</span>
                         {names}
-                        ". Data dari sumber tsb mungkin berasal dari cache / belum terbaru."
+                        ". Data dari sumber tersebut mungkin belum yang terbaru."
                     </div>
                 }
             }}
@@ -481,15 +475,9 @@ pub fn IntegrasiHealthBanner() -> impl IntoView {
 #[component]
 pub fn AppFooter() -> impl IntoView {
     view! {
-        <footer class="border-t border-tinta/[0.06] bg-surface-panel px-5 py-2.5 lg:ml-[250px]">
-            <div class="flex items-center justify-between">
-                <span class="text-[0.7rem] text-slate-500">
-                    "SIMPEL v" {APP_VERSION} " · Kejaksaan Agung RI"
-                </span>
-                <span class="text-[0.65rem] text-slate-500">
-                    {format!("© {} Biro Perlengkapan", crate::tahun::tahun_berjalan())}
-                </span>
-            </div>
+        <footer class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-garis px-4 py-3 text-xs text-slate-500 sm:px-6">
+            <span>"SIMPEL v" {APP_VERSION} " · Kejaksaan Agung RI"</span>
+            <span>{format!("© {} Biro Perlengkapan", crate::tahun::tahun_berjalan())}</span>
         </footer>
     }
 }

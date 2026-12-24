@@ -62,7 +62,7 @@ test.describe('Admin sees the sync status the scheduler recorded', () => {
       await expect(row, `${r.sumber}/${r.bagian}`).toHaveCount(1);
       await expect(row).toHaveAttribute('data-keadaan', r.keadaan);
       await expect(row.getByTestId('sync-keadaan')).not.toHaveText('Tidak dikenal');
-      await expect(row.getByTestId('sync-jumlah')).toHaveText(String(r.jumlah_data));
+      await expect(row.getByTestId('sync-jumlah')).toHaveText(r.jumlah_data.toLocaleString('id-ID'));
       const reason = r.galat && r.galat.trim() ? r.galat : '—';
       await expect(row.getByTestId('sync-galat')).toHaveText(reason);
       // A long reason is clamped behind a toggle; the text itself is complete either way.

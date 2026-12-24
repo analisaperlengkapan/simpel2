@@ -20,21 +20,18 @@
 /// muatan warna — jauh lebih baik daripada teks tanpa gaya sama sekali.
 pub fn status_tone_classes(tone: &str) -> &'static str {
     match tone {
-        "info" => "bg-info-500/10 text-info-300 ring-info-500/20",
-        "success" => "bg-success-500/10 text-success-300 ring-success-500/20",
-        "warning" => "bg-warning-500/10 text-warning-300 ring-warning-500/20",
-        "danger" => "bg-danger-500/10 text-danger-300 ring-danger-500/20",
-        _ => "bg-slate-500/10 text-slate-300 ring-slate-500/20",
+        "info" => "lencana-info",
+        "success" => "lencana-baik",
+        "warning" => "lencana-awas",
+        "danger" => "lencana-bahaya",
+        _ => "",
     }
 }
 
 /// Kelas lengkap sebuah badge inline (bentuk + warna) — dipakai tabel dan
 /// halaman detail supaya bentuknya seragam.
 pub fn status_badge_classes(tone: &str) -> String {
-    format!(
-        "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset {}",
-        status_tone_classes(tone)
-    )
+    format!("lencana {}", status_tone_classes(tone))
 }
 
 #[cfg(test)]

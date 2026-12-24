@@ -17,6 +17,7 @@ use crate::components::pakaian_dinas_laporan_filter::{
 };
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
+use lib_ui::components::charts::format_id;
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use lib_ui::utils::formatters::format_iso_wib;
 use phosphor_leptos::{CHART_PIE, FILE_PDF, FILE_XLS, INFO, USERS};
@@ -171,7 +172,10 @@ fn download_export(
                     // The download runs in the background, so without this the
                     // button simply did nothing.
                     let label = if jenis_file == "pdf" { "PDF" } else { "Excel" };
-                    export_error.set(Some(format!("Cetak {label} gagal: {}", e.user_message())));
+                    export_error.set(Some(format!(
+                        "Berkas {label} gagal dibuat: {}",
+                        e.user_message()
+                    )));
                     return;
                 }
             };
@@ -258,10 +262,10 @@ fn filter_select(
 ) -> impl IntoView {
     view! {
         <div class="lg:col-span-2">
-            <label class="mb-1.5 block text-xs font-medium text-slate-400">{label}</label>
+            <label class="label-isian mb-1">{label}</label>
             <select
                 data-testid=testid
-                class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200"
+                class="isian w-full"
                 on:change=move |ev| {
                     let val = event_target_value(&ev);
                     on_change(if val.is_empty() { None } else { Some(val) });
@@ -282,7 +286,7 @@ fn pilih_pengajuan_prompt() -> impl IntoView {
     view! {
         <EmptyState
             icon="fas fa-filter"
-            title="Pilih Pengajuan"
+            title="Pilih pengajuan"
             description="Laporan rekap ukuran dan daftar pegawai dihitung per pengajuan. Pilih pengajuan pada filter di atas untuk menampilkan datanya."
         />
     }
@@ -334,21 +338,16 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
 
     let tab_class = move |tab: &'static str| {
         let active = active_tab.get() == tab;
-        if active {
-            "flex items-center gap-2 border-b-2 border-gold-400 px-4 py-2.5 text-sm font-semibold text-gold-400"
-        } else {
-            "flex items-center gap-2 border-b-2 border-transparent px-4 py-2.5 text-sm font-medium text-slate-400 transition hover:text-slate-200"
-        }
+        if active { "tab tab-aktif" } else { "tab" }
     };
 
     view! {
         <PageLayout
-            title="Laporan Pakaian Dinas"
-            icon="fas fa-chart-pie"
+            title="Laporan pakaian dinas"
             description="Rekap dan daftar pegawai berdasarkan ukuran pakaian dinas"
         >
             // Tabs
-            <div class="mb-5 flex border-b border-tinta/[0.06]">
+            <div class="flex gap-5 border-b border-garis">
                 <button
                     data-testid="laporan-tab-rekap"
                     class=move || tab_class("rekap")
@@ -357,7 +356,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                     <span class="text-xs">
                         <AppIcon icon=CHART_PIE />
                     </span>
-                    "Rekap Ukuran"
+                    "Rekap ukuran"
                 </button>
                 <button
                     data-testid="laporan-tab-pegawai"
@@ -367,22 +366,22 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                     <span class="text-xs">
                         <AppIcon icon=USERS />
                     </span>
-                    "Daftar Pegawai"
+                    "Daftar pegawai"
                 </button>
             </div>
 
             // Filters
-            <SectionCard title="Filter Laporan" dense=true>
+            <SectionCard title="Filter laporan" dense=true>
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
                     // Pengajuan filter
                     <div class="lg:col-span-3">
-                        <label class="mb-1.5 block text-xs font-medium text-slate-400">
-                            "Periode Pengajuan"
+                        <label class="label-isian mb-1">
+                            "Periode pengajuan"
                         </label>
                         <Suspense fallback=move || {
                             view! {
-                                <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
-                                    <option>"Memuat..."</option>
+                                <select class="isian w-full">
+                                    <option>"Memuat…"</option>
                                 </select>
                             }
                         }>
@@ -391,7 +390,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                     view! {
                                         <select
                                             data-testid="laporan-pengajuan"
-                                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200"
+                                            class="isian w-full"
                                             on:change=move |ev| {
                                                 let val = event_target_value(&ev);
                                                 set_selected_pengajuan
@@ -404,7 +403,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                             // Not "Semua Periode": every report endpoint here
                                             // requires a `pengajuan_id`, so an all-periods view
                                             // does not exist to be offered.
-                                            <option value="">"— Pilih Periode —"</option>
+                                            <option value="">"Pilih periode"</option>
                                             {options
                                                 .into_iter()
                                                 .map(|p| {
@@ -426,7 +425,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                         <select
                                             data-testid="laporan-pengajuan"
                                             disabled=true
-                                            class="focus-ring w-full rounded-lg border border-danger-500/30 bg-danger-500/5 px-3 py-2 text-sm text-danger-300"
+                                            class="isian w-full"
                                         >
                                             <option>"Gagal memuat periode"</option>
                                         </select>
@@ -439,13 +438,13 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
 
                     // Jenis Pakaian filter
                     <div class="lg:col-span-3">
-                        <label class="mb-1.5 block text-xs font-medium text-slate-400">
-                            "Jenis Pakaian"
+                        <label class="label-isian mb-1">
+                            "Jenis pakaian"
                         </label>
                         <Suspense fallback=move || {
                             view! {
-                                <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
-                                    <option>"Memuat..."</option>
+                                <select class="isian w-full">
+                                    <option>"Memuat…"</option>
                                 </select>
                             }
                         }>
@@ -454,7 +453,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                     view! {
                                         <select
                                             data-testid="laporan-jenis"
-                                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200"
+                                            class="isian w-full"
                                             on:change=move |ev| {
                                                 let val = event_target_value(&ev);
                                                 set_selected_jenis
@@ -462,7 +461,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                                 set_daftar_page.set(1);
                                             }
                                         >
-                                            <option value="">"Semua Jenis"</option>
+                                            <option value="">"Semua jenis"</option>
                                             {options
                                                 .into_iter()
                                                 .map(|j| {
@@ -475,8 +474,8 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                 }
                                 _ => {
                                     view! {
-                                        <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
-                                            <option>"Semua Jenis"</option>
+                                        <select class="isian w-full">
+                                            <option>"Semua jenis"</option>
                                         </select>
                                     }
                                         .into_any()
@@ -486,13 +485,13 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                     </div>
 
                     <div class="lg:col-span-3">
-                        <label class="mb-1.5 block text-xs font-medium text-slate-400">
+                        <label class="label-isian mb-1">
                             "Wilayah"
                         </label>
                         <Suspense fallback=move || {
                             view! {
-                                <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
-                                    <option>"Memuat..."</option>
+                                <select class="isian w-full">
+                                    <option>"Memuat…"</option>
                                 </select>
                             }
                         }>
@@ -505,7 +504,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                 view! {
                                     <select
                                         data-testid="laporan-wilayah"
-                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 disabled:text-slate-500"
+                                        class="isian w-full"
                                         prop:disabled=belum_pilih_periode
                                         on:change=move |ev| {
                                             let val = event_target_value(&ev);
@@ -519,7 +518,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                             {if belum_pilih_periode {
                                                 "Pilih periode dulu"
                                             } else {
-                                                "Semua Wilayah"
+                                                "Semua wilayah"
                                             }}
                                         </option>
                                         {wilayah
@@ -546,13 +545,13 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
 
                     // Satker filter
                     <div class="lg:col-span-3">
-                        <label class="mb-1.5 block text-xs font-medium text-slate-400">
+                        <label class="label-isian mb-1">
                             "Satker"
                         </label>
                         <Suspense fallback=move || {
                             view! {
-                                <select class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-500">
-                                    <option>"Memuat..."</option>
+                                <select class="isian w-full">
+                                    <option>"Memuat…"</option>
                                 </select>
                             }
                         }>
@@ -570,7 +569,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                 view! {
                                     <select
                                         data-testid="laporan-satker"
-                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 disabled:text-slate-500"
+                                        class="isian w-full"
                                         prop:disabled=belum_pilih_periode
                                         on:change=move |ev| {
                                             let val = event_target_value(&ev);
@@ -583,7 +582,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                                             {if belum_pilih_periode {
                                                 "Pilih periode dulu"
                                             } else {
-                                                "Semua Satker"
+                                                "Semua satker"
                                             }}
                                         </option>
                                         {opsi
@@ -610,7 +609,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
 
                     // Jenis Kelamin
                     {filter_select(
-                        "Jenis Kelamin",
+                        "Jenis kelamin",
                         "laporan-jenis-kelamin",
                         move |v| {
                             set_selected_jenis_kelamin.set(v);
@@ -625,7 +624,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
 
                     // Jenis Pegawai
                     {filter_select(
-                        "Jenis Pegawai",
+                        "Jenis pegawai",
                         "laporan-jenis-pegawai",
                         move |v| {
                             set_selected_jenis_pegawai.set(v);
@@ -647,7 +646,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                             set_daftar_page.set(1);
                         },
                         view! {
-                            <option value="">"Semua Eselon"</option>
+                            <option value="">"Semua eselon"</option>
                             {OPSI_ESELON
                                 .iter()
                                 .map(|(nilai, label)| {
@@ -679,7 +678,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                     view! {
                         <div
                             data-testid="laporan-snapshot-info"
-                            class="mt-4 flex items-start gap-2 rounded-lg border border-info-500/20 bg-info-500/10 px-3 py-2 text-sm text-info-300"
+                            class="pesan pesan-info mt-4"
                         >
                             <span class="text-xs">
                                 <AppIcon icon=INFO />
@@ -703,10 +702,10 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
             // until one is picked — otherwise the only possible outcome is a
             // 400 the user never sees, since the download happens in the
             // background.
-            <div class="mt-4 flex flex-wrap gap-3">
+            <div class="flex flex-wrap gap-3">
                 <button
                     data-testid="laporan-cetak-excel"
-                    class="inline-flex items-center gap-2 rounded-lg border border-success-500/30 bg-success-500/10 px-4 py-2.5 text-sm font-medium text-success-300 transition hover:bg-success-500/20 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-success-500/10"
+                    class="tombol tombol-garis"
                     disabled=move || selected_pengajuan.get().is_none()
                     on:click=move |_| {
                         download_export(
@@ -717,14 +716,12 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         );
                     }
                 >
-                    <span class="text-xs">
-                        <AppIcon icon=FILE_XLS />
-                    </span>
-                    "Cetak Excel"
+                    <AppIcon icon=FILE_XLS />
+                    "Unduh Excel"
                 </button>
                 <button
                     data-testid="laporan-cetak-pdf"
-                    class="inline-flex items-center gap-2 rounded-lg border border-danger-500/30 bg-danger-500/10 px-4 py-2.5 text-sm font-medium text-danger-300 transition hover:bg-danger-500/20 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-danger-500/10"
+                    class="tombol tombol-garis"
                     disabled=move || selected_pengajuan.get().is_none()
                     on:click=move |_| {
                         download_export(
@@ -735,10 +732,8 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         );
                     }
                 >
-                    <span class="text-xs">
-                        <AppIcon icon=FILE_PDF />
-                    </span>
-                    "Cetak PDF"
+                    <AppIcon icon=FILE_PDF />
+                    "Unduh PDF"
                 </button>
             </div>
             <ActionError message=export_error />
@@ -753,7 +748,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
             // rather than inside the tab matters: a `local_resource` starts
             // its fetch as soon as the component is built, so a guard placed
             // around the `<Suspense>` would still fire the request.
-            <div class="mt-4">
+            <div>
                 <Show when=move || selected_pengajuan.get().is_some() fallback=pilih_pengajuan_prompt>
                     // What the numbers below actually cover.
                     //
@@ -786,20 +781,20 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                         // such a campaign, which is how this was caught.
                         let (kelas, teks) = if total == 0 {
                             (
-                                "border-tinta/10 bg-tinta/[0.04] text-slate-400",
+                                "",
                                 "Belum ada satker yang ditetapkan untuk pengajuan ini, jadi belum ada yang bisa dilaporkan."
                                     .to_string(),
                             )
                         } else if lengkap {
                             (
-                                "border-success-500/20 bg-success-500/10 text-success-300",
+                                "lencana-baik",
                                 format!(
                                     "Seluruh {total} satker sudah Selesai — angka di bawah mencakup pengajuan ini sepenuhnya.",
                                 ),
                             )
                         } else if diajukan == 0 {
                             (
-                                "border-warning-500/20 bg-warning-500/10 text-warning-300",
+                                "lencana-awas",
                                 format!(
                                     "Belum ada satker yang mengajukan ukuran dari {total} satker, \
                                      jadi belum ada yang bisa dilaporkan.",
@@ -807,7 +802,7 @@ pub fn PakaianDinasLaporan() -> impl IntoView {
                             )
                         } else {
                             (
-                                "border-warning-500/20 bg-warning-500/10 text-warning-300",
+                                "lencana-awas",
                                 format!(
                                     // `\` continuations, not a wrapped literal: joining the
                                     // lines the other way leaves the indentation INSIDE the
@@ -875,7 +870,7 @@ fn RekapUkuranTab(saringan: SaringanLaporan) -> impl IntoView {
 
     view! {
         <Suspense fallback=move || {
-            view! { <LoadingState message="Memuat data rekap...".to_string() /> }
+            view! { <LoadingState message="Memuat data rekap…".to_string() /> }
         }>
             {move || match data.get() {
                 None => view! { <LoadingState /> }.into_any(),
@@ -889,7 +884,7 @@ fn RekapUkuranTab(saringan: SaringanLaporan) -> impl IntoView {
                         view! {
                             <EmptyState
                                 icon="fas fa-chart-bar"
-                                title=if unselected { "Pilih Pengajuan" } else { "Tidak Ada Data" }
+                                title=if unselected { "Pilih pengajuan" } else { "Tidak ada data" }
                                 description=if unselected {
                                     "Pilih pengajuan pakaian dinas terlebih dahulu untuk menampilkan rekap ukuran."
                                 } else {
@@ -953,7 +948,7 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
         <div
             data-testid="laporan-rekap-group"
             class=format!(
-                "overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel ring-1 {}",
+                "overflow-hidden rounded-2xl border border-garis bg-surface-panel ring-1 {}",
                 ring,
             )
         >
@@ -969,10 +964,10 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
             </div>
 
             <div class="overflow-x-auto">
-                <table class="min-w-full text-sm">
+                <table class="tabel">
                     <thead>
-                        <tr class="border-b border-tinta/[0.06] bg-tinta/[0.02]">
-                            <th class="px-4 py-2.5 text-left text-xs font-semibold uppercase text-slate-400">
+                        <tr>
+                            <th>
                                 "Gender"
                             </th>
                             {items
@@ -980,70 +975,70 @@ fn render_rekap_table(group_name: String, items: Vec<LaporanRekapUkuran>) -> imp
                                 .map(|r| {
                                     let ukuran = r.ukuran.clone();
                                     view! {
-                                        <th class="px-3 py-2.5 text-center text-xs font-semibold uppercase text-slate-400">
+                                        <th class="text-center">
                                             {ukuran}
                                         </th>
                                     }
                                 })
                                 .collect_view()}
-                            <th class="px-4 py-2.5 text-center text-xs font-bold uppercase text-slate-300">
+                            <th class="text-center">
                                 "Total"
                             </th>
                         </tr>
                     </thead>
                     <tbody>
                         // Laki-laki row
-                        <tr class="border-b border-tinta/[0.04]">
-                            <td class="px-4 py-2.5 text-sm font-medium text-slate-200">
+                        <tr>
+                            <td class="font-medium">
                                 "Laki-laki (L)"
                             </td>
                             {items
                                 .iter()
                                 .map(|r| {
-                                    let v = r.jumlah_laki.to_string();
+                                    let v = format_id(r.jumlah_laki as f64);
                                     view! {
-                                        <td class="px-3 py-2.5 text-center text-slate-300">{v}</td>
+                                        <td class="text-center">{v}</td>
                                     }
                                 })
                                 .collect_view()}
-                            <td class="px-4 py-2.5 text-center font-bold text-slate-100">
-                                {total_l.to_string()}
+                            <td class="text-center font-semibold text-slate-100">
+                                {format_id(total_l as f64)}
                             </td>
                         </tr>
                         // Perempuan row
-                        <tr class="border-b border-tinta/[0.04]">
-                            <td class="px-4 py-2.5 text-sm font-medium text-slate-200">
+                        <tr>
+                            <td class="font-medium">
                                 "Perempuan (P)"
                             </td>
                             {items
                                 .iter()
                                 .map(|r| {
-                                    let v = r.jumlah_perempuan.to_string();
+                                    let v = format_id(r.jumlah_perempuan as f64);
                                     view! {
-                                        <td class="px-3 py-2.5 text-center text-slate-300">{v}</td>
+                                        <td class="text-center">{v}</td>
                                     }
                                 })
                                 .collect_view()}
-                            <td class="px-4 py-2.5 text-center font-bold text-slate-100">
-                                {total_p.to_string()}
+                            <td class="text-center font-semibold text-slate-100">
+                                {format_id(total_p as f64)}
                             </td>
                         </tr>
                         // Total row
-                        <tr class="bg-tinta/[0.03]">
-                            <td class="px-4 py-2.5 text-sm font-bold text-slate-100">"Jumlah"</td>
+                        <tr>
+                            <td class="font-semibold text-slate-100">"Jumlah"</td>
                             {items
                                 .iter()
                                 .map(|r| {
-                                    let v = r.jumlah_total.to_string();
+                                    let v = format_id(r.jumlah_total as f64);
                                     view! {
-                                        <td class="px-3 py-2.5 text-center font-bold text-slate-100">
+                                        <td class="text-center font-semibold text-slate-100">
                                             {v}
                                         </td>
                                     }
                                 })
                                 .collect_view()}
-                            <td class="px-4 py-2.5 text-center font-bold text-gold-400">
-                                {total_all.to_string()}
+                            <td class="text-center font-medium text-slate-50">
+                                {format_id(total_all as f64)}
                             </td>
                         </tr>
                     </tbody>
@@ -1080,7 +1075,7 @@ fn DaftarPegawaiTab(
 
     view! {
         <Suspense fallback=move || {
-            view! { <LoadingState message="Memuat daftar pegawai...".to_string() /> }
+            view! { <LoadingState message="Memuat daftar pegawai…".to_string() /> }
         }>
             {move || match (data.get(), kolom.get()) {
                 (None, _) | (_, None) => view! { <LoadingState /> }.into_any(),
@@ -1094,7 +1089,7 @@ fn DaftarPegawaiTab(
                         view! {
                             <EmptyState
                                 icon="fas fa-users"
-                                title=if unselected { "Pilih Pengajuan" } else { "Tidak Ada Data" }
+                                title=if unselected { "Pilih pengajuan" } else { "Tidak ada data" }
                                 description=if unselected {
                                     "Pilih pengajuan pakaian dinas terlebih dahulu untuk menampilkan daftar pegawai."
                                 } else {
@@ -1140,16 +1135,16 @@ fn render_pegawai_table(
     .collect();
 
     view! {
-        <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
+        <div class="kartu overflow-hidden">
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-tinta/[0.04]">
-                    <thead class="bg-tinta/[0.02]">
+                <table class="tabel">
+                    <thead>
                         <tr>
                             {headers
                                 .iter()
                                 .map(|h| {
                                     view! {
-                                        <th class="px-3 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                        <th>
                                             {h.clone()}
                                         </th>
                                     }
@@ -1191,33 +1186,28 @@ fn render_pegawai_table(
                                         )
                                     })
                                     .collect();
-                                let bg = if idx % 2 == 0 {
-                                    "bg-transparent"
-                                } else {
-                                    "bg-tinta/[0.015]"
-                                };
                                 view! {
-                                    <tr class=format!("border-b border-tinta/[0.04] {}", bg)>
-                                        <td class="px-3 py-2.5 text-sm text-slate-400">{num}</td>
-                                        <td class="px-3 py-2.5 font-mono text-xs text-slate-300">
+                                    <tr>
+                                        <td class="text-slate-400">{num}</td>
+                                        <td class="tabular-nums">
                                             {item.nip}
                                         </td>
-                                        <td class="px-3 py-2.5 text-sm font-medium text-slate-100">
+                                        <td class="font-medium text-slate-100">
                                             {item.nama}
                                         </td>
-                                        <td class="px-3 py-2.5 text-sm text-slate-400">
+                                        <td class="text-slate-400">
                                             {item.jabatan.unwrap_or_else(|| "-".to_string())}
                                         </td>
-                                        <td class="px-3 py-2.5 text-center text-xs text-slate-400">
+                                        <td class="text-center text-xs text-slate-400">
                                             {item.gol_kd.unwrap_or_else(|| "-".to_string())}
                                         </td>
-                                        <td class="px-3 py-2.5 text-center text-xs text-slate-300">
+                                        <td class="text-center text-xs">
                                             {status_label}
                                         </td>
-                                        <td class="px-3 py-2.5 text-center text-xs text-slate-300">
+                                        <td class="text-center text-xs">
                                             {item.jenis_kelamin.unwrap_or_else(|| "-".to_string())}
                                         </td>
-                                        <td class="px-3 py-2.5 text-center text-xs text-slate-300">
+                                        <td class="text-center text-xs">
                                             {hijab_label}
                                         </td>
                                         <td
@@ -1238,7 +1228,7 @@ fn render_pegawai_table(
                                                 view! {
                                                     <td
                                                         data-kolom=k
-                                                        class="max-w-[14rem] truncate px-3 py-2.5 text-center text-sm font-semibold text-slate-200"
+                                                        class="max-w-[14rem] truncate text-center font-semibold"
                                                         title=utuh
                                                     >
                                                         {nilai}
@@ -1255,7 +1245,7 @@ fn render_pegawai_table(
             </div>
 
             // Pagination
-            <div class="flex items-center justify-between border-t border-tinta/[0.04] px-5 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-garis px-5 py-3">
                 <p class="text-xs text-slate-400">
                     "Halaman " <span class="font-medium text-slate-200">{current_page}</span>
                     " dari " <span class="font-medium text-slate-200">{total_pages}</span> " ("
@@ -1263,14 +1253,14 @@ fn render_pegawai_table(
                 </p>
                 <div class="flex gap-2">
                     <button
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                        class="tombol tombol-garis tombol-kecil"
                         prop:disabled=move || page.get() <= 1
                         on:click=move |_| set_page.update(|p| *p -= 1)
                     >
                         "Sebelumnya"
                     </button>
                     <button
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                        class="tombol tombol-garis tombol-kecil"
                         prop:disabled=move || { page.get() >= total_pages }
                         on:click=move |_| set_page.update(|p| *p += 1)
                     >

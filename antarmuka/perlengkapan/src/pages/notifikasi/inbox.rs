@@ -8,19 +8,14 @@
 //!
 //! Naming: keep the user-facing label to plain "Notifikasi" — "Center" /
 //! "Pusat" was an English-ism that didn't fit the Indonesian context.
-//!
-//! Styling: this page was written against Tailwind's light palette (`bg-white`,
-//! `text-gray-*`) while the app is navy. The consequence was not merely
-//! inconsistent: the title `<span>` carried no colour class, so it inherited
-//! the app's light body colour and rendered white-on-white — every title on
-//! the page was invisible, as were both action buttons. The palette below is
-//! the one the dashboard and laporan pages use.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::api::AppError;
 use crate::api::notifikasi::{NotifikasiItem, list_notifikasi, mark_all_read, mark_read};
 use crate::components::feature_access::use_features;
+use crate::components::layout::{EmptyState, ErrorState, LoadingState, PageLayout};
 use crate::navigation::notification_allowed;
 // Shared with the helpdesk tickets and the bank-aset dashboard, which
 // printed the same stored format the same wrong way.
@@ -37,6 +32,8 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
     let (unread_only, set_unread_only) = signal(false);
     let (loading, set_loading) = signal(false);
     let (error, set_error) = signal::<Option<String>>(None);
+    // Daftar gagal dimuat: lain dari `error` (satu tindakan gagal, daftarnya tetap tampil).
+    let (load_error, set_load_error) = signal::<Option<AppError>>(None);
     // A full page back means there may be more behind it; a short one means that
     // was the end. The page used to load ONE page and stop, so a user with more
     // notifications than the page size could never reach the older ones.
@@ -53,6 +50,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
         let mine = generation.get_value();
         set_loading.set(true);
         set_error.set(None);
+        set_load_error.set(None);
         spawn_local(async move {
             match list_notifikasi(PAGE_SIZE, 0, unread).await {
                 Ok(rows) => {
@@ -61,7 +59,7 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                         set_items.set(rows);
                     }
                 }
-                Err(e) => set_error.set(Some(format!("Gagal memuat notifikasi: {}", e))),
+                Err(e) => set_load_error.set(Some(e)),
             }
             set_loading.set(false);
         });
@@ -89,7 +87,10 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                         });
                     }
                 }
-                Err(e) => set_error.set(Some(format!("Gagal memuat notifikasi: {}", e))),
+                Err(e) => set_error.set(Some(format!(
+                    "Notifikasi gagal dimuat: {}",
+                    e.user_message()
+                ))),
             }
             set_loading_more.set(false);
         });
@@ -111,7 +112,10 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
         let id_for_set = id.clone();
         spawn_local(async move {
             if let Err(e) = mark_read(&id).await {
-                set_error.set(Some(format!("Gagal menandai dibaca: {}", e)));
+                set_error.set(Some(format!(
+                    "Notifikasi gagal ditandai: {}",
+                    e.user_message()
+                )));
                 return;
             }
             set_items.update(|rows| {
@@ -133,223 +137,224 @@ pub fn NotifikasiInboxPage() -> impl IntoView {
                     });
                 }
                 Err(e) => {
-                    set_error.set(Some(format!("Gagal menandai semua dibaca: {}", e)));
+                    set_error.set(Some(format!(
+                        "Notifikasi gagal ditandai: {}",
+                        e.user_message()
+                    )));
                 }
             }
         });
     };
 
-    view! {
-        <div style="max-width: 900px; margin: 0 auto;">
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px;">
-                <div>
-                    <h1 style="font-size: 1.4rem; font-weight: 800; color: rgb(var(--slate-200)); margin: 0;">
-                        "Notifikasi"
-                    </h1>
-                    <p style="font-size: 0.82rem; color: var(--text-dim); margin: 4px 0 0;">
-                        "Notifikasi sistem (workflow, tiket bantuan, SLA)."
-                    </p>
-                </div>
-                <div style="display: flex; align-items: center; gap: 12px;">
-                    <label style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: rgb(var(--slate-400)); cursor: pointer;">
-                        <input
-                            type="checkbox"
-                            style="accent-color: rgb(var(--warning-400));"
-                            prop:checked=move || unread_only.get()
-                            on:change=move |ev| set_unread_only.set(event_target_checked(&ev))
-                        />
-                        "Hanya yang belum dibaca"
-                    </label>
-                    <button
-                        type="button"
-                        style="padding: 7px 14px; font-size: 0.78rem; font-weight: 600; color: rgb(var(--slate-200)); background: rgb(var(--tinta) / 0.06); border: 1px solid rgb(var(--tinta) / 0.1); border-radius: 8px; cursor: pointer;"
-                        on:click=on_mark_all
-                    >
-                        "Tandai semua dibaca"
-                    </button>
-                </div>
-            </div>
-
-            <Show when=move || error.get().is_some()>
-                <div style="margin-bottom: 12px; padding: 12px 14px; background: rgb(var(--danger-400) / 0.1); border: 1px solid rgb(var(--danger-400) / 0.3); border-radius: 10px; color: rgb(var(--danger-300)); font-size: 0.8rem;">
-                    {move || error.get().unwrap_or_default()}
-                </div>
-            </Show>
-
-            <Show when=move || loading.get()>
-                <div style="font-size: 0.82rem; color: var(--text-dim); padding: 8px 0;">
-                    "Memuat notifikasi..."
-                </div>
-            </Show>
-
-            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px;">
-                <For
-                    each=move || items.get()
-                    // Keyed on `read` as well as `id`. With the id alone the
-                    // row was never re-rendered after "Tandai dibaca", because
-                    // `is_unread` below is a plain bool captured at render
-                    // time — the signal updated and the card did not.
-                    key=|n| (n.id.clone(), n.read)
-                    children=move |n| {
-                        let id = n.id.clone();
-                        let is_unread = !n.read;
-                        // Unread is marked by an amber left edge rather than a
-                        // filled background: on a dark surface a tinted card
-                        // reads as "disabled", the opposite of the intent.
-                        let card = format!(
-                            "padding: 14px 16px 14px 18px; background: rgb(var(--tinta) / 0.04); \
-                             border: 1px solid {}; border-left: 3px solid {}; \
-                             border-radius: 12px; display: flex; align-items: flex-start; \
-                             justify-content: space-between; gap: 12px;",
-                            if is_unread {
-                                "rgb(var(--warning-400) / 0.28)"
-                            } else {
-                                "rgb(var(--tinta) / 0.07)"
-                            },
-                            if is_unread { "rgb(var(--warning-400))" } else { "transparent" },
-                        );
-                        let waktu = format_iso_local(&n.created_at);
-                        view! {
-                            <li style=card>
-                                <div style="flex: 1; min-width: 0;">
-                                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                                        <span style="font-size: 0.85rem; font-weight: 700; color: rgb(var(--slate-200));">
-                                            {n.title.clone()}
-                                        </span>
-                                        {category_chip(n.category.clone())}
-                                        {priority_chip(n.priority.clone())}
-                                    </div>
-                                    <p style="font-size: 0.82rem; color: rgb(var(--slate-300)); margin: 6px 0 0; line-height: 1.5;">
-                                        {n.message.clone()}
-                                    </p>
-                                    <div style="font-size: 0.72rem; color: var(--text-dim); margin-top: 8px;">
-                                        {waktu}
-                                        {n
-                                            .action_url
-                                            .as_deref()
-                                            .and_then(resolve_action_url)
-                                            .map(|href| {
-                                                let href_for_check = href.clone();
-                                                let allowed = Signal::derive(move || {
-                                                    notification_allowed(&href_for_check, &features.get())
-                                                });
-                                                let href_for_link = href.clone();
-                                                let id = id.clone();
-                                                view! {
-                                                    " · "
-                                                    {move || {
-                                                        if allowed.get() {
-                                                            let id = id.clone();
-                                                            view! {
-                                                                <a
-                                                                    href=href_for_link.clone()
-                                                                    on:click=move |_| {
-                                                                        if is_unread {
-                                                                            dispatch_mark_one(id.clone(), set_items, set_error);
-                                                                        }
-                                                                    }
-                                                                    style="color: rgb(var(--info-400)); text-decoration: none; font-weight: 600;"
-                                                                >
-                                                                    "Buka"
-                                                                </a>
-                                                            }
-                                                                .into_any()
-                                                        } else {
-                                                            view! {
-                                                                <span style="color: var(--text-dim);">
-                                                                    "Halaman tujuan tidak lagi tersedia"
-                                                                </span>
-                                                            }
-                                                                .into_any()
-                                                        }
-                                                    }}
-                                                }
-                                            })}
-                                    </div>
-                                </div>
-                                <Show when=move || is_unread>
-                                    <button
-                                        type="button"
-                                        style="flex-shrink: 0; padding: 5px 10px; font-size: 0.72rem; font-weight: 600; color: rgb(var(--warning-400)); background: rgb(var(--warning-400) / 0.12); border: 1px solid rgb(var(--warning-400) / 0.25); border-radius: 7px; cursor: pointer;"
-                                        on:click={
-                                            let id = id.clone();
-                                            move |_| dispatch_mark_one(id.clone(), set_items, set_error)
-                                        }
-                                    >
-                                        "Tandai dibaca"
-                                    </button>
-                                </Show>
-                            </li>
-                        }
-                    }
+    // Yang belum dimuat mungkin masih ada yang belum dibaca, jadi tombolnya tetap hidup selama ada lanjutan.
+    let ada_belum_dibaca =
+        move || has_more.get() || items.with(|rows| rows.iter().any(|r| !r.read));
+    let kosong = move || {
+        !loading.get() && load_error.with(|e| e.is_none()) && items.with(|rows| rows.is_empty())
+    };
+    let aksi: Children = Box::new(move || {
+        view! {
+            <label class="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-slate-300">
+                <input
+                    type="checkbox"
+                    prop:checked=move || unread_only.get()
+                    on:change=move |ev| set_unread_only.set(event_target_checked(&ev))
                 />
-            </ul>
+                "Hanya yang belum dibaca"
+            </label>
+            <button
+                type="button"
+                class="tombol tombol-garis"
+                disabled=move || !ada_belum_dibaca()
+                on:click=on_mark_all
+            >
+                "Tandai semua dibaca"
+            </button>
+        }
+        .into_any()
+    });
 
-            <Show when=move || !loading.get() && items.get().is_empty()>
-                <p style="font-size: 0.85rem; color: var(--text-dim); text-align: center; padding: 48px 0;">
-                    "Belum ada notifikasi."
-                </p>
-            </Show>
-
-            <Show when=move || !items.get().is_empty()>
-                <div
-                    data-testid="notifikasi-footer"
-                    style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: 0.78rem; color: var(--text-dim);"
-                >
-                    <span data-testid="notifikasi-jumlah">
-                        {move || format!("Menampilkan {} notifikasi", items.get().len())}
-                    </span>
-                    <Show when=move || has_more.get()>
-                        <button
-                            type="button"
-                            data-testid="notifikasi-muat-lebih"
-                            disabled=move || loading_more.get()
-                            style="padding: 7px 14px; font-size: 0.78rem; font-weight: 600; color: rgb(var(--slate-200)); background: rgb(var(--tinta) / 0.06); border: 1px solid rgb(var(--tinta) / 0.12); border-radius: 8px; cursor: pointer;"
-                            on:click=load_more
-                        >
-                            {move || if loading_more.get() { "Memuat…" } else { "Muat lebih banyak" }}
-                        </button>
-                    </Show>
-                </div>
-            </Show>
-        </div>
-    }
-}
-
-/// Tinted on the dark surface rather than Tailwind's `-100/-700` pairs, which
-/// were built for a white page and washed out here.
-fn chip_style(color: &str) -> String {
-    format!(
-        "font-size: 0.65rem; font-weight: 700; letter-spacing: 0.02em; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, {c} 12%, transparent); color: {c}; border: 1px solid color-mix(in srgb, {c} 20%, transparent); white-space: nowrap;",
-        c = color
-    )
-}
-
-fn category_chip(category: String) -> impl IntoView {
-    let (color, label) = match category.as_str() {
-        "warning" => ("rgb(var(--warning-400))", "Peringatan"),
-        "error" => ("rgb(var(--danger-400))", "Kesalahan"),
-        "success" => ("rgb(var(--success-400))", "Sukses"),
-        "system" => ("rgb(var(--slate-400))", "Sistem"),
-        _ => ("rgb(var(--info-400))", "Info"),
-    };
-    view! { <span style=chip_style(color)>{label}</span> }
-}
-
-/// Only `high` and `urgent` get a chip — a badge on every row is a badge on
-/// none. Wording is Indonesian like everything else on the page; "URGENT" /
-/// "HIGH" were the raw enum values showing through.
-fn priority_chip(priority: String) -> impl IntoView {
-    let (color, label) = match priority.as_str() {
-        "urgent" => ("rgb(var(--rose-400))", "SEGERA"),
-        "high" => ("rgb(var(--orange-400))", "PENTING"),
-        _ => ("", ""),
-    };
-    let visible = !label.is_empty();
-    let style = chip_style(color);
     view! {
-        <Show when=move || visible>
-            <span style=style.clone()>{label}</span>
-        </Show>
+        <PageLayout
+            title="Notifikasi"
+            description="Kabar alur kerja, tiket bantuan, dan batas waktu, terbaru di atas."
+            actions=aksi
+        >
+            <div class="space-y-4">
+                {move || {
+                    error.get().map(|pesan| view! { <p class="pesan pesan-bahaya" role="alert">{pesan}</p> })
+                }}
+                {move || {
+                    load_error
+                        .get()
+                        .map(|e| {
+                            view! {
+                                <ErrorState
+                                    error=e
+                                    title="Notifikasi tidak dapat dimuat".to_string()
+                                    on_retry=Box::new(reload)
+                                />
+                            }
+                        })
+                }}
+
+                <Show when=move || loading.get() && items.with(|rows| rows.is_empty())>
+                    <LoadingState message="Memuat notifikasi…".to_string() />
+                </Show>
+
+                <Show when=kosong>
+                    {move || {
+                        if unread_only.get() {
+                            view! {
+                                <EmptyState
+                                    title="Semua notifikasi sudah dibaca"
+                                    description="Matikan saringan untuk melihat yang lama.".to_string()
+                                    icon="fas fa-bell"
+                                />
+                            }
+                        } else {
+                            view! {
+                                <EmptyState
+                                    title="Belum ada notifikasi"
+                                    description="Pengajuan yang menunggu pemeriksaan, hasil persetujuan, dan jawaban tiket akan tampil di sini."
+                                        .to_string()
+                                    icon="fas fa-bell"
+                                />
+                            }
+                        }
+                    }}
+                </Show>
+
+                <Show when=move || items.with(|rows| !rows.is_empty())>
+                    <ul class="kartu divide-y divide-garis overflow-hidden">
+                        <For
+                            each=move || items.get()
+                            // Keyed on `read` as well as `id`. With the id alone the
+                            // row was never re-rendered after "Tandai dibaca", because
+                            // `is_unread` below is a plain bool captured at render
+                            // time — the signal updated and the card did not.
+                            key=|n| (n.id.clone(), n.read)
+                            children=move |n| {
+                                let id = n.id.clone();
+                                let is_unread = !n.read;
+                                let href = n.action_url.as_deref().and_then(resolve_action_url);
+                                let punya_tujuan = href.is_some();
+                                let boleh = {
+                                    let href = href.clone();
+                                    Memo::new(move |_| {
+                                        href.as_ref()
+                                            .is_some_and(|h| notification_allowed(h, &features.get()))
+                                    })
+                                };
+                                let id_buka = id.clone();
+                                view! {
+                                    <li
+                                        class="flex flex-col gap-x-6 gap-y-2 border-l-2 px-4 py-3.5 sm:flex-row sm:items-start"
+                                        class=("border-l-kuningan", is_unread)
+                                        class=("border-l-transparent", !is_unread)
+                                    >
+                                        <div class="min-w-0 flex-1">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <h2 class="text-sm font-medium text-slate-50">
+                                                    {n.title.clone()}
+                                                </h2>
+                                                {category_chip(&n.category)}
+                                                {priority_chip(&n.priority)}
+                                            </div>
+                                            <p class="mt-1 text-sm text-slate-300">{n.message.clone()}</p>
+                                            <p class="mt-1 text-xs tabular-nums text-slate-500">
+                                                {format_iso_local(&n.created_at)}
+                                                <Show when=move || punya_tujuan && !boleh.get()>
+                                                    " · Halaman tujuan tidak lagi tersedia"
+                                                </Show>
+                                            </p>
+                                        </div>
+                                        <div class="flex shrink-0 items-center gap-2">
+                                            {is_unread
+                                                .then(|| {
+                                                    view! {
+                                                        <button
+                                                            type="button"
+                                                            class="tombol tombol-hantu tombol-kecil"
+                                                            on:click=move |_| dispatch_mark_one(
+                                                                id.clone(),
+                                                                set_items,
+                                                                set_error,
+                                                            )
+                                                        >
+                                                            "Tandai dibaca"
+                                                        </button>
+                                                    }
+                                                })}
+                                            {move || {
+                                                href.clone()
+                                                    .filter(|_| boleh.get())
+                                                    .map(|href| {
+                                                        let id = id_buka.clone();
+                                                        view! {
+                                                            <a
+                                                                href=href
+                                                                class="tombol tombol-garis tombol-kecil"
+                                                                on:click=move |_| {
+                                                                    if is_unread {
+                                                                        dispatch_mark_one(id.clone(), set_items, set_error);
+                                                                    }
+                                                                }
+                                                            >
+                                                                "Buka"
+                                                            </a>
+                                                        }
+                                                    })
+                                            }}
+                                        </div>
+                                    </li>
+                                }
+                            }
+                        />
+                    </ul>
+
+                    <div
+                        data-testid="notifikasi-footer"
+                        class="flex min-h-9 flex-wrap items-center justify-between gap-3 text-sm text-slate-400"
+                    >
+                        <span data-testid="notifikasi-jumlah">
+                            {move || format!("Menampilkan {} notifikasi", items.with(|rows| rows.len()))}
+                        </span>
+                        <Show when=move || has_more.get()>
+                            <button
+                                type="button"
+                                data-testid="notifikasi-muat-lebih"
+                                class="tombol tombol-garis"
+                                disabled=move || loading_more.get()
+                                on:click=load_more
+                            >
+                                {move || if loading_more.get() { "Memuat…" } else { "Muat lebih banyak" }}
+                            </button>
+                        </Show>
+                    </div>
+                </Show>
+            </div>
+        </PageLayout>
     }
+}
+
+/// Jenis kabar, hanya bila menuntut perhatian: "Info" dan "Sistem" di tiap baris tak menambah apa pun.
+fn category_chip(category: &str) -> Option<impl IntoView + use<>> {
+    let (kelas, label) = match category {
+        "warning" => ("lencana lencana-awas", "Peringatan"),
+        "error" => ("lencana lencana-bahaya", "Kesalahan"),
+        "success" => ("lencana lencana-baik", "Berhasil"),
+        _ => return None,
+    };
+    Some(view! { <span class=kelas>{label}</span> })
+}
+
+/// Hanya `high` dan `urgent` yang bertanda; tanda di setiap baris sama dengan tanpa tanda.
+fn priority_chip(priority: &str) -> Option<impl IntoView + use<>> {
+    let (kelas, label) = match priority {
+        "urgent" => ("lencana lencana-bahaya", "Segera"),
+        "high" => ("lencana lencana-awas", "Penting"),
+        _ => return None,
+    };
+    Some(view! { <span class=kelas>{label}</span> })
 }

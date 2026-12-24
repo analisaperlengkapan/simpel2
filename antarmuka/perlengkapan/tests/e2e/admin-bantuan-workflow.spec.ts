@@ -61,7 +61,7 @@ test.describe('Bantuan — panduan & FAQ', () => {
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
     await clickSidebarLink(page, 'Bantuan', `${BASE}/bantuan/panduan`);
     await expect(page).toHaveURL(new RegExp(`${BASE}/bantuan/panduan$`));
-    await expect(page.getByText('Panduan Pengguna').first()).toBeVisible();
+    await expect(page.getByText('Panduan pengguna').first()).toBeVisible();
   });
 
   test('faq is reachable via sidebar and renders content', async ({ page }) => {
@@ -82,8 +82,8 @@ test.describe('Bantuan — panduan & FAQ', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE}/bantuan/faq`);
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
-    await page.getByRole('button', { name: 'Apa saja role yang tersedia?' }).click();
-    const kalimatTerakhir = page.getByText(/Rincian hak akses tiap role ada di Admin/);
+    await page.getByRole('button', { name: 'Apa saja peran yang tersedia?' }).click();
+    const kalimatTerakhir = page.getByText(/Hak akses tiap peran ada di menu Admin/);
     await expect(kalimatTerakhir).toBeVisible();
     // The panel has finished growing (it animates for 200ms) and nothing of the paragraph is
     // outside the box that clips it.
@@ -121,7 +121,7 @@ test.describe('Helpdesk — reporter files and tracks a ticket', () => {
     const wa = page.getByTestId('helpdesk-whatsapp');
     await expect(wa).toHaveText('+62 898-0452-009');
     await expect(wa).toHaveAttribute('href', 'https://wa.me/628980452009');
-    await expect(page.getByText('08.00 - 16.30 WIB')).toBeVisible();
+    await expect(page.getByText('Senin–Jumat, 08.00–16.30 WIB')).toBeVisible();
     // The placeholders this page used to show must not come back.
     const isi = await page.locator('main').innerText();
     expect(isi).not.toContain('123-4567');
@@ -249,8 +249,8 @@ test.describe('Admin — workflow config and monitoring', () => {
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
     await clickSidebarLink(page, 'Admin', `${BASE}/admin/workflow`);
     await expect(page).toHaveURL(new RegExp(`${BASE}/admin/workflow$`));
-    await expect(page.getByText('Konfigurasi Workflow').first()).toBeVisible();
-    await expect(page.getByText('Definisi Workflow').first()).toBeVisible();
+    await expect(page.getByText('Konfigurasi alur kerja').first()).toBeVisible();
+    await expect(page.getByText('Definisi alur kerja').first()).toBeVisible();
 
     const token = await tokenFor(request, 'admin');
     const defs = await request.get(`${API}/workflow/definitions`, {
@@ -264,7 +264,7 @@ test.describe('Admin — workflow config and monitoring', () => {
     // behaviour asserted below now holds. What was wrong:
     //   `get_metrics` queried `perlengkapan.kebutuhan_bmn`, a table NO migration creates, and
     //   `..._satker_aktivitas.aktivitas_id` / `.pengajuan_id`, two columns that table does not
-    //   have. Every call 500'd, so `MonitoringContent` — which holds "Ringkasan Metrics" — never
+    //   have. Every call 500'd, so `MonitoringContent` — which holds the summary cards — never
     //   rendered while the outer page title did. That asymmetry is what this test observed.
     //   `/monitoring/active` was equally broken AND its caller looped over six hard-coded English
     //   state names that match nothing; the page requires BOTH calls to succeed.
@@ -276,12 +276,12 @@ test.describe('Admin — workflow config and monitoring', () => {
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
     await clickSidebarLink(page, 'Admin', `${BASE}/admin/workflow-monitoring`);
     await expect(page).toHaveURL(new RegExp(`${BASE}/admin/workflow-monitoring$`));
-    await expect(page.getByText('Monitoring Workflow').first()).toBeVisible();
-    await expect(page.getByText('Ringkasan Metrics').first()).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Pemantauan alur kerja').first()).toBeVisible();
+    await expect(page.getByText('Tahap terhambat').first()).toBeVisible({ timeout: 20000 });
 
     // The stat cards carry real numbers, not blanks: a card rendering an empty
     // value would still satisfy a text-only check on its label.
-    for (const label of ['Total Aktif', 'SLA Breaches', 'Mendekati SLA']) {
+    for (const label of ['Berkas aktif', 'Melewati batas waktu', 'Mendekati batas waktu']) {
       await expect(page.getByText(label).first(), `${label} card`).toBeVisible();
     }
   });
@@ -333,7 +333,7 @@ test.describe('Kebutuhan BMN — buat & laporan', () => {
     await page.keyboard.type('120');
     await expect(mulai).toHaveValue('12/0');
 
-    await page.getByLabel('Sebagian Satker').check();
+    await page.getByLabel('Sebagian satker').check();
     await page.getByPlaceholder('Contoh: Pengajuan Kebutuhan BMN Tahun 2025').fill('apa saja');
     await expect(mulai, 'the draft survives edits elsewhere in the form').toHaveValue('12/0');
   });
@@ -349,7 +349,7 @@ test.describe('Kebutuhan BMN — buat & laporan', () => {
     const mulai = page.getByTestId('kebutuhan-tgl-mulai');
     await mulai.click();
     await page.keyboard.type('120');
-    const radio = page.getByLabel('Sebagian Satker');
+    const radio = page.getByLabel('Sebagian satker');
     const sebelum = await radio.boundingBox();
     await mulai.evaluate((el: HTMLInputElement) => el.blur());
     await expect(page.getByRole('alert').filter({ hasText: 'HH/BB/TTTT' })).toBeVisible();
@@ -418,8 +418,8 @@ test.describe('Kebutuhan BMN — buat & laporan', () => {
     await expect(page.getByText('E2E Barang Seed A').first()).toBeVisible({ timeout: 20000 });
 
     for (const [label, ext] of [
-      ['Export XLSX', 'xlsx'],
-      ['Export PDF', 'pdf'],
+      ['Excel', 'xlsx'],
+      ['PDF', 'pdf'],
     ] as const) {
       const downloadPromise = page.waitForEvent('download');
       await page.getByRole('button', { name: label }).click();

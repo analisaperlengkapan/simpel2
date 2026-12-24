@@ -3,12 +3,16 @@
 //! Summary stats, quick actions, and health indicators for administrators.
 //! REQ-PORTAL-016
 
-use crate::components::feedback::{ErrorBanner, LoadingPanel};
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::feedback::{AngkaRingkas, ErrorBanner, LoadingPanel};
+use crate::components::layout::{KepalaHalaman, MainLayout};
+use crate::routes;
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::async_load::load_value_once;
 use crate::utils::authenc_api::AdminStats;
 use leptos::prelude::*;
+use lib_ui::components::charts::format_id;
+use lib_ui::components::icon::AppIcon;
+use phosphor_leptos::{CARET_RIGHT, CLOCK_COUNTER_CLOCKWISE, IconData, KEY, SHIELD_CHECK, USERS};
 
 /// Admin overview dashboard
 #[component]
@@ -40,116 +44,100 @@ pub fn AdminOverviewPage() -> impl IntoView {
 
     view! {
         <MainLayout user_session=session.clone() on_logout=on_logout>
-            <div class="max-w-7xl mx-auto px-4 py-8">
-                <div class="flex items-center justify-between mb-8">
-                    <div>
-                        <h1 class="text-2xl font-bold text-gray-900">"Dasbor Administrasi"</h1>
-                        <p class="text-gray-600">"Administrasi Identitas dan Manajemen Akses"</p>
-                    </div>
-                </div>
+            <KepalaHalaman
+                judul="Ringkasan administrasi"
+                keterangan="Akun pengguna, peran, aplikasi klien, dan jejak audit."
+            />
 
-                {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
+            {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
 
-                // Quick navigation cards
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-                    <AdminNavCard
-                        icon="👥"
-                        title="Manajemen Pengguna"
-                        desc="Kelola pengguna, buat akun baru, atur peran"
-                        href="/portal/admin/users"
-                    />
-                    <AdminNavCard
-                        icon="🛡️"
-                        title="Peran & Hak Akses"
-                        desc="Kelola peran dan izin"
-                        href="/portal/admin/roles"
-                    />
-                    <AdminNavCard
-                        icon="🔑"
-                        title="Klien OAuth2"
-                        desc="Lihat aplikasi klien terdaftar"
-                        href="/portal/admin/clients"
-                    />
-                    <AdminNavCard
-                        icon="📋"
-                        title="Audit Log"
-                        desc="Lihat log aktivitas dan keamanan"
-                        href="/portal/admin/audit"
-                    />
-                </div>
+            // Stats cards
+            <Show
+                when=move || !loading.get()
+                fallback=|| view! { <LoadingPanel message="Memuat statistik sistem…" /> }
+            >
+                {move || {
+                    stats
+                        .get()
+                        .map(|s| {
+                            view! {
+                                <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                                    <AngkaRingkas
+                                        label="Total pengguna"
+                                        value=format_id(s.total_users as f64)
+                                    />
+                                    <AngkaRingkas
+                                        label="Pengguna aktif"
+                                        value=format_id(s.active_users as f64)
+                                    />
+                                    <AngkaRingkas
+                                        label="Sesi aktif"
+                                        value=format_id(s.active_sessions as f64)
+                                    />
+                                    <AngkaRingkas
+                                        label="Klien OAuth2"
+                                        value=format_id(s.total_clients as f64)
+                                    />
+                                </div>
+                            }
+                        })
+                }}
+            </Show>
 
-                // Stats cards
-                <Show
-                    when=move || !loading.get()
-                    fallback=|| view! { <LoadingPanel message="Memuat statistik sistem..." /> }
-                >
-                    {move || {
-                        stats
-                            .get()
-                            .map(|s| {
-                                view! {
-                                    <h2 class="text-lg font-semibold text-gray-900 mb-4">
-                                        "Statistik Sistem"
-                                    </h2>
-                                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                                        <StatCard
-                                            label="Total Pengguna"
-                                            value=s.total_users.to_string()
-                                            icon="👤"
-                                        />
-                                        <StatCard
-                                            label="Pengguna Aktif"
-                                            value=s.active_users.to_string()
-                                            icon="✅"
-                                        />
-                                        <StatCard
-                                            label="Sesi Aktif"
-                                            value=s.active_sessions.to_string()
-                                            icon="📱"
-                                        />
-                                        <StatCard
-                                            label="Klien OAuth2"
-                                            value=s.total_clients.to_string()
-                                            icon="🔑"
-                                        />
-                                    </div>
-                                }
-                            })
-                    }}
-                </Show>
+            // Quick navigation
+            <div class="kartu mt-6 divide-y divide-garis">
+                <TautanBaris
+                    ikon=USERS
+                    judul="Manajemen pengguna"
+                    keterangan="Buat akun, ubah data, reset kata sandi, atur peran"
+                    href=routes::path::ADMIN_USERS
+                />
+                <TautanBaris
+                    ikon=SHIELD_CHECK
+                    judul="Peran & hak akses"
+                    keterangan="Lihat peran yang tersedia dan siapa yang memakainya"
+                    href=routes::path::ADMIN_ROLES
+                />
+                <TautanBaris
+                    ikon=KEY
+                    judul="Klien OAuth2"
+                    keterangan="Lihat aplikasi yang terdaftar"
+                    href=routes::path::ADMIN_CLIENTS
+                />
+                <TautanBaris
+                    ikon=CLOCK_COUNTER_CLOCKWISE
+                    judul="Jejak audit"
+                    keterangan="Lihat riwayat login dan perubahan akun"
+                    href=routes::path::ADMIN_AUDIT
+                />
             </div>
         </MainLayout>
     }
 }
 
+/// Satu baris tautan: ikon, judul, keterangan, panah. Dipakai di dalam `kartu divide-y`.
 #[component]
-fn AdminNavCard(
-    icon: &'static str,
-    title: &'static str,
-    desc: &'static str,
+pub fn TautanBaris(
+    ikon: IconData,
+    judul: &'static str,
+    keterangan: &'static str,
     href: &'static str,
 ) -> impl IntoView {
     view! {
         <a
             href=href
-            class="block bg-white rounded-xl border border-gray-200 p-5 hover:shadow-md hover:border-primary-300 transition-all group"
+            class="flex items-center gap-3.5 px-4 py-3 no-underline transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-surface-muted"
         >
-            <span class="text-3xl">{icon}</span>
-            <h3 class="font-semibold text-gray-900 mt-3 group-hover:text-primary-700">{title}</h3>
-            <p class="text-sm text-gray-500 mt-1">{desc}</p>
+            <span class="inline-flex w-5 shrink-0 justify-center text-slate-500">
+                <AppIcon icon=ikon size=18 />
+            </span>
+            <span class="min-w-0 flex-1">
+                <span class="block text-sm font-medium text-slate-50">{judul}</span>
+                <span class="block text-sm text-slate-400">{keterangan}</span>
+            </span>
+            <span class="inline-flex shrink-0 text-slate-500">
+                <AppIcon icon=CARET_RIGHT size=14 />
+            </span>
         </a>
-    }
-}
-
-#[component]
-fn StatCard(label: &'static str, value: String, icon: &'static str) -> impl IntoView {
-    view! {
-        <div class="bg-white rounded-xl border border-gray-200 p-4">
-            <div class="flex items-center gap-2 mb-1">
-                <span>{icon}</span>
-                <span class="text-sm text-gray-500">{label}</span>
-            </div>
-            <p class="text-2xl font-bold text-gray-900">{value}</p>
-        </div>
     }
 }

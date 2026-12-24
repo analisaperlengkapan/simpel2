@@ -18,7 +18,7 @@ test.describe("form kampanye pakaian dinas: lingkup", () => {
 
   async function bukaForm(page: Page) {
     await page.goto(`${BASE}/pakaian-dinas/pengajuan`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "Buat Pengajuan", exact: true }).click();
+    await page.getByRole("button", { name: "Buat pengajuan", exact: true }).click();
     await expect(page.getByTestId("lingkup-semua")).toBeVisible({ timeout: 20000 });
   }
 
@@ -130,7 +130,7 @@ test.describe("form kampanye pakaian dinas: lingkup", () => {
     await page.getByPlaceholder("Contoh: Pengajuan PDH Tahun 2027").fill(nama);
     await page.getByTestId("pengajuan-tgl-mulai").pressSequentially("01012030");
     await page.getByTestId("pengajuan-tgl-selesai").pressSequentially("31122030");
-    await expect(page.getByText("Spesifikasi Pakaian (pilih satu atau lebih)")).toBeVisible();
+    await expect(page.getByText("Spesifikasi pakaian (pilih satu atau lebih)")).toBeVisible();
     // The first checkbox label without a test id: the specification choices come before the scope controls
     // (those carry test ids) and before the satker list.
     const pilihSpesifikasi = page.locator('form label:has(input[type="checkbox"]):not(:has([data-testid]))').first();

@@ -23,15 +23,12 @@ where
     T: Clone + 'static,
 {
     let class = class.unwrap_or_default();
-    let table_class = format!(
-        "min-w-full divide-y divide-gray-200 dark:divide-gray-700 {}",
-        class
-    );
+    let table_class = format!("min-w-full divide-y divide-garis {}", class);
 
     view! {
         <div class="overflow-x-auto">
             <table class=table_class>
-                <thead class="bg-gray-50 dark:bg-gray-800">
+                <thead class="bg-surface-muted">
                     <tr>
                         {columns
                             .iter()
@@ -45,7 +42,7 @@ where
                                     <th
                                         scope="col"
                                         class=format!(
-                                            "px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider {}",
+                                            "px-6 py-3 text-xs font-medium text-slate-400 uppercase tracking-wider {}",
                                             align_class,
                                         )
                                         style=col.width.as_ref().map(|w| format!("width: {}", w))
@@ -57,18 +54,18 @@ where
                             .collect_view()}
                     </tr>
                 </thead>
-                <tbody class="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="bg-surface-panel">
                     {data
                         .iter()
                         .enumerate()
                         .map(|(idx, row)| {
                             let row_class = if striped && idx % 2 == 1 {
-                                "bg-gray-50 dark:bg-gray-800"
+                                "bg-surface-muted"
                             } else {
                                 ""
                             };
                             let hover_class = if hoverable {
-                                "hover:bg-gray-100 dark:hover:bg-gray-700"
+                                "hover:bg-surface-muted"
                             } else {
                                 ""
                             };
@@ -101,7 +98,7 @@ where
                                             };
                                             view! {
                                                 <td class=format!(
-                                                    "px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100 {}",
+                                                    "px-6 py-4 whitespace-nowrap text-sm text-slate-50 {}",
                                                     align_class,
                                                 )>{cell}</td>
                                             }
@@ -118,7 +115,7 @@ where
                 .is_empty()
                 .then(|| {
                     view! {
-                        <div class="text-center py-12 text-gray-500 dark:text-gray-400">
+                        <div class="text-center py-12 text-slate-400">
                             <p>"Tidak ada data"</p>
                         </div>
                     }
@@ -149,23 +146,17 @@ pub fn Badge(
 ) -> impl IntoView {
     let class = class.unwrap_or_default();
     let variant_class = match variant {
-        BadgeVariant::Default => "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300",
-        BadgeVariant::Primary => {
-            "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-300"
-        }
-        BadgeVariant::Success => {
-            "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300"
-        }
-        BadgeVariant::Warning => {
-            "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300"
-        }
-        BadgeVariant::Danger => "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
-        BadgeVariant::Info => "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300",
+        BadgeVariant::Default => "",
+        BadgeVariant::Primary => "lencana-baik",
+        BadgeVariant::Success => "lencana-baik",
+        BadgeVariant::Warning => "lencana-awas",
+        BadgeVariant::Danger => "lencana-bahaya",
+        BadgeVariant::Info => "lencana-info",
     };
 
     view! {
         <span class=format!(
-            "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {} {}",
+            "lencana {} {}",
             variant_class,
             class,
         )>{label}</span>
@@ -189,11 +180,7 @@ where
     N: IntoView,
 {
     let class = class.unwrap_or_default();
-    let list_class = if divided {
-        "divide-y divide-gray-200 dark:divide-gray-700"
-    } else {
-        ""
-    };
+    let list_class = if divided { "divide-y divide-garis" } else { "" };
 
     let is_empty = items.is_empty();
 
@@ -217,7 +204,7 @@ where
         {is_empty
             .then(|| {
                 view! {
-                    <div class="text-center py-8 text-gray-500 dark:text-gray-400">
+                    <div class="text-center py-8 text-slate-400">
                         <p>"Tidak ada item"</p>
                     </div>
                 }
@@ -238,15 +225,15 @@ pub fn EmptyState(
 ) -> impl IntoView {
     view! {
         <div class="text-center py-12">
-            {icon.map(|i| view! { <div class="text-6xl mb-4 text-gray-400">{i}</div> })}
+            {icon.map(|i| view! { <div class="text-6xl mb-4 text-slate-500">{i}</div> })}
             {title
                 .map(|t| {
                     view! {
-                        <h3 class="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">
+                        <h3 class="text-lg font-medium text-slate-50 mb-2">
                             {t}
                         </h3>
                     }
-                })} <p class="text-gray-500 dark:text-gray-400 mb-6">{message}</p>
+                })} <p class="text-slate-400 mb-6">{message}</p>
             {action.map(|a| view! { <div>{a()}</div> })}
         </div>
     }
@@ -275,12 +262,12 @@ pub fn Pagination(
     let next_page = pagination.current_page + 1;
 
     view! {
-        <nav class="flex items-center justify-between border-t border-gray-200 dark:border-gray-700 px-4 py-3 sm:px-6">
+        <nav class="flex items-center justify-between border-t border-garis px-4 py-3 sm:px-6">
             <div class="flex flex-1 justify-between sm:hidden">
                 <button
                     type="button"
                     disabled=!pagination.has_prev()
-                    class="relative inline-flex items-center px-4 py-2 text-sm font-medium rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    class="tombol tombol-garis relative"
                     on:click={
                         let on_change = Rc::clone(&on_page_change_rc);
                         move |_| {
@@ -295,7 +282,7 @@ pub fn Pagination(
                 <button
                     type="button"
                     disabled=!pagination.has_next()
-                    class="relative ml-3 inline-flex items-center px-4 py-2 text-sm font-medium rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    class="tombol tombol-garis relative ml-3"
                     on:click={
                         let on_change = Rc::clone(&on_page_change_rc);
                         move |_| {
@@ -310,7 +297,7 @@ pub fn Pagination(
             </div>
             <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
                 <div>
-                    <p class="text-sm text-gray-700 dark:text-gray-300">
+                    <p class="text-sm text-slate-200">
                         "Menampilkan "
                         <span class="font-medium">
                             {(pagination.current_page - 1) * pagination.page_size + 1}
@@ -326,7 +313,7 @@ pub fn Pagination(
                     <button
                         type="button"
                         disabled=!pagination.has_prev()
-                        class="relative inline-flex items-center px-3 py-2 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        class="tombol tombol-garis relative"
                         on:click={
                             let on_change = Rc::clone(&on_page_change_rc);
                             move |_| {
@@ -338,7 +325,7 @@ pub fn Pagination(
                     >
                         "Sebelumnya"
                     </button>
-                    <span class="relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <span class="relative inline-flex items-center px-4 py-2 text-sm font-medium text-slate-200">
                         {format!(
                             "Halaman {} dari {}",
                             pagination.current_page,
@@ -348,7 +335,7 @@ pub fn Pagination(
                     <button
                         type="button"
                         disabled=!pagination.has_next()
-                        class="relative inline-flex items-center px-3 py-2 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        class="tombol tombol-garis relative"
                         on:click={
                             let on_change = Rc::clone(&on_page_change_rc);
                             move |_| {
@@ -426,10 +413,10 @@ pub fn OptimizedImage(
                 (show_skeleton && !loaded.get() && !error.get())
                     .then(|| {
                         view! {
-                            <div class="absolute inset-0 bg-gray-200 dark:bg-gray-700 animate-pulse">
+                            <div class="absolute inset-0 bg-tinta/10">
                                 <div class="flex items-center justify-center h-full">
                                     <svg
-                                        class="w-12 h-12 text-gray-400"
+                                        class="w-12 h-12 text-slate-500"
                                         fill="none"
                                         stroke="currentColor"
                                         viewBox="0 0 24 24"
@@ -471,9 +458,9 @@ pub fn OptimizedImage(
                     .get()
                     .then(|| {
                         view! {
-                            <div class="absolute inset-0 flex flex-col items-center justify-center bg-gray-100 dark:bg-gray-800">
+                            <div class="absolute inset-0 flex flex-col items-center justify-center bg-surface-muted">
                                 <svg
-                                    class="w-12 h-12 text-gray-400 mb-2"
+                                    class="w-12 h-12 text-slate-500 mb-2"
                                     fill="none"
                                     stroke="currentColor"
                                     viewBox="0 0 24 24"
@@ -485,7 +472,7 @@ pub fn OptimizedImage(
                                         d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-1.964-1.333-2.732 0L3.732 16c-.77 1.333.192 3 1.732 3z"
                                     />
                                 </svg>
-                                <span class="text-sm text-gray-500 dark:text-gray-400">
+                                <span class="text-sm text-slate-400">
                                     "Failed to load image"
                                 </span>
                             </div>
@@ -534,7 +521,7 @@ pub fn QrCodeDisplay(
     view! {
         <div class=format!("flex flex-col items-center space-y-4 {}", class)>
             <div
-                class="relative bg-white p-4 rounded-lg shadow-md border border-gray-200"
+                class="kartu relative p-4"
                 style=format!("width: {}; height: {}", size, size)
             >
                 {if loading {
@@ -542,7 +529,7 @@ pub fn QrCodeDisplay(
                         <div class="flex items-center justify-center w-full h-full">
                             <div class="flex flex-col items-center space-y-2">
                                 <svg
-                                    class="animate-spin h-8 w-8 text-gray-400"
+                                    class="animate-spin h-8 w-8 text-slate-500"
                                     xmlns="http://www.w3.org/2000/svg"
                                     fill="none"
                                     viewBox="0 0 24 24"
@@ -561,7 +548,7 @@ pub fn QrCodeDisplay(
                                         d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                                     ></path>
                                 </svg>
-                                <span class="text-sm text-gray-500">"Generating QR Code..."</span>
+                                <span class="text-sm text-slate-400">"Generating QR Code…"</span>
                             </div>
                         </div>
                     }
@@ -569,7 +556,7 @@ pub fn QrCodeDisplay(
                 } else if qr_url.is_empty() {
                     view! {
                         <div class="flex items-center justify-center w-full h-full">
-                            <div class="flex flex-col items-center space-y-2 text-gray-400">
+                            <div class="flex flex-col items-center space-y-2 text-slate-500">
                                 <svg
                                     class="w-12 h-12"
                                     fill="none"
@@ -603,10 +590,10 @@ pub fn QrCodeDisplay(
 
             // Instructions
             <div class="text-center max-w-sm">
-                <p class="text-sm text-gray-600 dark:text-gray-400">
+                <p class="text-sm text-slate-300">
                     "Pindai kode QR ini dengan aplikasi autentikator Anda"
                 </p>
-                <p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
+                <p class="text-xs text-slate-400 mt-1">
                     "Kompatibel dengan Google Authenticator, Microsoft Authenticator, FreeOTP, dan Authy"
                 </p>
             </div>
@@ -642,10 +629,10 @@ where
     view! {
         <div class="overflow-x-auto">
             <table class=format!(
-                "min-w-full divide-y divide-gray-200 dark:divide-gray-700 {}",
+                "min-w-full divide-y divide-garis {}",
                 class,
             )>
-                <thead class="bg-gray-50 dark:bg-gray-800">
+                <thead class="bg-surface-muted">
                     <tr>
                         {columns
                             .iter()
@@ -660,7 +647,7 @@ where
                                     <th
                                         scope="col"
                                         class=format!(
-                                            "px-6 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider {}",
+                                            "px-6 py-3 text-xs font-medium text-slate-400 uppercase tracking-wider {}",
                                             align_class,
                                         )
                                         style=col.width.as_ref().map(|w| format!("width: {}", w))
@@ -672,18 +659,18 @@ where
                             .collect_view()}
                     </tr>
                 </thead>
-                <tbody class="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="bg-surface-panel">
                     {data
                         .iter()
                         .enumerate()
                         .map(|(idx, row)| {
                             let row_class = if striped && idx % 2 == 1 {
-                                "bg-gray-50 dark:bg-gray-800"
+                                "bg-surface-muted"
                             } else {
                                 ""
                             };
                             let hover_class = if hoverable {
-                                "hover:bg-gray-100 dark:hover:bg-gray-700"
+                                "hover:bg-surface-muted"
                             } else {
                                 ""
                             };
@@ -713,7 +700,7 @@ where
                                             };
                                             view! {
                                                 <td class=format!(
-                                                    "px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100 {}",
+                                                    "px-6 py-4 whitespace-nowrap text-sm text-slate-50 {}",
                                                     align_class,
                                                 )>{cell}</td>
                                             }
@@ -730,7 +717,7 @@ where
                 .is_empty()
                 .then(|| {
                     view! {
-                        <div class="text-center py-12 text-gray-500 dark:text-gray-400">
+                        <div class="text-center py-12 text-slate-400">
                             <p>"Tidak ada data"</p>
                         </div>
                     }
@@ -757,21 +744,21 @@ pub fn FilterPanel(
 
     view! {
         <div class=format!(
-            "bg-white dark:bg-gray-800 rounded-lg shadow-md border border-gray-200 dark:border-gray-700 {}",
+            "bg-surface-panel rounded-lg shadow-md border border-garis {}",
             class,
         )>
             {if collapsible {
                 view! {
                     <div
-                        class="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700"
+                        class="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-surface-muted"
                         on:click=move |_| set_is_open.update(|v| *v = !*v)
                     >
-                        <h3 class="text-sm font-medium text-gray-900 dark:text-gray-100">
+                        <h3 class="text-sm font-medium text-slate-50">
                             {title_text.clone()}
                         </h3>
                         <svg
                             class=format!(
-                                "w-5 h-5 text-gray-500 transition-transform {}",
+                                "w-5 h-5 text-slate-400 transition-transform {}",
                                 if is_open.get() { "rotate-180" } else { "" },
                             )
                             fill="none"
@@ -790,8 +777,8 @@ pub fn FilterPanel(
                     .into_any()
             } else {
                 view! {
-                    <div class="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-                        <h3 class="text-sm font-medium text-gray-900 dark:text-gray-100">
+                    <div class="px-4 py-3 border-b border-garis">
+                        <h3 class="text-sm font-medium text-slate-50">
                             {title_text}
                         </h3>
                     </div>
@@ -823,7 +810,7 @@ pub fn ExportButton(
             <button
                 type="button"
                 disabled=disabled
-                class="inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-gray-800 dark:text-gray-300 dark:border-gray-600"
+                class="tombol tombol-garis"
                 on:click=move |_| set_is_open.update(|v| *v = !*v)
             >
                 <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -845,14 +832,14 @@ pub fn ExportButton(
             </button>
 
             <Show when=move || is_open.get()>
-                <div class="absolute right-0 z-10 mt-2 w-48 rounded-md shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5">
+                <div class="absolute right-0 z-10 mt-2 w-48 rounded-md bg-surface-panel ring-1 ring-black ring-opacity-5">
                     <div class="py-1" role="menu">
                         {on_csv_click
                             .map(|callback| {
                                 view! {
                                     <button
                                         type="button"
-                                        class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                                        class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-surface-muted"
                                         role="menuitem"
                                         on:click=move |_| {
                                             callback.run(());
@@ -869,7 +856,7 @@ pub fn ExportButton(
                                 view! {
                                     <button
                                         type="button"
-                                        class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                                        class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-surface-muted"
                                         role="menuitem"
                                         on:click=move |_| {
                                             callback.run(());
@@ -886,7 +873,7 @@ pub fn ExportButton(
                                 view! {
                                     <button
                                         type="button"
-                                        class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                                        class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-surface-muted"
                                         role="menuitem"
                                         on:click=move |_| {
                                             callback.run(());

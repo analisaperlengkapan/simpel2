@@ -38,29 +38,17 @@ use phosphor_leptos::PENCIL_SIMPLE;
 /// Status badge tailored to a workflow code.
 fn status_badge(code: i32) -> impl IntoView {
     let (class, label) = if code == 1008 {
-        (
-            "bg-success-500/15 text-success-300 ring-success-500/25",
-            "Selesai",
-        )
+        ("lencana-baik", "Selesai")
     } else if aktivitas_is_revisi(code) {
-        (
-            "bg-danger-500/15 text-danger-300 ring-danger-500/25",
-            "Perlu Revisi",
-        )
+        ("lencana-awas", "Perlu Revisi")
     } else if code == 1000 {
-        (
-            "bg-slate-500/15 text-slate-300 ring-slate-500/25",
-            "Penyiapan",
-        )
+        ("", "Penyiapan")
     } else {
-        (
-            "bg-gold-500/15 text-gold-300 ring-gold-500/25",
-            aktivitas_label(code),
-        )
+        ("lencana-info", aktivitas_label(code))
     };
     view! {
         <span class=format!(
-            "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 {}",
+            "lencana {}",
             class,
         )>{label}</span>
     }
@@ -133,14 +121,14 @@ fn aksi_untuk(code: i32, wilayah: bool, pusat: bool) -> Option<(&'static str, &'
     // button would only ever answer 403.
     // Wilayah review pending (1001 / 1012), or Pusat sent it back to Wilayah
     // (1007). Same two moves either way: forward it again, or send it down to the
-    // satker. Without 1007 here, "Kembalikan ke Wilayah" below parked the satker
+    // satker. Without 1007 here, "Kembalikan ke wilayah" below parked the satker
     // on a screen with no button for anyone.
     if matches!(code, 1001 | 1007 | 1012) && wilayah {
-        return Some(("Teruskan ke Pusat", "Kembalikan untuk Revisi"));
+        return Some(("Teruskan ke pusat", "Kembalikan untuk revisi"));
     }
     // Pusat review pending (1004 / 1010)
     if matches!(code, 1004 | 1010) && pusat {
-        return Some(("Setujui (Selesai)", "Kembalikan ke Wilayah"));
+        return Some(("Setujui (selesai)", "Kembalikan ke wilayah"));
     }
     None
 }
@@ -148,7 +136,7 @@ fn aksi_untuk(code: i32, wilayah: bool, pusat: bool) -> Option<(&'static str, &'
 /// The rows this user may move on, grouped by the move they are offered, in first-seen order.
 ///
 /// One bulk bar for all of them was wrong for an account holding both validator roles (the seeded
-/// administrator does): its label came from the first row ("Teruskan ke Pusat") while "Pilih
+/// administrator does): its label came from the first row ("Teruskan ke pusat") while "Pilih
 /// semua" ticked rows at both stages, and the server runs each row's own move, so the same click
 /// that forwarded a wilayah-stage satker also gave a pusat-stage one its FINAL approval. One bar
 /// per move, each acting only on its own rows, makes the button say what it does.
@@ -232,7 +220,7 @@ struct PendingAction {
 }
 
 /// A pending bulk move awaiting confirmation. `label` is the move the bar
-/// offers ("Teruskan ke Pusat" / "Setujui (Selesai)"); the warning is the
+/// offers ("Teruskan ke pusat" / "Setujui (selesai)"); the warning is the
 /// advisory count of OTHER satker still behind, fetched with every selected row
 /// excluded so the dialog does not warn about the rows it is about to move.
 #[derive(Clone)]
@@ -276,7 +264,7 @@ fn tahap_untuk_status(status: i32) -> &'static str {
 /// The gate a bulk bar acts on. The label names the move; the gate names the
 /// level it moves from, which is what the readiness count and the server check.
 fn tahap_untuk_label(label: &str) -> &'static str {
-    if label == "Teruskan ke Pusat" {
+    if label == "Teruskan ke pusat" {
         "wilayah"
     } else {
         "pusat"
@@ -315,7 +303,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
     let busy = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     // Rows ticked for a bulk move, and what the last bulk move came to. A tick is the satker AND the
-    // move it was ticked for ("Teruskan ke Pusat" or "Setujui (Selesai)"), not the satker alone:
+    // move it was ticked for ("Teruskan ke pusat" or "Setujui (selesai)"), not the satker alone:
     // forward a ticked satker from its own panel and it is now at the next stage, and a bare id
     // would carry the tick over to the final-approval bar, so that bar's button finished it too.
     let terpilih = RwSignal::new(Vec::<(String, &'static str)>::new());
@@ -383,7 +371,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                     // The panel's buttons are derived from the status of the row it
                     // holds, and it holds a COPY taken when it was opened. Without
                     // this the list and timeline refreshed while the panel kept
-                    // offering the moves the row had just left — "Teruskan ke Pusat"
+                    // offering the moves the row had just left — "Teruskan ke pusat"
                     // on a row already at Pusat, which can only answer an error.
                     // The server returns the row as it is now; hold that.
                     selected.set(Some(resp.data));
@@ -430,9 +418,8 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Daftar Satker — Pengajuan Pakaian Dinas"
-            icon="fas fa-building"
-            description="Pantau & proses pengajuan pakaian dinas per satuan kerja"
+            title="Satker pengajuan pakaian dinas"
+            description="Kemajuan pengisian dan persetujuan tiap satuan kerja"
         >
             <PakaianDinasProgres
                 pengajuan_id=Signal::derive(move || pengajuan_id())
@@ -440,7 +427,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
             />
             <form
                 data-testid="filter-satker"
-                class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-tinta/[0.06] bg-surface-panel px-4 py-3 text-sm"
+                class="kartu flex flex-wrap items-end gap-3 px-4 py-3 text-sm"
                 on:submit=move |ev| {
                     ev.prevent_default();
                     cari.set(cari_input.get().trim().to_string());
@@ -454,7 +441,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                         data-testid="cari-satker"
                         placeholder="Nama atau kode satker"
                         maxlength="100"
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+                        class="isian"
                         prop:value=move || cari_input.get()
                         on:input=move |ev| cari_input.set(event_target_value(&ev))
                     />
@@ -466,7 +453,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                     // dropdown showing the old choice beside a list that had stopped honouring it.
                     <select
                         data-testid="status-satker"
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         prop:value=move || status_pilihan.get()
                         on:change=move |ev| {
                             status_pilihan.set(event_target_value(&ev));
@@ -501,14 +488,14 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                 <button
                     type="submit"
                     data-testid="cari-satker-kirim"
-                    class="rounded-lg bg-gold-gradient px-4 py-2 text-xs font-bold text-navy-950 transition hover:opacity-90"
+                    class="tombol tombol-garis tombol-kecil"
                 >
                     "Cari"
                 </button>
                 <button
                     type="button"
                     data-testid="cari-satker-reset"
-                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
+                    class="tombol tombol-garis tombol-kecil"
                     on:click=move |_| {
                         cari_input.set(String::new());
                         cari.set(String::new());
@@ -525,7 +512,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                     .get()
                     .map(|msg| {
                         view! {
-                            <div class="mb-4 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300">
+                            <div class="pesan pesan-bahaya mb-4">
                                 {msg}
                             </div>
                         }
@@ -542,7 +529,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                         view! {
                             <div
                                 data-testid="hasil-massal"
-                                class="mb-4 rounded-xl border border-success-500/30 bg-success-500/[0.08] px-4 py-3 text-sm text-success-300"
+                                class="pesan pesan-baik mb-4"
                             >
                                 <p class="font-semibold">
                                     {format!("{berhasil} satker diproses")}
@@ -641,13 +628,13 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                     <div
                                         data-testid="bilah-massal"
                                         data-aksi=label
-                                        class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-tinta/[0.06] bg-surface-panel px-4 py-3 text-sm"
+                                        class="kartu mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
                                     >
                                         <label class="flex items-center gap-2 text-slate-200">
                                             <input
                                                 type="checkbox"
                                                 data-testid="pilih-semua"
-                                                class="h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04]"
+                                                class="h-4 w-4"
                                                 prop:checked=semua_terpilih
                                                 prop:disabled=move || busy.get()
                                                 on:change=ubah_semua
@@ -664,7 +651,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                             <button
                                                 type="button"
                                                 data-testid="setujui-massal"
-                                                class="rounded-lg bg-gold-gradient px-4 py-2 text-xs font-bold text-navy-950 transition hover:opacity-90 disabled:opacity-40"
+                                                class="tombol tombol-utama tombol-kecil"
                                                 prop:disabled={
                                                     let dipilih = dipilih.clone();
                                                     move || busy.get() || dipilih().is_empty()
@@ -718,7 +705,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                             .collect_view();
                         if rows.is_empty() {
                             view! {
-                                <div class="rounded-2xl border border-tinta/[0.06] bg-surface-panel p-8 text-center text-sm text-slate-400">
+                                <div class="kartu p-8 text-center text-sm text-slate-400">
                                     {if ada_filter {
                                         "Tidak ada satker yang cocok dengan pencarian atau status ini."
                                     } else {
@@ -759,19 +746,19 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                             let s_isi = s.clone();
                                             let s_pilih = s.clone();
                                             view! {
-                                                <div class=move || {
+                                                <div data-testid="kartu-satker" class=move || {
                                                     format!(
-                                                        "rounded-2xl border bg-surface-panel p-5 transition {}",
+                                                        "rounded-xl border bg-surface-panel p-5 transition-colors {}",
                                                         if is_selected() {
-                                                            "border-gold-500/40"
+                                                            "border-kuningan"
                                                         } else {
-                                                            "border-tinta/[0.06] hover:border-tinta/10"
+                                                            "border-garis hover:border-garis-kuat"
                                                         },
                                                     )
                                                 }>
                                                     <div class="flex items-start justify-between gap-3">
                                                         <div class="min-w-0">
-                                                            <h3 class="truncate text-sm font-semibold text-slate-100">
+                                                            <h3 class="truncate text-sm font-medium text-slate-100">
                                                                 {nama}
                                                             </h3>
                                                             <p class="text-xs text-slate-400">
@@ -791,7 +778,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                                                             type="checkbox"
                                                                             data-testid="pilih-satker"
                                                                             aria-label=format!("Pilih {}", s_pilih.satker_nama.clone().unwrap_or_default())
-                                                                            class="h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04]"
+                                                                            class="h-4 w-4"
                                                                             prop:checked=move || {
                                                                                 terpilih
                                                                                     .get()
@@ -832,23 +819,23 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                                             &s_isi.satker_id,
                                                         )
                                                         class=if is_operator {
-                                                            "mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 transition hover:opacity-90"
+                                                            "tombol tombol-utama mt-4 w-full"
                                                         } else {
-                                                            "mt-4 flex w-full items-center justify-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
+                                                            "tombol tombol-garis mt-4 w-full"
                                                         }
                                                     >
                                                         <AppIcon icon=PENCIL_SIMPLE size=14 />
                                                         {if is_operator {
-                                                            "Isi Ukuran Pegawai"
+                                                            "Isi ukuran pegawai"
                                                         } else {
-                                                            "Lihat Ukuran Pegawai"
+                                                            "Lihat ukuran pegawai"
                                                         }}
                                                     </a>
                                                     <button
-                                                        class="mt-2 w-full rounded-lg border border-info-500/30 bg-info-500/10 px-3 py-1.5 text-xs font-medium text-info-300 transition hover:bg-info-500/20"
+                                                        class="tombol tombol-hantu tombol-kecil mt-2 w-full"
                                                         on:click=move |_| selected.set(Some(s_click.clone()))
                                                     >
-                                                        "Lihat Riwayat & Aksi"
+                                                        "Lihat riwayat dan aksi"
                                                     </button>
                                                 </div>
                                             }
@@ -975,9 +962,9 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                         view! {
                             // Leave room for the fixed top bar when the page scrolls to it.
                             <div class="mt-6" node_ref=panel_ref style="scroll-margin-top: 5rem">
-                                <SectionCard title="Riwayat & Aksi Workflow">
+                                <SectionCard title="Riwayat dan aksi">
                                     <div class="mb-3 flex items-center justify-between">
-                                        <p class="text-sm font-semibold text-slate-200">{nama}</p>
+                                        <p class="text-sm font-medium text-slate-200">{nama}</p>
                                         <button
                                             class="text-xs text-slate-400 hover:text-slate-200"
                                             on:click=move |_| selected.set(None)
@@ -1002,7 +989,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                     {has_actions
                                         .then(|| {
                                             view! {
-                                                <div class="mt-4 border-t border-tinta/[0.04] pt-4">
+                                                <div class="mt-4 border-t border-garis pt-4">
                                                     <WorkflowActions
                                                         actions=actions
                                                         busy=Signal::derive(move || busy.get())
@@ -1013,7 +1000,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                     {(!has_actions)
                                         .then(|| {
                                             view! {
-                                                <p class="mt-4 border-t border-tinta/[0.04] pt-4 text-xs text-slate-500">
+                                                <p class="mt-4 border-t border-garis pt-4 text-xs text-slate-500">
                                                     "Tidak ada aksi tersedia untuk peran Anda pada status ini (mode pantau)."
                                                 </p>
                                             }
@@ -1030,7 +1017,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                     .get()
                     .map(|act| {
                         let judul = match act.satker_nama.as_deref() {
-                            Some(nama) => format!("{} — {}", act.title, nama),
+                            Some(nama) => format!("{} ({})", act.title, nama),
                             None => act.title.clone(),
                         };
                         view! {
@@ -1038,7 +1025,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                                 title=judul
                                 warning=act.warning.clone()
                                 note_label=if act.require_note {
-                                    "Alasan / Catatan (wajib)".to_string()
+                                    "Alasan atau catatan (wajib)".to_string()
                                 } else {
                                     "Catatan (opsional)".to_string()
                                 }
@@ -1058,7 +1045,7 @@ pub fn PakaianDinasSatkerDetail() -> impl IntoView {
                     .map(|b| {
                         let n = b.ids.len();
                         let ids = b.ids.clone();
-                        let (title, message) = if b.label == "Teruskan ke Pusat" {
+                        let (title, message) = if b.label == "Teruskan ke pusat" {
                             (
                                 format!("Teruskan {n} satker ke Validator Pusat?"),
                                 "Satker terpilih akan diteruskan sekaligus.".to_string(),
@@ -1131,19 +1118,19 @@ mod tests {
             );
         }
         // The bar's label names the move; the gate names the level it acts from.
-        assert_eq!(tahap_untuk_label("Teruskan ke Pusat"), "wilayah");
-        assert_eq!(tahap_untuk_label("Setujui (Selesai)"), "pusat");
+        assert_eq!(tahap_untuk_label("Teruskan ke pusat"), "wilayah");
+        assert_eq!(tahap_untuk_label("Setujui (selesai)"), "pusat");
     }
 
     #[test]
     fn a_dual_role_account_gets_one_group_per_move_never_one_mixed_group() {
-        // The bug: one bar labelled by the first row ("Teruskan ke Pusat") whose "select all"
+        // The bug: one bar labelled by the first row ("Teruskan ke pusat") whose "select all"
         // ticked both stages, so forwarding also gave the pusat-stage rows their final approval.
         let grup = kelompok_massal(&baris(), true, true);
         assert_eq!(grup.len(), 2);
-        assert_eq!(grup[0].0, "Teruskan ke Pusat");
+        assert_eq!(grup[0].0, "Teruskan ke pusat");
         assert_eq!(grup[0].1, vec!["w1".to_string(), "w2".to_string()]);
-        assert_eq!(grup[1].0, "Setujui (Selesai)");
+        assert_eq!(grup[1].0, "Setujui (selesai)");
         assert_eq!(grup[1].1, vec!["p1".to_string(), "p2".to_string()]);
     }
 
@@ -1154,7 +1141,7 @@ mod tests {
         assert_eq!(w[0].1, vec!["w1".to_string(), "w2".to_string()]);
         let p = kelompok_massal(&baris(), false, true);
         assert_eq!(p.len(), 1);
-        assert_eq!(p[0].0, "Setujui (Selesai)");
+        assert_eq!(p[0].0, "Setujui (selesai)");
         assert_eq!(p[0].1, vec!["p1".to_string(), "p2".to_string()]);
         assert!(kelompok_massal(&baris(), false, false).is_empty());
     }
