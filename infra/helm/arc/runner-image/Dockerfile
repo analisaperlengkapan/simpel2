@@ -29,7 +29,7 @@
 # termasuk PR yang memperbaikinya. Karena itu image ini dibangun di GitHub-hosted
 # (`arc-runner-image.yml`, `workflow_dispatch`), dan obatnya (bump tag ARS lewat
 # Helm) tak boleh menunggu merge. Lihat `README.md` di direktori ini.
-FROM ghcr.io/actions/actions-runner:2.338.2
+FROM ghcr.io/actions/actions-runner:2.339.1
 
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
