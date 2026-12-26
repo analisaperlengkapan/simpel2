@@ -8,6 +8,7 @@ pub mod contracts;
 pub mod dashboard;
 pub mod dokumen;
 pub mod export;
+pub mod iam_admin;
 pub mod kebutuhan_bmn;
 pub mod notifikasi;
 pub mod pakaian_dinas;

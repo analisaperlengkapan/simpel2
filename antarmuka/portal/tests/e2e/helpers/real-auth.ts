@@ -6,11 +6,23 @@
  * /api/** origin-relative, so when the FE is reached directly (compose/CI)
  * every /api/** request is proxied by page.route() to the real authenc, and
  * the captcha is solved via the CAPTCHA_DEBUG answer endpoint.
+ *
+ * One exception: `/api/v1/perlengkapan/iam/**` (create a user, look an employee
+ * up) is served by the domain backend, which calls authenc over gRPC. Those
+ * requests go to the portal's own origin, whose nginx (or the ingress) routes
+ * them, so the specs use the same path as the product.
  */
 import { APIRequestContext, Page, Route, expect, test } from '@playwright/test';
 
 export const PORTAL_URL = process.env.PORTAL_URL || 'http://localhost:18080';
 export const AUTHENC_URL = process.env.AUTHENC_URL || 'http://localhost:18088';
+
+/**
+ * IAM operations behind the domain backend. Answers come in that service's
+ * envelope: `{ success, data, message }`.
+ */
+const IAM_ADMIN_PATH = '/api/v1/perlengkapan/iam/';
+export const IAM_ADMIN_URL = `${PORTAL_URL}${IAM_ADMIN_PATH.slice(0, -1)}`;
 
 /** Fixture users (tests/fixtures/e2e/seed-multisatker.sql). */
 export const SEED_PASSWORD = '199203142014031001';
@@ -172,7 +184,8 @@ async function fetchCaptchaAnswer(page: Page, challengeId: string): Promise<stri
 }
 
 /**
- * Register the asset proxy + the unified /api/** → authenc proxy.
+ * Register the asset proxy + the unified /api/** → authenc proxy (IAM operations
+ * of the domain backend → the portal's origin; see the top of this file).
  * Returns a getter for the captcha answer extracted from intercepted
  * challenge responses.
  */
@@ -204,19 +217,21 @@ export async function setupAllProxies(
       return;
     }
 
+    const upstream = url.pathname.startsWith(IAM_ADMIN_PATH) ? PORTAL_URL : AUTHENC_URL;
+
     try {
       const origHeaders = request.headers();
       const proxyHeaders: Record<string, string> = {
         'content-type': origHeaders['content-type'] || 'application/json',
         accept: origHeaders['accept'] || 'application/json',
-        host: new URL(AUTHENC_URL).host,
+        host: new URL(upstream).host,
       };
       if (origHeaders['authorization']) {
         proxyHeaders['authorization'] = origHeaders['authorization'];
       }
 
       const response = await page.request.fetch(
-        `${AUTHENC_URL}${url.pathname}${url.search}`,
+        `${upstream}${url.pathname}${url.search}`,
         {
           method: request.method(),
           headers: proxyHeaders,

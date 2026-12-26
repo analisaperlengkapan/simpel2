@@ -1,6 +1,9 @@
 use anyhow::Result;
 use std::collections::HashMap;
+use std::future::Future;
+use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use tonic::transport::Channel;
 
 use crate::shared::resilience::{
@@ -35,7 +38,11 @@ use secreton::v1::secreton_service_client::SecretonServiceClient;
 use secreton::v1::{GenerateDatabaseCredentialsRequest, GetSecretRequest, RenewLeaseRequest};
 
 use authenc::v1::authenc_service_client::AuthencServiceClient;
-use authenc::v1::{ListRolesRequest, ValidateTokenRequest};
+use authenc::v1::iam_admin_service_client::IamAdminServiceClient;
+use authenc::v1::{
+    CreateAccountRequest, IamAccount, ListRolesRequest, LookupPegawaiRequest,
+    LookupPegawaiResponse, ValidateTokenRequest,
+};
 
 use integrasi::v1::{
     DataSource, GetLastSyncTimestampsRequest, GetMonsaktiPersediaanRequest,
@@ -150,9 +157,49 @@ pub struct LeaseRenewal {
     pub max_renewals: Option<u32>,
 }
 
+/// The signed-in person an authenc call is made for: their own access token and
+/// the address they came from. Not `Debug`, so the token cannot be logged.
+pub struct OnBehalfOf {
+    token: String,
+    client_ip: Option<IpAddr>,
+}
+
+impl OnBehalfOf {
+    pub fn new(token: String, client_ip: Option<IpAddr>) -> Self {
+        Self { token, client_ip }
+    }
+
+    fn request<T>(&self, message: T) -> Result<tonic::Request<T>, tonic::Status> {
+        let mut request = tonic::Request::new(message);
+        lib_backend::grpc::caller::set_caller(request.metadata_mut(), &self.token, self.client_ip)
+            .map_err(|_| tonic::Status::unauthenticated("Token akses tidak sah."))?;
+        // So authenc stops working on it, too, once nobody waits any more.
+        request.set_timeout(IAM_ADMIN_DEADLINE);
+        Ok(request)
+    }
+}
+
+/// How long an IAM admin call may take in all. A lookup reads the MySIMKARI
+/// read-model through a third service; the browser's proxy gives up at 60 s.
+const IAM_ADMIN_DEADLINE: Duration = Duration::from_secs(30);
+
+/// Bound the whole call, connecting included: the gRPC timeout only starts once
+/// there is a connection to send the request on.
+async fn within_deadline<T>(
+    call: impl Future<Output = Result<tonic::Response<T>, tonic::Status>>,
+) -> Result<T, tonic::Status> {
+    match tokio::time::timeout(IAM_ADMIN_DEADLINE, call).await {
+        Ok(answer) => answer.map(tonic::Response::into_inner),
+        Err(_) => Err(tonic::Status::deadline_exceeded("authenc did not answer")),
+    }
+}
+
 #[derive(Clone)]
 pub struct AuthencClient {
     client: Option<AuthencServiceClient<Channel>>,
+    /// IAM administration on behalf of a person; same channel, `None` together
+    /// with `client`.
+    iam_admin: Option<IamAdminServiceClient<Channel>>,
 }
 
 impl AuthencClient {
@@ -172,13 +219,52 @@ impl AuthencClient {
     pub fn connect_lazy(addr: String) -> Result<Self> {
         let channel = lib_backend::grpc::client::endpoint_from_env(&addr)?.connect_lazy();
         Ok(Self {
-            client: Some(AuthencServiceClient::new(channel)),
+            client: Some(AuthencServiceClient::new(channel.clone())),
+            iam_admin: Some(IamAdminServiceClient::new(channel)),
         })
     }
 
     /// Create a dummy/mock client for development without Authenc
     pub fn dummy() -> Self {
-        Self { client: None }
+        Self {
+            client: None,
+            iam_admin: None,
+        }
+    }
+
+    /// The IAM admin client. The dummy has none and says so: unlike
+    /// [`Self::validate_token`] there is no harmless pretend answer to "create
+    /// this account".
+    fn iam_admin(&self) -> Result<IamAdminServiceClient<Channel>, tonic::Status> {
+        self.iam_admin
+            .clone()
+            .ok_or_else(|| tonic::Status::unavailable("authenc is not configured"))
+    }
+
+    /// One MySIMKARI employee by exact NIP, for an administrator.
+    pub async fn lookup_pegawai(
+        &self,
+        admin: &OnBehalfOf,
+        nip: String,
+    ) -> Result<LookupPegawaiResponse, tonic::Status> {
+        let mut client = self.iam_admin()?;
+        let request = admin.request(LookupPegawaiRequest { nip })?;
+        within_deadline(client.lookup_pegawai(request)).await
+    }
+
+    /// Create an account, for an administrator. Never retried: a lost answer does
+    /// not mean the account was not created.
+    pub async fn create_account(
+        &self,
+        admin: &OnBehalfOf,
+        account: CreateAccountRequest,
+    ) -> Result<IamAccount, tonic::Status> {
+        let mut client = self.iam_admin()?;
+        let request = admin.request(account)?;
+        within_deadline(client.create_account(request))
+            .await?
+            .account
+            .ok_or_else(|| tonic::Status::internal("CreateAccount answered without an account"))
     }
 
     /// Probe authenc reachability without minting a bogus token.
@@ -628,6 +714,46 @@ mod health_check_tests {
             client.get_sync_status(DataSource::Mysimkari).await.is_err(),
             "the call to an unreachable integrasi must fail, not pretend to succeed"
         );
+    }
+
+    /// What makes authenc able to decide and to audit: the person's own token and
+    /// address, not this service's word for them.
+    #[test]
+    fn an_iam_admin_call_carries_the_person() {
+        let ip: IpAddr = "10.20.30.40".parse().unwrap();
+        let request = OnBehalfOf::new("aaa.bbb.ccc".to_string(), Some(ip))
+            .request(())
+            .unwrap();
+        let metadata = request.metadata();
+        assert_eq!(
+            lib_backend::grpc::caller::bearer_token(metadata),
+            Some("aaa.bbb.ccc")
+        );
+        assert_eq!(lib_backend::grpc::caller::client_ip(metadata), Some(ip));
+        assert!(metadata.contains_key("grpc-timeout"));
+    }
+
+    /// Token validation has an accept-all stand-in for development; creating an
+    /// account must not.
+    #[tokio::test]
+    async fn without_authenc_no_account_is_created() {
+        let admin = OnBehalfOf::new("mock::admin::x::y".to_string(), None);
+        let status = AuthencClient::dummy()
+            .create_account(&admin, CreateAccountRequest::default())
+            .await
+            .unwrap_err();
+        assert_eq!(status.code(), tonic::Code::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_authenc_answers_unavailable() {
+        let client = AuthencClient::connect_lazy("http://127.0.0.1:1".to_string()).unwrap();
+        let admin = OnBehalfOf::new("t".to_string(), None);
+        let status = client
+            .lookup_pegawai(&admin, "1".to_string())
+            .await
+            .unwrap_err();
+        assert_eq!(status.code(), tonic::Code::Unavailable);
     }
 
     /// The dev/dummy client has no upstream at all, so there is nothing that

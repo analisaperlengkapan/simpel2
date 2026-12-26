@@ -10,7 +10,13 @@
 //!                                   ├── /api/v1/auth/*      (authenc-api)
 //!                                   ├── /api/v1/oauth2/*    (authenc-api)
 //!                                   └── /api/v1/iam/*       (authenc-iam-api)
+//!                 └────────────────→ layanan-perlengkapan REST → Authenc gRPC
+//!                                       /api/v1/perlengkapan/iam/*
 //! ```
+//!
+//! The second path is where the IAM console is moving, one group of operations at
+//! a time (`layanan/authenc/AGENTS.md`): creating a user and the employee lookup
+//! are there already.
 
 use serde::{Deserialize, Serialize};
 
@@ -608,6 +614,16 @@ impl AuthencApiClient {
         }
     }
 
+    /// Parse a `layanan-perlengkapan` answer: the same errors as
+    /// [`Self::parse_response`], the data inside that service's envelope.
+    #[cfg(target_arch = "wasm32")]
+    async fn parse_perlengkapan<T: serde::de::DeserializeOwned>(
+        resp: gloo_net::http::Response,
+    ) -> Result<T, String> {
+        let envelope: super::api::PerlengkapanResponse<T> = Self::parse_response(resp).await?;
+        envelope.into_data()
+    }
+
     /// Check if response is successful (for empty-body responses)
     #[cfg(target_arch = "wasm32")]
     async fn check_ok(resp: gloo_net::http::Response) -> Result<(), String> {
@@ -865,32 +881,36 @@ impl AuthencApiClient {
         Self::parse_response(resp).await
     }
 
-    /// Create user
+    /// Create user.
+    ///
+    /// Through the domain backend, which calls Authenc over gRPC; Authenc has no
+    /// REST route for this. The rest of the IAM console still calls Authenc's
+    /// `/api/v1/iam/*`; see `layanan/authenc/AGENTS.md`.
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_create_user(&self, req: &CreateUserRequest) -> Result<IamUser, String> {
-        let resp = self.post("/api/v1/iam/users", req).await?;
-        Self::parse_response(resp).await
+        let resp = self.post("/api/v1/perlengkapan/iam/users", req).await?;
+        Self::parse_perlengkapan(resp).await
     }
 
     /// Look up one employee by NIP before creating the account. Exact match
     /// only; the backend refuses to search by name so the national roster
     /// cannot be paged through from this form.
     ///
-    /// Trust boundary: this uses the same admin-authenticated IAM REST API as
-    /// `iam_create_user`. The handler requires an `AdminUser`, and the roster
-    /// itself stays in Authenc behind gRPC; the portal never calls integrasi.
-    /// The admin audience is unchanged, so this is not a new data path.
+    /// Trust boundary: the same path as [`Self::iam_create_user`]. The domain
+    /// backend only forwards this session's token; Authenc decides whether it
+    /// belongs to an IAM administrator, reads the roster and audits the lookup.
+    /// The portal never calls integrasi.
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_lookup_pegawai(&self, nip: &str) -> Result<PegawaiLookup, String> {
         // The NIP goes in the body, not the URL: the portal proxy logs request
         // lines, and an employee number is personal data.
         let resp = self
             .post(
-                "/api/v1/iam/pegawai/lookup",
+                "/api/v1/perlengkapan/iam/pegawai/lookup",
                 &serde_json::json!({ "nip": nip.trim() }),
             )
             .await?;
-        Self::parse_response(resp).await
+        Self::parse_perlengkapan(resp).await
     }
 
     /// Get user by ID

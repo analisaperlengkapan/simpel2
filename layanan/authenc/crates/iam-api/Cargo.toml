@@ -11,17 +11,21 @@ authenc-types = { path = "../types" }
 authenc-core = { path = "../core" }
 authenc-crypto = { path = "../crypto" }
 authenc-storage = { path = "../storage" }
+# Generated code of authenc.proto: this crate implements its `IamAdminService`.
+authenc-grpc = { path = "../grpc" }
 # On-demand MySIMKARI pegawai lookup for admin user provisioning (NIP → data).
 authenc-federation = { path = "../federation" }
 # For `serde_query`: `ExportQuery` flattens `ListAuditLogsQuery`, and flatten
 # strips the type hint serde_urlencoded needs for `page`/`per_page`.
 lib-core = { workspace = true }
-# Trusted-proxy aware client address for admin audit rows (`client_ip`).
-lib-backend = { workspace = true }
+# Trusted-proxy aware client address for admin audit rows (`client_ip`), and the
+# administrator's token and address as gRPC metadata (`grpc::caller`).
+lib-backend = { workspace = true, features = ["grpc"] }
 
 # External dependencies (from workspace)
 tokio = { workspace = true }
 axum = { workspace = true }
+tonic = { workspace = true }
 tower = { workspace = true }
 tower-http = { workspace = true }
 tracing = { workspace = true }

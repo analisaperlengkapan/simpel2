@@ -812,8 +812,17 @@ pub fn create_routes(state: AppState) -> Router {
             "/admin/templates/{id}/preview",
             post(crate::admin::preview_template),
         )
+        // ============ IAM admin console (forwarded to authenc) ============
+        // The portal may not call authenc itself (#1214). Authenc decides who is an
+        // administrator and writes the audit row; see `iam_admin`. Keep every such
+        // route under `/iam`: the gateway allowlist matches that prefix.
+        .route("/iam/users", post(crate::iam_admin::create_user))
+        .route(
+            "/iam/pegawai/lookup",
+            post(crate::iam_admin::lookup_pegawai),
+        )
         // NOTE: no `/admin/users*` routes. They queried relations no migration
         // creates, and user/role administration belongs to authenc (SSoT) —
-        // see the note in `admin/mod.rs`.
+        // see the note in `admin/mod.rs`. `/iam/*` above only forwards.
         .with_state(state)
 }

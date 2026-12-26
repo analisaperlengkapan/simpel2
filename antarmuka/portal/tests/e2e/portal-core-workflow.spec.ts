@@ -3,7 +3,8 @@
  *
  * Assertion-based end-to-end coverage of every portal core route with REAL
  * auth + REAL backend state (authenc via the /api proxy — see
- * helpers/real-auth.ts). Navigation is driven by CLICKING the app's real
+ * helpers/real-auth.ts; user creation and the employee lookup go through the
+ * domain backend, layanan-perlengkapan). Navigation is driven by CLICKING the app's real
  * sidebar/menu links wherever one exists (FE-audit lesson: goto()-only specs
  * cannot catch broken links), and every workflow asserts BOTH the UI change
  * and the backend state via API cross-checks.
@@ -21,6 +22,7 @@ import { test, expect, Page } from '@playwright/test';
 import {
   ADMIN_USER,
   AUTHENC_URL,
+  IAM_ADMIN_URL,
   OPERATOR_B_USER,
   OPERATOR_USER,
   PORTAL_URL,
@@ -553,7 +555,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
 
     // A prior admin used a custom username and a different email. The stored
     // NIP is the only link to the employee, so the lookup must find it.
-    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+    const created = await page.request.post(`${IAM_ADMIN_URL}/users`, {
       headers: { Authorization: `Bearer ${token}` },
       data: {
         username: 'budi_s',
@@ -569,7 +571,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       },
     });
     expect(created.status()).toBe(201);
-    const createdId = ((await created.json()) as { id: string }).id;
+    const createdId = ((await created.json()).data as { id: string }).id;
 
     try {
       await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
@@ -633,7 +635,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
   test('search follows a renamed manual account', async ({ page }) => {
     const token = await pageToken(page);
     const username = `manual${Date.now()}`;
-    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+    const created = await page.request.post(`${IAM_ADMIN_URL}/users`, {
       headers: { Authorization: `Bearer ${token}` },
       data: {
         username,
@@ -646,7 +648,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       },
     });
     expect(created.status()).toBe(201);
-    const createdId = ((await created.json()) as { id: string }).id;
+    const createdId = ((await created.json()).data as { id: string }).id;
 
     try {
       // A manual account keeps first/last only; the rename must move the
@@ -759,7 +761,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
 
     try {
       const create = (username: string) =>
-        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+        page.request.post(`${IAM_ADMIN_URL}/users`, {
           headers: { Authorization: `Bearer ${token}` },
           data: {
             username,
@@ -806,7 +808,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await cleanup();
 
     try {
-      const response = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+      const response = await page.request.post(`${IAM_ADMIN_URL}/users`, {
         headers: { Authorization: `Bearer ${token}` },
         data: {
           username,
@@ -821,7 +823,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
         },
       });
       expect(response.status()).toBe(201);
-      const user = (await response.json()) as { satker_code?: string | null };
+      const user = (await response.json()).data as { satker_code?: string | null };
       expect(user.satker_code).toBe('0300010');
     } finally {
       await cleanup();
@@ -856,19 +858,19 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     try {
       // The lookup normalizes the grouped spelling before the roster query.
       const lookup = await page.request.post(
-        `${AUTHENC_URL}/api/v1/iam/pegawai/lookup`,
+        `${IAM_ADMIN_URL}/pegawai/lookup`,
         {
           headers: { Authorization: `Bearer ${token}` },
           data: { nip: grouped },
         },
       );
       expect(lookup.status()).toBe(200);
-      const pegawai = (await lookup.json()) as { nip: string; nama: string };
+      const pegawai = (await lookup.json()).data as { nip: string; nama: string };
       expect(pegawai.nip).toBe(nip);
       expect(pegawai.nama).toContain('E2E Pegawai Bandung');
 
       const create = (username: string) =>
-        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+        page.request.post(`${IAM_ADMIN_URL}/users`, {
           headers: { Authorization: `Bearer ${token}` },
           data: {
             username,
@@ -883,7 +885,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
         });
       const first = await create(username);
       expect(first.status()).toBe(201);
-      const firstUser = (await first.json()) as { id: string; nip?: string | null };
+      const firstUser = (await first.json()).data as { id: string; nip?: string | null };
       expect(firstUser.nip).toBe(nip);
 
       // The second create uses the same employee number, grouped differently.
@@ -892,6 +894,92 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     } finally {
       await cleanup();
     }
+  });
+
+  test('create and lookup exist only behind the domain backend; authenc still decides and audits', async ({
+    page,
+  }) => {
+    const adminToken = await pageToken(page);
+    const nip = '200000000000000009';
+    const startedAt = new Date(Date.now() - 5_000).toISOString();
+    const auditRows = async (eventType: string) => {
+      const response = await page.request.get(
+        `${AUTHENC_URL}/api/v1/iam/audit-logs?event_type=${eventType}` +
+          `&from_date=${encodeURIComponent(startedAt)}&per_page=200`,
+        { headers: { Authorization: `Bearer ${adminToken}` } },
+      );
+      expect(response.status()).toBe(200);
+      return (await response.json()).data as Array<{
+        username: string | null;
+        ip_address: string | null;
+        details: string | null;
+        success: boolean;
+      }>;
+    };
+
+    // The old way in is gone, even for an administrator.
+    const oldCreate = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { username: `jalanlama${Date.now()}`, email: 'jalanlama@e2e.test' },
+    });
+    expect(oldCreate.status()).toBe(405);
+    const oldLookup = await page.request.post(`${AUTHENC_URL}/api/v1/iam/pegawai/lookup`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { nip },
+    });
+    expect(oldLookup.status()).toBe(404);
+
+    // Nobody signed in: refused before authenc is asked anything.
+    const anonymous = await page.request.post(`${IAM_ADMIN_URL}/pegawai/lookup`, {
+      data: { nip },
+    });
+    expect(anonymous.status()).toBe(401);
+
+    // An operator is signed in, so the domain backend forwards the call and authenc
+    // refuses it, for both operations. The refusal is on record with the operator's name.
+    const operator = await loginViaApi(page, OPERATOR_B_USER);
+    const operatorHeaders = { Authorization: `Bearer ${operator.access_token}` };
+    const refusedUsername = `bukanadmin${Date.now()}`;
+    const refused = [
+      await page.request.post(`${IAM_ADMIN_URL}/pegawai/lookup`, {
+        headers: operatorHeaders,
+        data: { nip },
+      }),
+      await page.request.post(`${IAM_ADMIN_URL}/users`, {
+        headers: operatorHeaders,
+        data: { username: refusedUsername, email: `${refusedUsername}@e2e.test` },
+      }),
+    ];
+    for (const response of refused) {
+      expect(response.status()).toBe(403);
+      expect((await response.json()).message).toBeTruthy();
+    }
+    const refusals = (await auditRows('AUTHZ_FAILURE')).filter(
+      (row) => row.username === OPERATOR_B_USER.username && !row.success,
+    );
+    for (const method of ['LookupPegawai', 'CreateAccount']) {
+      const row = refusals.find((r) => r.details?.includes(method));
+      expect(row, `${method} refusal must be audited`).toBeTruthy();
+      expect(row?.ip_address, 'the caller address must be recorded').toBeTruthy();
+    }
+    const leaked = await page.request.get(
+      `${AUTHENC_URL}/api/v1/iam/users?search=${refusedUsername}&page=1&per_page=10`,
+      { headers: { Authorization: `Bearer ${adminToken}` } },
+    );
+    expect((await leaked.json()).data).toEqual([]);
+
+    // The administrator's lookup answers, and leaves its own audit row.
+    const lookup = await page.request.post(`${IAM_ADMIN_URL}/pegawai/lookup`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { nip },
+    });
+    expect(lookup.status()).toBe(200);
+    const row = (await auditRows('USER_LOOKUP')).find(
+      (r) => r.username === ADMIN_USER.username && r.details?.includes(nip),
+    );
+    expect(row, 'the lookup must be audited').toBeTruthy();
+    expect(row?.success).toBe(true);
+    expect(row?.ip_address).toBeTruthy();
   });
 
   test('search accepts reordered names and grouped NIPs', async ({ page }) => {
@@ -917,7 +1005,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
 
     // A numeric username must still match even when the account has no NIP.
     const numeric = String(Date.now()).slice(-8);
-    const created = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+    const created = await page.request.post(`${IAM_ADMIN_URL}/users`, {
       headers: { Authorization: `Bearer ${token}` },
       data: {
         username: numeric,
@@ -930,7 +1018,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       },
     });
     expect(created.status()).toBe(201);
-    const numericUser = (await created.json()) as { id: string };
+    const numericUser = (await created.json()).data as { id: string };
     try {
       expect((await search(numeric)).some((user) => user.username === numeric)).toBe(
         true,
@@ -973,7 +1061,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     const created: string[] = [];
     try {
       const create = (username: string, nip: string) =>
-        page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+        page.request.post(`${IAM_ADMIN_URL}/users`, {
           headers: { Authorization: `Bearer ${token}` },
           data: {
             username,
@@ -990,8 +1078,8 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       const responseB = await create(usernameB, nipB);
       expect(responseA.status()).toBe(201);
       expect(responseB.status()).toBe(201);
-      const userA = (await responseA.json()) as { id: string };
-      const userB = (await responseB.json()) as { id: string; nip?: string | null };
+      const userA = (await responseA.json()).data as { id: string };
+      const userB = (await responseB.json()).data as { id: string; nip?: string | null };
       created.push(userA.id, userB.id);
 
       // The update trims the padded NIP, then the unique index rejects it.
@@ -1113,12 +1201,12 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     const token = await pageToken(page);
     const username = `e2ereset${Date.now()}`;
     const oldPassword = `E2e-lama-${Date.now()}!`;
-    const createResp = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+    const createResp = await page.request.post(`${IAM_ADMIN_URL}/users`, {
       headers: { Authorization: `Bearer ${token}` },
       data: { username, email: `${username}@e2e.test`, password: oldPassword, enabled: true },
     });
     expect(createResp.status()).toBe(201);
-    const created = await createResp.json();
+    const created = (await createResp.json()).data;
 
     // UI: user detail -> Kredensial -> Reset Kata Sandi. The button used to send an
     // empty body and always answered 422.
@@ -1159,7 +1247,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     const token = await pageToken(page);
     const username = `e2emove${Date.now()}`;
     const password = `E2e-pindah-${Date.now()}!`;
-    const createResp = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+    const createResp = await page.request.post(`${IAM_ADMIN_URL}/users`, {
       headers: { Authorization: `Bearer ${token}` },
       data: {
         username,
@@ -1170,7 +1258,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       },
     });
     expect(createResp.status()).toBe(201);
-    const created = await createResp.json();
+    const created = (await createResp.json()).data;
 
     const held = await loginViaApi(page, { username, password });
     const meBefore = await page.request.get(`${AUTHENC_URL}/api/v1/auth/me`, {
@@ -1222,7 +1310,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     // Temp user via the real IAM API so this test owns its fixture.
     const token = await pageToken(page);
     const username = `e2erole${Date.now()}`;
-    const createResp = await page.request.post(`${AUTHENC_URL}/api/v1/iam/users`, {
+    const createResp = await page.request.post(`${IAM_ADMIN_URL}/users`, {
       headers: { Authorization: `Bearer ${token}` },
       data: {
         username,
@@ -1232,7 +1320,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       },
     });
     expect(createResp.status()).toBe(201);
-    const created = await createResp.json();
+    const created = (await createResp.json()).data;
     expect(created.roles).toEqual([]);
 
     // UI: user detail → Pemetaan Peran → Tetapkan operator_satker.
