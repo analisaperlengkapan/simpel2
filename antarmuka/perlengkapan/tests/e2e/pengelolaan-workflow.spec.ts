@@ -800,6 +800,11 @@ test.describe("Pengelolaan — create-form pages", () => {
     await page.getByRole("button", { name: "Tambah barang" }).click();
     await pickAset(page, "E2E-A-2", "aset-tambahan-0");
     await page.locator("#tanggal").fill("01/03/2031");
+    const pilihanMetode = (select: import("@playwright/test").Locator) =>
+      select
+        .locator("option")
+        .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean));
+    const metodeFormulir = await pilihanMetode(page.locator("#metode"));
     await page.locator("#metode").selectOption("Musnah");
     await page.locator("#alasan").fill(alasan);
     await page.locator("#lampiran").fill("https://storage.example.com/lampiran-uji.pdf");
@@ -855,6 +860,28 @@ test.describe("Pengelolaan — create-form pages", () => {
     await expect(tabel).toContainText("Station Wagon");
     await expect(tabel).toContainText("Note Book");
     await expect(page.getByTestId("total-nilai-usulan")).toContainText("265.000.000");
+
+    // The list finds it again by the method the form wrote, and by no other. The
+    // filter used to offer words of its own (LELANG, PEMUSNAHAN, …), so every
+    // choice came back empty.
+    await page.goto(`${BASE}/pengelolaan/penghapusan`, { waitUntil: "domcontentloaded" });
+    const baris = page.locator("tr", { has: page.locator(`a[href$="${id}"]`) });
+    await expect(baris).toBeVisible({ timeout: 20000 });
+    const saringan = page.locator("select", { hasText: "Semua metode" });
+    expect(await pilihanMetode(saringan)).toEqual(metodeFormulir);
+    expect(metodeFormulir).toContain("Musnah");
+    for (const metode of [...metodeFormulir.filter((m) => m !== "Musnah"), "Musnah"]) {
+      const disaring = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return (
+          url.pathname.endsWith("/penghapusan-bmn") &&
+          url.searchParams.get("metode_penghapusan") === metode
+        );
+      });
+      await saringan.selectOption(metode);
+      expect((await disaring).status()).toBe(200);
+      await expect(baris, `filter "${metode}"`).toHaveCount(metode === "Musnah" ? 1 : 0);
+    }
   });
 });
 
