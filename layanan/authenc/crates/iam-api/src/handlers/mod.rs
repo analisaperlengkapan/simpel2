@@ -8,10 +8,12 @@
 //! satker admin) were deleted — none had a real consumer or a backing
 //! service. They return together with their FE pages + e2e when a real
 //! need appears.
+//!
+//! Creating an account and looking an employee up by NIP are not here: they
+//! are served over gRPC to the domain backend, see `crate::provisioning`.
 
 pub mod admin;
 pub mod audit;
 pub mod clients;
-pub mod pegawai;
 pub mod roles;
 pub mod users;

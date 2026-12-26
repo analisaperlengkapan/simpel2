@@ -2,4 +2,6 @@
 
 pub mod admin_auth;
 
-pub use admin_auth::{AdminUser, admin_auth_middleware, require_permission};
+pub use admin_auth::{
+    AdminRefusal, AdminUser, admin_auth_middleware, authorize_admin_token, require_permission,
+};

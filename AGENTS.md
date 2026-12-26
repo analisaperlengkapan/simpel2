@@ -42,8 +42,10 @@ Berdasarkan lokasi file yang sedang Anda kerjakan, baca `AGENTS.md` spesifik di 
   - **Satu-satunya pengecualian (diputuskan di tingkat akar, bukan di AGENTS.md domain):** konsol admin IAM
     Portal memanggil proxy `/api/v1/iam/*` milik Authenc, dengan syarat tertulis di
     [`layanan/authenc/AGENTS.md`](layanan/authenc/AGENTS.md) → "Pengecualian: IAM admin console" (semua rute di
-    balik `admin_auth_middleware`, lookup pegawai exact-NIP dan diaudit, hanya konsol admin Portal). Ini utang
-    yang diakui: pemindahan ke backend domain (BFF) dilacak di #1214. Microfrontend lain tetap dilarang.
+    balik `admin_auth_middleware`, hanya konsol admin Portal). Ini utang yang dicicil: **membuat pengguna dan
+    mencari pegawai sudah pindah** ke backend domain (`/api/v1/perlengkapan/iam/*`, diteruskan ke Authenc lewat
+    gRPC; #1214) dan tidak punya jalur REST lagi di Authenc. Operasi konsol yang baru dibuat di jalur itu,
+    bukan di `/api/v1/iam/*`. Microfrontend lain tetap dilarang.
 - **Backend → Backend/Core**: Wajib via gRPC (mTLS).
 
 ```mermaid

@@ -8,6 +8,7 @@
 //! - `tls` - TLS/mTLS configuration (server side)
 //! - `client` - mTLS for gRPC clients (env-driven, fail-closed)
 //! - `health` - Health check types
+//! - `caller` - The person a service calls on behalf of (token + client address)
 
 #[cfg(feature = "grpc")]
 pub mod interceptors;
@@ -20,6 +21,9 @@ pub mod client;
 
 #[cfg(feature = "grpc")]
 pub mod health;
+
+#[cfg(feature = "grpc")]
+pub mod caller;
 
 #[cfg(feature = "grpc")]
 pub use interceptors::{

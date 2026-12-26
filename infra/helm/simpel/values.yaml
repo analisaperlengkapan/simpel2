@@ -1019,8 +1019,8 @@ istio:
   destinationRules:
     # Connection-pool & outlier detection per host. Default kosong — staging tidak butuh.
     extra: []
-  # Batasi /api/v1/iam/* (konsol admin identitas) ke CIDR tertentu di ingress
-  # gateway. OFF = perilaku sekarang. Isi `cidrs` (jaringan admin/VPN Kejaksaan)
+  # Batasi /api/v1/iam/* dan /api/v1/perlengkapan/iam/* (konsol admin identitas)
+  # ke CIDR tertentu di ingress gateway. OFF = perilaku sekarang. Isi `cidrs` (jaringan admin/VPN Kejaksaan)
   # lalu set enabled: true — di STAGING dulu. Lihat templates/istio/iam-allowlist.yaml.
   iamAllowlist:
     enabled: false

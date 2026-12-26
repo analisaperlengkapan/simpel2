@@ -67,7 +67,9 @@ docker run --rm --network "$(docker network ls --format '{{.Name}}' | grep -m1 s
 ```
 
 The `portal-core` project needs `PORTAL_URL` (not `BASE_URL`) because it drives
-the portal through Playwright `page.route()` proxies rather than the ingress:
+the portal through Playwright `page.route()` proxies rather than the ingress.
+It also needs `layanan-perlengkapan` up: creating a user and looking an employee
+up go through that service, behind the portal's own nginx:
 
 ```bash
 docker run --rm --network "$NET" \

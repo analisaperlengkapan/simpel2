@@ -88,6 +88,42 @@ pub async fn record_admin_action(
     }
 }
 
+/// Record that an authenticated person was refused an admin operation over gRPC.
+///
+/// The REST routes get this row from `security_monitoring_middleware`, which
+/// wraps HTTP responses and never sees a gRPC call. Without a writer here, moving
+/// an operation to gRPC would silently stop recording failed privilege
+/// escalations against it. Same event name and the same `details` keys, so the
+/// audit page shows both kinds alike.
+pub async fn record_refusal(
+    state: &IamApiState,
+    actor: Uuid,
+    addr: ClientAddr,
+    method: &'static str,
+    status_code: u16,
+) {
+    let details = json!({
+        "ip": addr.0.map(|ip| ip.to_string()),
+        "method": "gRPC",
+        "path": method,
+        "status_code": status_code,
+        "user_id": actor,
+    });
+    let result = state
+        .database
+        .execute(
+            r#"INSERT INTO audit_logs
+                   ("timestamp", event_type, user_id, action, status, details, ip_address)
+               VALUES (NOW(), $1, (SELECT id FROM users WHERE id = $2), $1, 'failure', $3, $4)"#,
+            &[&"AUTHZ_FAILURE", &actor, &details, &addr.0],
+        )
+        .await;
+
+    if let Err(e) = result {
+        tracing::error!(method, %actor, "FAILED to write audit row for a refused admin call: {e}");
+    }
+}
+
 /// The names of the fields that a user update actually carries, for the audit
 /// `details` — names only, so no PII or credential value is copied into the log.
 pub fn changed_fields(pairs: &[(&'static str, bool)]) -> Vec<&'static str> {

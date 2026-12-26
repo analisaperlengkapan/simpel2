@@ -14,7 +14,7 @@ use axum::{
 use std::sync::Arc;
 
 use crate::{
-    handlers::{admin, audit, clients, pegawai, roles, users},
+    handlers::{admin, audit, clients, roles, users},
     middleware::admin_auth_middleware,
     state::IamApiState,
 };
@@ -31,10 +31,10 @@ pub fn create_iam_router(state: Arc<IamApiState>) -> Router {
         // ============================================================
         // User Management
         // ============================================================
-        .route(
-            "/api/v1/iam/users",
-            get(users::list_users).post(users::create_user),
-        )
+        // List only. Creating an account goes through the domain backend and
+        // the gRPC `IamAdminService` (`crate::grpc`), as does the MySIMKARI
+        // employee lookup; do not add a second way in here (#1214).
+        .route("/api/v1/iam/users", get(users::list_users))
         .route(
             "/api/v1/iam/users/{id}",
             get(users::get_user)
@@ -53,10 +53,6 @@ pub fn create_iam_router(state: Arc<IamApiState>) -> Router {
             "/api/v1/iam/users/{id}/mfa/disable",
             post(users::disable_user_mfa),
         )
-        // ============================================================
-        // MySIMKARI Employee Lookup (user provisioning by NIP)
-        // ============================================================
-        .route("/api/v1/iam/pegawai/lookup", post(pegawai::lookup_pegawai))
         // ============================================================
         // Role Listing and Assignment
         // ============================================================

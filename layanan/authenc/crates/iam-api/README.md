@@ -1,6 +1,6 @@
 # authenc-iam-api
 
-IAM Administration REST API for Authenc identity provider.
+IAM administration for the Authenc identity provider: the admin REST API and the gRPC `IamAdminService`.
 
 ## Purpose
 
@@ -19,7 +19,6 @@ This crate provides admin HTTP endpoints for the Portal IAM Microfrontend:
 ### User Management
 
 - `GET /api/v1/iam/users` - List users with pagination
-- `POST /api/v1/iam/users` - Create user
 - `GET /api/v1/iam/users/{id}` - Get user details
 - `PUT /api/v1/iam/users/{id}` - Update user
 - `DELETE /api/v1/iam/users/{id}` - Delete user
@@ -56,6 +55,18 @@ This crate provides admin HTTP endpoints for the Portal IAM Microfrontend:
 
 - `GET /api/v1/iam/audit-logs` - List audit logs with filters
 - `GET /api/v1/iam/audit-logs/export` - Export audit logs
+
+## gRPC: `IamAdminService`
+
+For the domain backend that serves the portal (`layanan-perlengkapan`), on Authenc's gRPC port. These
+operations have no REST route here.
+
+- `CreateAccount` - Create a user
+- `LookupPegawai` - Find one MySIMKARI employee by exact NIP
+
+Every call carries the administrator's own access token (`authorization`) and address
+(`x-simpel-client-ip`). The same check as the REST routes decides, here; the calling service only
+forwards. See "Jalur yang benar" in [`layanan/authenc/AGENTS.md`](../../AGENTS.md).
 
 ## Security
 

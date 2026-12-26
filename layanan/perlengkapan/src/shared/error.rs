@@ -57,6 +57,12 @@ pub enum AppError {
 
     #[error("Payload too large: {0}")]
     PayloadTooLarge(String),
+
+    /// A service this one depends on did not answer. The message is shown to the
+    /// person, so it says what to do and never carries the transport error (log
+    /// that where it happens).
+    #[error("Service unavailable: {0}")]
+    ServiceUnavailable(String),
 }
 
 // Implement From for common error types
@@ -191,6 +197,12 @@ impl IntoResponse for AppError {
                     None,
                 )
             }
+            AppError::ServiceUnavailable(msg) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SERVICE_UNAVAILABLE",
+                msg.clone(),
+                None,
+            ),
         };
 
         let body = ErrorResponse {

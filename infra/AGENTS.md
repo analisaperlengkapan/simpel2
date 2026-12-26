@@ -619,7 +619,8 @@ Helm; jangan `kubectl edit`.
 
 ### Allowlist API IAM (`istio.iamAllowlist`)
 
-- **Masalah**: `/api/v1/iam/*` (kelola pengguna, peran, reset MFA, klien OAuth)
+- **Masalah**: `/api/v1/iam/*` (kelola pengguna, peran, reset MFA, klien OAuth) dan
+  `/api/v1/perlengkapan/iam/*` (buat pengguna, cari pegawai; diteruskan ke Authenc)
   terjangkau dari seluruh jaringan yang bisa mencapai gateway; satu-satunya pagar
   adalah kredensial `admin`.
 - **Nyalakan**: `istio.iamAllowlist.enabled: true` + `cidrs: [...]` (jaringan

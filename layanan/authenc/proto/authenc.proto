@@ -51,6 +51,24 @@ service AuthencService {
   rpc VerifyCaptchaChallenge(CaptchaVerificationRequest) returns (CaptchaVerificationResponse);
 }
 
+// IAM administration on behalf of a signed-in administrator (#1214).
+//
+// EVERY method requires the administrator's own access token in the metadata key
+// `authorization` ("Bearer ..."); the calling service adds the administrator's
+// address in `x-simpel-client-ip`. Both keys are written and read by
+// `lib_backend::grpc::caller`. Authenc verifies the token, revocation and the
+// permanent admin grant itself, exactly as it does for `/api/v1/iam/*`, and writes
+// the audit row: a caller that is trusted by mTLS is still not an administrator.
+//
+// This is a service of its own, not more methods on AuthencService, because
+// AuthencService has no notion of a person: its methods trust the calling service.
+service IamAdminService {
+  // One employee from the MySIMKARI read-model by exact NIP. Audited as USER_LOOKUP.
+  rpc LookupPegawai(LookupPegawaiRequest) returns (LookupPegawaiResponse);
+  // Create an account in the master realm. Audited as USER_CREATE.
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
+}
+
 // Authentication Messages
 message AuthenticateRequest {
   string username = 1;
@@ -435,4 +453,74 @@ enum ChallengeType {
   BEHAVIORAL = 3;
   LOGICAL = 4;
   HYBRID = 5;
+}
+
+// IAM administration messages
+message LookupPegawaiRequest {
+  // Exact NIP; spaces (grouped spelling) are ignored.
+  string nip = 1;
+}
+
+message LookupPegawaiResponse {
+  string nip = 1;
+  string nama = 2;
+  string jabatan = 3;
+  string pangkat = 4;
+  string golongan = 5;
+  string satker_code = 6;
+  string nama_satker = 7;
+  string email = 8;
+  string telepon = 9;
+  // MySIMKARI photo FILE NAME, not a URL. Unset means no photo on record.
+  optional string foto = 10;
+  string status = 11;
+  // An account already carries this NIP, whatever its username.
+  bool sudah_terdaftar = 12;
+  // Some account uses the NIP as its username, even if its stored NIP differs.
+  bool username_taken = 13;
+  // Accounts whose stored NIP is this NIP; more than one must be reconciled.
+  uint32 nip_account_count = 14;
+  optional string user_id = 15;
+  // Owner of `username = NIP`, when it is not `user_id`.
+  optional string username_owner_id = 16;
+}
+
+message CreateAccountRequest {
+  string username = 1;
+  string email = 2;
+  optional string password = 3;
+  optional string first_name = 4;
+  optional string last_name = 5;
+  optional bool enabled = 6;
+  optional string nip = 7;
+  optional string nama = 8;
+  optional string jabatan = 9;
+  // Ignored for an employee MySIMKARI places in a satker: the roster decides.
+  optional string satker_code = 10;
+}
+
+message CreateAccountResponse {
+  IamAccount account = 1;
+}
+
+// An account as the IAM console shows it. Times are RFC 3339 (UTC).
+message IamAccount {
+  string id = 1;
+  string username = 2;
+  string email = 3;
+  optional string first_name = 4;
+  optional string last_name = 5;
+  bool enabled = 6;
+  bool email_verified = 7;
+  bool mfa_enabled = 8;
+  optional string nip = 9;
+  optional string nama = 10;
+  optional string jabatan = 11;
+  string satker_code = 12;
+  bool require_password_change = 13;
+  repeated string roles = 14;
+  optional string last_login_at = 15;
+  optional string realm_id = 16;
+  string created_at = 17;
+  string updated_at = 18;
 }

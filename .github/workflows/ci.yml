@@ -1622,13 +1622,14 @@ jobs:
 
   e2e-portal:
     name: E2E Playwright (portal)
-    # Portal smoke = portal FE + authenc only (login via real authenc, proxy
-    # /api/** → authenc). The e2e job builds its own stack via compose.
+    # Portal FE + authenc (login via real authenc, proxy /api/** → authenc) +
+    # layanan-perlengkapan (the IAM operations the portal reaches through the
+    # domain backend). The e2e job builds its own stack via compose.
     needs: [e2e-build-images, detect]
     # F5-C: real stack bring-up (portal FE + authenc with captcha-debug) via
     # compose, mirroring e2e-perlengkapan. The portal specs proxy /api/** to
     # authenc via Playwright page.route(), so the portal nginx proxy is NOT on
-    # the path — only the portal FE + authenc REST need to be reachable.
+    # the path, with one exception: /api/v1/perlengkapan/iam/** goes through it.
     # Gated by E2E_PORTAL_ENABLED (flip to make blocking); the on-demand
     # `run_e2e` dispatch always runs regardless of the change filter.
     if: |
@@ -1644,7 +1645,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The ARC runner image ships the docker CLI but not the compose v2 plugin.
-      - name: Pull shared e2e images (authenc + portal + integrasi)
+      - name: Pull shared e2e images (authenc + portal + perlengkapan + integrasi)
         env:
           POSTGRES_PASSWORD: e2e_test_pw
         run: |
@@ -1657,7 +1658,7 @@ jobs:
           # used to rebuild them itself, which is why one PR issued up to six
           # identical multi-stage builds.
           set -euo pipefail
-          for img in simpel2-authenc simpel2-portal simpel2-integrasi simpel2-secreton; do
+          for img in simpel2-authenc simpel2-portal simpel2-layanan-perlengkapan simpel2-integrasi simpel2-secreton; do
             docker pull "${E2E_REGISTRY}/e2e/${img}:${GITHUB_SHA}"
             docker tag "${E2E_REGISTRY}/e2e/${img}:${GITHUB_SHA}" "${img}:local"
           done
@@ -1669,24 +1670,25 @@ jobs:
           # calls it over gRPC. It depends on secreton, so that image must be
           # pulled too.
           if ! timeout 600 docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d \
-              postgres redis secreton integrasi-migrate authenc-migrate authenc layanan-integrasi portal; then
+              postgres redis secreton integrasi-migrate authenc-migrate authenc layanan-integrasi layanan-perlengkapan portal; then
             echo "::error::portal e2e stack bring-up failed or timed out after 600s (a migrate container likely never reached 'completed' — see ps/logs below)"
             docker compose -f docker-compose.yml -f docker-compose.e2e.yml ps -a || true
             docker compose -f docker-compose.yml -f docker-compose.e2e.yml logs --no-color --tail=300 || true
             exit 1
           fi
-      - name: Wait for stack (authenc + portal FE + integrasi gRPC, on compose network)
+      - name: Wait for stack (authenc + portal FE + perlengkapan + integrasi gRPC, on compose network)
         run: |
           NET="$(docker network ls --format '{{.Name}}' | grep -m1 simpel-network)"
           echo "stack network: ${NET:?simpel-network not found}"
           docker run --rm --network "$NET" curlimages/curl:8.11.1 sh -c '
             for i in $(seq 1 60); do
               if curl -sf http://authenc:8088/health >/dev/null \
+                 && curl -sf http://layanan-perlengkapan:3020/health >/dev/null \
                  && curl -sf http://portal:8080/health >/dev/null; then
-                echo "authenc + portal ready after $i tries"; exit 0; fi
+                echo "authenc + perlengkapan + portal ready after $i tries"; exit 0; fi
               sleep 5
             done
-            echo "authenc or portal did not become ready"; exit 1'
+            echo "authenc, perlengkapan or portal did not become ready"; exit 1'
           docker run --rm --network "$NET" busybox:1.36 sh -c '
             for i in $(seq 1 60); do
               if nc -z layanan-integrasi 50052; then
@@ -1707,8 +1709,9 @@ jobs:
             -v ON_ERROR_STOP=1 -h postgres -U postgres -d dbsimpelv2 -f - \
             < tests/fixtures/e2e/seed-multisatker.sql
       # Build the portal e2e image (context shipped to dind) and run it on the
-      # compose network. The specs reach portal:8080 (FE) and authenc:8088 (REST
-      # + captcha-debug) by service name; page.route() proxies /api/** to authenc.
+      # compose network. The specs reach portal:8080 (FE, and the domain backend
+      # through its nginx) and authenc:8088 (REST + captcha-debug) by service
+      # name; page.route() proxies the rest of /api/** to authenc.
       # Runs the image's default CMD = portal-chromium (real-auth login flow)
       # + portal-core (F-E2E E-6 core workflows incl. sessions self-service,
       # admin users/roles/audit, RBAC negatives, logout/cross-tab).

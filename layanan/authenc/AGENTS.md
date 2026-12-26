@@ -71,7 +71,8 @@ layanan/authenc/
 │   ├── crypto/             # Cryptographic operations (Ed25519, Argon2, FIPS)
 │   ├── federation/         # IdP federation & identity brokering
 │   ├── grpc/               # Tonic gRPC server (auth_service, captcha, health)
-│   ├── iam-api/            # IAM REST API (users, roles, clients read-only, audit, stats)
+│   ├── iam-api/            # IAM admin: REST (users, roles, clients read-only, audit, stats)
+│   │                       #   + gRPC IamAdminService (buat akun, cari pegawai)
 │   ├── mfa/                # MFA subsystem (TOTP, WebAuthn, SMS, Email)
 │   ├── storage/            # Storage backends (PostgreSQL operations, migrations)
 │   ├── types/              # Shared types & error definitions
@@ -110,6 +111,7 @@ flowchart TD
     core --> grpc
     core --> api
     core --> iam
+    grpc --> iam
 ```
 
 ---
@@ -121,27 +123,43 @@ flowchart TD
 > mengizinkan apa pun di luar yang dicatat di akar.
 
 Portal admin memanggil endpoint IAM lewat proxy `/api/v1/iam/` untuk konsol administrasi IAM: pengguna (daftar,
-buat, ubah, hapus, reset sandi), peran (daftar, tetapkan, cabut, masa berlaku/`role-grants`, penetapan massal),
-klien OAuth (hanya baca), log audit (cari, ekspor), statistik, dan pencarian pegawai
-(`antarmuka/portal/src/utils/authenc_api.rs`, fungsi `iam_*`). Daftar ini dulu hanya menyebut dua operasi
-(`iam_create_user`, `iam_lookup_pegawai`) dan sudah tertinggal dari kenyataan; yang berlaku sekarang adalah
-seluruh permukaan konsol, dengan syarat yang sama:
+ubah, hapus, reset sandi), peran (daftar, tetapkan, cabut, masa berlaku/`role-grants`, penetapan massal),
+klien OAuth (hanya baca), log audit (cari, ekspor), dan statistik
+(`antarmuka/portal/src/utils/authenc_api.rs`, fungsi `iam_*`). Syaratnya:
 
 1. SELURUH rute `/api/v1/iam/*` dilindungi `admin_auth_middleware` (`route_layer` di
    `layanan/authenc/crates/iam-api/src/router.rs`), bukan token pengguna biasa. Rute baru di router itu otomatis
    terlindungi; rute IAM di luar router itu tidak boleh dibuat.
-2. Lookup pegawai hanya **exact-NIP**; tidak ada pencarian nama/free-text yang bisa menjelajahi roster nasional.
-3. Setiap lookup diaudit sebagai `USER_LOOKUP` (NIP, nama, jabatan, dan foto adalah data pribadi).
-4. Portal **tidak pernah** memanggil integrasi langsung; data pegawai tetap diambil service Authenc.
-5. Ini pengecualian untuk konsol admin, **bukan** pola untuk microfrontend lain.
+2. Portal **tidak pernah** memanggil integrasi langsung; data pegawai tetap diambil service Authenc.
+3. Ini pengecualian untuk konsol admin, **bukan** pola untuk microfrontend lain, dan bukan untuk operasi baru:
+   operasi konsol yang baru dibuat di jalur di bawah ini.
 
-> **TODO(#1214)**: memindahkan konsol ke backend domain (BFF) belum dikerjakan, dan bukan sekadar memindahkan
-> pemanggilan: `AuthencService` (gRPC) hanya punya RPC kasar untuk pengguna dan peran. Yang belum ada di gRPC:
-> pencarian pegawai, masa berlaku peran (`role-grants`) dan penetapan massal, reset sandi, klien OAuth, log
-> audit (cari/ekspor), dan statistik. BFF juga harus mengulang pemeriksaan admin dan pemetaan audit di sisinya
-> dan menambah satu lompatan jaringan pada konsol yang dipakai tiap hari, sedangkan pemeriksaan admin yang
-> sebenarnya tetap di server Authenc. Kerjakan bertahap (satu kelompok operasi per PR) bila kebijakan
-> mensyaratkannya; jangan memindahkan sebagian sehingga dua jalur hidup berdampingan.
+### Jalur yang benar: `IamAdminService` (gRPC) di belakang backend domain (#1214)
+
+**Membuat pengguna** dan **mencari pegawai** tidak lagi punya rute REST di Authenc:
+
+```
+Portal ──REST──▶ layanan-perlengkapan  /api/v1/perlengkapan/iam/{users,pegawai/lookup}
+                    └──gRPC (mTLS)──▶ authenc IamAdminService.{CreateAccount,LookupPegawai}
+```
+
+- **Authenc yang memutuskan, bukan backend domain.** Token akses admin ikut dikirim di metadata `authorization`
+  dan diperiksa `authorize_admin_token`, fungsi yang sama dengan `admin_auth_middleware`: hibah `admin` permanen
+  dibaca dari database, pencabutan token, MFA. Backend domain hanya meneruskan; peran di klaim token tidak cukup
+  untuk memutuskan (hibah sementara, pencabutan).
+- **Audit tetap di Authenc.** Berhasil: `USER_CREATE` / `USER_LOOKUP`. Ditolak: `AUTHZ_FAILURE`, ditulis
+  `audit_trail::record_refusal` karena `security_monitoring_middleware` hanya melihat HTTP. Alamat admin ikut di
+  metadata `x-simpel-client-ip` (`lib_backend::grpc::caller`); tanpa itu catatan audit menyebut alamat pod.
+- **RPC baru di `IamAdminService` wajib memanggil `self.admin(...)` lebih dulu.** Tidak ada interceptor yang
+  melakukannya, karena tonic tidak memberi nama metode ke interceptor dan catatan audit membutuhkannya.
+- Lookup pegawai hanya **exact-NIP**; tidak ada pencarian nama/free-text yang bisa menjelajahi roster nasional.
+- Rute REST-nya di backend domain tetap di bawah `/api/v1/perlengkapan/iam/`, karena allowlist CIDR
+  (`infra/helm/simpel/templates/istio/iam-allowlist.yaml`) mencocokkan awalan itu.
+
+> **Sisanya** (daftar/ubah/hapus pengguna, reset sandi, peran dan `role-grants`, klien OAuth, log audit,
+> statistik) masih lewat pengecualian di atas. Bila dipindahkan: satu kelompok operasi per PR, tambahkan RPC-nya
+> di `IamAdminService`, dan **hapus rute REST-nya di PR yang sama**. Satu operasi tidak boleh punya dua jalur
+> hidup: jalur lama yang tertinggal adalah jalan memutar yang tak dijaga siapa pun.
 
 ---
 
