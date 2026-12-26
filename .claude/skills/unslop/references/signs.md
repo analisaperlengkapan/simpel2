@@ -4,7 +4,7 @@ Go through every group and note each sign you find with where it lives. Each lin
 
 ## Surfaces and color
 
-- Purple to blue or violet to pink gradients on backgrounds, cards, buttons or the active nav item → one neutral surface, accent only where it means something
+- Purple to blue or violet to pink gradients on backgrounds, cards, buttons or the active nav item → one neutral surface, color only where it means something
 - Gradient text in headings, numbers or the logo → solid primary text color
 - Colored glows, like `shadow-[0_0_20px_rgba(139,92,246,0.5)]`, `drop-shadow` on emoji or glowing pills → remove, depth from surface steps and hairlines
 - Radial color washes or blurred blobs behind content → remove
@@ -13,9 +13,15 @@ Go through every group and note each sign you find with where it lives. Each lin
 - Every element highlighted, so nothing stands out → one accent used once or twice per screen
 - Glass cards with a white inner highlight and a colored shadow → plain raised surface with a hairline
 
+- A filled button in every table row, card and toolbar → one `tombol-utama` per screen, the rest outlined or ghost
+- A chosen tab or filter that looks like the main action → `tab-aktif`, `saringan-aktif`
+- A banner that repeats the page title over a gradient or a pattern → the plain page heading
+- A row of tiles, each in its own hue, for counts that do not mean different things → plain numbers; color only the one that needs attention
+
 ## Type
 
 - Headings at weight 800 or 900 → 400 to 500 and size for hierarchy
+- Title Case On Every Label And Button (a habit from English templates) → sentence case
 - Uppercase labels with wide tracking, like `NAVIGASI` or `DIBAYAR BULAN INI` → sentence case at normal or slightly open tracking
 - Too many sizes and weights on one screen → a few sizes from the scale, weights 400 and 500
 - Numbers in mixed formats, like `$48,210` next to `$124,860.40`, or `07` → one format, tabular figures
@@ -73,7 +79,7 @@ Go through every group and note each sign you find with where it lives. Each lin
 
 These are not slop, but they are what a cleaned up screen falls back to when nobody made a decision. Watch for them after the passes.
 
-- A cleaned-up screen that fell back to plain grey, white text and one default-blue button instead of the app's navy ramp and brass accent → use the project tokens
+- A cleaned-up screen that fell back to plain grey, white text and one default-blue button instead of the app's ink, hairlines and brass marker → use the project tokens and component classes
 - A headline that would fit another product if you swapped the name → say what this product does, with its own nouns
 - A new page that looks like a generic admin template instead of the neighbouring SIMPEL pages → reuse the page pattern (`PageLayout`, `SectionCard`, the shared table) of the screen next to it
 

@@ -4,9 +4,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
-use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
+use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
-use lib_ui::utils::formatters::format_iso_local;
+use lib_ui::utils::formatters::{format_iso_local, format_tanggal};
 use phosphor_leptos::ARROW_LEFT;
 
 use super::akses::AksiBankAset;
@@ -15,14 +15,13 @@ use crate::api::bank_aset::{self, BankAsetDetail, RiwayatEntry};
 use crate::api::error::AppError;
 use crate::components::feature_access::use_features;
 use crate::components::layout::{
-    EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
+    EmptyState, ErrorState, InfoField, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
 use crate::routes::path;
 use lib_core::authz::Feature;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
-    Ringkasan,
     Pemakaian,
     Penghapusan,
     Kebutuhan,
@@ -36,7 +35,7 @@ pub fn BankAsetDetailPage() -> impl IntoView {
     let (detail, set_detail) = signal::<Option<BankAsetDetail>>(None);
     let (loading, set_loading) = signal(true);
     let (error, set_error) = signal::<Option<AppError>>(None);
-    let (tab, set_tab) = signal(Tab::Ringkasan);
+    let (tab, set_tab) = signal(Tab::Pemakaian);
     let (reload_tick, set_reload_tick) = signal(0_u32);
     let features = use_features();
     let aksi = Signal::derive(move || AksiBankAset::dari(&features.get()));
@@ -75,9 +74,9 @@ pub fn BankAsetDetailPage() -> impl IntoView {
     });
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
         PageBreadcrumb::gated(
-            "Bank Aset",
+            "Bank aset",
             path::BANK_ASET_DASHBOARD,
             Feature::BankAsetDashboard,
         ),
@@ -87,21 +86,18 @@ pub fn BankAsetDetailPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Detail Aset"
+            title="Detail aset"
             description="Informasi lengkap aset beserta riwayat pemakaian, penghapusan, dan kebutuhan."
-            icon="fas fa-cube"
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <Show when=move || aksi.get().daftar>
                         <A
                             href=path::BANK_ASET_DAFTAR
-                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                            attr:class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.7rem]">
-                                <AppIcon icon=ARROW_LEFT />
-                            </span>
-                            "Kembali ke Daftar"
+                            <AppIcon icon=ARROW_LEFT />
+                            "Kembali ke daftar"
                         </A>
                     </Show>
                 }
@@ -110,7 +106,7 @@ pub fn BankAsetDetailPage() -> impl IntoView {
         >
             {move || {
                 if loading.get() && detail.get().is_none() {
-                    view! { <LoadingState message="Memuat detail aset..." /> }.into_any()
+                    view! { <LoadingState message="Memuat detail aset…" /> }.into_any()
                 } else if let Some(err) = error.get() {
                     view! {
                         <ErrorState
@@ -162,11 +158,10 @@ fn DetailBody(
         <SectionCard
             title=nama.clone()
             description=format!("{} · No. Aset {}", kategori, no_aset)
-            icon="fas fa-cube"
         >
-            <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <dl class="rincian">
                 <InfoField
-                    label="Kode Barang"
+                    label="Kode barang"
                     value=item.kode_barang.clone().unwrap_or_else(|| "-".to_string())
                 />
                 <InfoField label="NUP" value=item.nup.clone().unwrap_or_else(|| "-".to_string()) />
@@ -180,16 +175,16 @@ fn DetailBody(
                 />
                 <InfoField label="Kondisi" value=kondisi />
                 <InfoField
-                    label="Tanggal Perolehan"
-                    value=item.tgl_perolehan.clone().unwrap_or_else(|| "-".to_string())
+                    label="Tanggal perolehan"
+                    value=item.tgl_perolehan.as_deref().map(format_tanggal).unwrap_or_else(|| "-".to_string())
                 />
-                <InfoField label="Nilai Perolehan" value=nilai />
+                <InfoField label="Nilai perolehan" value=nilai />
                 <InfoField
                     label="Satker"
                     value=item.satker.clone().unwrap_or_else(|| "-".to_string())
                 />
                 <InfoField
-                    label="Kode Satker"
+                    label="Kode satker"
                     value=item.kode_satker.clone().unwrap_or_else(|| "-".to_string())
                 />
                 <InfoField
@@ -197,54 +192,35 @@ fn DetailBody(
                     value=item.lokasi.clone().unwrap_or_else(|| "-".to_string())
                 />
                 <InfoField label="Diperbarui" value=format_iso_local(&item.updated_at) />
-            </div>
+            </dl>
         </SectionCard>
 
         <SectionCard
             title="Riwayat"
-            description="Hubungan aset dengan modul lain dalam SIMPel."
-            icon="fas fa-clock-rotate-left"
+            description="Izin pemakaian, usulan penghapusan, dan pengajuan kebutuhan yang memuat aset ini."
         >
-            <div class="flex flex-wrap gap-2 border-b border-tinta/[0.08] pb-3">
-                <TabButton
-                    current=tab
-                    value=Tab::Ringkasan
-                    label="Ringkasan"
-                    icon="fas fa-info"
-                    set_tab=set_tab
-                />
+            <div class="flex gap-5 overflow-x-auto border-b border-garis">
                 <TabButton
                     current=tab
                     value=Tab::Pemakaian
                     label="Pemakaian"
-                    icon="fas fa-handshake"
                     set_tab=set_tab
                 />
                 <TabButton
                     current=tab
                     value=Tab::Penghapusan
                     label="Penghapusan"
-                    icon="fas fa-trash"
                     set_tab=set_tab
                 />
                 <TabButton
                     current=tab
                     value=Tab::Kebutuhan
                     label="Kebutuhan"
-                    icon="fas fa-clipboard-list"
                     set_tab=set_tab
                 />
             </div>
             <div class="mt-4">
                 {move || match tab.get() {
-                    Tab::Ringkasan => {
-                        view! {
-                            <p class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] px-4 py-3 text-sm leading-relaxed text-slate-300">
-                                "Pilih tab di atas untuk melihat riwayat pemakaian, usulan penghapusan, atau pengajuan kebutuhan yang terkait dengan aset ini."
-                            </p>
-                        }
-                            .into_any()
-                    }
                     Tab::Pemakaian => {
                         render_riwayat(&pemakaian, "Belum ada riwayat pemakaian untuk aset ini.")
                             .into_any()
@@ -271,7 +247,6 @@ fn TabButton(
     current: ReadSignal<Tab>,
     value: Tab,
     #[prop(into)] label: String,
-    #[prop(into)] icon: String,
     set_tab: WriteSignal<Tab>,
 ) -> impl IntoView {
     let is_active = move || current.get() == value;
@@ -279,30 +254,10 @@ fn TabButton(
         <button
             type="button"
             on:click=move |_| set_tab.set(value)
-            class=move || {
-                let base = "focus-ring inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition";
-                if is_active() {
-                    format!("{base} bg-gold-gradient text-navy-950 shadow-sm")
-                } else {
-                    format!(
-                        "{base} border border-tinta/10 bg-tinta/[0.04] text-slate-200 hover:bg-tinta/[0.08]",
-                    )
-                }
-            }
+            class=move || if is_active() { "tab tab-aktif" } else { "tab" }
         >
-            <AppIcon icon=icon_from_fa_class(&icon) size=10 />
             {label}
         </button>
-    }
-}
-
-#[component]
-fn InfoField(#[prop(into)] label: String, #[prop(into)] value: String) -> impl IntoView {
-    view! {
-        <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-            <dt class="text-[0.65rem] uppercase tracking-wide text-slate-500">{label}</dt>
-            <dd class="mt-1 text-sm text-slate-100">{value}</dd>
-        </div>
     }
 }
 
@@ -318,16 +273,16 @@ fn render_riwayat(entries: &[RiwayatEntry], empty_msg: &str) -> impl IntoView {
         let deskripsi = e.deskripsi.clone().unwrap_or_else(|| "-".to_string());
         let tanggal = e.tanggal.clone().unwrap_or_else(|| "-".to_string());
         view! {
-            <li class="flex flex-col gap-1 rounded-lg border border-tinta/[0.05] bg-tinta/[0.03] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <li class="kotak flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <p class="text-sm font-semibold text-slate-100">{ref_no}</p>
+                    <p class="text-sm font-medium text-slate-100">{ref_no}</p>
                     <p class="mt-0.5 text-xs text-slate-400">{deskripsi}</p>
                 </div>
                 <div class="flex flex-col items-start sm:items-end">
-                    <span class="inline-flex rounded-full bg-gold-500/10 px-2.5 py-0.5 text-[0.65rem] font-semibold text-gold-300 ring-1 ring-gold-500/20">
+                    <span class="lencana">
                         {status}
                     </span>
-                    <span class="mt-1 text-[0.65rem] text-slate-500">{tanggal}</span>
+                    <span class="mt-1 text-xs text-slate-500">{tanggal}</span>
                 </div>
             </li>
         }

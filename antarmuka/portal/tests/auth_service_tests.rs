@@ -185,7 +185,7 @@ mod auth_service_tests {
 
         match AuthService::login(credentials).await {
             LoginResult::Error(msg) => {
-                assert!(msg.contains("Username tidak boleh kosong"));
+                assert!(msg.contains("Nama pengguna belum diisi"));
             }
             LoginResult::Success(_) => {
                 panic!("Login should fail with empty username");
@@ -208,7 +208,7 @@ mod auth_service_tests {
 
         match AuthService::login(credentials).await {
             LoginResult::Error(msg) => {
-                assert!(msg.contains("Password tidak boleh kosong"));
+                assert!(msg.contains("Kata sandi belum diisi"));
             }
             LoginResult::Success(_) => {
                 panic!("Login should fail with empty password");

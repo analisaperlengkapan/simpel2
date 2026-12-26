@@ -29,26 +29,26 @@ pub fn DifficultyIndicator(
     let _attempts_percentage = (attempts as f32 / max_attempts as f32 * 100.0) as u32;
 
     view! {
-        <div class="difficulty-indicator bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-3 mb-4">
+        <div class="difficulty-indicator bg-surface-muted border border-garis rounded-lg p-3 mb-4">
             <div class="flex items-center justify-between mb-2">
-                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                <span class="text-sm font-medium text-slate-200">
                     "Challenge Difficulty"
                 </span>
-                <span class="text-xs text-gray-500 dark:text-gray-400">
+                <span class="text-xs text-slate-400">
                     "Level " {current_difficulty} "/" {max_difficulty}
                 </span>
             </div>
 
-            <div class="difficulty-bar bg-gray-200 dark:bg-gray-700 rounded-full h-2 mb-3">
+            <div class="difficulty-bar bg-tinta/10 rounded-full h-2 mb-3">
                 <div
                     class=move || {
                         format!(
                             "h-2 rounded-full transition-all duration-500 {}",
                             match current_difficulty {
-                                1..=3 => "bg-green-500",
-                                4..=6 => "bg-yellow-500",
-                                7..=8 => "bg-orange-500",
-                                _ => "bg-red-500",
+                                1..=3 => "bg-success-500",
+                                4..=6 => "bg-warning-500",
+                                7..=8 => "bg-warning-500",
+                                _ => "bg-danger-500",
                             },
                         )
                     }
@@ -58,7 +58,7 @@ pub fn DifficultyIndicator(
 
             <div class="flex items-center justify-between text-xs">
                 <div class="flex items-center space-x-2">
-                    <span class="text-gray-600 dark:text-gray-400">"Attempts:"</span>
+                    <span class="text-slate-300">"Attempts:"</span>
                     <div class="flex space-x-1">
                         {(0..max_attempts)
                             .map(|i| {
@@ -66,9 +66,9 @@ pub fn DifficultyIndicator(
                                     <div class=format!(
                                         "w-2 h-2 rounded-full {}",
                                         if i < attempts {
-                                            "bg-red-400"
+                                            "bg-danger-500"
                                         } else {
-                                            "bg-gray-300 dark:bg-gray-600"
+                                            "bg-tinta/10"
                                         },
                                     )></div>
                                 }
@@ -81,10 +81,10 @@ pub fn DifficultyIndicator(
                     format!(
                         "font-medium {}",
                         match current_difficulty {
-                            1..=3 => "text-green-600 dark:text-green-400",
-                            4..=6 => "text-yellow-600 dark:text-yellow-400",
-                            7..=8 => "text-orange-600 dark:text-orange-400",
-                            _ => "text-red-600 dark:text-red-400",
+                            1..=3 => "text-success-400",
+                            4..=6 => "text-warning-400",
+                            7..=8 => "text-warning-400",
+                            _ => "text-danger-400",
                         },
                     )
                 }>
@@ -112,104 +112,48 @@ pub fn ValidationStatusIndicator(
                 match status.get() {
                     ValidationStatus::Idle => ().into_any(),
                     ValidationStatus::Validating => {
-
                         view! {
-                            <div class="validating-indicator bg-blue-50 dark:bg-blue-900 border border-blue-200 dark:border-blue-700 rounded-lg p-3 mb-4">
-                                <div class="flex items-center space-x-3">
-                                    <div class="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
-                                    <div>
-                                        <div class="text-sm font-medium text-blue-900 dark:text-blue-100">
-                                            "Memvalidasi jawaban Anda..."
-                                        </div>
-                                        <div class="text-xs text-blue-700 dark:text-blue-300">
-                                            "Analyzing behavioral patterns and answer"
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                            <p class="pesan pesan-info mb-3" role="status">
+                                "Memeriksa jawaban…"
+                            </p>
                         }
                             .into_any()
                     }
                     ValidationStatus::Success => {
-
                         view! {
-                            <div class="success-indicator bg-green-50 dark:bg-green-900 border border-green-200 dark:border-green-700 rounded-lg p-3 mb-4">
-                                <div class="flex items-center space-x-3">
-                                    <div class="flex-shrink-0">
-                                        <div class="w-5 h-5 bg-green-500 rounded-full flex items-center justify-center">
-                                            <span class="text-white text-xs">"✓"</span>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <div class="text-sm font-medium text-green-900 dark:text-green-100">
-                                            "Verifikasi berhasil!"
-                                        </div>
-                                        <div class="text-xs text-green-700 dark:text-green-300">
-                                            "Anda telah diverifikasi sebagai manusia"
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                            <p class="pesan pesan-baik mb-3" role="status">
+                                "Verifikasi berhasil"
+                            </p>
                         }
                             .into_any()
                     }
                     ValidationStatus::Failed(message) => {
-
                         view! {
-                            <div class="failed-indicator bg-red-50 dark:bg-red-900 border border-red-200 dark:border-red-700 rounded-lg p-3 mb-4">
-                                <div class="flex items-start space-x-3">
-                                    <div class="flex-shrink-0">
-                                        <div class="w-5 h-5 bg-red-500 rounded-full flex items-center justify-center">
-                                            <span class="text-white text-xs">"✕"</span>
-                                        </div>
-                                    </div>
-                                    <div class="flex-1">
-                                        <div class="text-sm font-medium text-red-900 dark:text-red-100">
-                                            "Verifikasi gagal"
-                                        </div>
-                                        <div class="text-xs text-red-700 dark:text-red-300 mb-2">
-                                            {message}
-                                        </div>
-                                        {if let Some(_retry_callback) = on_retry {
-                                            view! {
-                                                <Button
-                                                    // on_click=Some(Box::new(move || retry_callback(())))
-                                                    variant=ButtonVariant::Danger
-                                                    size=ButtonSize::Small
-                                                >
-                                                    "Coba Lagi"
-                                                </Button>
-                                            }
-                                                .into_any()
-                                        } else {
-                                            ().into_any()
-                                        }}
-                                    </div>
-                                </div>
+                            <div class="pesan pesan-bahaya mb-3" role="alert">
+                                <p class="font-medium">"Verifikasi gagal"</p>
+                                <p>{message}</p>
+                                {on_retry
+                                    .map(|ulangi| {
+                                        view! {
+                                            <button
+                                                type="button"
+                                                class="tombol tombol-garis tombol-kecil mt-2"
+                                                on:click=move |_| ulangi.run(())
+                                            >
+                                                "Coba lagi"
+                                            </button>
+                                        }
+                                    })}
                             </div>
                         }
                             .into_any()
                     }
                     ValidationStatus::RateLimited(seconds) => {
-
                         view! {
-                            <div class="rate-limited-indicator bg-yellow-50 dark:bg-yellow-900 border border-yellow-200 dark:border-yellow-700 rounded-lg p-3 mb-4">
-                                <div class="flex items-start space-x-3">
-                                    <div class="flex-shrink-0">
-                                        <div class="w-5 h-5 bg-yellow-500 rounded-full flex items-center justify-center">
-                                            <span class="text-white text-xs">"⏱"</span>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <div class="text-sm font-medium text-yellow-900 dark:text-yellow-100">
-                                            "Terlalu banyak percobaan"
-                                        </div>
-                                        <div class="text-xs text-yellow-700 dark:text-yellow-300">
-                                            "Silakan tunggu " {seconds} " detik sebelum mencoba lagi"
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                            <p class="pesan pesan-awas mb-3" role="status">
+                                "Terlalu banyak percobaan. Tunggu " {seconds}
+                                " detik sebelum mencoba lagi."
+                            </p>
                         }
                             .into_any()
                     }
@@ -232,29 +176,29 @@ pub fn InputValidationFeedback(
         let trimmed_value = value.trim();
 
         if trimmed_value.is_empty() {
-            return ("idle", "Enter your answer", "text-gray-500");
+            return ("idle", "Enter your answer", "text-slate-400");
         }
 
         match challenge_type {
             ChallengeType::Visual | ChallengeType::Logical => {
                 if value.chars().all(|c| c.is_ascii_digit()) {
-                    ("valid", "Looks good!", "text-green-600")
+                    ("valid", "Looks good!", "text-success-400")
                 } else {
-                    ("warning", "Expected a number", "text-yellow-600")
+                    ("warning", "Expected a number", "text-warning-400")
                 }
             }
             ChallengeType::Audio => {
                 if value.len() >= 2 {
-                    ("valid", "Answer received", "text-green-600")
+                    ("valid", "Answer received", "text-success-400")
                 } else {
-                    ("partial", "Keep typing...", "text-blue-600")
+                    ("partial", "Keep typing…", "text-info-400")
                 }
             }
             _ => {
                 if !value.is_empty() {
-                    ("valid", "Answer received", "text-green-600")
+                    ("valid", "Answer received", "text-success-400")
                 } else {
-                    ("idle", "Enter your answer", "text-gray-500")
+                    ("idle", "Enter your answer", "text-slate-400")
                 }
             }
         }
@@ -270,16 +214,16 @@ pub fn InputValidationFeedback(
                         <span class=format!(
                             "w-2 h-2 rounded-full {}",
                             match state {
-                                "valid" => "bg-green-500",
-                                "warning" => "bg-yellow-500",
-                                "partial" => "bg-blue-500 animate-pulse",
-                                _ => "bg-gray-300",
+                                "valid" => "bg-success-500",
+                                "warning" => "bg-warning-500",
+                                "partial" => "bg-info-500 animate-pulse",
+                                _ => "bg-tinta/10",
                             },
                         )></span>
                         <span>{message}</span>
                         {if is_validating {
                             view! {
-                                <div class="animate-spin rounded-full h-3 w-3 border border-gray-400 border-t-transparent"></div>
+                                <div class="animate-spin rounded-full h-3 w-3 border border-garis-kuat border-t-transparent"></div>
                             }
                                 .into_any()
                         } else {
@@ -302,10 +246,10 @@ pub fn ChallengeProgressIndicator(
     view! {
         <div class="challenge-progress mb-4">
             <div class="flex items-center justify-between mb-2">
-                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                <span class="text-sm font-medium text-slate-200">
                     "Challenge Progress"
                 </span>
-                <span class="text-xs text-gray-500 dark:text-gray-400">
+                <span class="text-xs text-slate-400">
                     "Step " {current_step} " of " {total_steps}
                 </span>
             </div>
@@ -325,11 +269,11 @@ pub fn ChallengeProgressIndicator(
                                 <div class=format!(
                                     "w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors {}",
                                     if is_completed {
-                                        "bg-green-500 text-white"
+                                        "lencana-baik"
                                     } else if is_current {
-                                        "bg-blue-500 text-white"
+                                        "lencana-info"
                                     } else {
-                                        "bg-gray-300 dark:bg-gray-600 text-gray-600 dark:text-gray-400"
+                                        ""
                                     },
                                 )>
                                     {if is_completed {
@@ -344,9 +288,9 @@ pub fn ChallengeProgressIndicator(
                                         <div class=format!(
                                             "w-8 h-0.5 mx-1 {}",
                                             if is_completed {
-                                                "bg-green-500"
+                                                "bg-success-500"
                                             } else {
-                                                "bg-gray-300 dark:bg-gray-600"
+                                                "bg-tinta/10"
                                             },
                                         )></div>
                                     }
@@ -360,7 +304,7 @@ pub fn ChallengeProgressIndicator(
                     .collect::<Vec<_>>()}
             </div>
 
-            <div class="mt-2 text-xs text-gray-600 dark:text-gray-400 text-center">
+            <div class="mt-2 text-xs text-slate-300 text-center">
                 {step_names
                     .get((current_step - 1) as usize)
                     .cloned()
@@ -401,9 +345,9 @@ pub fn RetryMechanism(
     });
 
     view! {
-        <div class="retry-mechanism bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+        <div class="retry-mechanism bg-surface-muted border border-garis rounded-lg p-4">
             <div class="text-center">
-                <div class="text-sm font-medium text-gray-900 dark:text-gray-100 mb-2">
+                <div class="text-sm font-medium text-slate-50 mb-2">
                     {if attempts_remaining > 0 {
                         format!(
                             "You have {} attempt{} remaining",
@@ -417,7 +361,7 @@ pub fn RetryMechanism(
 
                 {if countdown.get() > 0 {
                     view! {
-                        <div class="text-xs text-gray-600 dark:text-gray-400 mb-3">
+                        <div class="text-xs text-slate-300 mb-3">
                             "Please wait " {countdown.get()} " seconds before retrying"
                         </div>
                     }

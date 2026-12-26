@@ -212,15 +212,15 @@ pub fn BehavioralMetricsDisplay(
                 view! {
                     <div class="behavioral-metrics text-xs space-y-1">
                         <div class="flex items-center space-x-2">
-                            <span class="w-2 h-2 bg-blue-500 rounded-full"></span>
-                            <span class="text-gray-600 dark:text-gray-400">
+                            <span class="w-2 h-2 bg-info-500 rounded-full"></span>
+                            <span class="text-slate-300">
                                 "Interactions: " {metrics_data.total_interactions}
                             </span>
                         </div>
 
                         {if show_details {
                             view! {
-                                <div class="space-y-1 text-gray-500 dark:text-gray-500">
+                                <div class="space-y-1 text-slate-400">
                                     <div>"Mouse events: " {metrics_data.mouse_events.len()}</div>
                                     <div>
                                         "Keystroke events: " {metrics_data.keystroke_events.len()}
@@ -244,8 +244,8 @@ pub fn BehavioralMetricsDisplay(
                     .into_any()
             } else {
                 view! {
-                    <div class="behavioral-metrics text-xs text-gray-500 dark:text-gray-500">
-                        "Initializing behavioral analysis..."
+                    <div class="behavioral-metrics text-xs text-slate-400">
+                        "Initializing behavioral analysis…"
                     </div>
                 }
                     .into_any()

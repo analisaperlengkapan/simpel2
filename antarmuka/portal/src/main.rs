@@ -14,7 +14,7 @@ fn main() {
         .without_time()
         .init();
 
-    tracing::info!("🚀 Portal SIMPEL starting...");
+    tracing::info!("🚀 Portal SIMPEL starting…");
 
     leptos::mount::mount_to_body(App);
 }

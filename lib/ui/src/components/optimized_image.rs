@@ -93,7 +93,7 @@ pub fn OptimizedImage(
                 (!loaded.get() && !error.get())
                     .then(|| {
                         view! {
-                            <div class="absolute inset-0 bg-gray-200 dark:bg-gray-700 animate-pulse"></div>
+                            <div class="absolute inset-0 bg-tinta/10"></div>
                         }
                     })
             }} // Actual image
@@ -129,10 +129,10 @@ pub fn OptimizedImage(
                     .get()
                     .then(|| {
                         view! {
-                            <div class="absolute inset-0 flex items-center justify-center bg-gray-100 dark:bg-gray-800">
+                            <div class="absolute inset-0 flex items-center justify-center bg-surface-muted">
                                 <div class="text-center p-4">
                                     <svg
-                                        class="w-12 h-12 mx-auto text-gray-400 dark:text-gray-600 mb-2"
+                                        class="w-12 h-12 mx-auto text-slate-500 mb-2"
                                         fill="none"
                                         viewBox="0 0 24 24"
                                         stroke="currentColor"
@@ -144,7 +144,7 @@ pub fn OptimizedImage(
                                             d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
                                         />
                                     </svg>
-                                    <span class="text-sm text-gray-500 dark:text-gray-400">
+                                    <span class="text-sm text-slate-400">
                                         "Failed to load image"
                                     </span>
                                 </div>
@@ -203,7 +203,7 @@ pub fn Avatar(
 
     view! {
         <div class=format!(
-            "relative inline-flex items-center justify-center rounded-full overflow-hidden border border-tinta/10 bg-navy-800 text-slate-100 font-semibold {} {}",
+            "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-garis bg-surface-muted font-medium text-slate-300 {} {}",
             size_class,
             class,
         )>

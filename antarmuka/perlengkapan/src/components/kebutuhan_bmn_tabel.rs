@@ -19,7 +19,7 @@ use crate::api::{
 use lib_ui::components::data_table::{BarisTabel, search_haystack};
 
 /// Kolom berkas tabel satker di halaman detail; Prioritas adalah urutan (angka, supaya terurut benar).
-pub const KOLOM_SATKER: [&str; 3] = ["Nama Satker", "Status", "Prioritas"];
+pub const KOLOM_SATKER: [&str; 3] = ["Nama satker", "Status", "Prioritas"];
 pub const KOLOM_ANGKA_SATKER: [usize; 1] = [2];
 
 /// Nama satker seperti tampil di layar: bila belum punya nama, kodenya.
@@ -47,7 +47,7 @@ pub fn baris_satker(s: &PengajuanKebutuhanBmnSatker) -> BarisTabel {
 /// Kolom berkas daftar barang. Jumlah dan Disetujui di layar tampil sebagai "5 unit" dan "5"; di berkas
 /// satuan berdiri sendiri supaya jumlahnya angka.
 pub const KOLOM_BARANG: [&str; 7] = [
-    "Nama Barang",
+    "Nama barang",
     "Kode",
     "Jumlah",
     "Satuan",
@@ -80,18 +80,18 @@ pub fn baris_barang(b: &PengajuanKebutuhanBmnBarang) -> BarisTabel {
     )
 }
 
-/// Kolom berkas analisis per barang. "Existing (SIMAN)" adalah jumlah aset yang ditemukan; daftar asetnya
+/// Kolom berkas analisis per barang. "Sudah ada di SIMAN" adalah jumlah aset yang ditemukan; daftar asetnya
 /// ada di laci tiap baris dan tidak ikut berkas.
 pub const KOLOM_ANALISIS: [&str; 5] = [
-    "Nama Barang",
+    "Nama barang",
     "Diminta",
-    "Existing (SIMAN)",
-    "Gap",
+    "Sudah ada di SIMAN",
+    "Selisih",
     "Rekomendasi",
 ];
 pub const KOLOM_ANGKA_ANALISIS: [usize; 3] = [1, 2, 3];
 
-/// Satu barang beserta hasil analisisnya. Dicari menurut nama barang dan teks rekomendasi. Gap ditulis
+/// Satu barang beserta hasil analisisnya. Dicari menurut nama barang dan teks rekomendasi. Selisih ditulis
 /// bilangan bertanda (`3`, `-2`), tanpa "+" di depan seperti di layar: "+3" bukan bilangan polos.
 pub fn baris_analisis(item: &BarangWithExistingInventory) -> BarisTabel {
     BarisTabel::new(

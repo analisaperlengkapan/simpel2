@@ -221,7 +221,7 @@ test.describe('Cross-app SSO (real, single-origin ingress)', () => {
     await loginViaSameOriginUi(page, USER, getCaptchaAnswer);
     await page.waitForURL(/\/portal\/mfa\/verify/, { timeout: 30000 });
     await page.locator('input[inputmode="numeric"]').fill('123456');
-    await page.getByRole('button', { name: /Verify & Continue/i }).click();
+    await page.getByRole('button', { name: /^Verifikasi$/ }).click();
 
     await page.waitForURL(/\/perlengkapan\/.*dashboard/, { timeout: 30000 });
     await expect(page.locator('button[title="Profil"]')).toBeVisible({ timeout: 30000 });
@@ -251,7 +251,7 @@ test.describe('Cross-app SSO (real, single-origin ingress)', () => {
     await sandi.nth(0).fill(USER.password);
     await sandi.nth(1).fill('SandiBaru-e2e-2026');
     await sandi.nth(2).fill('SandiBaru-e2e-2026');
-    await page.getByRole('button', { name: /Ubah Kata Sandi/i }).click();
+    await page.getByRole('button', { name: /Ubah kata sandi/ }).click();
 
     await page.waitForURL(/\/perlengkapan\/.*dashboard/, { timeout: 30000 });
     await expect(page.locator('button[title="Profil"]')).toBeVisible({ timeout: 30000 });

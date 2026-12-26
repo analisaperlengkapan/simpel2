@@ -8,6 +8,8 @@ use crate::features::auth::LoginPage;
 use crate::features::auth::UserSession;
 use crate::routes;
 use leptos::prelude::*;
+use lib_ui::components::icon::AppIcon;
+use phosphor_leptos::LOCK_KEY;
 
 // ============================================================================
 // LAYOUT GUARDS — wrap all child routes automatically (Next.js / Laravel style)
@@ -103,29 +105,14 @@ pub fn ForbiddenPage() -> impl IntoView {
     let nav = leptos_router::hooks::use_navigate();
 
     view! {
-        <div class="flex items-center justify-center min-h-screen bg-gray-50 dark:bg-gray-900">
-            <div class="text-center max-w-md px-4">
-                <div class="w-20 h-20 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto mb-6">
-                    <svg
-                        class="w-10 h-10 text-red-500 dark:text-red-400"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                    >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
-                        />
-                    </svg>
-                </div>
-                <h1 class="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-                    "Akses Ditolak"
-                </h1>
-                <p class="text-gray-600 dark:text-gray-400 mb-8 leading-relaxed">
-                    "Anda tidak memiliki izin untuk mengakses halaman ini. "
-                    "Hubungi administrator jika Anda memerlukan akses."
+        <div class="flex min-h-screen items-center justify-center border-t-2 border-t-kuningan bg-surface">
+            <div class="max-w-md px-4 text-center">
+                <span class="inline-flex text-slate-500">
+                    <AppIcon icon=LOCK_KEY size=32 />
+                </span>
+                <h1 class="mt-4 text-xl font-semibold text-slate-50">"Akses Ditolak"</h1>
+                <p class="mb-6 mt-2 text-sm text-slate-400">
+                    "Halaman ini hanya untuk administrator. Hubungi administrator SIMPEL bila Anda memerlukan akses."
                 </p>
                 <a
                     href="/portal/dashboard"
@@ -136,17 +123,9 @@ pub fn ForbiddenPage() -> impl IntoView {
                         // path would navigate to /portal/portal/… (404).
                         nav("/dashboard", Default::default());
                     }
-                    class="inline-flex items-center gap-2 px-5 py-2.5 bg-navy-700 hover:bg-navy-800 dark:bg-gold-500 dark:hover:bg-gold-600 text-white dark:text-navy-900 rounded-xl font-medium transition-colors shadow-sm"
+                    class="tombol tombol-utama"
                 >
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M10 19l-7-7m0 0l7-7m-7 7h18"
-                        />
-                    </svg>
-                    "Kembali ke Dashboard"
+                    "Kembali ke Dasbor"
                 </a>
             </div>
         </div>

@@ -62,7 +62,7 @@ fn konfirmasi_buang_draf() -> bool {
     web_sys::window()
         .and_then(|w| {
             w.confirm_with_message(
-                "Ada perubahan otorisasi yang belum disimpan. Buang perubahan itu dan pindah role?",
+                "Ada perubahan otorisasi yang belum disimpan. Buang perubahan itu dan pindah peran?",
             )
             .ok()
         })
@@ -191,7 +191,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                         set_draft.set(saved);
                     }
                     set_notice.set(Some(format!(
-                        "Otorisasi role '{}' disimpan.",
+                        "Otorisasi peran '{}' disimpan.",
                         role_for_request
                     )));
                     if let Some(refresh) = refresh {
@@ -200,7 +200,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                 }
                 Err(AppError::Conflict(_)) => {
                     set_action_error.set(Some(
-                        "Otorisasi role ini sudah diubah administrator lain. Matriks dimuat ulang; periksa perubahan terbaru."
+                        "Otorisasi peran ini sudah diubah administrator lain. Matriks dimuat ulang; periksa perubahan terbaru."
                             .to_string(),
                     ));
                     set_matrix.set(None);
@@ -235,7 +235,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                         set_draft.set(restored);
                     }
                     set_notice.set(Some(format!(
-                        "Role '{}' kembali ke bawaan.",
+                        "Peran '{}' kembali ke bawaan.",
                         role_for_request
                     )));
                     if let Some(refresh) = refresh {
@@ -244,7 +244,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                 }
                 Err(AppError::Conflict(_)) => {
                     set_action_error.set(Some(
-                        "Otorisasi role ini sudah diubah administrator lain. Matriks dimuat ulang; periksa perubahan terbaru."
+                        "Otorisasi peran ini sudah diubah administrator lain. Matriks dimuat ulang; periksa perubahan terbaru."
                             .to_string(),
                     ));
                     set_matrix.set(None);
@@ -258,7 +258,7 @@ pub fn AdminRolesPage() -> impl IntoView {
     };
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", routes::path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", routes::path::DASHBOARD),
         PageBreadcrumb::new("Admin", routes::path::ADMIN_ROLES),
         PageBreadcrumb::leaf("Otorisasi"),
     ];
@@ -266,19 +266,18 @@ pub fn AdminRolesPage() -> impl IntoView {
     view! {
         <PageLayout
             title="Otorisasi"
-            description="Atur menu dan fitur yang tampil untuk setiap role. Perubahan berlaku pada pemuatan halaman berikutnya; data tetap dilindungi oleh aturan akses di server."
-            icon="fas fa-user-shield"
+            description="Atur menu dan fitur yang tampil untuk setiap peran. Perubahan berlaku pada pemuatan halaman berikutnya; data tetap dilindungi oleh aturan akses di server."
             breadcrumbs=breadcrumbs
         >
             <Show when=move || !features.get().contains(Feature::AdminOtorisasi)>
-                <div class="mb-4 rounded-lg border border-warning-500/30 bg-warning-500/10 px-3 py-2 text-sm text-warning-200">
-                    "Fitur Otorisasi tidak dicentang untuk role Anda. Halaman ini tetap dibuka sebagai jalur pemulihan; centang Otorisasi untuk role yang berwenang agar menu ini tampil kembali."
+                <div class="pesan pesan-awas">
+                    "Fitur Otorisasi tidak dicentang untuk peran Anda. Halaman ini tetap dibuka sebagai jalur pemulihan; centang Otorisasi untuk peran yang berwenang agar menu ini tampil kembali."
                 </div>
             </Show>
             {move || {
                 if loading.get() && matrix.get().is_none() {
                     return view! {
-                        <LoadingState message="Memuat matriks otorisasi..." />
+                        <LoadingState message="Memuat matriks otorisasi…" />
                     }
                         .into_any();
                 }
@@ -292,7 +291,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                     return view! {
                         <EmptyState
                             title="Matriks belum tersedia"
-                            description="Server belum mengembalikan daftar role dan fitur."
+                            description="Server belum mengembalikan daftar peran dan fitur."
                             icon="fas fa-user-shield"
                         />
                     }
@@ -301,7 +300,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                 let groups = grouped_features(&matrix.features);
                 view! {
                     <div class="grid gap-6 xl:grid-cols-[18rem_minmax(0,1fr)]">
-                        <SectionCard title="Role" icon="fas fa-users" dense=true>
+                        <SectionCard title="Peran" dense=true>
                             <div class="space-y-1">
                                 {matrix
                                     .roles
@@ -318,14 +317,14 @@ pub fn AdminRolesPage() -> impl IntoView {
                                                 on:click=move |_| select_role(role_key.clone())
                                                 disabled=move || saving.get()
                                                 class=move || {
-                                                    let base = "w-full rounded-lg border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-60";
+                                                    let base = "w-full rounded-lg border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60";
                                                     if selected_now() {
                                                         format!(
-                                                            "{base} border-gold-500/40 bg-gold-500/10 text-slate-50",
+                                                            "{base} border-kuningan bg-kuningan-tipis text-slate-50",
                                                         )
                                                     } else {
                                                         format!(
-                                                            "{base} border-transparent text-slate-300 hover:border-tinta/10 hover:bg-tinta/[0.04]",
+                                                            "{base} border-transparent text-slate-300 hover:border-garis-kuat hover:bg-surface-muted",
                                                         )
                                                     }
                                                 }
@@ -336,7 +335,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                                                         .is_admin
                                                         .then(|| {
                                                             view! {
-                                                                <span class="rounded border border-danger-500/30 bg-danger-500/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-danger-300">
+                                                                <span class="lencana">
                                                                     "Admin"
                                                                 </span>
                                                             }
@@ -345,7 +344,7 @@ pub fn AdminRolesPage() -> impl IntoView {
                                                 <span class="mt-1 block text-xs leading-relaxed text-slate-500">
                                                     {role.description}
                                                 </span>
-                                                <span class="mt-1.5 flex items-center gap-2 text-[0.7rem] text-slate-500">
+                                                <span class="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
                                                     <span>
                                                         {if role.configured { "Diatur" } else { "Tanpa pengaturan" }}
                                                     </span>
@@ -361,15 +360,14 @@ pub fn AdminRolesPage() -> impl IntoView {
 
                         <SectionCard
                             title="Fitur dan menu"
-                            description="Centang permukaan yang boleh dibuka role ini. Halaman admin tetap hanya untuk administrator."
-                            icon="fas fa-sliders-h"
+                            description="Centang permukaan yang boleh dibuka peran ini. Halaman admin tetap hanya untuk administrator."
                         >
                             {move || {
                                 let Some(role) = selected_role.get() else {
                                     return view! {
                                         <EmptyState
-                                            title="Pilih role"
-                                            description="Pilih role di sebelah kiri untuk mengatur fiturnya."
+                                            title="Pilih peran"
+                                            description="Pilih peran di sebelah kiri untuk mengatur fiturnya."
                                             icon="fas fa-user-tag"
                                         />
                                     }
@@ -428,19 +426,19 @@ fn RoleEditor(
 
     view! {
         <div class="space-y-5">
-            <div class="flex flex-col gap-3 border-b border-tinta/[0.06] pb-4 sm:flex-row sm:items-start sm:justify-between">
+            <div class="flex flex-col gap-3 border-b border-garis pb-4">
                 <div>
                     <div class="flex flex-wrap items-center gap-2">
                         <h3 class="text-base font-semibold text-slate-50">{role_label}</h3>
                         {is_admin
                             .then(|| {
                                 view! {
-                                    <span class="rounded border border-danger-500/30 bg-danger-500/10 px-1.5 py-0.5 text-[0.65rem] font-semibold text-danger-300">
+                                    <span class="lencana">
                                         "Administrator"
                                     </span>
                                 }
                             })}
-                        <span class="rounded border border-tinta/10 bg-tinta/[0.04] px-1.5 py-0.5 text-[0.65rem] text-slate-400">
+                        <span class="lencana">
                             {if configured { "Diatur" } else { "Tanpa pengaturan" }}
                         </span>
                     </div>
@@ -451,7 +449,7 @@ fn RoleEditor(
                         type="button"
                         on:click=move |_| on_all.run(())
                         disabled=move || saving.get()
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+                        class="tombol tombol-garis tombol-kecil"
                     >
                         "Semua fitur"
                     </button>
@@ -459,19 +457,19 @@ fn RoleEditor(
                         type="button"
                         on:click=move |_| on_pakaian.run(())
                         disabled=move || saving.get()
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+                        class="tombol tombol-garis tombol-kecil"
                     >
-                        "Hanya Pakaian Dinas"
+                        "Hanya pakaian dinas"
                     </button>
                     <button
                         type="button"
                         on:click=move |_| on_reset.run(())
                         disabled=move || reset_disabled.get()
-                        title="Hapus pengaturan role ini: administrator kembali melihat semua fitur, role lain tidak melihat menu apa pun"
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:cursor-not-allowed disabled:opacity-50"
+                        title="Hapus pengaturan peran ini: administrator kembali melihat semua fitur, peran lain tidak melihat menu apa pun"
+                        class="tombol tombol-garis tombol-kecil"
                     >
-                        <AppIcon icon=ARROW_LEFT size=12 />
-                        <span class="ml-1.5">"Kembalikan ke bawaan"</span>
+                        <AppIcon icon=ARROW_LEFT />
+                        "Kembalikan ke bawaan"
                     </button>
                 </div>
             </div>
@@ -481,9 +479,9 @@ fn RoleEditor(
                     .get()
                     .map(|message| {
                         view! {
-                            <div class="rounded-lg border border-success-500/30 bg-success-500/10 px-3 py-2 text-sm text-success-300">
+                            <div class="pesan pesan-baik">
                                 <AppIcon icon=CHECK size=14 />
-                                <span class="ml-1.5">{message}</span>
+                                {message}
                             </div>
                         }
                     })
@@ -493,7 +491,7 @@ fn RoleEditor(
                     .get()
                     .map(|message| {
                         view! {
-                            <div class="rounded-lg border border-danger-500/30 bg-danger-500/10 px-3 py-2 text-sm text-danger-300">
+                            <div class="pesan pesan-bahaya">
                                 {message}
                             </div>
                         }
@@ -507,7 +505,7 @@ fn RoleEditor(
                         let feature_count = features.len();
                         view! {
                             <section data-group=key>
-                                <h4 class="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-300">
+                                <h4 class="mb-2 flex items-center gap-2 text-xs font-medium text-slate-300">
                                     <AppIcon icon=CHECK size=12 />
                                     <span>{label}</span>
                                     <span class="text-slate-600">{format!("({feature_count})")}</span>
@@ -522,7 +520,7 @@ fn RoleEditor(
                                             let key_for_change = key.clone();
                                             let label = feature.label.clone();
                                             let admin_only = feature.admin_only;
-                                            let base = "flex items-start gap-2.5 rounded-lg border border-tinta/[0.06] bg-tinta/[0.02] px-3 py-2";
+                                            let base = "flex items-start gap-2.5 rounded-lg border border-garis bg-surface-muted px-3 py-2";
                                             let class = if disabled {
                                                 format!("{base} opacity-45")
                                             } else {
@@ -532,7 +530,7 @@ fn RoleEditor(
                                                 <label class=class>
                                                     <input
                                                         type="checkbox"
-                                                        class="mt-0.5 h-4 w-4 cursor-pointer accent-gold-400"
+                                                        class="mt-0.5 h-4 w-4 cursor-pointer"
                                                         prop:checked=move || draft.get().contains(&key_for_checked)
                                                         disabled=move || disabled || saving.get()
                                                         on:change=move |ev| {
@@ -552,7 +550,7 @@ fn RoleEditor(
                                                         {admin_only
                                                             .then(|| {
                                                                 view! {
-                                                                    <span class="mt-0.5 block text-[0.7rem] text-slate-500">
+                                                                    <span class="mt-0.5 block text-xs text-slate-500">
                                                                         "Halaman administrator"
                                                                     </span>
                                                                 }
@@ -569,7 +567,7 @@ fn RoleEditor(
                     .collect_view()}
             </div>
 
-            <div class="flex flex-col gap-2 border-t border-tinta/[0.06] pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex flex-col gap-2 border-t border-garis pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <p class="text-xs text-slate-500">
                     {move || {
                         if dirty.get() { "Ada perubahan yang belum disimpan." } else { "Tidak ada perubahan." }
@@ -579,10 +577,10 @@ fn RoleEditor(
                     type="button"
                     on:click=move |_| on_save.run(())
                     disabled=move || save_disabled.get()
-                    class="focus-ring inline-flex items-center justify-center rounded-lg bg-gold-gradient px-4 py-2 text-sm font-semibold text-navy-950 shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                    class="tombol tombol-utama"
                 >
-                    <AppIcon icon=FLOPPY_DISK size=14 />
-                    <span class="ml-1.5">{move || if saving.get() { "Menyimpan..." } else { "Simpan" }}</span>
+                    <AppIcon icon=FLOPPY_DISK />
+                    {move || if saving.get() { "Menyimpan…" } else { "Simpan" }}
                 </button>
             </div>
         </div>

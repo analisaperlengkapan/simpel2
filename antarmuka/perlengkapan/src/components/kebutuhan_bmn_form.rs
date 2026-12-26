@@ -17,7 +17,7 @@ use lib_core::authz::Feature;
 use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::{LatestOnly, use_form, use_toast::use_toast};
-use phosphor_leptos::ARROW_LEFT;
+use phosphor_leptos::{ARROW_LEFT, CIRCLE_NOTCH};
 
 #[derive(Clone, PartialEq, Default)]
 pub enum FormMode {
@@ -220,57 +220,58 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
     let years = StoredValue::new(years);
 
     let page_title = match mode.get_untracked() {
-        FormMode::Create => "Buat Pengajuan Kebutuhan BMN",
-        FormMode::Edit(_) => "Edit Pengajuan Kebutuhan BMN",
+        FormMode::Create => "Buat pengajuan kebutuhan BMN",
+        FormMode::Edit(_) => "Edit pengajuan kebutuhan BMN",
     };
 
     view! {
         <Title text=format!("{} — SIMPEL", page_title) />
         <PageLayout
             title=page_title
-            icon="fas fa-clipboard-list"
-            description="Formulir pengajuan analisis kebutuhan barang milik negara"
-        >
-            // Back link
-            <a
-                href=move || {
-                    if features.get().contains(Feature::KebutuhanDaftar) {
-                        routes::path::KEBUTUHAN_DAFTAR
-                    } else {
-                        routes::path::DASHBOARD
-                    }
+            description="Periode, sasaran satker, dan jenis aset yang diminta"
+            actions=Box::new(move || {
+                view! {
+                    <a
+                        href=move || {
+                            if features.get().contains(Feature::KebutuhanDaftar) {
+                                routes::path::KEBUTUHAN_DAFTAR
+                            } else {
+                                routes::path::DASHBOARD
+                            }
+                        }
+                        class="tombol tombol-garis tombol-kecil"
+                    >
+                        <AppIcon icon=ARROW_LEFT />
+                        {move || {
+                            if features.get().contains(Feature::KebutuhanDaftar) {
+                                "Kembali ke daftar"
+                            } else {
+                                "Kembali ke Dasbor"
+                            }
+                        }}
+                    </a>
                 }
-                class="mb-4 inline-flex items-center gap-2 text-sm text-gold-400 transition hover:text-gold-300"
-            >
-                <span class="text-xs">
-                    <AppIcon icon=ARROW_LEFT />
-                </span>
-                {move || {
-                    if features.get().contains(Feature::KebutuhanDaftar) {
-                        "Kembali ke Daftar"
-                    } else {
-                        "Kembali ke Dasbor"
-                    }
-                }}
-            </a>
+                    .into_any()
+            })
+        >
 
             // Loading state
             <Show when=move || loading.get()>
-                <LoadingState message="Memuat data pengajuan...".to_string() />
+                <LoadingState message="Memuat data pengajuan…".to_string() />
             </Show>
 
             // Form
             <Show when=move || !loading.get()>
-                <SectionCard title="Detail Pengajuan">
+                <SectionCard title="Detail pengajuan">
                     <form on:submit=move |ev| on_submit.run(ev) class="flex flex-col gap-5">
                         // Nama pengajuan
-                        <FormField label="Nama Pengajuan" required=true full_width=true>
+                        <FormField label="Nama pengajuan" required=true full_width=true>
                             <input
                                 type="text"
                                 required
                                 minlength="3"
                                 maxlength="255"
-                                class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                class="isian w-full"
                                 placeholder="Contoh: Pengajuan Kebutuhan BMN Tahun 2025"
                                 on:input=move |ev| form.update(|f| f.nama = event_target_value(&ev))
                                 prop:value=move || form.get().nama.clone()
@@ -281,7 +282,7 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                         <FormField label="Deskripsi" full_width=true>
                             <textarea
                                 rows="3"
-                                class="focus-ring min-h-[80px] w-full resize-y rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                class="isian w-full min-h-[80px] resize-y"
                                 placeholder="Deskripsi pengajuan (opsional)"
                                 on:input=move |ev| {
                                     let v = event_target_value(&ev);
@@ -295,9 +296,9 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
 
                         // Tahun & Periode
                         <div class="grid grid-cols-1 gap-5 sm:grid-cols-3">
-                            <FormField label="Tahun Anggaran" required=true>
+                            <FormField label="Tahun anggaran" required=true>
                                 <select
-                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
+                                    class="isian w-full"
                                     on:change=move |ev| {
                                         if let Ok(v) = event_target_value(&ev).parse() {
                                             form.update(|f| f.tahun = v);
@@ -322,19 +323,19 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                                     }}
                                 </select>
                             </FormField>
-                            <FormField label="Tanggal Mulai" required=true>
+                            <FormField label="Tanggal mulai" required=true>
                                 <DateInput
                                     required=true
-                                    aria_label="Tanggal Mulai"
+                                    aria_label="Tanggal mulai"
                                     data_testid="kebutuhan-tgl-mulai"
                                     value=move || form.get().tgl_mulai.clone()
                                     on_change=move |v: String| form.update(|f| f.tgl_mulai = v)
                                 />
                             </FormField>
-                            <FormField label="Tanggal Selesai" required=true>
+                            <FormField label="Tanggal selesai" required=true>
                                 <DateInput
                                     required=true
-                                    aria_label="Tanggal Selesai"
+                                    aria_label="Tanggal selesai"
                                     data_testid="kebutuhan-tgl-selesai"
                                     value=move || form.get().tgl_selesai.clone()
                                     on_change=move |v: String| form.update(|f| f.tgl_selesai = v)
@@ -343,13 +344,13 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                         </div>
 
                         // Pilihan Satker
-                        <FormField label="Pilihan Satker" required=true full_width=true>
+                        <FormField label="Pilihan satker" required=true full_width=true>
                             <div class="flex gap-6">
                                 <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
                                     <input
                                         type="radio"
                                         name="pilihan_satker"
-                                        class="h-4 w-4 border-tinta/20 bg-tinta/[0.04] text-gold-500 focus:ring-gold-500/30"
+                                        class="h-4 w-4"
                                         checked=move || {
                                             form.get().pilihan_satker == PilihanSatker::Semua
                                         }
@@ -357,13 +358,13 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                                             form.update(|f| f.pilihan_satker = PilihanSatker::Semua)
                                         }
                                     />
-                                    "Semua Satker"
+                                    "Semua satker"
                                 </label>
                                 <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
                                     <input
                                         type="radio"
                                         name="pilihan_satker"
-                                        class="h-4 w-4 border-tinta/20 bg-tinta/[0.04] text-gold-500 focus:ring-gold-500/30"
+                                        class="h-4 w-4"
                                         checked=move || {
                                             form.get().pilihan_satker == PilihanSatker::Sebagian
                                         }
@@ -371,13 +372,13 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                                             form.update(|f| f.pilihan_satker = PilihanSatker::Sebagian)
                                         }
                                     />
-                                    "Sebagian Satker"
+                                    "Sebagian satker"
                                 </label>
                             </div>
                         </FormField>
 
                         // Action buttons
-                        <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-5">
+                        <div class="flex justify-end gap-3 border-t border-garis pt-5">
                             <a
                                 href=move || {
                                     if features.get().contains(Feature::KebutuhanDaftar) {
@@ -386,23 +387,22 @@ pub fn KebutuhanBmnForm() -> impl IntoView {
                                         routes::path::DASHBOARD
                                     }
                                 }
-                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                                class="tombol tombol-garis"
                             >
                                 "Batal"
                             </a>
                             <button
                                 type="submit"
-                                class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                                class="tombol tombol-utama"
                                 disabled=move || form.submitting.get() || !is_valid.get()
                             >
                                 <Show when=move || form.submitting.get()>
-                                    <span class="relative flex h-4 w-4 items-center justify-center">
-                                        <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-navy-950/40"></span>
-                                        <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-navy-950"></span>
+                                    <span class="inline-flex animate-spin">
+                                        <AppIcon icon=CIRCLE_NOTCH />
                                     </span>
                                 </Show>
                                 {move || {
-                                    if form.submitting.get() { "Menyimpan..." } else { "Simpan" }
+                                    if form.submitting.get() { "Menyimpan…" } else { "Simpan" }
                                 }}
                             </button>
                         </div>

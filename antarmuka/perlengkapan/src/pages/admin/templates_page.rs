@@ -13,6 +13,7 @@ use web_sys::{Blob, BlobPropertyBag, Url};
 
 use crate::api::dokumen::{DocumentTemplate, PreviewBody, list_templates, preview_template};
 use crate::api::error::AppError;
+use crate::components::layout::{EmptyState, PageLayout, SectionCard};
 
 const FORMATS: &[(&str, &str)] = &[
     ("pdf", "PDF"),
@@ -40,7 +41,10 @@ pub fn AdminTemplatesPage() -> impl IntoView {
             spawn_local(async move {
                 match list_templates(None, Some(true), 1, 100).await {
                     Ok(resp) => set_templates.set(resp.templates),
-                    Err(e) => set_error.set(Some(format!("Gagal memuat templates: {}", e))),
+                    Err(e) => set_error.set(Some(format!(
+                        "Daftar templat gagal dimuat: {}",
+                        e.user_message()
+                    ))),
                 }
                 set_loading_list.set(false);
             });
@@ -64,97 +68,97 @@ pub fn AdminTemplatesPage() -> impl IntoView {
             match preview_template(&template_id, &fmt, &PreviewBody::default()).await {
                 Ok(bytes) => match make_blob_url(&bytes, &mime) {
                     Ok(url) => set_preview_url.set(Some(url)),
-                    Err(e) => set_error.set(Some(format!("Gagal membuat blob URL: {}", e))),
+                    Err(e) => set_error.set(Some(format!("Pratinjau tidak dapat dibuka: {}", e))),
                 },
                 Err(AppError::NotFound(msg)) => {
-                    set_error.set(Some(format!("Template / preview tidak ditemukan: {}", msg)))
+                    set_error.set(Some(format!("Templat tidak ditemukan: {}", msg)))
                 }
-                Err(e) => set_error.set(Some(format!("Gagal merender preview: {}", e))),
+                Err(e) => set_error.set(Some(format!("Pratinjau tidak dapat dibuat: {}", e))),
             }
             set_loading_preview.set(false);
         });
     };
 
     view! {
-        <div class="max-w-6xl mx-auto p-6">
-            <div class="mb-6">
-                <h1 class="text-2xl font-bold text-slate-100">"Document Templates"</h1>
-                <p class="text-sm text-slate-500">
-                    "Pratinjau langsung template surat / SK / laporan. Pilih template di kiri, atur format, lalu klik "
-                    <span class="font-semibold">"Render Preview"</span> "."
-                </p>
-            </div>
-
+        <PageLayout
+            title="Templat dokumen"
+            description="Pratinjau templat surat, SK, dan laporan. Pilih templat, tentukan formatnya, lalu tampilkan pratinjaunya."
+        >
             <Show when=move || error.get().is_some()>
-                <div class="mb-4 p-3 bg-danger-500/10 text-danger-300 rounded border border-danger-500/20 text-sm">
+                <p class="pesan pesan-bahaya" role="alert">
                     {move || error.get().unwrap_or_default()}
-                </div>
+                </p>
             </Show>
 
-            <div class="grid grid-cols-12 gap-4">
+            <div class="grid items-start gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
                 // ── Left: template list ─────────────────────────────────
-                <div class="col-span-12 md:col-span-4 rounded-lg border border-tinta/[0.06] bg-surface-panel p-3">
-                    <h2 class="font-semibold text-slate-200 mb-2">"Daftar Template"</h2>
+                <SectionCard title="Daftar templat">
                     <Show when=move || loading_list.get()>
-                        <p class="text-xs text-slate-500">"Memuat..."</p>
+                        <p class="text-sm text-slate-500">"Memuat daftar…"</p>
                     </Show>
-                    <ul class="space-y-1 max-h-[70vh] overflow-y-auto">
+                    <Show when=move || !loading_list.get() && templates.get().is_empty()>
+                        <p class="text-sm text-slate-500">"Belum ada templat"</p>
+                    </Show>
+                    <ul class="-mx-2 max-h-[70vh] space-y-0.5 overflow-y-auto">
                         <For
                             each=move || templates.get()
                             key=|t| t.id.clone()
                             children=move |t| {
                                 let id = t.id.clone();
                                 let id_for_select = id.clone();
-                                let is_selected = move || {
-                                    selected_id
-                                        .get()
-                                        .as_deref()
-                                        .map(|s| s == id.as_str())
-                                        .unwrap_or(false)
-                                };
+                                let terpilih = Memo::new(move |_| {
+                                    selected_id.get().as_deref() == Some(id.as_str())
+                                });
                                 view! {
                                     <li>
                                         <button
                                             type="button"
-                                            class:bg-slate-800=is_selected.clone()
-                                            class:text-gold-200=is_selected
-                                            class="w-full text-left px-3 py-2 rounded hover:bg-tinta/[0.04] text-sm"
+                                            class="w-full rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-surface-muted"
+                                            class=("bg-kuningan-tipis", move || terpilih.get())
+                                            aria-pressed=move || terpilih.get().to_string()
                                             on:click=move |_| {
                                                 set_selected_id.set(Some(id_for_select.clone()));
                                             }
                                         >
-                                            <div class="font-medium text-slate-100">{t.name.clone()}</div>
-                                            <div class="text-xs text-slate-500">
-                                                {t.template_type.clone()} " · v" {t.version}
-                                                {if !t.is_active { " · inactive" } else { "" }}
-                                            </div>
+                                            <span class="block font-medium text-slate-50">
+                                                {t.name.clone()}
+                                            </span>
+                                            <span class="block text-xs text-slate-500">
+                                                {t.template_type.clone()} " · versi " {t.version}
+                                                {if !t.is_active { " · tidak aktif" } else { "" }}
+                                            </span>
                                         </button>
                                     </li>
                                 }
                             }
                         />
                     </ul>
-                </div>
+                </SectionCard>
 
                 // ── Right: preview pane ─────────────────────────────────
-                <div class="col-span-12 md:col-span-8 rounded-lg border border-tinta/[0.06] bg-surface-panel p-3">
-                    <div class="flex items-center gap-3 mb-3">
-                        <label class="text-sm text-slate-400">"Format:"</label>
-                        <select
-                            class="px-2 py-1 text-sm rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
-                            prop:value=move || format.get()
-                            on:change=move |ev| set_format.set(event_target_value(&ev))
-                        >
-                            {FORMATS
-                                .iter()
-                                .map(|(value, label)| {
-                                    view! { <option value=*value>{*label}</option> }
-                                })
-                                .collect_view()}
-                        </select>
+                <SectionCard title="Pratinjau">
+                    <div class="mb-4 flex flex-wrap items-end gap-3">
+                        <div>
+                            <label class="label-isian mb-1" for="format-pratinjau">
+                                "Format"
+                            </label>
+                            <select
+                                id="format-pratinjau"
+                                class="isian"
+                                prop:value=move || format.get()
+                                on:change=move |ev| set_format.set(event_target_value(&ev))
+                            >
+                                {FORMATS
+                                    .iter()
+                                    .map(|(value, label)| {
+                                        view! { <option value=*value>{*label}</option> }
+                                    })
+                                    .collect_view()}
+                            </select>
+                        </div>
                         <button
                             type="button"
-                            class="px-3 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 disabled:opacity-50"
+                            class="tombol tombol-utama"
                             disabled=move || selected_id.get().is_none() || loading_preview.get()
                             on:click=move |_| {
                                 if let Some(id) = selected_id.get() {
@@ -163,7 +167,7 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                             }
                         >
                             {move || {
-                                if loading_preview.get() { "Merender..." } else { "Render Preview" }
+                                if loading_preview.get() { "Menyiapkan…" } else { "Tampilkan pratinjau" }
                             }}
                         </button>
                     </div>
@@ -179,24 +183,20 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                                     view! {
                                         <iframe
                                             src=url.clone()
-                                            class="w-full border rounded"
-                                            style="height: 75vh"
+                                            title="Pratinjau dokumen"
+                                            class="h-[75vh] w-full rounded-lg border border-garis"
                                         />
                                     }
                                         .into_any()
                                 } else {
                                     // Browsers don't render .docx / .xlsx inline.
                                     view! {
-                                        <div class="p-6 border-2 border-dashed rounded text-center">
-                                            <p class="text-sm text-slate-400 mb-2">
-                                                "Format ini tidak bisa dipratinjau inline di browser."
+                                        <div class="kotak p-6 text-center">
+                                            <p class="mb-3 text-sm text-slate-400">
+                                                "Format ini tidak dapat ditampilkan di peramban. Unduh berkasnya untuk melihat hasilnya."
                                             </p>
-                                            <a
-                                                href=url.clone()
-                                                download=true
-                                                class="inline-block px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700"
-                                            >
-                                                "Unduh hasil preview"
+                                            <a href=url.clone() download=true class="tombol tombol-garis">
+                                                "Unduh hasil"
                                             </a>
                                         </div>
                                     }
@@ -206,13 +206,14 @@ pub fn AdminTemplatesPage() -> impl IntoView {
                     }}
 
                     <Show when=move || selected_id.get().is_none()>
-                        <p class="text-sm text-slate-500 text-center py-12">
-                            "Pilih sebuah template untuk melihat pratinjau."
-                        </p>
+                        <EmptyState
+                            title="Belum ada templat yang dipilih".to_string()
+                            description="Pilih templat di daftar untuk melihat pratinjaunya.".to_string()
+                        />
                     </Show>
-                </div>
+                </SectionCard>
             </div>
-        </div>
+        </PageLayout>
     }
 }
 

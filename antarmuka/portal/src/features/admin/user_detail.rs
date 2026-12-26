@@ -7,8 +7,8 @@
 //! manager: assign/remove against /api/v1/iam/users/{id}/roles/{role_id}.
 //! REQ-PORTAL-016
 
-use crate::components::feedback::{ErrorBanner, LoadingPanel, SuccessBanner};
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::feedback::{EmptyPanel, ErrorBanner, LoadingPanel, SuccessBanner};
+use crate::components::layout::{MainLayout, RemahAdmin};
 use crate::features::admin::peran_baris::BarisPeran;
 use crate::features::admin::temp_password;
 use crate::features::admin::users::{TempCredential, TempPasswordPanel, changed};
@@ -24,7 +24,6 @@ use leptos::task::spawn_local;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum UserTab {
     Details,
-    Attributes,
     Credentials,
     RoleMappings,
 }
@@ -32,29 +31,14 @@ enum UserTab {
 impl UserTab {
     fn label(&self) -> &'static str {
         match self {
-            Self::Details => "Detail",
-            Self::Attributes => "Atribut",
+            Self::Details => "Data akun",
             Self::Credentials => "Kredensial",
-            Self::RoleMappings => "Pemetaan Peran",
-        }
-    }
-
-    fn icon(&self) -> &'static str {
-        match self {
-            Self::Details => "👤",
-            Self::Attributes => "🏷",
-            Self::Credentials => "🔑",
-            Self::RoleMappings => "🛡",
+            Self::RoleMappings => "Peran",
         }
     }
 
     fn all() -> &'static [UserTab] {
-        &[
-            Self::Details,
-            Self::Attributes,
-            Self::Credentials,
-            Self::RoleMappings,
-        ]
+        &[Self::Details, Self::Credentials, Self::RoleMappings]
     }
 }
 
@@ -267,7 +251,7 @@ pub fn UserDetailPage() -> impl IntoView {
             set_success.set(None);
             if temp_credential.get_untracked().is_some() {
                 set_error.set(Some(
-                    "Tutup panel password sementara di atas (setelah menyalinnya) sebelum mereset lagi."
+                    "Salin dulu kata sandi sementara di atas dan tutup panelnya, baru reset lagi."
                         .to_string(),
                 ));
                 return;
@@ -309,9 +293,9 @@ pub fn UserDetailPage() -> impl IntoView {
                             password,
                             enforced,
                         }));
-                        set_success.set(Some("Password berhasil direset".to_string()));
+                        set_success.set(Some("Kata sandi berhasil direset".to_string()));
                     }
-                    Err(e) => set_error.set(Some(format!("Gagal reset password: {}", e))),
+                    Err(e) => set_error.set(Some(format!("Kata sandi gagal direset: {}", e))),
                 }
                 set_resetting.set(false);
             });
@@ -409,8 +393,6 @@ pub fn UserDetailPage() -> impl IntoView {
     let user_id_str = move || user.get().map(|u| u.id.clone()).unwrap_or_default();
     let user_enabled = move || user.get().map(|u| u.enabled).unwrap_or(false);
     let user_mfa = move || user.get().map(|u| u.mfa_enabled).unwrap_or(false);
-    let user_roles = move || user.get().map(|u| u.roles.clone()).unwrap_or_default();
-    let user_roles_len = move || user_roles().len();
     let user_created = move || {
         lib_ui::utils::format_iso_local(
             &user.get().map(|u| u.created_at.clone()).unwrap_or_default(),
@@ -420,444 +402,283 @@ pub fn UserDetailPage() -> impl IntoView {
         user.get()
             .and_then(|u| u.last_login_at.clone())
             .map(|t| lib_ui::utils::format_iso_local(&t))
-            .unwrap_or_else(|| "—".to_string())
-    };
-    let avatar_letter = move || {
-        display_name()
-            .chars()
-            .next()
-            .unwrap_or('?')
-            .to_uppercase()
-            .to_string()
+            .unwrap_or_else(|| "belum pernah".to_string())
     };
 
     let (session, on_logout) = use_main_layout_session_and_logout();
 
     view! {
         <MainLayout user_session=session.clone() on_logout=on_logout>
-            <div class="max-w-6xl mx-auto px-4 py-8">
-                // Breadcrumb
-                <nav class="text-sm text-gray-500 mb-4">
-                    <a href="/portal/admin" class="hover:text-primary-600">
-                        "Admin"
-                    </a>
-                    " / "
-                    <a href="/portal/admin/users" class="hover:text-primary-600">
-                        "Pengguna"
-                    </a>
-                    " / Detail"
-                </nav>
+            <RemahAdmin halaman="Detail pengguna" induk=("Pengguna", "/portal/admin/users") />
 
-                {move || success.get().map(|msg| view! { <SuccessBanner message=msg /> })}
-                {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
-                {move || {
-                    temp_credential
-                        .get()
-                        .map(|c| {
-                            view! {
-                                <TempPasswordPanel
-                                    credential=c
-                                    on_close=Callback::new(move |_| set_temp_credential.set(None))
-                                />
-                            }
-                        })
-                }}
+            {move || success.get().map(|msg| view! { <SuccessBanner message=msg /> })}
+            {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
+            {move || {
+                temp_credential
+                    .get()
+                    .map(|c| {
+                        view! {
+                            <TempPasswordPanel
+                                credential=c
+                                on_close=Callback::new(move |_| set_temp_credential.set(None))
+                            />
+                        }
+                    })
+            }}
 
-                <Show
-                    when=move || !loading.get()
-                    fallback=|| view! { <LoadingPanel message="Memuat detail pengguna..." /> }
-                >
-                    <Show when=move || user.get().is_some()>
-                        // User header card
-                        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden mb-6">
-                            <div class="px-6 py-5 bg-gradient-to-r from-primary-50 via-blue-50 to-indigo-50">
-                                <div class="flex items-center gap-4">
-                                    <div class="w-14 h-14 rounded-full bg-primary-100 flex items-center justify-center text-2xl font-bold text-primary-700">
-                                        {avatar_letter}
-                                    </div>
-                                    <div class="flex-1">
-                                        <h1 class="text-xl font-bold text-gray-900">
-                                            {display_name}
-                                        </h1>
-                                        <p class="text-sm text-gray-500">
-                                            {user_username} " · " {user_email}
-                                        </p>
-                                    </div>
-                                    <div class="flex items-center gap-2">
-                                        {move || {
-                                            if user_enabled() {
-                                                view! {
-                                                    <span class="px-3 py-1 text-xs font-medium rounded-full bg-green-100 text-green-700">
-                                                        "Aktif"
-                                                    </span>
-                                                }
-                                                    .into_any()
-                                            } else {
-                                                view! {
-                                                    <span class="px-3 py-1 text-xs font-medium rounded-full bg-red-100 text-red-700">
-                                                        "Nonaktif"
-                                                    </span>
-                                                }
-                                                    .into_any()
-                                            }
-                                        }}
-                                        {move || {
-                                            if user_mfa() {
-                                                view! {
-                                                    <span class="px-3 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-700">
-                                                        "MFA"
-                                                    </span>
-                                                }
-                                                    .into_any()
-                                            } else {
-                                                view! { <span></span> }.into_any()
-                                            }
-                                        }}
-                                    </div>
-                                </div>
-                            </div>
-
-                            // Stats row
-                            <div class="grid grid-cols-4 divide-x border-t">
-                                <div class="px-4 py-3 text-center">
-                                    <p class="text-xs text-gray-500">"ID Internal"</p>
-                                    <p class="text-xs font-mono text-gray-700 truncate">
-                                        {user_id_str}
-                                    </p>
-                                </div>
-                                <div class="px-4 py-3 text-center">
-                                    <p class="text-xs text-gray-500">"Peran"</p>
-                                    <p class="text-sm font-semibold text-gray-900">
-                                        {user_roles_len}
-                                    </p>
-                                </div>
-                                <div class="px-4 py-3 text-center">
-                                    <p class="text-xs text-gray-500">"Dibuat"</p>
-                                    <p class="text-sm text-gray-700">{user_created}</p>
-                                </div>
-                                <div class="px-4 py-3 text-center">
-                                    <p class="text-xs text-gray-500">"Login Terakhir"</p>
-                                    <p class="text-sm text-gray-700">{user_last_login}</p>
-                                </div>
-                            </div>
+            <Show
+                when=move || !loading.get()
+                fallback=|| view! { <LoadingPanel message="Memuat detail pengguna…" /> }
+            >
+                <Show when=move || user.get().is_some()>
+                    <div class="mb-5">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <h1 class="text-xl font-semibold text-slate-50">{display_name}</h1>
+                            {move || {
+                                if user_enabled() {
+                                    view! { <span class="lencana lencana-baik">"Aktif"</span> }
+                                } else {
+                                    view! { <span class="lencana lencana-bahaya">"Nonaktif"</span> }
+                                }
+                            }}
                         </div>
+                        <p class="mt-1 text-sm text-slate-400">
+                            {user_username} " · " {user_email} " · terakhir masuk " {user_last_login}
+                        </p>
+                    </div>
 
-                        // Tab navigation + content
-                        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                            <div class="border-b">
-                                <nav class="flex overflow-x-auto px-2">
-                                    {UserTab::all()
-                                        .iter()
-                                        .map(|tab| {
-                                            let t = *tab;
-                                            view! {
-                                                <button
-                                                    on:click=move |_| set_active_tab.set(t)
-                                                    class=move || {
-                                                        if active_tab.get() == t {
-                                                            "flex items-center gap-1.5 px-4 py-3 text-sm font-medium text-primary-600 border-b-2 border-primary-600 whitespace-nowrap"
-                                                        } else {
-                                                            "flex items-center gap-1.5 px-4 py-3 text-sm font-medium text-gray-500 hover:text-gray-700 border-b-2 border-transparent whitespace-nowrap"
-                                                        }
-                                                    }
-                                                >
-                                                    <span>{t.icon()}</span>
-                                                    {t.label()}
-                                                </button>
-                                            }
-                                        })
-                                        .collect::<Vec<_>>()}
-                                </nav>
-                            </div>
-
-                            <div class="p-6">
-                                // === Details Tab ===
-                                <Show when=move || active_tab.get() == UserTab::Details>
-                                    <form
-                                        on:submit=move |ev: web_sys::SubmitEvent| {
-                                            ev.prevent_default();
-                                            set_save_trigger.set(save_trigger.get() + 1);
-                                        }
-                                        class="space-y-5"
+                    <div class="mb-5 flex gap-1 overflow-x-auto border-b border-garis">
+                        {UserTab::all()
+                            .iter()
+                            .map(|tab| {
+                                let t = *tab;
+                                let aktif = Memo::new(move |_| active_tab.get() == t);
+                                view! {
+                                    <button
+                                        type="button"
+                                        on:click=move |_| set_active_tab.set(t)
+                                        class="tab"
+                                        class:tab-aktif=move || aktif.get()
+                                        aria-pressed=move || aktif.get().to_string()
                                     >
-                                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                            <div>
-                                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                                    "Email"
-                                                </label>
-                                                <input
-                                                    type="email"
-                                                    prop:value=edit_email
-                                                    on:input=move |ev| {
-                                                        set_edit_email.set(event_target_value(&ev))
-                                                    }
-                                                    class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                                    "Username"
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    prop:value=user_username
-                                                    disabled=true
-                                                    class="w-full px-3 py-2 border rounded-lg bg-gray-50 text-gray-500"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                                    "Nama Depan"
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    prop:value=edit_first_name
-                                                    on:input=move |ev| {
-                                                        set_edit_first_name.set(event_target_value(&ev))
-                                                    }
-                                                    class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                                    "Nama Belakang"
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    prop:value=edit_last_name
-                                                    on:input=move |ev| {
-                                                        set_edit_last_name.set(event_target_value(&ev))
-                                                    }
-                                                    class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                                />
-                                            </div>
-                                        </div>
+                                        {t.label()}
+                                    </button>
+                                }
+                            })
+                            .collect_view()}
+                    </div>
 
-                                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                            <div>
-                                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                                    "NIP"
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    inputmode="numeric"
-                                                    data-testid="edit-user-nip"
-                                                    prop:value=edit_nip
-                                                    on:input=move |ev| set_edit_nip.set(event_target_value(&ev))
-                                                    class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                                    "Jabatan"
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    data-testid="edit-user-jabatan"
-                                                    prop:value=edit_jabatan
-                                                    on:input=move |ev| {
-                                                        set_edit_jabatan.set(event_target_value(&ev))
-                                                    }
-                                                    class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                                />
-                                            </div>
-                                            <div class="md:col-span-2">
-                                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                                    "Kode Satker"
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    data-testid="edit-user-satker"
-                                                    prop:value=edit_satker
-                                                    on:input=move |ev| {
-                                                        set_edit_satker.set(event_target_value(&ev))
-                                                    }
-                                                    class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                                />
-                                                <p class="mt-1 text-xs text-gray-500">
-                                                    "Kode satuan kerja MySIMKARI. Menentukan data yang dapat dilihat akun ini."
-                                                </p>
-                                            </div>
-                                        </div>
-
-                                        <div class="flex items-center gap-3">
-                                            <label class="relative inline-flex items-center cursor-pointer">
-                                                <input
-                                                    type="checkbox"
-                                                    prop:checked=edit_enabled
-                                                    on:change=move |ev| {
-                                                        let checked = event_target_checked(&ev);
-                                                        set_edit_enabled.set(checked);
-                                                    }
-                                                    class="sr-only peer"
-                                                />
-                                                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary-600"></div>
-                                                <span class="ms-3 text-sm font-medium text-gray-700">
-                                                    "Akun Aktif"
-                                                </span>
-                                            </label>
-                                        </div>
-
-                                        <div class="flex items-center gap-3 pt-2">
-                                            <button
-                                                type="submit"
-                                                disabled=move || saving.get()
-                                                class="px-5 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 transition-colors"
-                                            >
-                                                {move || {
-                                                    if saving.get() { "Menyimpan..." } else { "Simpan" }
-                                                }}
-                                            </button>
-                                            <Show when=move || !orig_enabled.get()>
-                                                <button
-                                                    type="button"
-                                                    data-testid="suspend-user-explicit"
-                                                    disabled=move || saving.get()
-                                                    on:click=move |_| {
-                                                        tegaskan.dispatch_local(untrack(user_id));
-                                                    }
-                                                    class="px-5 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 disabled:opacity-50 transition-colors"
-                                                    title="Menetapkan akun nonaktif oleh admin: akun yang dimatikan otomatis tak akan menyala sendiri saat pegawainya kembali aktif di MySIMKARI"
-                                                >
-                                                    "Tetapkan nonaktif oleh admin"
-                                                </button>
-                                            </Show>
-                                        </div>
-                                    </form>
-                                </Show>
-
-                                // === Attributes Tab ===
-                                <Show when=move || active_tab.get() == UserTab::Attributes>
-                                    <div class="text-center py-8">
-                                        <p class="text-3xl mb-3">"🏷"</p>
-                                        <h3 class="text-lg font-semibold text-gray-700 mb-2">
-                                            "Atribut Kustom"
-                                        </h3>
-                                        <p class="text-sm text-gray-500">
-                                            "Atribut kustom pengguna untuk konfigurasi tambahan."
-                                        </p>
-                                        <div class="mt-6 bg-gray-50 rounded-lg p-4 inline-block">
-                                            <p class="text-xs text-gray-400 font-mono">
-                                                "Belum ada atribut kustom."
-                                            </p>
-                                        </div>
-                                    </div>
-                                </Show>
-
-                                // === Credentials Tab ===
-                                <Show when=move || active_tab.get() == UserTab::Credentials>
-                                    <div class="space-y-6">
-                                        <div class="bg-amber-50 border border-amber-200 rounded-lg p-4">
-                                            <h4 class="font-semibold text-amber-800">
-                                                "⚠ Manajemen Kredensial"
-                                            </h4>
-                                            <p class="text-sm text-amber-700 mt-1">
-                                                "Perubahan kredensial akan berlaku segera. Pengguna akan diminta untuk login kembali."
-                                            </p>
-                                        </div>
-
-                                        <div class="border rounded-lg p-5">
-                                            <h4 class="font-medium text-gray-900 mb-3">
-                                                "Reset Kata Sandi"
-                                            </h4>
-                                            <p class="text-sm text-gray-500 mb-4">
-                                                "Tetapkan kata sandi sementara yang baru. Kata sandi ditampilkan sekali; pengguna wajib menggantinya saat masuk berikutnya."
-                                            </p>
-                                            <button
-                                                on:click=move |_| {
-                                                    set_reset_trigger.set(reset_trigger.get() + 1)
-                                                }
-                                                disabled=move || resetting.get()
-                                                class="px-4 py-2 bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition-colors text-sm disabled:opacity-50"
-                                            >
-                                                "🔄 Reset Kata Sandi"
-                                            </button>
-                                        </div>
-
-                                        <div class="border rounded-lg p-5">
-                                            <h4 class="font-medium text-gray-900 mb-3">
-                                                "Multi-Factor Authentication"
-                                            </h4>
-                                            <div class="text-sm text-gray-500 mb-2 flex items-center gap-2">
-                                                <span>"Status MFA:"</span>
-                                                {move || {
-                                                    if user_mfa() {
-                                                        view! {
-                                                            <span class="inline-flex px-2 py-0.5 text-xs rounded-full bg-green-100 text-green-700">
-                                                                "Aktif"
-                                                            </span>
-                                                        }
-                                                            .into_any()
-                                                    } else {
-                                                        view! {
-                                                            <span class="inline-flex px-2 py-0.5 text-xs rounded-full bg-gray-100 text-gray-600">
-                                                                "Tidak Aktif"
-                                                            </span>
-                                                        }
-                                                            .into_any()
-                                                    }
-                                                }}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </Show>
-
-                                // === Role Mappings Tab ===
-                                <Show when=move || active_tab.get() == UserTab::RoleMappings>
-                                    <div class="space-y-4">
-                                        <div class="flex items-center justify-between">
-                                            <h4 class="font-medium text-gray-900">"Pemetaan Peran"</h4>
-                                            <p class="text-xs text-gray-500">
-                                                "Perubahan berlaku pada login berikutnya. Peran sementara berakhir pukul 23.59 WIB pada tanggal yang dipilih."
-                                            </p>
-                                        </div>
-                                        {move || {
-                                            let daftar_grants = grants.get();
-                                            let roles = all_roles.get();
-                                            if roles.is_empty() {
-                                                view! {
-                                                    <div class="text-center py-8">
-                                                        <p class="text-3xl mb-2">"🛡"</p>
-                                                        <p class="text-sm text-gray-500">
-                                                            "Daftar peran tidak tersedia."
-                                                        </p>
-                                                    </div>
-                                                }
-                                                    .into_any()
-                                            } else {
-                                                view! {
-                                                    <div class="space-y-2">
-                                                        {roles
-                                                            .into_iter()
-                                                            .map(|role| {
-                                                                let catatan = daftar_grants
-                                                                    .iter()
-                                                                    .find(|g| g.role_id == role.id)
-                                                                    .cloned();
-                                                                view! {
-                                                                    <BarisPeran
-                                                                        peran=role
-                                                                        catatan=catatan
-                                                                        sibuk=role_busy
-                                                                        tetapkan=tetapkan_peran
-                                                                        cabut=cabut_peran
-                                                                        galat=set_error
-                                                                    />
-                                                                }
-                                                            })
-                                                            .collect::<Vec<_>>()}
-                                                    </div>
-                                                }
-                                                    .into_any()
+                    <Show when=move || active_tab.get() == UserTab::Details>
+                        <form
+                            on:submit=move |ev: web_sys::SubmitEvent| {
+                                ev.prevent_default();
+                                set_save_trigger.set(save_trigger.get() + 1);
+                            }
+                            class="max-w-3xl space-y-6"
+                        >
+                            <div class="kartu p-5">
+                                <div class="grid gap-4 sm:grid-cols-2">
+                                    <label class="block">
+                                        <span class="label-isian">"Nama depan"</span>
+                                        <input
+                                            type="text"
+                                            prop:value=edit_first_name
+                                            on:input=move |ev| set_edit_first_name.set(event_target_value(&ev))
+                                            class="isian w-full"
+                                        />
+                                    </label>
+                                    <label class="block">
+                                        <span class="label-isian">"Nama belakang"</span>
+                                        <input
+                                            type="text"
+                                            prop:value=edit_last_name
+                                            on:input=move |ev| set_edit_last_name.set(event_target_value(&ev))
+                                            class="isian w-full"
+                                        />
+                                    </label>
+                                    <label class="block">
+                                        <span class="label-isian">"Nama pengguna"</span>
+                                        <input
+                                            type="text"
+                                            prop:value=user_username
+                                            disabled=true
+                                            class="isian w-full"
+                                        />
+                                    </label>
+                                    <label class="block">
+                                        <span class="label-isian">"Email"</span>
+                                        <input
+                                            type="email"
+                                            prop:value=edit_email
+                                            on:input=move |ev| set_edit_email.set(event_target_value(&ev))
+                                            class="isian w-full"
+                                        />
+                                    </label>
+                                    <label class="block">
+                                        <span class="label-isian">"NIP"</span>
+                                        <input
+                                            type="text"
+                                            data-testid="edit-user-nip"
+                                            inputmode="numeric"
+                                            prop:value=edit_nip
+                                            on:input=move |ev| set_edit_nip.set(event_target_value(&ev))
+                                            class="isian w-full"
+                                        />
+                                    </label>
+                                    <label class="block">
+                                        <span class="label-isian">"Jabatan"</span>
+                                        <input
+                                            type="text"
+                                            data-testid="edit-user-jabatan"
+                                            prop:value=edit_jabatan
+                                            on:input=move |ev| set_edit_jabatan.set(event_target_value(&ev))
+                                            class="isian w-full"
+                                        />
+                                    </label>
+                                    <label class="block">
+                                        <span class="label-isian">"Kode satker"</span>
+                                        <input
+                                            type="text"
+                                            data-testid="edit-user-satker"
+                                            prop:value=edit_satker
+                                            on:input=move |ev| set_edit_satker.set(event_target_value(&ev))
+                                            class="isian w-full"
+                                        />
+                                        <span class="petunjuk-isian">"Menentukan data satuan kerja mana yang bisa dilihat akun ini."</span>
+                                    </label>
+                                </div>
+                                <label class="mt-5 flex items-start gap-2.5">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=edit_enabled
+                                        on:change=move |ev| {
+                                            set_edit_enabled.set(event_target_checked(&ev));
+                                        }
+                                        class="mt-0.5 h-4 w-4"
+                                    />
+                                    <span>
+                                        <span class="block text-sm font-medium text-slate-50">
+                                            "Akun aktif"
+                                        </span>
+                                        <span class="block text-sm text-slate-400">
+                                            "Akun yang tidak aktif tidak bisa masuk ke aplikasi mana pun."
+                                        </span>
+                                    </span>
+                                </label>
+                                <div class="mt-5 flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="submit"
+                                        disabled=move || saving.get()
+                                        class="tombol tombol-utama"
+                                    >
+                                        {move || if saving.get() { "Menyimpan…" } else { "Simpan" }}
+                                    </button>
+                                    <Show when=move || !orig_enabled.get()>
+                                        <button
+                                            type="button"
+                                            data-testid="suspend-user-explicit"
+                                            disabled=move || saving.get()
+                                            on:click=move |_| {
+                                                tegaskan.dispatch_local(untrack(user_id));
                                             }
-                                        }}
-                                    </div>
-                                </Show>
+                                            class="tombol tombol-garis"
+                                            title="Menetapkan akun nonaktif oleh admin: akun yang dimatikan otomatis tak akan menyala sendiri saat pegawainya kembali aktif di MySIMKARI"
+                                        >
+                                            "Tetapkan nonaktif oleh admin"
+                                        </button>
+                                    </Show>
+                                </div>
+                            </div>
+                            <p class="text-sm text-slate-400">
+                                "Akun dibuat " {user_created} " · ID internal "
+                                <code class="break-all font-mono text-xs">{user_id_str}</code>
+                            </p>
+                        </form>
+                    </Show>
+
+                    <Show when=move || active_tab.get() == UserTab::Credentials>
+                        <div class="kartu max-w-3xl divide-y divide-garis">
+                            <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4">
+                                <div class="min-w-0 flex-1 basis-60">
+                                    <h2 class="text-sm font-medium text-slate-50">"Kata sandi"</h2>
+                                    <p class="mt-0.5 text-sm text-slate-400">
+                                        "Mengganti kata sandi dengan yang sementara, ditampilkan sekali. Kata sandi lama langsung tidak berlaku, dan pengguna wajib menggantinya saat masuk."
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    on:click=move |_| set_reset_trigger.set(reset_trigger.get() + 1)
+                                    disabled=move || resetting.get()
+                                    class="tombol tombol-garis"
+                                >
+                                    "Reset kata sandi"
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4">
+                                <div class="min-w-0 flex-1 basis-60">
+                                    <h2 class="text-sm font-medium text-slate-50">
+                                        "Verifikasi dua langkah (MFA)"
+                                    </h2>
+                                    <p class="mt-0.5 text-sm text-slate-400">
+                                        "Diaktifkan oleh pengguna sendiri lewat halaman Pengaturan."
+                                    </p>
+                                </div>
+                                {move || {
+                                    if user_mfa() {
+                                        view! { <span class="lencana lencana-baik">"Aktif"</span> }
+                                    } else {
+                                        view! { <span class="lencana">"Belum aktif"</span> }
+                                    }
+                                }}
                             </div>
                         </div>
                     </Show>
+
+                    <Show when=move || active_tab.get() == UserTab::RoleMappings>
+                        <p class="mb-3 text-sm text-slate-400">
+                            "Perubahan berlaku saat pengguna masuk berikutnya. Peran sementara berakhir pukul 23.59 WIB pada tanggal yang dipilih."
+                        </p>
+                        {move || {
+                            let daftar_grants = grants.get();
+                            let roles = all_roles.get();
+                            if roles.is_empty() {
+                                view! {
+                                    <EmptyPanel
+                                        title="Daftar peran tidak dapat dimuat"
+                                        message="Muat ulang halaman untuk mencoba lagi."
+                                    />
+                                }
+                                    .into_any()
+                            } else {
+                                view! {
+                                    <div class="kartu divide-y divide-garis">
+                                        {roles
+                                            .into_iter()
+                                            .map(|role| {
+                                                let catatan = daftar_grants
+                                                    .iter()
+                                                    .find(|g| g.role_id == role.id)
+                                                    .cloned();
+                                                view! {
+                                                    <BarisPeran
+                                                        peran=role
+                                                        catatan=catatan
+                                                        sibuk=role_busy
+                                                        tetapkan=tetapkan_peran
+                                                        cabut=cabut_peran
+                                                        galat=set_error
+                                                    />
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </div>
+                                }
+                                    .into_any()
+                            }
+                        }}
+                    </Show>
                 </Show>
-            </div>
+            </Show>
         </MainLayout>
     }
 }

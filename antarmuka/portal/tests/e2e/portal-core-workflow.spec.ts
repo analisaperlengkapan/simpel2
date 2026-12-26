@@ -72,13 +72,13 @@ test.describe('Portal core — operator', () => {
 
     // "Ringkasan Akun" comes from a real GET /api/v1/auth/me — the seeded
     // email proves the fetch happened (not a placeholder render).
-    await expect(page.getByText('Ringkasan Akun')).toBeVisible();
+    await expect(page.getByText('Ringkasan akun')).toBeVisible();
     await expect(page.getByText('200000000000000001@kejaksaan.go.id')).toBeVisible({
       timeout: 15000,
     });
 
     // Non-admin must not see the admin-only stats section.
-    await expect(page.getByText('Statistik Sistem')).toHaveCount(0);
+    await expect(page.getByText('Statistik sistem')).toHaveCount(0);
   });
 
   test('sidebar drives apps, notifications, settings, profile (click navigation)', async ({
@@ -88,7 +88,7 @@ test.describe('Portal core — operator', () => {
     // version (the legacy v1 was removed on 2026-11-16), and its card is the
     // launch link.
     await clickSidebarLink(page, '/portal/apps');
-    await expect(page.getByPlaceholder('Cari aplikasi...')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByPlaceholder('Cari aplikasi')).toBeVisible({ timeout: 15000 });
     // Anchor the name assertions on the CARD, not on loose page text: a bare
     // `getByText` matched a hidden footer label first once, and the assertion
     // failed on the footer while the card it meant to check was present.
@@ -115,19 +115,21 @@ test.describe('Portal core — operator', () => {
     await expect(page.getByText('Pembaruan Sistem')).toHaveCount(0);
     await expect(page.getByText('Peringatan Keamanan')).toHaveCount(0);
 
-    // Settings — session-derived account fields.
+    // Settings — account security and the theme choice. Who the account belongs to is on the profile page.
     await clickSidebarLink(page, '/portal/settings');
     await expect(page.getByRole('heading', { name: 'Pengaturan' })).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByText('200000000000000001').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Kata sandi' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Tema' })).toBeVisible();
 
     // Profile — real /me fetch (NIP + satker fields from the seed).
     await clickSidebarLink(page, '/portal/profile');
-    await expect(page.getByRole('heading', { name: 'Profil Pengguna' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Profil pengguna' })).toBeVisible({
       timeout: 15000,
     });
     await expect(page.getByText('E2E Operator Jakpus').first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('main').getByText('200000000000000001').first()).toBeVisible();
   });
 
   test('passkeys page lists credentials from the real WebAuthn API', async ({ page }) => {
@@ -143,7 +145,7 @@ test.describe('Portal core — operator', () => {
       clickSidebarLink(page, '/portal/passkeys'),
     ]);
     expect(credsResponse.status()).toBe(200);
-    await expect(page.getByRole('heading', { name: 'Kelola Passkey' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Kelola passkey' })).toBeVisible({
       timeout: 15000,
     });
   });
@@ -158,13 +160,13 @@ test.describe('Portal core — operator', () => {
     // Direct URL access renders the ForbiddenPage (client gate; the iam-api
     // enforces server-side on every /api/v1/iam call).
     await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Akses Ditolak')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Akses ditolak')).toBeVisible({ timeout: 15000 });
 
-    // Regression for the double-base navigate() bug: "Kembali ke Dashboard"
+    // Regression for the double-base navigate() bug: "Kembali ke Dasbor"
     // must land on /portal/dashboard, not /portal/portal/dashboard.
-    await page.getByRole('link', { name: /Kembali ke Dashboard/ }).click();
+    await page.getByRole('link', { name: /Kembali ke Dasbor/ }).click();
     await page.waitForURL(/\/portal\/dashboard$/, { timeout: 15000 });
-    await expect(page.getByText('Ringkasan Akun')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Ringkasan akun')).toBeVisible({ timeout: 15000 });
   });
 });
 
@@ -187,7 +189,7 @@ test.describe('Portal core — sessions self-service (operator_b)', () => {
     expect(secondSid).toBeTruthy();
 
     await clickSidebarLink(page, '/portal/sessions');
-    await expect(page.getByRole('heading', { name: 'Sesi Aktif' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Sesi aktif' })).toBeVisible({
       timeout: 15000,
     });
 
@@ -249,7 +251,7 @@ test.describe('Portal core — sessions self-service (operator_b)', () => {
     await page.getByRole('button', { name: 'Keluar' }).click();
 
     // Back at the (inline or routed) login screen with storage cleared.
-    await expect(page.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Masuk ke sistem')).toBeVisible({ timeout: 15000 });
     await expect
       .poll(() => page.evaluate(() => window.localStorage.getItem('auth_token')), {
         timeout: 10000,
@@ -266,13 +268,13 @@ test.describe('Portal core — sessions self-service (operator_b)', () => {
     const page2 = await context.newPage();
     await setupAllProxies(page2);
     await page2.goto(`${PORTAL_URL}/portal/dashboard`, { waitUntil: 'domcontentloaded' });
-    await expect(page2.getByText('Ringkasan Akun')).toBeVisible({ timeout: 20000 });
+    await expect(page2.getByText('Ringkasan akun')).toBeVisible({ timeout: 20000 });
 
     await page.getByRole('button', { name: 'Keluar' }).click();
-    await expect(page.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Masuk ke sistem')).toBeVisible({ timeout: 15000 });
 
     // The cross-tab storage listener must sign tab 2 out as well.
-    await expect(page2.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 20000 });
+    await expect(page2.getByText('Masuk ke sistem')).toBeVisible({ timeout: 20000 });
     await page2.close();
   });
 });
@@ -287,7 +289,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
   });
 
   test('dashboard shows admin stats matching the real IAM stats API', async ({ page }) => {
-    await expect(page.getByText('Statistik Sistem')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Statistik sistem' })).toBeVisible({ timeout: 15000 });
 
     const token = await pageToken(page);
     const statsResp = await page.request.get(`${AUTHENC_URL}/api/v1/iam/admin/stats`, {
@@ -300,7 +302,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     // The rendered stats section shows the same number the API returns.
     await expect(
       page
-        .locator('section', { hasText: 'Statistik Sistem' })
+        .locator('section', { hasText: 'Statistik sistem' })
         .getByText(String(stats.total_users), { exact: true })
         .first(),
     ).toBeVisible({ timeout: 15000 });
@@ -310,7 +312,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     page,
   }) => {
     await clickSidebarLink(page, '/portal/admin');
-    await expect(page.getByRole('heading', { name: 'Dasbor Administrasi' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Ringkasan administrasi' })).toBeVisible({
       timeout: 15000,
     });
 
@@ -319,16 +321,16 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     // renders a hidden copy of this link earlier in the DOM.
     await page.locator('a[href="/portal/admin/users"]').locator('visible=true').first().click();
     await page.waitForURL(/\/portal\/admin\/users/, { timeout: 15000 });
-    await expect(page.getByRole('heading', { name: 'Manajemen Pengguna' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Manajemen pengguna' })).toBeVisible({
       timeout: 15000,
     });
 
     // Search for a seeded fixture user — the row comes from the real
     // GET /api/v1/iam/users, not a static render.
-    await page.getByPlaceholder('Cari pengguna...').fill('200000000000000001');
+    await page.getByPlaceholder('Cari nama, NIP, atau email').fill('200000000000000001');
     await page.getByRole('button', { name: /Cari/ }).click();
     await expect(
-      page.locator('table').getByText('200000000000000001', { exact: true }),
+      page.locator('table').getByRole('link', { name: '200000000000000001', exact: true }),
     ).toBeVisible({ timeout: 15000 });
   });
 
@@ -342,16 +344,16 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     // 1. Create via the real admin modal. The portal generates a random
     //    password for the account and shows it to the admin once.
     await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
-    await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
-    const modal = page.locator('form', { has: page.getByText('Username *') });
+    await page.getByRole('button', { name: /Tambah pengguna/ }).click();
+    await expect(page.getByText('Tambah pengguna baru')).toBeVisible({ timeout: 10000 });
+    const modal = page.locator('form', { has: page.getByText('Nama pengguna (wajib)') });
     await modal.getByTestId('new-user-username').fill(username);
     await modal.getByTestId('new-user-email').fill(email);
     // Who the account belongs to, and which satker it is scoped to.
     await modal.getByTestId('new-user-nip').fill('199001012015011001');
     await modal.getByTestId('new-user-jabatan').fill('Analis Perlengkapan');
     await modal.getByTestId('new-user-satker').fill('006019999010001KD');
-    await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+    await page.getByRole('button', { name: 'Buat pengguna' }).click();
     await expect(page.getByText('Pengguna berhasil dibuat')).toBeVisible({ timeout: 15000 });
 
     // The one-time password: 20 characters from the generator's alphabet, never
@@ -360,7 +362,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     const tempPassword = (await page.getByTestId('temp-password').innerText()).trim();
     expect(tempPassword).toMatch(/^[A-Za-z0-9!@#$%&*?\-_=+]{20}$/);
     expect(tempPassword).not.toBe('TempPass123!');
-    await expect(page.getByText('Pengguna wajib menggantinya saat login pertama.')).toBeVisible();
+    await expect(page.getByText('Pengguna wajib menggantinya saat pertama kali masuk.')).toBeVisible();
 
     // Backend: the user exists and is enabled.
     const token = await pageToken(page);
@@ -385,8 +387,8 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     const newPassword = `E2e-baru-${Date.now()}!`;
 
     await page2.goto(`${PORTAL_URL}/portal/login`, { waitUntil: 'domcontentloaded' });
-    await expect(page2.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 30000 });
-    const toggle2 = page2.getByText('Atau masuk dengan password');
+    await expect(page2.getByText('Masuk ke sistem')).toBeVisible({ timeout: 30000 });
+    const toggle2 = page2.getByText('Atau masuk dengan kata sandi');
     if (await toggle2.isVisible({ timeout: 3000 }).catch(() => false)) {
       await toggle2.click();
     }
@@ -394,7 +396,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await expect.poll(() => captcha2(), { timeout: 10000 }).toBeTruthy();
     await page2.locator('#username').fill(username);
     await page2.locator('#password').fill(tempPassword);
-    await page2.locator('input[placeholder="Masukkan teks..."]').fill(captcha2()!);
+    await page2.locator('input[placeholder="Teks pada gambar"]').fill(captcha2()!);
     await Promise.all([
       page2.waitForResponse((r) => r.url().includes('/api/captcha/verify'), { timeout: 15000 }),
       page2.locator('.captcha-container button', { hasText: 'Kirim' }).click(),
@@ -415,7 +417,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     expect((await loginResp2.json()).require_password_change).toBe(true);
     await page2.waitForURL(/\/(dashboard|password)/, { timeout: 15000 });
     await page2.goto(`${PORTAL_URL}/portal/password`, { waitUntil: 'domcontentloaded' });
-    await expect(page2.getByRole('heading', { name: 'Ubah Kata Sandi' })).toBeVisible({
+    await expect(page2.getByRole('heading', { name: 'Ubah kata sandi' })).toBeVisible({
       timeout: 15000,
     });
     const pwInputs = page2.locator('form input[type="password"]');
@@ -461,7 +463,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
 
     // 4. Admin disables the temp account (cleanup that is itself a test).
     await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
-    await page.getByPlaceholder('Cari pengguna...').fill(username);
+    await page.getByPlaceholder('Cari nama, NIP, atau email').fill(username);
     await page.getByRole('button', { name: /Cari/ }).click();
     const row = page.locator('tr', { hasText: username });
     await expect(row).toBeVisible({ timeout: 15000 });
@@ -491,8 +493,8 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     }
 
     await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
-    await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
-    await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: /Tambah pengguna/ }).click();
+    await expect(page.getByText('Tambah pengguna baru')).toBeVisible({ timeout: 10000 });
 
     const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
     await modal.getByTestId('new-user-nip').fill(nip);
@@ -509,7 +511,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await expect(modal.getByTestId('new-user-jabatan')).toHaveValue('Operator Satker');
     await expect(modal.getByTestId('new-user-satker')).toHaveValue('0300010');
 
-    await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+    await page.getByRole('button', { name: 'Buat pengguna' }).click();
     await expect(page.getByText('Pengguna berhasil dibuat')).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId('temp-password')).toBeVisible();
 
@@ -575,8 +577,8 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
 
     try {
       await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
-      await expect(page.getByText('Tambah Pengguna Baru')).toBeVisible({ timeout: 10000 });
+      await page.getByRole('button', { name: /Tambah pengguna/ }).click();
+      await expect(page.getByText('Tambah pengguna baru')).toBeVisible({ timeout: 10000 });
 
       const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
       await modal.getByTestId('new-user-nip').fill(nip);
@@ -585,7 +587,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       const preview = page.getByTestId('pegawai-preview');
       await expect(preview).toBeVisible({ timeout: 15000 });
       await expect(preview.getByText('NIP ini sudah memiliki akun')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Buat Pengguna' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Buat pengguna' })).toBeDisabled();
 
       // Clearing the preview must not turn the same NIP into a manual bypass.
       // The backend re-checks a known roster NIP on create, so a fresh
@@ -598,7 +600,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       await modal.getByTestId('new-user-last-name').fill('Manual');
       await modal.getByTestId('new-user-jabatan').fill('Arsiparis');
       await modal.getByTestId('new-user-satker').fill('0300010');
-      await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+      await page.getByRole('button', { name: 'Buat pengguna' }).click();
       await expect(page.getByText('NIP ini sudah memiliki akun')).toBeVisible({
         timeout: 15000,
       });
@@ -660,7 +662,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       expect(updated.status()).toBe(200);
 
       await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
-      const search = page.getByPlaceholder('Cari pengguna...');
+      const search = page.getByPlaceholder('Cari nama, NIP, atau email');
       await search.fill('Pratama');
       await page.getByRole('button', { name: /Cari/ }).click();
       await expect(page.locator('tr', { hasText: username })).toBeVisible({ timeout: 15000 });
@@ -706,12 +708,12 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
 
     try {
       await page.goto(`${PORTAL_URL}/portal/admin/users`, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: /Tambah Pengguna/ }).click();
+      await page.getByRole('button', { name: /Tambah pengguna/ }).click();
       const modal = page.locator('form', { has: page.getByText('Cari pegawai dari MySIMKARI') });
       await modal.getByTestId('new-user-nip').fill(nip);
       await modal.getByTestId('lookup-pegawai').click();
       await expect(page.getByText('E2E Pegawai Tanpa Satker')).toBeVisible({ timeout: 15000 });
-      await expect(page.getByRole('button', { name: 'Buat Pengguna' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Buat pengguna' })).toBeDisabled();
 
       // Clearing the preview must not let the same known employee through with
       // a blank work unit.
@@ -721,7 +723,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       await modal.getByTestId('new-user-email').fill(`${username}@kejaksaan.go.id`);
       await modal.getByTestId('new-user-first-name').fill('Tanpa');
       await modal.getByTestId('new-user-last-name').fill('Satker');
-      await page.getByRole('button', { name: 'Buat Pengguna' }).click();
+      await page.getByRole('button', { name: 'Buat pengguna' }).click();
       await expect(modal.getByText('Satker pegawai belum terpetakan')).toBeVisible({
         timeout: 15000,
       });
@@ -1114,7 +1116,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
   test('roles page lists the real IAM roles', async ({ page }) => {
     await clickSidebarLink(page, '/portal/admin/roles');
     await expect(
-      page.getByRole('heading', { name: 'Manajemen Peran & Hak Akses' }),
+      page.getByRole('heading', { name: 'Manajemen peran & hak akses' }),
     ).toBeVisible({ timeout: 15000 });
 
     // The four platform roles come from the seeded authenc.roles table.
@@ -1135,7 +1137,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       clickSidebarLink(page, '/portal/admin/audit'),
     ]);
     expect(auditResp.status()).toBe(200);
-    await expect(page.getByRole('heading', { name: 'Audit Log' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'Jejak audit' })).toBeVisible({
       timeout: 15000,
     });
 
@@ -1165,7 +1167,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
   }) => {
     await clickSidebarLink(page, '/portal/admin/clients');
     await expect(
-      page.getByRole('heading', { name: 'Manajemen Klien OAuth2' }),
+      page.getByRole('heading', { name: 'Manajemen klien OAuth2' }),
     ).toBeVisible({ timeout: 15000 });
 
     // The seeded `perlengkapan` client comes from the real GET
@@ -1188,7 +1190,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await page.goto(`${PORTAL_URL}/portal/admin/clients/${client.id}`, {
       waitUntil: 'domcontentloaded',
     });
-    await expect(page.getByText('Konfigurasi Klien')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Konfigurasi klien')).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('SIMPEL Perlengkapan').first()).toBeVisible({
       timeout: 15000,
     });
@@ -1214,11 +1216,11 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
       waitUntil: 'domcontentloaded',
     });
     await page.getByRole('button', { name: /Kredensial/ }).click();
-    await page.getByRole('button', { name: /Reset Kata Sandi/ }).click();
-    await expect(page.getByText('Password berhasil direset')).toBeVisible({ timeout: 15000 });
+    await page.getByRole('button', { name: /Reset kata sandi/ }).click();
+    await expect(page.getByText('Kata sandi berhasil direset')).toBeVisible({ timeout: 15000 });
     const resetPassword = (await page.getByTestId('temp-password').innerText()).trim();
     expect(resetPassword).toMatch(/^[A-Za-z0-9!@#$%&*?\-_=+]{20}$/);
-    await expect(page.getByText('Pengguna wajib menggantinya saat login pertama.')).toBeVisible();
+    await expect(page.getByText('Pengguna wajib menggantinya saat pertama kali masuk.')).toBeVisible();
 
     // Backend truth: the shown password is the real one, and it forces a change.
     const login = await loginViaApi(page, { username, password: resetPassword });
@@ -1227,8 +1229,8 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
 
     // The panel holds the only copy: a second reset is refused while it is open and
     // leaves the shown password untouched.
-    await page.getByRole('button', { name: /Reset Kata Sandi/ }).click();
-    await expect(page.getByText(/Tutup panel password sementara/)).toBeVisible();
+    await page.getByRole('button', { name: /Reset kata sandi/ }).click();
+    await expect(page.getByText(/Salin dulu kata sandi sementara/)).toBeVisible();
     expect((await page.getByTestId('temp-password').innerText()).trim()).toBe(resetPassword);
 
     // Cleanup as its own assertion: disable the temp account.
@@ -1327,7 +1329,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     await page.goto(`${PORTAL_URL}/portal/admin/users/${created.id}`, {
       waitUntil: 'domcontentloaded',
     });
-    await page.getByRole('button', { name: /Pemetaan Peran/ }).click();
+    await page.getByRole('button', { name: 'Peran', exact: true }).click();
     const roleRow = page.locator('[data-role-name="operator_satker"]');
     await expect(roleRow).toBeVisible({ timeout: 15000 });
     await roleRow.getByRole('button', { name: 'Tetapkan' }).click();
@@ -1349,7 +1351,7 @@ test.describe('Portal core — admin (IAM users/roles/audit)', () => {
     // and the server holds exactly that end.
     const akhir = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
     await roleRow.getByTestId('jenis-peran').selectOption('sementara');
-    await roleRow.getByTestId('tanggal-peran').fill(akhir);
+    await roleRow.getByTestId('tanggal-peran').fill(akhir.split('-').reverse().join('/'));
     await roleRow.getByTestId('tetapkan-peran').click();
     await expect(page.getByText('Peran sementara berhasil ditetapkan')).toBeVisible({
       timeout: 15000,
@@ -1401,15 +1403,15 @@ test.describe('Portal core — public MFA pages', () => {
     // exactly what these routes served while their paths were unmatchable.
     await page.goto(`${PORTAL_URL}/portal/mfa/verify`, { waitUntil: 'domcontentloaded' });
     await expect(
-      page.getByRole('heading', { name: 'Two-Factor Authentication' }),
+      page.getByRole('heading', { name: 'Verifikasi dua langkah' }),
     ).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText('Halaman Tidak Ditemukan')).toHaveCount(0);
+    await expect(page.getByText('Halaman tidak ditemukan')).toHaveCount(0);
 
     await page.goto(`${PORTAL_URL}/portal/mfa/backup-verify`, { waitUntil: 'domcontentloaded' });
     await expect(
-      page.getByRole('heading', { name: 'Backup Code Verification' }),
+      page.getByRole('heading', { name: 'Masuk dengan kode cadangan' }),
     ).toBeVisible({ timeout: 30000 });
-    await expect(page.getByText('Halaman Tidak Ditemukan')).toHaveCount(0);
+    await expect(page.getByText('Halaman tidak ditemukan')).toHaveCount(0);
   });
 });
 

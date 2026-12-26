@@ -41,7 +41,11 @@ test.describe('portal login pada layar HP', () => {
   test('every control of the login card, the CAPTCHA submit button included, stays inside the screen', async ({ page }) => {
     await setupAllProxies(page);
     await page.goto(`${PORTAL_URL}/portal/login`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Masuk ke sistem')).toBeVisible({ timeout: 30000 });
+    // Peramban yang mendukung passkey (origin aman: https atau localhost) menampilkan passkey dulu; kata sandi
+    // dan CAPTCHA-nya baru terbuka lewat tautan ini. Di CI (http biasa) tautannya tidak ada.
+    const kataSandi = page.getByText('Atau masuk dengan kata sandi');
+    if (await kataSandi.isVisible()) await kataSandi.click();
     // Tantangan CAPTCHA memuat input jawaban dan tombol "Kirim".
     await expect(page.getByRole('button', { name: 'Kirim' })).toBeVisible({ timeout: 30000 });
     const u = await ukurLuapan(page);
@@ -89,7 +93,7 @@ test.describe('portal setelah masuk', () => {
     const aktif = () =>
       sidebar.locator('a').evaluateAll((els) =>
         els
-          .filter((e) => /font-medium/.test((e as HTMLElement).className))
+          .filter((e) => (e as HTMLElement).dataset.active === 'true')
           .map((e) => (e as HTMLAnchorElement).getAttribute('href')),
       );
     await expect.poll(aktif, { timeout: 15000 }).toContain('/portal/dashboard');

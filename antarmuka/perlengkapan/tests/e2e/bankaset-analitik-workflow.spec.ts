@@ -136,7 +136,7 @@ const SEED_MARKER = "E2E-";
 async function gotoSeededList(page: Page): Promise<void> {
   await page.goto(`${BASE}/bank-aset/daftar`);
   await expect(shell(page)).toBeVisible({ timeout: 20000 });
-  await page.getByPlaceholder("Cari nama/kode/NUP/merk...").fill(SEED_MARKER);
+  await page.getByPlaceholder("Cari nama/kode/NUP/merk…").fill(SEED_MARKER);
   await page.getByRole("button", { name: "Terapkan" }).click();
   // Against the 624 533-row snapshot one search takes 6-7 s on staging, and this page asks for
   // four heavy things at once when it opens (the list, the filter options, and the search twice:
@@ -167,7 +167,7 @@ test.describe("Bank Aset — daftar controls (validator_pusat, narrowed to the s
 
   test("list renders every seeded asset before filtering", async ({ page }) => {
     await gotoSeededList(page);
-    await expect(page.getByText("Daftar Aset").first()).toBeVisible();
+    await expect(page.getByText("Daftar aset").first()).toBeVisible();
     await expect
       .poll(() => visibleNups(page), { timeout: 20000 })
       .toEqual(["E2E-A-1", "E2E-A-2", "E2E-B-1", "E2E-B-2", "E2E-C-1"]);
@@ -176,7 +176,7 @@ test.describe("Bank Aset — daftar controls (validator_pusat, narrowed to the s
   test("search narrows to the matching asset and Reset restores the full list", async ({ page, request }) => {
     await gotoSeededList(page);
 
-    await page.getByPlaceholder("Cari nama/kode/NUP/merk...").fill("Toyota");
+    await page.getByPlaceholder("Cari nama/kode/NUP/merk…").fill("Toyota");
     await page.getByRole("button", { name: "Terapkan" }).click();
     // Real server-side search: only the Toyota row survives (matched on nama/merk).
     await expect.poll(() => visibleNups(page), { timeout: 20000 }).toEqual(["E2E-A-1"]);
@@ -202,7 +202,7 @@ test.describe("Bank Aset — daftar controls (validator_pusat, narrowed to the s
     // `format!("{} ({})", o.value, o.count)` (list_page.rs:264), so the label is
     // "Rusak Ringan (1)" and matching on the bare value is both correct and
     // immune to the seeded row count changing.
-    await page.getByRole("combobox").filter({ hasText: "Semua Kondisi" }).selectOption("Rusak Ringan");
+    await page.getByRole("combobox").filter({ hasText: "Semua kondisi" }).selectOption("Rusak Ringan");
     await expect.poll(() => visibleNups(page), { timeout: 20000 }).toEqual(["E2E-C-1"]);
     await expect(page.getByText("Printer (Peralatan Personal Komputer)").first()).toBeVisible();
   });
@@ -240,10 +240,10 @@ test.describe("Bank Aset — daftar controls (validator_pusat, narrowed to the s
 
     await page.goto(`${BASE}/bank-aset/daftar`);
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
-    await page.getByPlaceholder("Cari nama/kode/NUP/merk...").fill(SEED_MARKER);
+    await page.getByPlaceholder("Cari nama/kode/NUP/merk…").fill(SEED_MARKER);
     await page.getByRole("button", { name: "Terapkan" }).click();
     // Do NOT wait for the search answer: pick the kondisi while it is still in flight.
-    const kondisi = page.getByRole("combobox").filter({ hasText: "Semua Kondisi" });
+    const kondisi = page.getByRole("combobox").filter({ hasText: "Semua kondisi" });
     await expect(kondisi).toBeVisible({ timeout: 30000 });
     await kondisi.selectOption("Rusak Ringan", { timeout: 30000 });
     await expect.poll(() => visibleNups(page), { timeout: 60000 }).toEqual(["E2E-C-1"]);
@@ -259,7 +259,7 @@ test.describe("Bank Aset — daftar controls (validator_pusat, narrowed to the s
   test("jenis filter isolates the single Tanah asset", async ({ page }) => {
     await gotoSeededList(page);
 
-    await page.getByRole("combobox").filter({ hasText: "Semua Jenis BMN" }).selectOption("Tanah");
+    await page.getByRole("combobox").filter({ hasText: "Semua jenis BMN" }).selectOption("Tanah");
     await expect.poll(() => visibleNups(page), { timeout: 20000 }).toEqual(["E2E-B-2"]);
     await expect(page.getByText("Tanah Bangunan Kantor Pemerintah").first()).toBeVisible();
   });
@@ -284,7 +284,7 @@ test.describe("Bank Aset — daftar controls (validator_pusat, narrowed to the s
   test("Detail opens the asset detail page with the real record", async ({ page }) => {
     await page.goto(`${BASE}/bank-aset/daftar`);
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
-    await page.getByPlaceholder("Cari nama/kode/NUP/merk...").fill("Toyota");
+    await page.getByPlaceholder("Cari nama/kode/NUP/merk…").fill("Toyota");
     await page.getByRole("button", { name: "Terapkan" }).click();
     await expect.poll(() => visibleNups(page), { timeout: 20000 }).toEqual(["E2E-A-1"]);
 
@@ -292,7 +292,7 @@ test.describe("Bank Aset — daftar controls (validator_pusat, narrowed to the s
     // not by deep-link. This also proves the list→detail link is wired.
     await page.getByRole("link", { name: "Detail" }).first().click();
     await expect(page).toHaveURL(/\/bank-aset\/daftar\/\d+/);
-    await expect(page.getByText("Detail Aset").first()).toBeVisible();
+    await expect(page.getByText("Detail aset").first()).toBeVisible();
     await expect(page.getByText("Station Wagon").first()).toBeVisible();
     await expect(page.getByText("3020101003").first()).toBeVisible(); // kode barang
   });
@@ -307,7 +307,7 @@ test.describe("Bank Aset — sebaran + QR code", () => {
   test("sebaran aggregates assets per satker", async ({ page }) => {
     await page.goto(`${BASE}/bank-aset/sebaran`);
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText("Sebaran Aset per Satker").first()).toBeVisible();
+    await expect(page.getByText("Sebaran aset per satker").first()).toBeVisible();
     // Real aggregation of the seeded rows — the satkers holding assets must appear. The table is
     // paged (25 of 556 on staging, ordered by asset count) so the two seeded satkers, which hold
     // two assets each, are not on its first page there: find each by its code, as a person would.
@@ -404,7 +404,7 @@ test.describe("Bank Aset — sebaran + QR code", () => {
     // marker narrows the answer to the seeded two.
     await page.locator("select").last().selectOption("KEJAKSAAN NEGERI JAKARTA PUSAT");
     await expect(page.getByTestId("saring-kode-satker")).toHaveCount(0);
-    await page.getByPlaceholder("Cari nama/kode/NUP/merk...").fill(SEED_MARKER);
+    await page.getByPlaceholder("Cari nama/kode/NUP/merk…").fill(SEED_MARKER);
     await page.getByRole("button", { name: "Terapkan" }).click();
     await expect.poll(() => visibleNups(page), { timeout: 60000 }).toEqual(["E2E-A-1", "E2E-A-2"]);
   });
@@ -412,7 +412,7 @@ test.describe("Bank Aset — sebaran + QR code", () => {
   test("QR generator selects assets and renders label previews", async ({ page }) => {
     await page.goto(`${BASE}/bank-aset/qrcode`);
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText("Generator QR Code Aset").first()).toBeVisible();
+    await expect(page.getByText("Cetak kode QR aset").first()).toBeVisible();
 
     // Candidate assets load from the real list endpoint.
     await expect.poll(() => visibleNups(page), { timeout: 20000 }).not.toHaveLength(0);
@@ -421,13 +421,13 @@ test.describe("Bank Aset — sebaran + QR code", () => {
     // button, which is `disabled` while nothing is selected (qrcode_page.rs:271).
     // Asserting it went from disabled to enabled proves the selection really
     // landed in state rather than just repainting checkboxes.
-    const previewBtn = page.getByRole("button", { name: "Pratinjau & Cetak" });
+    const previewBtn = page.getByRole("button", { name: "Pratinjau dan cetak" });
     await expect(previewBtn).toBeDisabled();
     await page.getByRole("button", { name: "Pilih semua" }).click();
     await expect(previewBtn).toBeEnabled({ timeout: 20000 });
 
     await previewBtn.click();
-    await expect(page.getByText("Pratinjau Label QR Code").first()).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText("Pratinjau label").first()).toBeVisible({ timeout: 20000 });
     // `exact: true` is required: getByRole matches the accessible name as a
     // SUBSTRING by default, so a bare "Cetak" also matches the "Pratinjau &
     // Cetak" trigger that opened this modal — two elements, strict-mode failure.
@@ -435,7 +435,7 @@ test.describe("Bank Aset — sebaran + QR code", () => {
 
     // Close the modal, then clear the selection — the button falls back to disabled.
     await page.getByRole("button", { name: "Tutup" }).click();
-    await expect(page.getByText("Pratinjau Label QR Code")).toHaveCount(0);
+    await expect(page.getByText("Pratinjau label")).toHaveCount(0);
     await page.getByRole("button", { name: "Bersihkan" }).click();
     await expect(previewBtn).toBeDisabled();
   });
@@ -615,10 +615,10 @@ test.describe("Analitik — roadmap", () => {
 
     await page.goto(`${BASE}/analitik/roadmap/buat`);
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText("Buat Analisis Kebutuhan").first()).toBeVisible();
+    await expect(page.getByText("Buat analisis kebutuhan").first()).toBeVisible();
 
     await page.getByRole("textbox").first().fill(judul);
-    await page.getByRole("combobox").filter({ hasText: "Pilih Kategori" }).selectOption("TIK");
+    await page.getByRole("combobox").filter({ hasText: "Pilih kategori" }).selectOption("TIK");
     await page.getByRole("combobox").filter({ hasText: "Sedang" }).selectOption("tinggi");
     await page.getByRole("spinbutton").fill("125000000");
 
@@ -649,6 +649,6 @@ test.describe("Analitik — roadmap", () => {
   test("roadmap list page mounts with the create entry point", async ({ page }) => {
     await page.goto(`${BASE}/analitik/roadmap`);
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText("Buat Analisis Baru").first()).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText("Buat analisis baru").first()).toBeVisible({ timeout: 20000 });
   });
 });

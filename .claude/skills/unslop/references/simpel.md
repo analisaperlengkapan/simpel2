@@ -4,8 +4,8 @@ Each of these passed `cargo check`, clippy and a green e2e run, and was found by
 
 ## Native controls
 
-- **A dropdown whose options are invisible.** The app is dark and the text is near-white, but the browser drew the `<select>` list with its own light palette, so every option was white on white. Cause: no `color-scheme: dark`. Fix (PR #1177): `html { color-scheme: dark }` plus an `option` background in `antarmuka/perlengkapan/styles/tailwind.css`. Check: open every `<select>`, date picker and scrollbar in the dark app and read the options.
-- **A date field that reads `MM/DD/YYYY`.** `<input type="date">` takes its format from the browser's locale, which a page cannot change; an English browser showed `03/12/2026` for the 3rd of December. Fix (PR #1177): `lib_ui::components::DateInput` (DD/MM/YYYY mask, calendar button, value still ISO `YYYY-MM-DD`); use it for every date field, never `<input type="date">`. Both the component and the stylesheet rule land with #1177, so this skill must merge after it. Check: type `31/12/2026`, `31/02/2026`, `3/1/26` and read what the field and the saved record say. A filter that sends a date to the API still converts it to an RFC 3339 instant (see `antarmuka/AGENTS.md`).
+- **A dropdown whose options are invisible.** The app is dark and the text is near-white, but the browser drew the `<select>` list with its own light palette, so every option was white on white. Cause: no `color-scheme: dark`. Fix (PR #1177): a `color-scheme` per theme (`lib/ui/styles/tema.css`) plus an `option` background (`komponen.css`). Check: open every `<select>`, date picker and scrollbar in **both** themes and read the options.
+- **A date field that reads `MM/DD/YYYY`.** `<input type="date">` takes its format from the browser's locale, which a page cannot change; an English browser showed `03/12/2026` for the 3rd of December. Fix (PR #1177): `lib_ui::components::DateInput` (DD/MM/YYYY mask, calendar button, value still ISO `YYYY-MM-DD`); use it for every date field, never `<input type="date">`. Check: type `31/12/2026`, `31/02/2026`, `3/1/26` and read what the field and the saved record say. A filter that sends a date to the API still converts it to an RFC 3339 instant (see `antarmuka/AGENTS.md`).
 
 ## Menus, popovers, panels
 
@@ -28,17 +28,28 @@ Each of these passed `cargo check`, clippy and a green e2e run, and was found by
 - **A long list nobody can search.** A satker roster of 200–300 people had no way to find one person except scrolling and reading names. Every table or list of data rows gets a search box and Excel / CSV / PDF export above it (`antarmuka/AGENTS.md`). Two traps when adding it: filtering the one page a paginated list has loaded silently hides matches on the other pages (search and export of paginated data run on the server), and rebuilding rows on every keystroke throws away unsaved edits (hide rows, never recreate them).
 - **A control that needs one click per row.** A table whose every row needs an "Isi" button and a dialog makes a 200-row task 200 round trips. Edit in place, save on change, show the saved state per row, and offer an import for bulk work, with a validation report that names the row and the column.
 
+- **A failed load shown as "Tidak ada data".** The report page kept the empty state for a 500, so an operator read "there is nothing" where the truth was "we could not ask". The three states are separate: loading, failed (`ErrorState`, with "Coba lagi"), empty.
+- **A control that does nothing.** The theme editor and the "Custom Branding" editor stored colors no screen ever read; a user detail tab ("Atribut") was empty for everyone; an MFA page showed an account name written into the source. If nothing reads the value, there is no control. Check: use the control, reload, and find what changed.
+
+## Consistency
+
+- **Four looks for one button.** Gold gradient, flat navy, blue, and white on dark, each composed from utilities on its own page, and the icon fell onto its own line wherever the author forgot `inline-flex`. The class exists now (`tombol`). Check: put screenshots of five screens side by side; the same thing must look the same.
+- **A class that silently renders nothing or the wrong theme.** `text-warning-300` before the shade existed; `var(--orange-400)` after the token was removed; `bg-white` on the dark page. The build says nothing. The guards catch the class names (`check-tailwind-shades-exist.py`, `check-dark-theme-palette.py`), not a variable inside `style=`: do not write colors there.
+- **A stylesheet that never reached the page.** An `@import` placed inside `@layer` (or after the `@tailwind` lines) survives into the built CSS as text and the browser ignores it: Portal shipped for months without its focus ring and print rules. Imports go first, and the check is the computed style in the browser, not the source.
+- **Two names for one thing.** `password`/`kata sandi`, `role`/`peran`, `Dashboard`/`Dasbor`, `workflow`/`alur kerja` on neighbouring screens. The vocabulary is in SKILL.md, pass 4.
+
 ## Markup and tests
 
 - **A comparison (`>`, `<`, `>=`, `<=`) in a `view!` attribute position ends the tag and breaks formatters.** Extract it into a `Memo` above the `view!` and pass the memo (`let on_last_page = Memo::new(move |_| page.get() >= total_pages.get());` then `disabled=on_last_page`). That is the rule in `antarmuka/AGENTS.md` ("Aturan yang tetap berlaku", 1); do not use the `{ }`-wrapping workaround.
 - **leptosfmt is gone.** Do not run it; it silently rewrites markup. Hand-format `view!`, run rustfmt only.
+- **A copy change breaks specs that nobody runs locally, and hides defects from specs that still pass.** Search the e2e folders for the old text in the same change. `getByText('…')` ignores case and matches part of a string; `toHaveText`, `hasText` in a regex and an exact role name do not.
 - **`getByText` passes while reading the wrong element** (substring, case-insensitive). Assert on role and exact name, and on the data, not only on a title.
 - **A spec that is not listed in a Playwright project's `testMatch` never runs.** Register new specs.
 
 ## Recipe: look at it
 
 1. Build locally (`trunk build`, strip the wasm with `wasm-opt --strip-debug` if the dev build is too large to serve) or use the staging release candidate; log in with a seeded per-role user (`tests/fixtures/e2e/*.sql`).
-2. Playwright: set `auth_token`/`refresh_token` in localStorage, open the page, wait for network idle plus a second, take the screenshot at 1280×720 and 390×844; for a floating element also measure its bounding box.
+2. Playwright: set `auth_token`/`refresh_token` in localStorage, open the page, wait for network idle plus a second, take the screenshot at 1280×720 in light and dark (`localStorage.simpelv2_theme`) and at 390×844; for a floating element also measure its bounding box.
 3. Open the images. Read them as a person would: contrast, alignment, clipped text, raw values, empty panels.
 4. Keep the pair (before, after) with the same page, viewport and data for the report. A brand-new screen has no "before": keep the "after" and the neighbouring screen it is modelled on, at the same viewport.
 

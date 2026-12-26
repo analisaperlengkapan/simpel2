@@ -19,8 +19,6 @@ pub struct SearchResult {
     pub category: SearchCategory,
     /// URL to navigate to when selected
     pub url: String,
-    /// Icon identifier for visual representation
-    pub icon: String,
     /// Optional: Module/app name where this result belongs
     pub module: Option<String>,
 }
@@ -49,19 +47,6 @@ impl SearchCategory {
             Self::Document => "Dokumen".to_string(),
             Self::User => "Pengguna".to_string(),
             Self::Custom(name) => name.clone(),
-        }
-    }
-
-    /// Get color classes for styling
-    pub fn color_classes(&self) -> &'static str {
-        match self {
-            Self::Application => "bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300",
-            Self::Page => "bg-green-100 dark:bg-green-900 text-green-600 dark:text-green-300",
-            Self::Document => {
-                "bg-yellow-100 dark:bg-yellow-900 text-yellow-600 dark:text-yellow-300"
-            }
-            Self::User => "bg-purple-100 dark:bg-purple-900 text-purple-600 dark:text-purple-300",
-            Self::Custom(_) => "bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-300",
         }
     }
 }

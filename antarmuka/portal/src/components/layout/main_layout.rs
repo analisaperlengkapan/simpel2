@@ -1,7 +1,6 @@
 //! Main authenticated layout component
 //!
-//! Layout wrapper for authenticated pages with navbar and footer.
-//! Uses navy/gold government branding consistent with Kejaksaan RI design system.
+//! Layout wrapper for authenticated pages: navbar, sidebar, page body, footer.
 //!
 //! Reads `UserSession` from context (provided by App root) instead of props,
 //! enabling use with `ParentRoute` layout guards.
@@ -9,12 +8,15 @@
 use crate::components::navigation::Navbar;
 use crate::components::navigation::SidebarNavigation;
 use crate::features::auth::{AuthService, UserSession};
+use crate::routes;
 use leptos::prelude::*;
+use lib_ui::components::icon::AppIcon;
+use phosphor_leptos::{CHECK_CIRCLE, X};
 
 /// Main layout for authenticated pages.
 ///
 /// Reads session from `use_context()` — no props needed in new code.
-/// Provides navbar, sidebar, footer with Kejaksaan RI branding.
+/// Provides navbar, sidebar and footer, and the page gutters: a page renders its own content only.
 ///
 /// The `user_session` and `on_logout` props are accepted for backward
 /// compatibility with pages that haven't migrated to the context-based
@@ -109,7 +111,7 @@ pub fn MainLayout(
     let (catatan, set_catatan) = signal(crate::utils::catatan_sekali::ambil());
 
     view! {
-        <div class="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900">
+        <div class="flex min-h-screen flex-col bg-surface">
             <Navbar user_session=session.clone() on_logout=on_logout />
             {move || {
                 catatan
@@ -119,64 +121,95 @@ pub fn MainLayout(
                             <div
                                 role="status"
                                 data-testid="catatan-sukses"
-                                class="flex items-start justify-between gap-3 border-b border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-900/30 dark:text-green-200"
+                                class="flex items-center justify-between gap-3 border-b border-success-500/30 bg-success-500/10 px-4 py-2 text-sm text-success-300 sm:px-6"
                             >
-                                <span>"✅ " {pesan}</span>
+                                <span class="flex items-center gap-2">
+                                    <AppIcon icon=CHECK_CIRCLE />
+                                    {pesan}
+                                </span>
                                 <button
                                     type="button"
                                     aria-label="Tutup pemberitahuan"
-                                    class="font-semibold"
+                                    class="tombol tombol-hantu tombol-ikon tombol-kecil"
                                     on:click=move |_| set_catatan.set(None)
                                 >
-                                    "×"
+                                    <AppIcon icon=X />
                                 </button>
                             </div>
                         }
                     })
             }}
 
-            <div class="flex flex-1 min-h-0">
+            <div class="flex min-h-0 flex-1">
                 <SidebarNavigation user_session=session.clone() />
 
-                <main id="main-content" class="flex-1 min-w-0" role="main">
-                    {children()}
+                <main id="main-content" class="flex min-w-0 flex-1 flex-col" role="main">
+                    <div class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+                        {children()}
+                    </div>
+                    <footer
+                        class="border-t border-garis px-4 py-4 text-xs text-slate-500 sm:px-6 lg:px-8"
+                        role="contentinfo"
+                    >
+                        "© 2026 Kejaksaan Republik Indonesia"
+                    </footer>
                 </main>
             </div>
-
-            <footer
-                class="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 mt-auto"
-                role="contentinfo"
-            >
-                <div class="container mx-auto px-4 py-6">
-                    <div class="flex flex-col md:flex-row items-center justify-between space-y-4 md:space-y-0">
-                        <div class="text-center md:text-left">
-                            <p class="text-sm text-gray-600 dark:text-gray-400">
-                                "© 2026 Kejaksaan Agung Republik Indonesia"
-                            </p>
-                            <p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
-                                "SIMPEL Portal — Sistem Terintegrasi"
-                            </p>
-                        </div>
-                        <div class="flex items-center space-x-4 text-sm text-gray-600 dark:text-gray-400">
-                            <a
-                                href="/portal/apps"
-                                class="hover:text-navy-600 dark:hover:text-gold-400 transition-colors"
-                            >
-                                "Aplikasi"
-                            </a>
-                            <span class="text-gray-300 dark:text-gray-600" aria-hidden="true">
-                                "|"
-                            </span>
-                            <a
-                                href="/portal/settings"
-                                class="hover:text-navy-600 dark:hover:text-gold-400 transition-colors"
-                            >
-                                "Pengaturan"
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </footer>
         </div>
+    }
+}
+
+/// The head of a page: its title, one line on what the page is for, and the page's own actions at
+/// the right. Every authenticated page starts with it, so titles share one size and one position.
+#[component]
+pub fn KepalaHalaman(
+    #[prop(into)] judul: String,
+    #[prop(optional, into)] keterangan: Option<String>,
+    /// Tombol halaman, di sisi kanan judul.
+    #[prop(optional)]
+    children: Option<Children>,
+) -> impl IntoView {
+    view! {
+        <div class="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div class="min-w-0">
+                <h1 class="text-2xl font-semibold leading-8 text-slate-50">{judul}</h1>
+                {keterangan
+                    .map(|k| {
+                        view! { <p class="mt-1 max-w-3xl text-sm leading-6 text-slate-400">{k}</p> }
+                    })}
+            </div>
+            {children
+                .map(|c| {
+                    view! { <div class="flex shrink-0 flex-wrap items-center gap-2">{c()}</div> }
+                })}
+        </div>
+    }
+}
+
+/// Remah roti halaman administrasi: "Administrasi / (induk) / <halaman>".
+#[component]
+pub fn RemahAdmin(
+    #[prop(into)] halaman: String,
+    /// Halaman daftar di atasnya, untuk halaman detail: (nama, alamat).
+    #[prop(optional)]
+    induk: Option<(&'static str, &'static str)>,
+) -> impl IntoView {
+    view! {
+        <nav aria-label="Lokasi halaman" class="mb-2 flex items-center gap-1.5 text-sm text-slate-500">
+            <a href=routes::path::ADMIN class="tautan">
+                "Administrasi"
+            </a>
+            <span aria-hidden="true">"/"</span>
+            {induk
+                .map(|(nama, alamat)| {
+                    view! {
+                        <a href=alamat class="tautan">
+                            {nama}
+                        </a>
+                        <span aria-hidden="true">"/"</span>
+                    }
+                })}
+            <span>{halaman}</span>
+        </nav>
     }
 }

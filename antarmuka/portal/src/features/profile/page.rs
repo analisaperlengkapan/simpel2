@@ -1,7 +1,9 @@
 //! Profile page - User profile with data from /api/v1/auth/me
 
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::feedback::{LoadingPanel, Rincian};
+use crate::components::layout::{KepalaHalaman, MainLayout};
 use crate::features::auth::AuthService;
+use crate::routes;
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
 use lib_ui::components::{Avatar, AvatarSize, foto_pegawai_url};
@@ -95,7 +97,7 @@ pub(crate) fn PegawaiAvatar(
     /// large one.
     #[prop(default = AvatarSize::Medium)]
     size: AvatarSize,
-    /// Extra classes for the circle (the navbar draws a gold ring).
+    /// Extra classes for the circle.
     #[prop(optional, into)]
     class: Option<String>,
 ) -> impl IntoView {
@@ -147,204 +149,102 @@ pub fn ProfilePage() -> impl IntoView {
 
     view! {
         <MainLayout>
-            <div class="max-w-3xl mx-auto px-4 py-8">
-                <div class="mb-6">
-                    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">
-                        "Profil Pengguna"
-                    </h1>
-                    <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                        "Informasi akun dan data kepegawaian Anda"
-                    </p>
-                </div>
-
-                <Suspense fallback=move || {
-                    view! {
-                        <div class="flex items-center justify-center py-12">
-                            <div class="animate-spin w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full"></div>
-                            <span class="ml-3 text-sm text-gray-500 dark:text-gray-400">
-                                "Memuat profil..."
-                            </span>
-                        </div>
-                    }
-                }>
-                    {move || {
-                        profile
-                            .get()
-                            .map(|result| match result {
-                                Ok(data) => {
-                                    let display_name = data
-                                        .nama
-                                        .clone()
-                                        .or(data.name.clone())
-                                        .unwrap_or_else(|| data.username.clone());
-                                    let display_nip = data
-                                        .nip
-                                        .clone()
-                                        .unwrap_or_else(|| data.username.clone());
-
-                                    view! {
-                                        <div class="space-y-5">
-                                            // Who this is, with the face on it.
-                                            // The photo has been in
-                                            // `integrasi.mysimkari_pegawai.foto`
-                                            // all along; the identity page just
-                                            // never showed it.
-                                            <div class="flex items-center gap-4 p-4 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
-                                                <PegawaiAvatar size=AvatarSize::XLarge />
-                                                <div class="min-w-0">
-                                                    <p class="text-lg font-semibold text-gray-900 dark:text-white truncate">
-                                                        {display_name.clone()}
-                                                    </p>
-                                                    <p class="text-sm text-gray-500 dark:text-gray-400 truncate">
-                                                        {display_nip.clone()}
-                                                    </p>
-                                                </div>
-                                            </div>
-
-                                            // Identity
-                                            <ProfileSection
-                                                title="Identitas"
-                                                icon_path="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                                            >
-                                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                                    <Field label="NIP" value=display_nip />
-                                                    <Field label="Nama Lengkap" value=display_name />
-                                                    <Field
-                                                        label="Jabatan"
-                                                        value=data.jabatan.unwrap_or_else(|| "-".into())
-                                                    />
-                                                    <Field
-                                                        label="Satuan Kerja"
-                                                        value=data.satuan_kerja.unwrap_or_else(|| "-".into())
-                                                    />
-                                                </div>
-                                            </ProfileSection>
-
-                                            // Account
-                                            <ProfileSection
-                                                title="Akun"
-                                                icon_path="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                                            >
-                                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                                    <Field label="Email" value=data.email />
-                                                    <Field
-                                                        label="Telepon"
-                                                        value=data.phone.unwrap_or_else(|| "-".into())
-                                                    />
-                                                    <Field label="Peran" value=lib_core::auth::UserRole::from_string(&data.role).display_name() />
-                                                    <Field
-                                                        label="Email Terverifikasi"
-                                                        value=if data.email_verified {
-                                                            "Ya".into()
-                                                        } else {
-                                                            "Belum".into()
-                                                        }
-                                                    />
-                                                </div>
-                                            </ProfileSection>
-
-                                            // Security
-                                            <ProfileSection
-                                                title="Keamanan"
-                                                icon_path="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                                            >
-                                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                                    <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
-                                                        <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                                                            "MFA"
-                                                        </p>
-                                                        <div class="mt-1">
-                                                            {if data.mfa_enabled {
-                                                                view! {
-                                                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300">
-                                                                        "Aktif"
-                                                                    </span>
-                                                                }
-                                                                    .into_any()
-                                                            } else {
-                                                                view! {
-                                                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
-                                                                        "Belum Aktif"
-                                                                    </span>
-                                                                }
-                                                                    .into_any()
-                                                            }}
-                                                        </div>
-                                                    </div>
-                                                    <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
-                                                        <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                                                            "Password"
-                                                        </p>
-                                                        <a
-                                                            href="/portal/password"
-                                                            class="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 font-medium mt-1 inline-block"
-                                                        >
-                                                            "Ubah Password"
-                                                        </a>
-                                                    </div>
-                                                </div>
-                                            </ProfileSection>
-                                        </div>
-                                    }
-                                        .into_any()
+            <KepalaHalaman
+                judul="Profil pengguna"
+                keterangan="Data akun dan kepegawaian Anda. Data kepegawaian berasal dari MySIMKARI."
+            />
+            <Suspense fallback=|| view! { <LoadingPanel message="Memuat profil…" /> }>
+                {move || {
+                    profile
+                        .get()
+                        .map(|result| match result {
+                            Ok(data) => isi_profil(data).into_any(),
+                            Err(err) => {
+                                view! {
+                                    <p class="pesan pesan-bahaya" role="alert">
+                                        {format!("Profil tidak dapat dimuat: {err}")}
+                                    </p>
                                 }
-                                Err(err) => {
-                                    view! {
-                                        <div class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
-                                            <p class="text-sm text-red-700 dark:text-red-300">
-                                                {format!("Gagal memuat profil: {}", err)}
-                                            </p>
-                                        </div>
-                                    }
-                                        .into_any()
-                                }
-                            })
-                    }}
-                </Suspense>
-            </div>
+                                    .into_any()
+                            }
+                        })
+                }}
+            </Suspense>
         </MainLayout>
     }
 }
 
-#[component]
-fn ProfileSection(
-    title: &'static str,
-    icon_path: &'static str,
-    children: Children,
-) -> impl IntoView {
+fn isi_profil(data: ProfileData) -> impl IntoView {
+    let nama = data
+        .nama
+        .clone()
+        .or(data.name.clone())
+        .unwrap_or_else(|| data.username.clone());
+    let nip = data.nip.clone().unwrap_or_else(|| data.username.clone());
+    let atau_strip = |v: Option<String>| {
+        v.filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| "—".to_string())
+    };
+
     view! {
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-            <div class="flex items-center gap-3 mb-4">
-                <div class="w-9 h-9 bg-blue-50 dark:bg-blue-900/20 rounded-lg flex items-center justify-center">
-                    <svg
-                        class="w-4.5 h-4.5 text-blue-600 dark:text-blue-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                    >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d=icon_path
-                        />
-                    </svg>
+        <div class="max-w-3xl space-y-8">
+            <section class="kartu flex items-center gap-4 p-4 sm:p-5">
+                <PegawaiAvatar size=AvatarSize::XLarge />
+                <div class="min-w-0">
+                    <p class="truncate text-lg font-semibold text-slate-50">{nama.clone()}</p>
+                    <p class="mt-0.5 text-sm tabular-nums text-slate-400">"NIP " {nip.clone()}</p>
                 </div>
-                <h2 class="text-base font-semibold text-gray-900 dark:text-white">{title}</h2>
-            </div>
-            {children()}
+            </section>
+
+            <BagianProfil judul="Kepegawaian">
+                <Rincian label="Nama lengkap">{nama}</Rincian>
+                <Rincian label="NIP">
+                    <span class="tabular-nums">{nip}</span>
+                </Rincian>
+                <Rincian label="Jabatan">{atau_strip(data.jabatan)}</Rincian>
+                <Rincian label="Satuan kerja">{atau_strip(data.satuan_kerja)}</Rincian>
+            </BagianProfil>
+
+            <BagianProfil judul="Akun">
+                <Rincian label="Email">
+                    <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span class="min-w-0 break-all">{data.email}</span>
+                        {if data.email_verified {
+                            view! { <span class="lencana lencana-baik">"Terverifikasi"</span> }
+                        } else {
+                            view! { <span class="lencana lencana-awas">"Belum terverifikasi"</span> }
+                        }}
+                    </span>
+                </Rincian>
+                <Rincian label="Telepon">{atau_strip(data.phone)}</Rincian>
+                <Rincian label="Peran">
+                    {lib_core::auth::UserRole::from_string(&data.role).display_name()}
+                </Rincian>
+                <Rincian label="Verifikasi dua langkah (MFA)">
+                    {if data.mfa_enabled {
+                        view! { <span class="lencana lencana-baik">"Aktif"</span> }
+                    } else {
+                        view! { <span class="lencana lencana-awas">"Belum aktif"</span> }
+                    }}
+                </Rincian>
+            </BagianProfil>
+
+            <p class="text-sm text-slate-400">
+                "Kata sandi, MFA, dan passkey diatur di "
+                <a href=routes::path::SETTINGS class="tautan">
+                    "Pengaturan"
+                </a> "."
+            </p>
         </div>
     }
 }
 
 #[component]
-fn Field(label: &'static str, value: String) -> impl IntoView {
+fn BagianProfil(judul: &'static str, children: Children) -> impl IntoView {
     view! {
-        <div class="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
-            <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                {label}
-            </p>
-            <p class="text-sm font-semibold text-gray-900 dark:text-white mt-1">{value}</p>
-        </div>
+        <section>
+            <h2 class="mb-3 text-base font-semibold text-slate-50">{judul}</h2>
+            <dl class="kartu divide-y divide-garis">{children()}</dl>
+        </section>
     }
 }

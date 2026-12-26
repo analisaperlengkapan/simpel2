@@ -4,24 +4,52 @@ The project already has a design system, so these are **the app's real tokens fi
 
 ## The app's own tokens
 
-Source: `antarmuka/*/tailwind.config.js` (palette), `antarmuka/perlengkapan/styles/tailwind.css` (CSS variables). Do not add colors; use these.
+One source for Portal, Perlengkapan and `lib/ui`. Do not add colors in an app; use these.
 
-| Role | Perlengkapan (dark) | How to write it |
+- `lib/ui/styles/tema.css` — the values, one block per theme (`[data-theme="light"]`, the default, and `[data-theme="dark"]`). A new token goes into both.
+- `lib/ui/tailwind-preset.js` — the Tailwind names. Each app's `tailwind.config.js` only loads it and lists its `content`.
+- `lib/ui/styles/komponen.css` — the component classes below. `cetak-dan-gerak.css` — print rules and the few animations.
+
+| Role | Light | Dark | How to write it |
+| --- | --- | --- | --- |
+| Page background | `#f4f6f9` | `#0c1626` | `bg-surface` |
+| Panel / card | `#ffffff` | `#111f34` | `kartu`, or `bg-surface-panel` |
+| Raised (menu, dialog) | `#ffffff` | `#17273f` | `menu-melayang`, `dialog`, or `bg-surface-raised` |
+| Sunken (table head, code) | `#ebeff4` | `#08111d` | `bg-surface-sunken`, `kotak` |
+| Hairline | navy 12% | pale blue 16% | `border-garis`, `divide-garis` |
+| Edge of a control | navy 24% | pale blue 30% | `border-garis-kuat` |
+| Hover / overlay | navy at low alpha | white at low alpha | `bg-tinta/5` (never `bg-white/5`) |
+| Headings, key figures | `#101c30` | `#f4f7fb` | `text-slate-50` |
+| Body | `#374761` | `#bcc8d8` | `text-slate-300` |
+| Captions, meta | `#4a5a73`, `#56667e` | `#9aa9be`, `#8596ad` | `text-slate-400`, `text-slate-500` (both ≥ 4.5:1 on every surface; `slate-600` and up are lines, not text) |
+| Primary action | navy `#1e3a5f`, white text | brass `#d4a843`, navy text | `tombol-utama` |
+| Brass marker | `#a87f26` | `#d4a843` | `border-kuningan`, `bg-kuningan` (a line), `bg-kuningan-tipis` (behind the selected option) |
+| Link | `#28568f` | `#9cc0ee` | `tautan`, `text-tautan` |
+| Status text / fill | shades 200–400 / 500 | same | `text-danger-300`, `bg-success-500` (a dot, a bar), `lencana-*`, `pesan-*` |
+| Chart, single series | `#3d6a9f` | `#7ea6d9` | `text-grafik`, `bg-grafik`, `grafik-redup`, `grafik-jalur` (track) |
+
+Paper that is really white (label print preview, QR ground) is `bg-kertas`/`bg-white` in the one file the guard allows.
+
+## Component classes
+
+Written once in `komponen.css`; Tailwind utilities win over them, so layout (`w-full`, `mt-4`, `text-right`) goes in the markup.
+
+| Thing | Class | Notes |
 | --- | --- | --- |
-| Page background | `--surface-base #0f172a` | `bg-app-gradient` (shell), `var(--surface-base)` |
-| Raised surface / card | `--surface-raised #111c36` | `bg-white/[0.03]`–`bg-white/[0.06]` on the base, `bg-surface-panel` |
-| Sunken / sidebar | `--surface-sunken #0a1020`, `--surface-panel #0c1425` | `bg-surface-panel` |
-| Hairline | `--surface-border rgba(148,163,184,.14)` | `border-white/10` |
-| Primary text | `--text-primary #f8fafc` | `text-slate-100` |
-| Secondary text | `--text-secondary #cbd5e1` | `text-slate-300` |
-| Muted text and icons | `--text-muted #94a3b8` | `text-slate-400` (meta only) |
-| Dim text | `--text-dim #7b8ba1` (≥ 4.5:1 on every surface) | `text-slate-500` is **below** 4.5:1 on raised surfaces: use it for decoration only, never for information |
-| Accent | `--brand-gold #d4a843`, ramp `gold-50…950` | `text-gold-400`, `border-gold-400/…`, `ring-gold-400` |
-| Success / warning / danger / info | `--state-success #10b981`, `--state-warning #f59e0b`, `--state-danger #f05252`, `--state-info #3b82f6` | `text-success-300`, `bg-warning-500/10`, `border-danger-500/20` |
+| Button | `tombol` + `tombol-utama` / `tombol-garis` / `tombol-hantu` / `tombol-bahaya` | plus `tombol-kecil`, `tombol-ikon` (square, needs `aria-label`). One `tombol-utama` per screen or dialog |
+| Field | `label-isian`, `isian` (`isian-rapat` inside tables), `petunjuk-isian`, `galat-isian` | for `<input>`, `<select>`, `<textarea>`; an invalid field gets `aria-invalid="true"` |
+| Card | `kartu` | `kotak` for a quieter box inside a card; never a card inside a card |
+| One record's fields | `<dl class="rincian">` + `InfoField` | small label above the value, in columns; not one box per field. `lebar=true` for a paragraph |
+| Row action in a table | `tombol tombol-garis tombol-kecil` with a word, or `tombol tombol-hantu tombol-ikon` with `title` + `aria-label` | the primary button is for the page, never repeated per row |
+| Table | `tabel` on `<table>` | cells only add alignment and width; wrap in `overflow-x-auto` |
+| Status label | `lencana`, `lencana-baik` / `-awas` / `-bahaya` / `-info` | plain `lencana` for a neutral state |
+| Message | `pesan`, `pesan-baik` / `-awas` / `-bahaya` / `-info` | in the page, where the person is looking; `role="alert"` for errors |
+| Tabs, filters | `tab` + `tab-aktif`, `saringan` + `saringan-aktif` | or `aria-selected` / `aria-pressed`, which style themselves |
+| Dialog | `tirai`, `dialog` | |
+| Menu, popover, toast | `menu-melayang`, `menu-baris` | |
+| Link in text | `tautan` | |
 
-The portal is light: page `bg-gray-50`, cards white with `border-gray-200`, navy header (`navy-700`), gold accent. Its `dark:` variants follow a `dark` class on `<html>` (not the OS) and only light is complete — do not rely on `dark:` there.
-
-Perlengkapan must declare `html { color-scheme: dark }` in `antarmuka/perlengkapan/styles/tailwind.css` (added by PR #1177): without it the browser draws `<select>` lists, date pickers and scrollbars in its light palette. Keep it; if it is ever missing, restore it before anything else.
+Page patterns: Perlengkapan `PageLayout` (heading, one line; the page's primary button goes in `actions`, not on its own row below), `SectionCard`, `StatCard`, `EmptyState`, `LoadingState`, `ErrorState`; Portal `MainLayout`, `KepalaHalaman`, `Rincian` (one record's fields), `Halaman` (pagination), `AuthLayout` (public pages); both `lib_ui::components::data_table`, `DateInput`, `AppIcon`.
 
 ## Spacing scale
 
@@ -42,9 +70,8 @@ Perlengkapan must declare `html { color-scheme: dark }` in `antarmuka/perlengkap
 
 ## Buttons
 
-- Navigation/inline buttons 32 to 36 tall, form buttons 40, padding 12 to 16 on the sides.
-- Primary: the gold accent fill with dark text (4.5:1) or, on dark, an off-white fill with dark text. One primary per view.
-- Secondary: raised surface with a hairline, primary text. Destructive: danger tone, confirmed in a dialog, never a one-click delete.
+- 36 tall, `tombol-kecil` 30; fields share the height of the button beside them.
+- Destructive is confirmed in a dialog, never a one-click delete. In a table row the action is `tombol-hantu` or `tombol-garis`; twenty filled buttons in a column are twenty primaries.
 
 ## Type scale (Tailwind)
 
@@ -53,10 +80,11 @@ Perlengkapan must declare `html { color-scheme: dark }` in `antarmuka/perlengkap
 | Small labels, meta, counts | `text-xs` 12 | 400 |
 | Secondary text, captions, table cells | `text-sm` 14 | 400 |
 | Body, nav items, inputs | `text-sm`/`text-base` 14–16 | 400–500 |
-| Card figures | `text-2xl`/`text-3xl` 24–30, `tabular-nums` | 500 |
-| Page title | `text-2xl`/`text-3xl` | 500–600 |
+| Card figures | `text-2xl` 24, `tabular-nums` | 600 |
+| Page title | `text-2xl` | 600 |
+| Section title | `text-base` | 600 |
 
-Tracking is 0 below 16px. The `text-[0.65rem]`/`text-[0.6rem]` captions in the code base are below the 12px floor; do not add more.
+Tracking is 0 below 16px. 12px is the floor for anything to be read; `text-2xs` (11) is for a counter inside an icon only.
 
 ## Radius
 
@@ -64,8 +92,7 @@ Tracking is 0 below 16px. The `text-[0.65rem]`/`text-[0.6rem]` captions in the c
 | --- | --- |
 | Keycap, tag, small button | `rounded` / `rounded-md` (4–6) |
 | Row, input, button | `rounded-lg` (8) |
-| Card | `rounded-xl` (12) |
-| Panel, modal, popover | `rounded-2xl` (16) |
+| Card, popover, menu, dialog | `rounded-xl` (12) |
 
 Nested radius: inner = outer − padding, never below 4.
 
@@ -75,12 +102,11 @@ Phosphor via `AppIcon`, 16 or 18, color of the text role, 8 to 10 gap to the lab
 
 ## Depth
 
-- Dark: surface steps plus a hairline. One soft neutral shadow for floating panels (`shadow-2xl` on a popover is the ceiling).
-- Light: `shadow-sm` for small things, `shadow-lg` for floating ones, neutral.
+- Both themes: surface steps plus a hairline. The three shadows are tokens (`shadow-card`, `shadow-panel`, `shadow-overlay`) and only the last two are visible at a glance: for what floats.
 
 ## Motion
 
-One easing curve for everything, `cubic-bezier(0.22, 1, 0.36, 1)`.
+One easing curve for everything: the preset's default (`ease-out`, 140ms), so `transition-colors` alone is enough.
 
 | Use | Duration |
 | --- | --- |
@@ -88,7 +114,7 @@ One easing curve for everything, `cubic-bezier(0.22, 1, 0.36, 1)`.
 | Menus, popovers, tooltips | 160 to 220ms |
 | Entrances, sheets, layout changes | 300 to 500ms |
 
-Rise distance on enter 6 to 12px; press scale 0.97 to 0.98. Transition color, background, border, opacity and transform only; honour `prefers-reduced-motion`.
+Rise distance on enter 4 to 8px, no scaling. Transition color, background, border, opacity and transform only; honour `prefers-reduced-motion`.
 
 ---
 

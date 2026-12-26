@@ -30,9 +30,8 @@ impl ActionTone {
     /// Kelas tombol solid (untuk `WorkflowActions` & tombol konfirmasi dialog).
     pub fn btn_class(self) -> &'static str {
         match self {
-            ActionTone::Primary => "bg-blue-600 hover:bg-blue-700 text-white",
-            ActionTone::Success => "bg-green-600 hover:bg-green-700 text-white",
-            ActionTone::Danger => "bg-red-600 hover:bg-red-700 text-white",
+            ActionTone::Primary | ActionTone::Success => "tombol tombol-utama",
+            ActionTone::Danger => "tombol tombol-bahaya",
         }
     }
 }
@@ -58,7 +57,7 @@ impl StepStatus {
     fn dot_class(self) -> &'static str {
         match self {
             StepStatus::Done => "bg-success-500 border-success-500",
-            StepStatus::Current => "bg-info-400 border-info-400 ring-4 ring-info-500/25",
+            StepStatus::Current => "border-info-500 bg-surface-panel",
             StepStatus::Rejected => "bg-danger-500 border-danger-500",
         }
     }
@@ -126,10 +125,10 @@ impl WorkflowStep {
 #[component]
 pub fn WorkflowTimeline(#[prop(into)] steps: Vec<WorkflowStep>) -> impl IntoView {
     let last = steps.len().saturating_sub(1);
-    let line_class = "bg-tinta/10";
+    let line_class = "bg-garis-kuat";
     let actor_class = "text-xs text-slate-400";
     let ts_class = "text-xs text-slate-500";
-    let note_class = "mt-1 rounded bg-tinta/[0.04] px-2 py-1 text-xs italic text-slate-300";
+    let note_class = "mt-1 border-l-2 border-garis-kuat pl-2.5 text-xs leading-5 text-slate-300";
     view! {
         <ol class="relative">
             {steps
@@ -186,17 +185,24 @@ pub fn WorkflowTimeline(#[prop(into)] steps: Vec<WorkflowStep>) -> impl IntoView
 // ApprovalDialog
 // ============================================================================
 
+/// Esc closes the dialog, unless a request is on its way: closing then would hide its answer.
+pub fn tutup_dengan_esc(on_close: Callback<()>, busy: Option<Signal<bool>>) {
+    let handle = window_event_listener(leptos::ev::keydown, move |e| {
+        if e.key() == "Escape" && !busy.is_some_and(|s| s.get_untracked()) {
+            on_close.run(());
+        }
+    });
+    on_cleanup(move || handle.remove());
+}
+
 /// Amber advisory box shared by the dialogs. `None` renders nothing.
 fn kotak_peringatan(text: Option<String>) -> AnyView {
     match text {
         Some(t) => view! {
-            <div
-                data-testid="dialog-peringatan"
-                class="mb-4 flex items-start gap-2 rounded-lg border border-warning-500/30 bg-warning-500/10 px-3 py-2 text-sm text-warning-200"
-            >
-                <span class="font-semibold">"Perhatian:"</span>
-                <span>{t}</span>
-            </div>
+            <p data-testid="dialog-peringatan" class="pesan pesan-awas mb-4">
+                <strong class="font-semibold">"Perhatian: "</strong>
+                {t}
+            </p>
         }
         .into_any(),
         None => ().into_any(),
@@ -242,6 +248,7 @@ pub fn ApprovalDialog(
     let confirm_class = confirm_tone.unwrap_or(ActionTone::Primary).btn_class();
 
     let is_busy = move || busy.is_some_and(|s| s.get());
+    tutup_dengan_esc(on_close, busy);
 
     let on_submit = move |_| {
         let text = note.get().trim().to_string();
@@ -261,14 +268,16 @@ pub fn ApprovalDialog(
 
     view! {
         <div
-            class="fixed inset-0 z-modal flex items-center justify-center bg-black/50 p-4"
+            class="tirai"
+            role="dialog"
+            aria-modal="true"
             on:click=move |e| {
                 if e.target() == e.current_target() && !is_busy() {
                     on_close.run(());
                 }
             }
         >
-            <div class="w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
+            <div class="dialog max-w-md">
                 <h3 class="mb-2 text-lg font-semibold text-slate-100">{title}</h3>
                 {description
                     .map(|d| {
@@ -278,9 +287,9 @@ pub fn ApprovalDialog(
                 {kotak_peringatan(warning)}
 
                 <div class="mb-4">
-                    <label class="mb-1 block text-sm font-medium text-slate-200">{note_label}</label>
+                    <label class="label-isian mb-1">{note_label}</label>
                     <textarea
-                        class="w-full px-3 py-2 text-sm rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                        class="isian w-full"
                         rows="3"
                         placeholder=note_placeholder.unwrap_or_default()
                         prop:value=move || note.get()
@@ -290,7 +299,7 @@ pub fn ApprovalDialog(
                         error
                             .get()
                             .map(|msg| {
-                                view! { <p class="mt-1 text-xs text-danger-400">{msg}</p> }
+                                view! { <p class="galat-isian mt-1">{msg}</p> }
                             })
                     }}
                 </div>
@@ -298,7 +307,7 @@ pub fn ApprovalDialog(
                 <div class="flex justify-end gap-2">
                     <button
                         type="button"
-                        class="rounded-lg border border-tinta/10 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-tinta/[0.04] disabled:opacity-50"
+                        class="tombol tombol-garis"
                         prop:disabled=move || is_busy()
                         on:click=move |_| on_close.run(())
                     >
@@ -306,16 +315,13 @@ pub fn ApprovalDialog(
                     </button>
                     <button
                         type="button"
-                        class=format!(
-                            "rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50 {}",
-                            confirm_class,
-                        )
+                        class=confirm_class
                         prop:disabled=move || is_busy()
                         on:click=on_submit
                     >
                         {move || {
                             if is_busy() {
-                                "Memproses...".to_string()
+                                "Memproses…".to_string()
                             } else {
                                 confirm_label.clone()
                             }
@@ -350,18 +356,21 @@ pub fn ConfirmDialog(
     let confirm_label = confirm_label.unwrap_or_else(|| "Ya, lanjutkan".to_string());
     let confirm_class = confirm_tone.unwrap_or(ActionTone::Primary).btn_class();
     let is_busy = move || busy.is_some_and(|s| s.get());
+    tutup_dengan_esc(on_close, busy);
 
     view! {
         <div
             data-testid="dialog-konfirmasi"
-            class="fixed inset-0 z-modal flex items-center justify-center bg-black/50 p-4"
+            class="tirai"
+            role="dialog"
+            aria-modal="true"
             on:click=move |e| {
                 if e.target() == e.current_target() && !is_busy() {
                     on_close.run(());
                 }
             }
         >
-            <div class="w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
+            <div class="dialog max-w-md">
                 <h3 class="mb-2 text-lg font-semibold text-slate-100">{title}</h3>
                 <p class="mb-4 text-sm text-slate-400">{message}</p>
 
@@ -371,7 +380,7 @@ pub fn ConfirmDialog(
                     <button
                         type="button"
                         data-testid="konfirmasi-batal"
-                        class="rounded-lg border border-tinta/10 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-tinta/[0.04] disabled:opacity-50"
+                        class="tombol tombol-garis"
                         prop:disabled=move || is_busy()
                         on:click=move |_| on_close.run(())
                     >
@@ -380,16 +389,13 @@ pub fn ConfirmDialog(
                     <button
                         type="button"
                         data-testid="konfirmasi-lanjut"
-                        class=format!(
-                            "rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50 {}",
-                            confirm_class,
-                        )
+                        class=confirm_class
                         prop:disabled=move || is_busy()
                         on:click=move |_| on_confirm.run(())
                     >
                         {move || {
                             if is_busy() {
-                                "Memproses...".to_string()
+                                "Memproses…".to_string()
                             } else {
                                 confirm_label.clone()
                             }
@@ -440,10 +446,7 @@ pub fn WorkflowActions(
                     view! {
                         <button
                             type="button"
-                            class=format!(
-                                "rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50 {}",
-                                action.tone.btn_class(),
-                            )
+                            class=action.tone.btn_class()
                             prop:disabled=move || is_busy()
                             on:click=move |_| cb.run(())
                         >

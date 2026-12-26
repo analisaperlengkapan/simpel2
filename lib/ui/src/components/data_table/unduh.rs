@@ -223,6 +223,15 @@ mod tests {
         }
     }
 
+    /// Lembar yang ditarik `@import '…';` di berkas ini, relatif terhadap berkasnya.
+    fn lembar_impor(css: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let isi = std::fs::read_to_string(css).unwrap_or_default();
+        isi.lines()
+            .filter_map(|b| b.trim().strip_prefix("@import '")?.strip_suffix("';"))
+            .filter_map(|rel| css.parent()?.join(rel).canonicalize().ok())
+            .collect()
+    }
+
     /// Aturan cetak tidak boleh menyembunyikan halaman bila tak ada salinan tabel untuk dicetak:
     /// `window.print()` juga dipanggil dari tempat lain (label QR, kode cadangan) yang mencetak
     /// dokumen yang sedang tampil. Cakupan diturunkan dari repo, bukan daftar tulis-tangan: setiap
@@ -245,6 +254,10 @@ mod tests {
                 .any(|f| std::fs::read_to_string(f).is_ok_and(|t| t.contains("ExportBar")));
             let mut css = Vec::new();
             berkas(&app.path().join("styles"), "css", &mut css);
+            // Aturannya ditulis sekali di `lib/ui/styles` dan ditarik lewat `@import`: yang dihitung hanya
+            // lembar yang benar-benar diimpor aplikasi ini, bukan setiap lembar yang ada di lib/ui.
+            let impor: Vec<_> = css.iter().flat_map(|f| lembar_impor(f)).collect();
+            css.extend(impor);
             let aturan: Vec<String> = css
                 .iter()
                 .filter_map(|f| std::fs::read_to_string(f).ok())

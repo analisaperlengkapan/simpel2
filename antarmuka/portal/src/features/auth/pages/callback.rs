@@ -2,6 +2,8 @@
 //!
 //! Handles OAuth2 authorization code callback from Authenc
 
+use crate::components::feedback::LoadingPanel;
+use crate::components::layout::{AuthLayout, LogoMasuk};
 #[allow(unused_imports)]
 use crate::features::auth::oauth::OAuthClient;
 #[allow(unused_imports)]
@@ -87,130 +89,44 @@ pub fn CallbackPage() -> impl IntoView {
     }
 
     view! {
-        <crate::components::layout::AuthLayout>
-            <div class="max-w-md w-full mx-auto">
-                {move || match status.get() {
-                    CallbackStatus::Processing => {
-                        view! {
-                            <div class="bg-white rounded-lg shadow-lg p-8 text-center">
-                                <div class="mb-6">
-                                    <svg
-                                        class="animate-spin h-16 w-16 mx-auto text-primary"
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                    >
-                                        <circle
-                                            class="opacity-25"
-                                            cx="12"
-                                            cy="12"
-                                            r="10"
-                                            stroke="currentColor"
-                                            stroke-width="4"
-                                        ></circle>
-                                        <path
-                                            class="opacity-75"
-                                            fill="currentColor"
-                                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                        ></path>
-                                    </svg>
-                                </div>
-                                <h2 class="text-2xl font-bold text-gray-900 mb-2">
-                                    "Memproses Autentikasi"
-                                </h2>
-                                <p class="text-gray-600">"Mohon tunggu sebentar..."</p>
-                            </div>
+        <AuthLayout>
+            <div class="mx-auto max-w-sm">
+                <LogoMasuk />
+                <div class="kartu mt-6 p-6 text-center sm:p-8">
+                    {move || match status.get() {
+                        CallbackStatus::Processing => {
+                            view! { <LoadingPanel message="Memproses masuk…" /> }.into_any()
                         }
-                            .into_any()
-                    }
-                    CallbackStatus::Success => {
-
-                        view! {
-                            <div class="bg-white rounded-lg shadow-lg p-8 text-center">
-                                <div class="mb-6">
-                                    <svg
-                                        class="h-16 w-16 mx-auto text-green-500"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke="currentColor"
-                                    >
-                                        <path
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                            stroke-width="2"
-                                            d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                                        />
-                                    </svg>
-                                </div>
-                                <h2 class="text-2xl font-bold text-gray-900 mb-2">
-                                    "Autentikasi Berhasil"
-                                </h2>
-                                <p class="text-gray-600">"Mengalihkan ke aplikasi..."</p>
-                            </div>
+                        CallbackStatus::Success => {
+                            view! { <LoadingPanel message="Berhasil masuk. Membuka aplikasi…" /> }
+                                .into_any()
                         }
-                            .into_any()
-                    }
-                    CallbackStatus::Error => {
-
-                        view! {
-                            <div class="bg-white rounded-lg shadow-lg p-8">
-                                <div class="mb-6 text-center">
-                                    <svg
-                                        class="h-16 w-16 mx-auto text-red-500"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke="currentColor"
-                                    >
-                                        <path
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                            stroke-width="2"
-                                            d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                                        />
-                                    </svg>
-                                </div>
-                                <h2 class="text-2xl font-bold text-gray-900 mb-4 text-center">
-                                    "Autentikasi Gagal"
-                                </h2>
+                        CallbackStatus::Error => {
+                            view! {
+                                <h1 class="text-xl font-semibold text-slate-50">
+                                    "Belum berhasil masuk"
+                                </h1>
                                 {move || {
                                     error_message
                                         .get()
                                         .map(|msg| {
                                             view! {
-                                                <div class="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-                                                    <p class="text-sm text-red-800">{msg}</p>
-                                                </div>
+                                                <p class="mt-2 text-sm text-slate-300" role="alert">
+                                                    {msg}
+                                                </p>
                                             }
                                         })
                                 }}
-                                <div class="flex justify-center">
-                                    <a
-                                        href="/portal/login"
-                                        class="inline-flex items-center px-6 py-3 bg-primary text-white font-medium rounded-lg hover:bg-primary-dark transition-colors"
-                                    >
-                                        <svg
-                                            class="w-5 h-5 mr-2"
-                                            fill="none"
-                                            viewBox="0 0 24 24"
-                                            stroke="currentColor"
-                                        >
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="2"
-                                                d="M11 17l-5-5m0 0l5-5m-5 5h12"
-                                            />
-                                        </svg>
-                                        "Kembali ke Login"
-                                    </a>
-                                </div>
-                            </div>
+                                <a href="/portal/login" class="tombol tombol-utama mt-6 w-full">
+                                    "Kembali ke halaman masuk"
+                                </a>
+                            }
+                                .into_any()
                         }
-                            .into_any()
-                    }
-                }}
+                    }}
+                </div>
             </div>
-        </crate::components::layout::AuthLayout>
+        </AuthLayout>
     }
 }
 

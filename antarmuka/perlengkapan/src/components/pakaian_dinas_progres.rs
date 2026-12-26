@@ -94,7 +94,7 @@ fn kartu(
     view! {
         <div
             data-testid=testid
-            class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] px-4 py-3"
+            class="kotak px-4 py-3"
         >
             <p class="flex items-center gap-1.5 text-xs text-slate-400">
                 {titik
@@ -211,8 +211,8 @@ fn baris_wilayah(w: ProgresWilayah, sembunyi: Signal<bool>) -> impl IntoView {
     let r = w.ringkasan;
     let pegawai = teks_terisi(r.pegawai_terisi, r.pegawai_total);
     view! {
-        <tr class="border-t border-tinta/[0.04] align-top" class:hidden=move || sembunyi.get()>
-            <td class="py-2 pr-3 text-sm text-slate-200">
+        <tr class="align-top" class:hidden=move || sembunyi.get()>
+            <td>
                 {nama}
                 // The stage column is hidden below `sm`; the breakdown must not disappear with it,
                 // so a phone gets it as a line under the name.
@@ -229,8 +229,8 @@ fn baris_wilayah(w: ProgresWilayah, sembunyi: Signal<bool>) -> impl IntoView {
                     )}
                 </span>
             </td>
-            <td class="py-2 pr-3 text-sm text-slate-300">{r.satker_total}</td>
-            <td class="hidden py-2 pr-3 sm:table-cell">
+            <td>{r.satker_total}</td>
+            <td class="hidden sm:table-cell">
                 <div class="w-40 space-y-1">
                     {bar_tahap(r.clone())}
                     <span class="text-xs text-slate-500">
@@ -244,7 +244,7 @@ fn baris_wilayah(w: ProgresWilayah, sembunyi: Signal<bool>) -> impl IntoView {
                     </span>
                 </div>
             </td>
-            <td class="py-2 text-sm text-slate-300">
+            <td>
                 <div class="space-y-1">
                     <span>{pegawai}</span>
                     {bar_pegawai(r.pegawai_terisi, r.pegawai_total)}
@@ -303,15 +303,15 @@ fn tabel_wilayah(
                 on_export=catat_ekspor
             />
             <div class="overflow-x-auto">
-                <table class="w-full text-left">
+                <table class="tabel">
                     <thead>
-                        <tr class="text-xs text-slate-500">
-                            <th class="pb-2 pr-3 font-medium">"Wilayah"</th>
-                            <th class="pb-2 pr-3 font-medium">"Satker"</th>
-                            <th class="hidden pb-2 pr-3 font-medium sm:table-cell">
+                        <tr>
+                            <th>"Wilayah"</th>
+                            <th>"Satker"</th>
+                            <th class="hidden sm:table-cell">
                                 "Belum / Wilayah / Pusat / Selesai"
                             </th>
-                            <th class="pb-2 font-medium">"Pegawai sudah mengisi"</th>
+                            <th>"Pegawai sudah mengisi"</th>
                         </tr>
                     </thead>
                     <tbody>{isi}</tbody>
@@ -323,7 +323,7 @@ fn tabel_wilayah(
                         <button
                             type="button"
                             data-testid="progres-wilayah-semua"
-                            class="text-xs text-gold-300 hover:underline"
+                            class="tautan text-xs"
                             class:hidden=move || pencarian.is_active()
                             on:click=move |_| semua.update(|v| *v = !*v)
                         >
@@ -368,7 +368,7 @@ fn baris_tertinggal(pengajuan_id: String, s: ProgresSatker) -> impl IntoView {
                 <a
                     data-testid="progres-lihat-pegawai"
                     href=tautan
-                    class="rounded-lg border border-tinta/10 px-2.5 py-1 text-xs text-slate-200 hover:bg-tinta/[0.04]"
+                    class="tombol tombol-garis tombol-kecil"
                 >
                     "Lihat pegawai"
                 </a>
@@ -387,7 +387,7 @@ fn isi_panel(pengajuan_id: String, p: ProgresPakaianDinas, pencarian: TableSearc
         tertinggal,
     } = p;
     view! {
-        <SectionCard title="Progres Kegiatan">
+        <SectionCard title="Progres kegiatan">
             <div data-testid="progres-kegiatan" class="space-y-5">
                 {ringkasan_kegiatan(ringkasan)}
                 {(!per_wilayah.is_empty())
@@ -396,13 +396,13 @@ fn isi_panel(pengajuan_id: String, p: ProgresPakaianDinas, pencarian: TableSearc
                     .then(|| {
                         view! {
                             <div data-testid="progres-tertinggal">
-                                <h3 class="mb-1 text-sm font-semibold text-slate-200">
+                                <h3 class="mb-1 text-sm font-medium text-slate-200">
                                     "Satker paling tertinggal"
                                 </h3>
                                 <p class="mb-1 text-xs text-slate-500">
                                     "Belum selesai, diurutkan dari yang paling sedikit mengisi."
                                 </p>
-                                <ul class="divide-y divide-tinta/[0.04]">
+                                <ul class="divide-y divide-garis">
                                     {tertinggal
                                         .into_iter()
                                         .map(|s| baris_tertinggal(pengajuan_id.clone(), s))

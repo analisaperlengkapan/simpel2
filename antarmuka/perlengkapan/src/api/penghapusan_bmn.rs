@@ -11,6 +11,43 @@ use crate::api::client::{auth_get_json, auth_post_json};
 #[cfg(target_arch = "wasm32")]
 const PENGHAPUSAN_BMN_BASE: &str = "/api/v1/perlengkapan/penghapusan-bmn";
 
+/// The disposal methods the form offers: the value that is stored, then the label. The list page
+/// filters by the same table; it used to have its own (`LELANG`, `PEMUSNAHAN`, …), which matched no
+/// row this form writes, so filtering by method always came back empty.
+pub const METODE_PENGHAPUSAN: [(&str, &str); 4] = [
+    ("Lelang", "Lelang"),
+    ("Musnah", "Musnah"),
+    ("Hibah", "Hibah keluar"),
+    ("Tukar Menukar", "Tukar menukar"),
+];
+
+/// How a stored method reads on screen. Older rows hold the values the column comment lists
+/// (`DIJUAL`, `DIHIBAHKAN`, `DIMUSNAHKAN`); anything else is shown as stored.
+pub fn label_metode(nilai: &str) -> String {
+    match nilai {
+        "DIJUAL" => "Dijual",
+        "DIHIBAHKAN" => "Dihibahkan",
+        "DIMUSNAHKAN" => "Dimusnahkan",
+        lain => METODE_PENGHAPUSAN
+            .iter()
+            .find(|(n, _)| *n == lain)
+            .map_or(lain, |(_, label)| label),
+    }
+    .to_string()
+}
+
+#[cfg(test)]
+mod metode_tests {
+    use super::*;
+
+    #[test]
+    fn a_method_reads_as_words_and_an_unknown_one_is_kept() {
+        assert_eq!(label_metode("DIMUSNAHKAN"), "Dimusnahkan");
+        assert_eq!(label_metode("Hibah"), "Hibah keluar");
+        assert_eq!(label_metode("Lainnya"), "Lainnya");
+    }
+}
+
 // --- List Penghapusan BMN ---
 #[cfg(target_arch = "wasm32")]
 pub async fn fetch_penghapusan_bmn_list(

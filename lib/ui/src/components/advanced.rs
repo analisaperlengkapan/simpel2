@@ -38,7 +38,7 @@ pub fn Tooltip(
 
             <div
                 class=format!(
-                    "absolute {} z-tooltip px-3 py-2 text-sm font-medium text-white bg-gray-900 rounded-lg shadow-sm whitespace-nowrap transition-opacity duration-200 pointer-events-none {}",
+                    "pointer-events-none absolute {} z-tooltip whitespace-nowrap rounded-md bg-navy-800 px-2.5 py-1.5 text-xs text-white transition-opacity {}",
                     position_class,
                     if show.get() { "opacity-100" } else { "opacity-0" },
                 )
@@ -94,12 +94,12 @@ pub fn Popover(
 
                             <div
                                 class=format!(
-                                    "absolute {} z-popover w-64 p-4 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700",
+                                    "absolute {} z-popover w-64 p-4 bg-surface-panel rounded-lg shadow-lg border border-garis",
                                     position_class,
                                 )
                                 role="dialog"
                             >
-                                <div class="text-sm text-gray-700 dark:text-gray-300">
+                                <div class="text-sm text-slate-200">
                                     {content}
                                 </div>
                             </div>
@@ -158,7 +158,7 @@ pub fn Dropdown(
                             <div class="fixed inset-0 z-dropdown" on:click=handle_close></div>
 
                             <div
-                                class="absolute right-0 mt-2 w-56 rounded-md shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 z-popover"
+                                class="absolute right-0 mt-2 w-56 rounded-md bg-surface-panel ring-1 ring-black ring-opacity-5 z-popover"
                                 role="menu"
                             >
                                 <div class="py-1">
@@ -173,7 +173,7 @@ pub fn Dropdown(
                                                 <button
                                                     type="button"
                                                     disabled=item.disabled
-                                                    class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
+                                                    class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
                                                     role="menuitem"
                                                     on:click=move |_| {
                                                         if !item.disabled {
@@ -369,8 +369,8 @@ where
                         view! {
                             <div class="flex justify-center items-center py-4">
                                 <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-                                <span class="ml-3 text-gray-600 dark:text-gray-400">
-                                    "Loading more..."
+                                <span class="ml-3 text-slate-300">
+                                    "Loading more…"
                                 </span>
                             </div>
                         }
@@ -382,7 +382,7 @@ where
                 (!has_more.get() && !loading.get() && !items_vec.is_empty())
                     .then(|| {
                         view! {
-                            <div class="text-center py-4 text-gray-500 dark:text-gray-400">
+                            <div class="text-center py-4 text-slate-400">
                                 "No more items to load"
                             </div>
                         }
@@ -487,7 +487,7 @@ pub fn ContextMenu(
                                 ></div>
 
                                 <div
-                                    class="fixed z-popover min-w-[200px] rounded-md shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5"
+                                    class="fixed z-popover min-w-[200px] rounded-md bg-surface-panel ring-1 ring-black ring-opacity-5"
                                     style=format!("left: {}px; top: {}px", x, y)
                                     role="menu"
                                 >
@@ -497,7 +497,7 @@ pub fn ContextMenu(
                                             .map(|item| {
                                                 if item.divider {
                                                     view! {
-                                                        <div class="border-t border-gray-200 dark:border-gray-700 my-1"></div>
+                                                        <div class="border-t border-garis my-1"></div>
                                                     }
                                                         .into_any()
                                                 } else {
@@ -510,7 +510,7 @@ pub fn ContextMenu(
                                                         <button
                                                             type="button"
                                                             disabled=item_disabled
-                                                            class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
+                                                            class="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-surface-muted disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
                                                             role="menuitem"
                                                             on:click=move |_| {
                                                                 if !item_disabled {

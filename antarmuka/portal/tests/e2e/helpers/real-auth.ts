@@ -67,7 +67,7 @@ async function servesPortalNatively(page: Page): Promise<boolean> {
  * the opposite is true: `/portal/login` is served natively and `/login`
  * returns 404, so the rewrite fetched a page that does not exist. The document
  * came back empty, the WASM app never mounted, and every assertion failed with
- * `element(s) not found` — including `getByText('Masuk ke Sistem')`, which
+ * `element(s) not found` — including `getByText('Masuk ke sistem')`, which
  * renders perfectly well when the page is opened directly.
  *
  * The condition for this already existed here, with a comment saying exactly
@@ -283,9 +283,9 @@ export async function loginViaUi(
   getCaptchaAnswer: () => string | null,
 ): Promise<void> {
   await page.goto(`${PORTAL_URL}/portal/login`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Masuk ke sistem')).toBeVisible({ timeout: 30000 });
 
-  const passwordToggle = page.getByText('Atau masuk dengan password');
+  const passwordToggle = page.getByText('Atau masuk dengan kata sandi');
   if (await passwordToggle.isVisible({ timeout: 3000 }).catch(() => false)) {
     await passwordToggle.click();
   }
@@ -296,7 +296,7 @@ export async function loginViaUi(
   await page.locator('#username').fill(user.username);
   await page.locator('#password').fill(user.password);
 
-  const captchaInput = page.locator('input[placeholder="Masukkan teks..."]');
+  const captchaInput = page.locator('input[placeholder="Teks pada gambar"]');
   await expect(captchaInput).toBeVisible({ timeout: 5000 });
   await captchaInput.fill(getCaptchaAnswer()!);
 
@@ -389,13 +389,13 @@ export async function loginViaSameOriginUi(
   user: { username: string; password: string },
   getCaptchaAnswer: () => Promise<string | null>,
 ): Promise<void> {
-  await expect(page.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 30000 });
-  const passwordToggle = page.getByText('Atau masuk dengan password');
+  await expect(page.getByText('Masuk ke sistem')).toBeVisible({ timeout: 30000 });
+  const passwordToggle = page.getByText('Atau masuk dengan kata sandi');
   if (await passwordToggle.isVisible({ timeout: 3000 }).catch(() => false)) {
     await passwordToggle.click();
   }
 
-  const captchaInput = page.locator('input[placeholder="Masukkan teks..."]');
+  const captchaInput = page.locator('input[placeholder="Teks pada gambar"]');
   await expect(captchaInput).toBeVisible({ timeout: 15000 });
 
   const answer = await getCaptchaAnswer();

@@ -60,22 +60,37 @@ Aturan yang tak boleh dilanggar (tiap butir adalah cacat yang nyata atau nyaris 
 - **Tabel baru, atau tabel yang disentuh perubahan, memenuhi aturan ini di PR yang sama.** Bila tak bisa, tulis alasannya di PR dan catat di [`docs/FE_TABEL_INVENTARIS.md`](../docs/FE_TABEL_INVENTARIS.md). Tabel lama dibawa memenuhi aturan ini bertahap (satu modul per PR), bukan sekaligus.
 - Matriks konfigurasi (mis. matriks peran) dan panel dasbor yang bukan daftar rekaman boleh dikecualikan; tulis pengecualiannya di inventaris.
 
-### Tema terang/gelap (Perlengkapan)
+### Tampilan bersama: token, kelas komponen, dan tema
 
-Perlengkapan punya dua tema, **terang (awal)** dan **gelap**, dipilih dengan tombol di header. Atribut `data-theme` dan kelas `dark`/`light` ada di `<html>`; pilihan disimpan di `localStorage` (`simpelv2_theme`, kunci milik `lib_ui::core::theme`) dan dipasang oleh skrip kecil di `index.html` **sebelum cat pertama** (tanpa itu layar berkedip). Tema awal sengaja terang, bukan "ikut sistem operasi": hanya pilihan gelap yang eksplisit yang mengubahnya.
+Portal, Perlengkapan, dan `lib/ui` memakai **satu** sumber tampilan. Konfigurasi tiap aplikasi hanya memuatnya; jangan menambah warna, font, atau bentuk di salah satu aplikasi.
 
-Warna berasal dari **variabel CSS** di `styles/tailwind.css` (blok `[data-theme="dark"]` dan `[data-theme="light"]`), dibaca Tailwind lewat `tailwind.config.js`. Aturan menulis kelas:
+| Berkas | Isi |
+|---|---|
+| `lib/ui/styles/tema.css` | nilai token, satu blok per tema (`[data-theme="light"]`, awal, dan `[data-theme="dark"]`) |
+| `lib/ui/tailwind-preset.js` | nama token bagi Tailwind (`tailwind.config.js` tiap aplikasi = `presets` + `content`) |
+| `lib/ui/styles/komponen.css` | kelas komponen: `tombol-*`, `isian`, `label-isian`, `galat-isian`, `kartu`, `kotak`, `rincian` (data satu catatan), `tabel`, `lencana-*`, `pesan-*`, `tab`, `saringan`, `dialog`, `menu-melayang`, `nav-*` |
+| `lib/ui/styles/cetak-dan-gerak.css` | aturan cetak dan animasi |
+| `lib/ui/assets/fonts/` | IBM Plex Sans (lisensi OFL ikut disalin), dilayani dari host sendiri |
 
-- **Lapisan/garis tipis di atas permukaan: `bg-tinta/5`, `border-tinta/10`, `divide-tinta/[0.06]`. Jangan `bg-white/5`.** `tinta` putih di tema gelap dan navy di tema terang; putih translusen tak terlihat di tema terang. `check-dark-theme-palette.py` menolaknya.
-- **Teks netral: `text-slate-50 … slate-600`.** Skalanya dibalik di tema terang (`slate-100` jadi hampir hitam). `text-white` hanya di atas isian berwarna yang tetap berwarna (tombol, lencana).
-- **Aksen** (`text-amber-300`, `text-success-400`, `text-gold-400`, …): shade 200-400 mengikuti tema (di tema terang menjadi 700-800 agar ≥ 4,5:1 di atas putih). Jangan menulis heks di `style=`: pakai `rgb(var(--success-400))`, `rgb(var(--slate-200))`, `rgb(var(--tinta) / 0.06)`, `var(--text-dim)`. Sufiks alfa heksa (`{c}1f`) tak berlaku untuk variabel: pakai `color-mix(in srgb, {c} 12%, transparent)`.
-- **Seluruh tampilan berganti bersama**: header, menu kiri, footer, halaman masuk, 404, banner dasbor, peta, dan pratinjau JSON ikut tema. Tak ada blok yang dikunci gelap. Bila sebuah blok memang harus tetap gelap (ilustrasi yang warnanya tak bisa dibalik), bungkus dengan `data-theme="dark"` dan kelas `dark` dan catat alasannya; variabelnya terjawab ulang di dalamnya. Latar yang tak bisa berupa satu warna (banner, peta) dipegang variabel (`--hero-gradien`, `--peta-*`) di kedua blok tema. **Satu pengecualian yang disengaja: halaman masuk (Portal dan Perlengkapan)** tampil sama di kedua tema: latar navy tetap, kartu putih tetap. Halaman itu memanggil `lib_ui::core::theme::kunci_tema_terang()` saat terpasang dan `lepas()` di `on_cleanup`, yang memasang `<html>` terang selama halaman terbuka (kelas `dark:` pada kartu, kolom isian, dan CAPTCHA otomatis tak berlaku) dan mengembalikan tema semula saat pengguna pergi; pilihan tersimpan di `localStorage` tak disentuh. Warna di atas latar navy memakai nilai tetap (`#d4a843`, `#94a3b8`), bukan token tema, karena `gold-*` dan `slate-*` menjadi gelap di tema terang.
-- **Logo satu berkas per tema** (`assets::LOGO` untuk permukaan gelap, `assets::LOGO_TERANG` untuk terang), dipilih dengan `dark:hidden` / `hidden dark:block` pada dua `<img>`; jangan memasang logo versi gelap di atas permukaan terang.
+Arah desain, tabel token, dan aturan pakainya: Skill `unslop` (`SKILL.md` → "The direction", `references/tokens.md`).
+
+- **Pakai kelas komponen, jangan menyusun ulang dari utilitas.** Tombol, isian, kartu, tabel, lencana, pesan, dan dialog punya kelasnya; utilitas Tailwind hanya untuk tata letak (`w-full`, `mt-4`, `text-right`) dan menang atas kelas itu. Satu `tombol-utama` per layar atau per dialog.
+- **`@import` ditulis di puncak `styles/tailwind.css`**, sebelum baris `@tailwind` dan di luar `@layer`. Di tempat lain ia lolos apa adanya ke CSS jadi dan diabaikan peramban (cincin fokus dan aturan cetak Portal pernah tak sampai ke halaman selama berbulan-bulan).
+- **Teks netral: `slate-50` judul, `slate-300` isi, `slate-400`/`500` keterangan.** Skalanya dibalik di tema terang (`slate-50` hampir hitam). `slate-600` ke atas untuk garis, bukan teks. `text-white` hanya di atas isian yang tetap berwarna.
+- **Lapisan/garis tipis: `border-garis`, `divide-garis`, `bg-tinta/5`. Jangan `bg-white/5`**: putih translusen tak terlihat di tema terang.
+- **Status: `success`/`warning`/`danger`/`info`.** 200-400 = teks dan garis, 500 = isian (titik, batang), 600 ke atas tetap. Keluarga bawaan Tailwind (`gray`, `red`, `amber`, `blue`, …) tidak dipakai: tak mengikuti tema dan tak diperiksa kontrasnya. `check-dark-theme-palette.py` menolaknya di kedua aplikasi dan `lib/ui`.
+- **Jangan menulis warna di `style=`**, juga tidak lewat `var(--…)`: variabel yang sudah dihapus tak menggagalkan apa pun, warnanya saja yang hilang. Pakai kelas.
+- **Token baru ditambahkan di kedua blok** sekaligus. `check-color-contrast.py` memeriksa tiap pasangan di kedua tema dan menolak token yang hanya ada di satu tema.
+
+**Dua tema di kedua aplikasi**, terang (awal) dan gelap. Atribut `data-theme` dan kelas `dark`/`light` ada di `<html>`; pilihan disimpan di `localStorage` (`simpelv2_theme`, kunci milik `lib_ui::core::theme`), jadi satu pilihan berlaku untuk Portal dan Perlengkapan, dan dipasang oleh skrip kecil di `index.html` **sebelum cat pertama** (tanpa itu layar berkedip). Tombolnya di header Perlengkapan dan di Portal → Pengaturan → Tema. Tema awal sengaja terang, bukan "ikut sistem operasi".
+
+- **Seluruh tampilan berganti bersama**: header, menu kiri, 404, peta, pratinjau JSON. Bila sebuah blok memang harus tetap gelap, bungkus dengan `data-theme="dark"` dan catat alasannya; variabelnya terjawab ulang di dalamnya. Warna peta dipegang `--peta-*` di kedua blok.
+- **Satu pengecualian yang disengaja: halaman publik** (masuk, MFA, keluar; di kedua aplikasi) selalu terang. `AuthLayout` memasang `data-theme="light"` pada dirinya, dan halamannya memanggil `lib_ui::core::theme::kunci_tema_terang()` saat terpasang dan `lepas()` di `on_cleanup`; pilihan tersimpan tak disentuh.
+- **Logo satu berkas per tema**, dipilih dengan `dark:hidden` / `hidden dark:block` pada dua `<img>`; jangan memasang logo untuk permukaan gelap di atas permukaan terang.
 - **Putih sungguhan** (pratinjau label cetak, `pages/bank_aset/qrcode_page.rs`) tetap `bg-white` dan tercatat di `ALLOWED` pada `check-dark-theme-palette.py`.
-- Widget `lib/ui` berpalet terang memakai varian `dark:` (`bg-white dark:bg-gray-800`); `darkMode: 'class'` membuatnya mengikuti tema, bukan sistem operasi.
-- Token warna baru ditambahkan **di kedua blok** sekaligus. `check-color-contrast.py` memeriksa kontras tiap token di kedua tema dan menolak token yang hanya ada di satu tema.
-- `lib/ui` dipakai bersama Portal, yang tidak punya tema: kelas baru di sana harus ada di kedua `tailwind.config.js` (mis. `tinta` di Portal berupa putih tetap).
 - Setiap layar baru diperiksa di **kedua** tema (`tests/e2e/tema.spec.ts` menangkap teks dengan kontras < 3:1).
+
+**Kosakata antarmuka** (satu kata per hal, huruf besar hanya di awal kalimat dan pada nama): kata sandi, nama pengguna, Dasbor, peran, alur kerja, jejak audit, kode cadangan, verifikasi dua langkah (MFA), masuk/keluar, unduh/unggah, satuan kerja (satker). Status dan judul kolom yang ditetapkan server tidak diganti di klien. Mengubah teks berarti mencari teks lamanya juga di `tests/e2e`.
 
 ### PWA (dapat dipasang di Android/iOS/desktop)
 

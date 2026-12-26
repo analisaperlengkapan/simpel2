@@ -92,12 +92,12 @@ pub fn AudioChallenge(
     };
 
     view! {
-        <div class="audio-challenge bg-blue-50 dark:bg-blue-900 border-2 border-blue-200 dark:border-blue-700 rounded-lg p-6">
+        <div class="pesan pesan-info">
             <div class="audio-header mb-4">
-                <h3 class="text-lg font-semibold text-blue-900 dark:text-blue-100 mb-2">
+                <h3 class="text-lg font-semibold text-info-300 mb-2">
                     "🔊 Audio Challenge"
                 </h3>
-                <p class="text-sm text-blue-700 dark:text-blue-300">
+                <p class="text-sm text-info-300">
                     "Dengarkan dengan seksama dan ketik jawaban Anda di bawah"
                 </p>
             </div>
@@ -112,7 +112,7 @@ pub fn AudioChallenge(
                         size=ButtonSize::Large
                         disabled=audio_playing.get()
                     >
-                        {if audio_playing.get() { "🔊 Memutar..." } else { "▶️ Putar Audio" }}
+                        {if audio_playing.get() { "🔊 Memutar…" } else { "▶️ Putar Audio" }}
                     </Button>
 
                     {if audio_playing.get() {
@@ -134,7 +134,7 @@ pub fn AudioChallenge(
                 </div>
 
                 <div class="speed-controls">
-                    <label class="block text-sm font-medium text-blue-700 dark:text-blue-300 mb-2">
+                    <label class="block text-sm font-medium text-info-300 mb-2">
                         "Kecepatan Putar"
                     </label>
                     <div class="flex items-center space-x-2">
@@ -174,8 +174,8 @@ pub fn AudioChallenge(
                     </div>
                 </div>
 
-                <div class="text-alternative bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-600 rounded p-3">
-                    <p class="text-sm text-gray-700 dark:text-gray-300">
+                <div class="text-alternative bg-surface-panel border border-info-500/30 rounded-md p-3">
+                    <p class="text-sm text-slate-200">
                         <strong>"Versi teks:"</strong>
                         " "
                         {audio_text.get()}
@@ -422,15 +422,15 @@ pub fn AlternativeInputs(
     };
 
     view! {
-        <div class="alternative-inputs bg-yellow-50 dark:bg-yellow-900 border border-yellow-200 dark:border-yellow-700 rounded-lg p-4">
-            <h4 class="text-sm font-semibold text-yellow-800 dark:text-yellow-200 mb-3">
+        <div class="pesan pesan-awas">
+            <h4 class="text-sm font-medium text-warning-300 mb-3">
                 "Alternative Input Methods"
             </h4>
 
             <div class="space-y-4">
                 // Multiple choice options
                 <div class="multiple-choice">
-                    <p class="text-xs text-yellow-700 dark:text-yellow-300 mb-2">
+                    <p class="text-xs text-warning-300 mb-2">
                         "Select an answer:"
                     </p>
                     <div class="grid grid-cols-2 gap-2">
@@ -450,9 +450,9 @@ pub fn AlternativeInputs(
                                                 if selected_option.get().as_deref()
                                                     == Some(&value_clone_for_class)
                                                 {
-                                                    "border-yellow-500 bg-yellow-100 dark:bg-yellow-800 text-yellow-900 dark:text-yellow-100"
+                                                    "lencana-awas"
                                                 } else {
-                                                    "border-yellow-300 dark:border-yellow-600 hover:border-yellow-400 dark:hover:border-yellow-500"
+                                                    "border-warning-500/30 hover:border-warning-500/30"
                                                 },
                                             )
                                         }
@@ -485,12 +485,12 @@ pub fn AlternativeInputs(
                         disabled=voice_input_active.get()
                     >
                         {if voice_input_active.get() {
-                            "🎤 Listening..."
+                            "🎤 Listening…"
                         } else {
                             "🎤 Voice Input"
                         }}
                     </Button>
-                    <p class="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+                    <p class="text-xs text-warning-400 mt-1">
                         "Speak your answer clearly"
                     </p>
                 </div>

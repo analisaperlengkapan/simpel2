@@ -13,65 +13,14 @@ pub struct MicrofrontendApp {
     pub name: String,
     /// Short description
     pub description: String,
-    /// Icon (emoji or path)
-    pub icon: String,
     /// Launch URL
     pub url: String,
-    /// Color theme (for card styling)
-    pub color: AppColor,
     /// Category
     pub category: AppCategory,
     /// Required role to access
     pub required_role: Option<String>,
     /// Status
     pub status: AppStatus,
-}
-
-/// Application color theme
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub enum AppColor {
-    /// Red color theme
-    Red,
-    /// Blue color theme
-    Blue,
-    /// Green color theme
-    Green,
-    /// Yellow color theme
-    Yellow,
-    /// Purple color theme
-    Purple,
-    /// Pink color theme
-    Pink,
-    /// Indigo color theme
-    Indigo,
-    /// Orange color theme
-    Orange,
-}
-
-impl AppColor {
-    /// Get Tailwind CSS classes for this color
-    pub fn to_classes(&self) -> &'static str {
-        match self {
-            Self::Red => {
-                "from-navy-700 to-navy-800 hover:from-navy-800 hover:to-navy-900 border border-navy-600"
-            }
-            Self::Blue => "from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700",
-            Self::Green => "from-green-500 to-green-600 hover:from-green-600 hover:to-green-700",
-            Self::Yellow => {
-                "from-yellow-500 to-yellow-600 hover:from-yellow-600 hover:to-yellow-700"
-            }
-            Self::Purple => {
-                "from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700"
-            }
-            Self::Pink => "from-pink-500 to-pink-600 hover:from-pink-600 hover:to-pink-700",
-            Self::Indigo => {
-                "from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700"
-            }
-            Self::Orange => {
-                "from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700"
-            }
-        }
-    }
 }
 
 /// Application category
@@ -128,7 +77,7 @@ impl AppStatus {
     pub fn badge_text(&self) -> &'static str {
         match self {
             Self::Active => "Aktif",
-            Self::Maintenance => "Maintenance",
+            Self::Maintenance => "Pemeliharaan",
             Self::Beta => "Beta",
             Self::Disabled => "Nonaktif",
         }
@@ -145,9 +94,7 @@ impl MicrofrontendRegistry {
             id: "perlengkapan".to_string(),
             name: "SIMPEL".to_string(),
             description: "Sistem Informasi Manajemen Perlengkapan".to_string(),
-            icon: "📦".to_string(),
             url: "/perlengkapan/simpel".to_string(),
-            color: AppColor::Orange,
             category: AppCategory::Asset,
             required_role: None,
             status: AppStatus::Active,

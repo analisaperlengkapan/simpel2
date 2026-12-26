@@ -13,14 +13,15 @@ use crate::components::kebutuhan_bmn_list::can_create;
 use crate::components::kebutuhan_bmn_tabel::{
     KOLOM_ANGKA_SATKER, KOLOM_SATKER, baris_satker, label_status, nama_satker,
 };
-use crate::components::layout::{ErrorState, LoadingState, PageLayout, SectionCard};
+use crate::components::layout::{ErrorState, InfoField, LoadingState, PageLayout, SectionCard};
 use crate::routes;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_params_map;
 use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar};
 use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::{ARROW_LEFT, BUILDING, EYE, PENCIL_SIMPLE, TRASH, WARNING_CIRCLE};
+use lib_ui::utils::formatters::format_rentang_tanggal;
+use phosphor_leptos::{ARROW_LEFT, EYE, PENCIL_SIMPLE, TRASH, WARNING_CIRCLE};
 
 #[component]
 pub fn KebutuhanBmnDetail() -> impl IntoView {
@@ -120,24 +121,22 @@ pub fn KebutuhanBmnDetail() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Detail Pengajuan Kebutuhan BMN"
-            icon="fas fa-clipboard-list"
-            description="Detail dan status pengajuan analisis kebutuhan BMN"
+            title="Detail pengajuan kebutuhan BMN"
+            description="Status pengajuan dan satker yang terlibat"
+            actions=Box::new(move || {
+                view! {
+                    <a href=routes::path::KEBUTUHAN_DAFTAR class="tombol tombol-garis tombol-kecil">
+                        <AppIcon icon=ARROW_LEFT />
+                        "Kembali ke daftar"
+                    </a>
+                }
+                    .into_any()
+            })
         >
-            // Back link
-            <a
-                href=routes::path::KEBUTUHAN_DAFTAR
-                class="mb-4 inline-flex items-center gap-2 text-sm text-gold-400 transition hover:text-gold-300"
-            >
-                <span class="text-xs">
-                    <AppIcon icon=ARROW_LEFT />
-                </span>
-                "Kembali ke Daftar"
-            </a>
 
             // Action error
             <Show when=move || action_error.get().is_some()>
-                <div class="mb-4 flex items-center gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300">
+                <div class="pesan pesan-bahaya">
                     <AppIcon icon=WARNING_CIRCLE />
                     {move || action_error.get().unwrap_or_default()}
                 </div>
@@ -146,7 +145,7 @@ pub fn KebutuhanBmnDetail() -> impl IntoView {
             // Main content: loading / error / detail
             {move || {
                 if loading.get() {
-                    view! { <LoadingState message="Memuat data pengajuan...".to_string() /> }
+                    view! { <LoadingState message="Memuat data pengajuan…".to_string() /> }
                         .into_any()
                 } else if let Some(err) = error.get() {
                     view! { <ErrorState error=err /> }.into_any()
@@ -168,25 +167,25 @@ pub fn KebutuhanBmnDetail() -> impl IntoView {
 
             // Delete confirmation modal
             <Show when=move || show_delete_modal.get()>
-                <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                    <div class="mx-4 w-full max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
-                        <h3 class="mb-4 text-lg font-bold text-slate-100">"Konfirmasi Hapus"</h3>
+                <div class="tirai">
+                    <div class="dialog max-w-md">
+                        <h3 class="mb-4 text-lg font-semibold text-slate-100">"Hapus pengajuan?"</h3>
                         <p class="mb-6 text-sm text-slate-400">
-                            "Apakah Anda yakin ingin menghapus pengajuan ini? Tindakan ini tidak dapat dibatalkan."
+                            "Pengajuan ini akan dihapus dan tidak dapat dikembalikan."
                         </p>
                         <div class="flex justify-end gap-3">
                             <button
-                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                                class="tombol tombol-garis"
                                 on:click=move |_| set_show_delete_modal.set(false)
                             >
                                 "Batal"
                             </button>
                             <button
-                                class="rounded-lg bg-danger-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-danger-700 disabled:opacity-50"
+                                class="tombol tombol-bahaya"
                                 disabled=move || deleting.get()
                                 on:click=handle_delete
                             >
-                                {move || if deleting.get() { "Menghapus..." } else { "Hapus" }}
+                                {move || if deleting.get() { "Menghapus…" } else { "Hapus" }}
                             </button>
                         </div>
                     </div>
@@ -210,9 +209,7 @@ fn render_detail(
     let (transition_comment, set_transition_comment) = komentar;
     let pengajuan = d.pengajuan.clone();
     let status = KebutuhanBmnStatus::from_code(pengajuan.status_kode);
-    let badge_class = status
-        .map(|s| s.badge_class())
-        .unwrap_or("bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25");
+    let badge_class = status.map(|s| s.badge_class()).unwrap_or("");
     let status_label = status.map(|s| s.label()).unwrap_or("Unknown");
     let allowed_transitions = StoredValue::new(d.allowed_transitions.clone());
     let has_deskripsi = pengajuan.deskripsi.is_some();
@@ -225,64 +222,50 @@ fn render_detail(
             // Title & Status header
             <div class="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
                 <div>
-                    <h2 class="text-xl font-bold text-slate-100">{pengajuan.nama.clone()}</h2>
+                    <h2 class="text-xl font-semibold text-slate-100">{pengajuan.nama.clone()}</h2>
                     <p class="mt-1 text-sm text-slate-400">
-                        "Tahun Anggaran: "
+                        "Tahun anggaran: "
                         <span class="font-medium text-slate-200">{pengajuan.tahun}</span>
                     </p>
                 </div>
                 <div class="flex items-center gap-3">
                     <span class=format!(
-                        "inline-flex items-center rounded-full px-3 py-1 text-xs font-medium {}",
+                        "lencana {}",
                         badge_class,
                     )>{status_label}</span>
                     <div class="flex gap-2">
                         <Show when=move || can_create(&features.get())>
                             <a
                                 href=routes::url::kebutuhan_edit(&pengajuan_id)
-                                class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
+                                class="tombol tombol-garis tombol-kecil"
                             >
-                                <span class="text-2xs">
-                                    <AppIcon icon=PENCIL_SIMPLE />
-                                </span>
+                                <AppIcon icon=PENCIL_SIMPLE />
                                 "Edit"
                             </a>
                         </Show>
                         <button
-                            class="rounded-lg border border-danger-500/30 bg-danger-500/10 px-3 py-1.5 text-xs text-danger-300 transition hover:bg-danger-500/20"
+                            class="tombol tombol-bahaya tombol-kecil"
                             on:click=move |_| set_show_delete_modal.set(true)
                         >
-                            <span class="text-2xs">
-                                <AppIcon icon=TRASH />
-                            </span>
+                            <AppIcon icon=TRASH />
+                            "Hapus"
                         </button>
                     </div>
                 </div>
             </div>
 
-            // Info stat cards
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                    <div class="text-xs font-medium text-info-400">"Periode"</div>
-                    <div class="mt-1 text-sm font-medium text-slate-200">
-                        {pengajuan.tgl_mulai.clone()} " s.d. " {pengajuan.tgl_selesai.clone()}
-                    </div>
-                </div>
-                <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                    <div class="text-xs font-medium text-purple-400">"Total Satker"</div>
-                    <div class="mt-1 text-2xl font-bold text-slate-100">{satker_count}</div>
-                </div>
-                <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                    <div class="text-xs font-medium text-success-400">"Persetujuan DASKRIMTI"</div>
-                    <div class="mt-1 text-sm font-medium text-slate-200">
-                        {if pengajuan.is_appv_daskrimti { "Ya" } else { "Belum" }}
-                    </div>
-                </div>
-                <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                    <div class="text-xs font-medium text-gold-400">"Versi"</div>
-                    <div class="mt-1 text-2xl font-bold text-slate-100">{pengajuan.version}</div>
-                </div>
-            </div>
+            <dl class="kartu rincian p-5 lg:grid-cols-4">
+                <InfoField
+                    label="Periode"
+                    value=format_rentang_tanggal(&pengajuan.tgl_mulai, &pengajuan.tgl_selesai)
+                />
+                <InfoField label="Jumlah satker" value=satker_count.to_string() />
+                <InfoField
+                    label="Persetujuan DASKRIMTI"
+                    value=if pengajuan.is_appv_daskrimti { "Sudah" } else { "Belum" }
+                />
+                <InfoField label="Versi" value=pengajuan.version.to_string() />
+            </dl>
 
             // Description
             <Show when=move || has_deskripsi>
@@ -293,7 +276,7 @@ fn render_detail(
 
             // Workflow transitions
             <Show when=move || !allowed_transitions.with_value(|t| t.is_empty())>
-                <SectionCard title="Aksi Workflow">
+                <SectionCard title="Aksi">
                     <div class="flex flex-wrap gap-3">
                         <For
                             each=move || allowed_transitions.get_value()
@@ -303,10 +286,7 @@ fn render_detail(
                                 let btn_class = transition_btn_class(status_kode);
                                 view! {
                                     <button
-                                        class=format!(
-                                            "rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50 {}",
-                                            btn_class,
-                                        )
+                                        class=btn_class
                                         disabled=move || transitioning.get()
                                         on:click=move |_| handle_transition(status_kode)
                                     >
@@ -320,7 +300,7 @@ fn render_detail(
                         <input
                             type="text"
                             placeholder="Komentar (opsional)"
-                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                            class="isian w-full"
                             on:input=move |ev| set_transition_comment.set(event_target_value(&ev))
                             prop:value=move || transition_comment.get()
                         />
@@ -329,17 +309,14 @@ fn render_detail(
             </Show>
 
             // Satker list table
-            <SectionCard title="Daftar Satker">
+            <SectionCard title="Daftar satker">
                 {move || {
                     let s = satkers.get();
                     if s.is_empty() {
                         view! {
-                            <div class="py-8 text-center text-sm text-slate-500">
-                                <span class="mb-2 text-2xl text-slate-600">
-                                    <AppIcon icon=BUILDING />
-                                </span>
-                                <p>"Belum ada satker yang terdaftar"</p>
-                            </div>
+                            <p class="py-8 text-center text-sm text-slate-500">
+                                "Belum ada satker yang terdaftar"
+                            </p>
                         }
                             .into_any()
                     } else {
@@ -354,9 +331,9 @@ fn render_detail(
 /// Button class based on transition target status code.
 fn transition_btn_class(status_kode: i32) -> &'static str {
     match status_kode {
-        2006 => "bg-success-600 text-white hover:bg-success-700",
-        2007 | 2009 => "bg-danger-600 text-white hover:bg-danger-700",
-        _ => "bg-info-600 text-white hover:bg-info-700",
+        2006 => "tombol tombol-utama",
+        2007 | 2009 => "tombol tombol-bahaya",
+        _ => "tombol tombol-garis",
     }
 }
 
@@ -381,21 +358,21 @@ fn render_satker_table(
                 testid_ekspor="kebutuhan-satker-ekspor"
             />
         </div>
-        <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
+        <div class="overflow-hidden rounded-xl border border-garis">
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-tinta/[0.04]">
-                    <thead class="bg-tinta/[0.02]">
+                <table class="tabel">
+                    <thead>
                         <tr>
-                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                "Nama Satker"
+                            <th>
+                                "Nama satker"
                             </th>
-                            <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                            <th class="text-center">
                                 "Status"
                             </th>
-                            <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                            <th class="text-center">
                                 "Prioritas"
                             </th>
-                            <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                            <th class="text-center">
                                 "Aksi"
                             </th>
                         </tr>
@@ -404,48 +381,37 @@ fn render_satker_table(
                         {satkers
                             .into_iter()
                             .zip(bahan)
-                            .enumerate()
-                            .map(|(idx, (satker, bahan))| {
+                            .map(|(satker, bahan)| {
                                 let cocok = pencarian.row_matches(bahan);
                                 let status = KebutuhanBmnStatus::from_code(satker.status_kode);
                                 let badge_class = status
                                     .map(|s| s.badge_class())
                                     .unwrap_or(
-                                        "bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25",
+                                        "",
                                     );
                                 let status_label = label_status(satker.status_kode);
                                 let satker_id = satker.id.clone();
                                 let nm = nama_satker(&satker);
-                                let bg = if idx % 2 == 0 {
-                                    "bg-transparent"
-                                } else {
-                                    "bg-tinta/[0.015]"
-                                };
                                 view! {
-                                    <tr
-                                        class=format!("border-b border-tinta/[0.04] {}", bg)
-                                        class:hidden=move || !cocok.get()
-                                    >
-                                        <td class="px-4 py-3 text-sm font-medium text-slate-200">
+                                    <tr class:hidden=move || !cocok.get()>
+                                        <td class="font-medium">
                                             {nm}
                                         </td>
-                                        <td class="px-4 py-3 text-center">
+                                        <td class="text-center">
                                             <span class=format!(
-                                                "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {}",
+                                                "lencana {}",
                                                 badge_class,
                                             )>{status_label}</span>
                                         </td>
-                                        <td class="px-4 py-3 text-center text-sm text-slate-300">
+                                        <td class="text-center">
                                             {satker.prioritas}
                                         </td>
-                                        <td class="px-4 py-3 text-center">
+                                        <td class="text-center">
                                             <a
                                                 href=routes::url::kebutuhan_satker_detail(&satker_id)
-                                                class="inline-flex items-center gap-1.5 text-xs text-info-400 transition hover:text-info-300"
+                                                class="tombol tombol-garis tombol-kecil"
                                             >
-                                                <span class="text-2xs">
-                                                    <AppIcon icon=EYE />
-                                                </span>
+                                                <AppIcon icon=EYE />
                                                 "Detail"
                                             </a>
                                         </td>

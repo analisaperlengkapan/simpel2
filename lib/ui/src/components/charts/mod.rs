@@ -32,4 +32,7 @@ pub use leptos_chartistry as chartistry;
 
 mod primitives;
 
-pub use primitives::{DonutChart, HBarChart, Slice, TrendLine, format_id, format_rupiah_short};
+pub use primitives::{
+    BatangKomposisi, HBarChart, PotonganBatang, Slice, TrendLine, format_id, format_persen,
+    format_rupiah_short,
+};

@@ -24,9 +24,7 @@ use lib_ui::components::DateInput;
 use lib_ui::components::date_input::iso_to_dmy;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::format_iso_wib;
-use phosphor_leptos::{
-    BUILDING, CALENDAR_CHECK, CALENDAR_X, PENCIL_SIMPLE, PLUS, TRASH, WARNING_CIRCLE,
-};
+use phosphor_leptos::{BUILDING, PENCIL_SIMPLE, PLUS, TRASH, WARNING_CIRCLE};
 
 async fn query_pengajuan_pakaian_dinas_page(
     key: (i32, i32),
@@ -212,32 +210,32 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
         });
     };
 
-    let input_class = "focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500";
+    let input_class = "isian w-full";
 
     view! {
         <PageLayout
-            title="Pengajuan Pakaian Dinas"
-            icon="fas fa-calendar-alt"
-            description="Kelola periode pengajuan pakaian dinas per tahun"
-        >
-            <Show when=move || can_manage>
-                <div class="mb-4 flex justify-end">
-                    <button
-                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
-                        on:click=move |_| set_show_form.update(|v| *v = !*v)
-                    >
-                        <span class="text-xs">
+            title="Pengajuan pakaian dinas"
+            description="Periode pengajuan pakaian dinas per tahun"
+            actions=Box::new(move || {
+                view! {
+                    <Show when=move || can_manage && !show_form.get()>
+                        <button
+                            class="tombol tombol-utama"
+                            on:click=move |_| set_show_form.set(true)
+                        >
                             <AppIcon icon=PLUS />
-                        </span>
-                        "Buat Pengajuan"
-                    </button>
-                </div>
-            </Show>
+                            "Buat pengajuan"
+                        </button>
+                    </Show>
+                }
+                    .into_any()
+            })
+        >
 
             <Show when=move || show_form.get() && can_manage>
-                <SectionCard title="Buat Periode Pengajuan Baru">
+                <SectionCard title="Buat periode pengajuan baru">
                     <Show when=move || error_message.get().is_some()>
-                        <div class="mb-4 flex items-center gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300">
+                        <div class="pesan pesan-bahaya mb-4">
                             <AppIcon icon=WARNING_CIRCLE />
                             {move || error_message.get()}
                         </div>
@@ -245,7 +243,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
 
                     <form on:submit=on_submit>
                         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                            <FormField label="Nama Pengajuan">
+                            <FormField label="Nama pengajuan">
                                 <input
                                     type="text"
                                     class=input_class
@@ -255,7 +253,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                     required=true
                                 />
                             </FormField>
-                            <FormField label="Jenis Pakaian">
+                            <FormField label="Jenis pakaian">
                                 <select
                                     class=input_class
                                     prop:value=move || form_jenis_id.get()
@@ -264,7 +262,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                         form_spesifikasi_ids.set(Vec::new());
                                     }
                                 >
-                                    <option value="">"— Semua / Pilih jenis —"</option>
+                                    <option value="">"Semua jenis"</option>
                                     {move || {
                                         jenis_resource
                                             .get()
@@ -279,20 +277,20 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                     }}
                                 </select>
                             </FormField>
-                            <FormField label="Tanggal Mulai">
+                            <FormField label="Tanggal mulai">
                                 <DateInput
                                     value=move || form_tgl_mulai.get()
                                     on_change=move |v: String| set_form_tgl_mulai.set(v)
-                                    aria_label="Tanggal Mulai"
+                                    aria_label="Tanggal mulai"
                                     data_testid="pengajuan-tgl-mulai"
                                     required=true
                                 />
                             </FormField>
-                            <FormField label="Tanggal Selesai">
+                            <FormField label="Tanggal selesai">
                                 <DateInput
                                     value=move || form_tgl_selesai.get()
                                     on_change=move |v: String| set_form_tgl_selesai.set(v)
-                                    aria_label="Tanggal Selesai"
+                                    aria_label="Tanggal selesai"
                                     data_testid="pengajuan-tgl-selesai"
                                     required=true
                                 />
@@ -302,7 +300,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                         // Spesifikasi multi-select
                         <div class="mt-5">
                             <FormField
-                                label="Spesifikasi Pakaian (pilih satu atau lebih)"
+                                label="Spesifikasi pakaian (pilih satu atau lebih)"
                                 full_width=true
                             >
                                 <div class="flex flex-wrap gap-2">
@@ -330,7 +328,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                                         form_spesifikasi_ids.get().contains(&sid_check)
                                                     };
                                                     view! {
-                                                        <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.03] px-3 py-1.5 text-sm text-slate-200">
+                                                        <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-garis bg-surface-muted px-3 py-1.5 text-sm text-slate-200">
                                                             <input
                                                                 type="checkbox"
                                                                 class="h-4 w-4"
@@ -373,7 +371,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
 
                         // Lingkup: semua satker, satu atau lebih wilayah, atau satker tertentu.
                         <div class="mt-5">
-                            <FormField label="Lingkup Satker" full_width=true>
+                            <FormField label="Lingkup satker" full_width=true>
                                 <div class="flex flex-wrap gap-6">
                                     <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
                                         <input
@@ -384,7 +382,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                             prop:checked=move || form_scope.get() == "semua"
                                             on:change=move |_| form_scope.set("semua".to_string())
                                         />
-                                        "Semua Satker"
+                                        "Semua satker"
                                     </label>
                                     <label class="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
                                         <input
@@ -411,7 +409,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                             prop:checked=move || form_scope.get() == "sebagian"
                                             on:change=move |_| form_scope.set("sebagian".to_string())
                                         />
-                                        "Satuan Kerja Tertentu"
+                                        "Satuan kerja tertentu"
                                     </label>
                                 </div>
                                 <Show when=move || form_scope.get() != "wilayah">
@@ -441,7 +439,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                 <FormField label="Wilayah Kejaksaan Tinggi (pilih satu atau lebih)" full_width=true>
                                     <div
                                         data-testid="pilih-wilayah"
-                                        class="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto rounded-lg border border-tinta/10 p-3 sm:grid-cols-2"
+                                        class="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto rounded-lg border border-garis p-3 sm:grid-cols-2"
                                     >
                                         {move || {
                                             wilayah_resource
@@ -486,7 +484,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
 
                         <Show when=move || form_scope.get() == "sebagian">
                             <div class="mt-3">
-                                <FormField label="Satuan Kerja (cari dan centang)" full_width=true>
+                                <FormField label="Satuan kerja (cari dan centang)" full_width=true>
                                     <input
                                         type="search"
                                         data-testid="cari-satker"
@@ -506,7 +504,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                     />
                                     <div
                                         data-testid="pilih-satker"
-                                        class="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-tinta/10 p-3"
+                                        class="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-garis p-3"
                                     >
                                         {move || {
                                             satker_resource
@@ -546,7 +544,7 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                                                             {pusat
                                                                 .then(|| {
                                                                     view! {
-                                                                        <span class="rounded bg-gold-400/15 px-1.5 text-xs text-gold-400">
+                                                                        <span class="lencana">
                                                                             "pusat"
                                                                         </span>
                                                                     }
@@ -598,17 +596,17 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                             </FormField>
                         </div>
 
-                        <div class="mt-5 flex gap-3 border-t border-tinta/[0.04] pt-4">
+                        <div class="mt-5 flex gap-3 border-t border-garis pt-4">
                             <button
                                 type="submit"
-                                class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                                class="tombol tombol-utama"
                                 prop:disabled=move || is_loading.get()
                             >
-                                {move || if is_loading.get() { "Menyimpan..." } else { "Simpan" }}
+                                {move || if is_loading.get() { "Menyimpan…" } else { "Simpan" }}
                             </button>
                             <button
                                 type="button"
-                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                                class="tombol tombol-garis"
                                 on:click=move |_| set_show_form.set(false)
                             >
                                 "Batal"
@@ -631,8 +629,8 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
                             view! {
                                 <EmptyState
                                     icon="fas fa-calendar-alt"
-                                    title="Belum Ada Pengajuan"
-                                    description="Klik tombol \"Buat Pengajuan\" untuk membuat periode baru."
+                                    title="Belum ada pengajuan"
+                                    description="Tekan Buat pengajuan untuk membuat periode baru."
                                 />
                             }
                                 .into_any()
@@ -660,31 +658,19 @@ pub fn PakaianDinasPengajuanList() -> impl IntoView {
 /// Status badge for pengajuan items.
 fn status_badge(status: String, is_open: bool, periode: String) -> impl IntoView {
     let (class, text) = if is_open {
-        (
-            "bg-success-500/15 text-success-300 ring-success-500/25",
-            "Dibuka".to_string(),
-        )
+        ("lencana-baik", "Dibuka".to_string())
     } else if periode == "belum_dibuka" {
-        (
-            "bg-info-500/15 text-info-300 ring-info-500/25",
-            "Belum dibuka".to_string(),
-        )
+        ("lencana-info", "Belum dibuka".to_string())
     } else if status == "Selesai" {
-        (
-            "bg-info-500/15 text-info-300 ring-info-500/25",
-            "Selesai".to_string(),
-        )
+        ("lencana-info", "Selesai".to_string())
     } else {
         // Outside its dates. This used to print the workflow step's own label
         // ("Input"), which says nothing about whether the campaign takes entries.
-        (
-            "bg-slate-500/15 text-slate-300 ring-slate-500/25",
-            "Ditutup".to_string(),
-        )
+        ("", "Ditutup".to_string())
     };
     view! {
         <span class=format!(
-            "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 {}",
+            "lencana {}",
             class,
         )>{text}</span>
     }
@@ -797,10 +783,10 @@ fn render_pengajuan_cards(
                     let angkatan_line = (!item.angkatan.is_empty())
                         .then(|| format!("Khusus angkatan {}", item.angkatan.join(", ")));
                     view! {
-                        <div class="rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 transition hover:border-tinta/10">
+                        <div class="kartu flex flex-col p-5" data-testid="kartu-kegiatan">
                             <div class="flex items-start justify-between mb-3">
                                 <div>
-                                    <h3 class="text-sm font-semibold text-slate-100">
+                                    <h3 class="text-sm font-medium text-slate-100">
                                         {item.nama}
                                     </h3>
                                     <p class="text-xs text-slate-400">
@@ -817,7 +803,7 @@ fn render_pengajuan_cards(
                                             view! {
                                                 <p
                                                     data-testid="pengajuan-angkatan-label"
-                                                    class="mt-0.5 text-xs font-medium text-gold-400"
+                                                    class="mt-0.5 text-xs font-medium text-slate-300"
                                                 >
                                                     {teks}
                                                 </p>
@@ -827,27 +813,17 @@ fn render_pengajuan_cards(
                                 {status_badge(status_str, is_open, periode)}
                             </div>
 
-                            <div class="space-y-1 text-xs text-slate-400">
-                                <p>
-                                    <span class="mr-1.5 text-success-400 w-3.5">
-                                        <AppIcon icon=CALENDAR_CHECK />
-                                    </span>
-                                    "Buka: "
-                                    {tampil_tanggal(item.tgl_mulai.as_deref())}
-                                </p>
-                                <p>
-                                    <span class="mr-1.5 text-danger-400 w-3.5">
-                                        <AppIcon icon=CALENDAR_X />
-                                    </span>
-                                    "Tutup: "
-                                    {tampil_tanggal(item.tgl_selesai.as_deref())}
-                                </p>
-                            </div>
+                            <p class="text-xs tabular-nums text-slate-400">
+                                "Buka "
+                                {tampil_tanggal(item.tgl_mulai.as_deref())}
+                                ", tutup "
+                                {tampil_tanggal(item.tgl_selesai.as_deref())}
+                            </p>
 
                             {progres_blok}
 
                             <Show when=move || has_keterangan>
-                                <p class="mt-2 text-xs italic text-slate-500">
+                                <p class="mt-2 text-xs text-slate-400">
                                     {keterangan.clone()}
                                 </p>
                             </Show>
@@ -855,18 +831,18 @@ fn render_pengajuan_cards(
                             <Show when=move || has_snapshot>
                                 <p
                                     data-testid="kampanye-snapshot-info"
-                                    class="mt-2 text-xs text-info-300"
+                                    class="mt-2 text-xs text-slate-500"
                                 >
                                     {snapshot_line.clone()}
                                 </p>
                             </Show>
 
                             <Show when=move || editing.get()>
-                                <div class="mt-3 grid gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.03] p-3 text-xs">
+                                <div class="kotak mt-3 grid gap-2 p-3 text-xs">
                                     <input
                                         data-testid="ubah-nama"
                                         aria-label="Nama kegiatan"
-                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2.5 py-1.5 text-slate-100"
+                                        class="isian w-full"
                                         prop:value=move || e_nama.get()
                                         on:input=move |ev| e_nama.set(event_target_value(&ev))
                                     />
@@ -888,7 +864,7 @@ fn render_pengajuan_cards(
                                         data-testid="ubah-keterangan"
                                         aria-label="Keterangan"
                                         placeholder="Keterangan"
-                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2.5 py-1.5 text-slate-100"
+                                        class="isian w-full"
                                         prop:value=move || e_ket.get()
                                         on:input=move |ev| e_ket.set(event_target_value(&ev))
                                     />
@@ -896,7 +872,7 @@ fn render_pengajuan_cards(
                                         <button
                                             type="button"
                                             data-testid="simpan-ubah"
-                                            class="rounded-lg bg-gold-gradient px-3 py-1.5 font-bold text-navy-950 disabled:opacity-50"
+                                            class="tombol tombol-utama tombol-kecil"
                                             prop:disabled=move || e_saving.get()
                                             on:click=on_simpan
                                         >
@@ -904,7 +880,7 @@ fn render_pengajuan_cards(
                                         </button>
                                         <button
                                             type="button"
-                                            class="rounded-lg border border-tinta/10 px-3 py-1.5 text-slate-300"
+                                            class="tombol tombol-garis tombol-kecil"
                                             on:click=move |_| editing.set(false)
                                         >
                                             "Batal"
@@ -913,36 +889,30 @@ fn render_pengajuan_cards(
                                 </div>
                             </Show>
 
-                            <div class="mt-4 flex gap-2 border-t border-tinta/[0.04] pt-3">
+                            <div class="mt-auto flex gap-2 pt-4">
                                 <a
                                     href=crate::routes::url::pakaian_satker_list(&item_id)
-                                    class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-info-500/30 bg-info-500/10 px-3 py-1.5 text-xs font-medium text-info-300 transition hover:bg-info-500/20"
+                                    class="tombol tombol-garis tombol-kecil flex-1"
                                 >
-                                    <span class="text-2xs">
-                                        <AppIcon icon=BUILDING />
-                                    </span>
-                                    "Satker"
+                                    <AppIcon icon=BUILDING />
+                                    "Buka daftar satker"
                                 </a>
                                 <Show when=move || can_manage>
                                     <button
                                         data-testid="ubah-kegiatan"
                                         aria-label="Ubah kegiatan"
                                         title="Ubah nama, tanggal, keterangan"
-                                        class="inline-flex items-center justify-center rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
+                                        class="tombol tombol-garis tombol-kecil"
                                         on:click=move |_| editing.update(|v| *v = !*v)
                                     >
-                                        <span class="text-2xs">
-                                            <AppIcon icon=PENCIL_SIMPLE />
-                                        </span>
+                                        <AppIcon icon=PENCIL_SIMPLE />
                                     </button>
                                     <button
                                         aria-label="Hapus kegiatan"
-                                        class="inline-flex items-center justify-center rounded-lg border border-danger-500/30 bg-danger-500/10 px-3 py-1.5 text-xs text-danger-300 transition hover:bg-danger-500/20"
+                                        class="tombol tombol-bahaya tombol-kecil"
                                         on:click=move |_| on_delete(id_del.get_untracked())
                                     >
-                                        <span class="text-2xs">
-                                            <AppIcon icon=TRASH />
-                                        </span>
+                                        <AppIcon icon=TRASH />
                                     </button>
                                 </Show>
                             </div>
@@ -953,20 +923,20 @@ fn render_pengajuan_cards(
         </div>
 
         // Pagination
-        <div class="mt-4 flex items-center justify-between border-t border-tinta/[0.04] pt-4">
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-garis pt-4">
             <p class="text-xs text-slate-400">
                 "Total: " <span class="font-medium text-slate-200">{total}</span> " pengajuan"
             </p>
             <div class="flex gap-2">
                 <button
-                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                    class="tombol tombol-garis tombol-kecil"
                     prop:disabled=move || page.get() <= 1
                     on:click=move |_| set_page.update(|p| *p -= 1)
                 >
                     "Sebelumnya"
                 </button>
                 <button
-                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                    class="tombol tombol-garis tombol-kecil"
                     prop:disabled=move || { page.get() >= total_pages }
                     on:click=move |_| set_page.update(|p| *p += 1)
                 >
