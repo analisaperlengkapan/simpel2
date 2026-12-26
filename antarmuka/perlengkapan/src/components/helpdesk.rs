@@ -1,6 +1,6 @@
 //! Helpdesk — support contact page and ticket tracking.
 //!
-//! "Kirim Pesan" files a real ticket via `POST /bantuan/tiket` and the page
+//! "Kirim pesan" files a real ticket via `POST /bantuan/tiket` and the page
 //! then lists the caller's tickets with their live status. It previously just
 //! flipped a local `submitted` signal and told the user "Tim helpdesk akan
 //! merespons dalam 1×24 jam kerja" while discarding the message — see #98.
@@ -31,11 +31,11 @@ use phosphor_leptos::{
 /// Tailwind classes per status, so a ticket's state is legible at a glance.
 fn status_class(status: &str) -> &'static str {
     match status {
-        "open" => "bg-info-500/15 text-info-300",
-        "in_progress" => "bg-gold-500/15 text-gold-300",
-        "resolved" => "bg-success-500/15 text-success-300",
-        "closed" => "bg-slate-500/15 text-slate-300",
-        _ => "bg-slate-500/15 text-slate-400",
+        "open" => "lencana-info",
+        "in_progress" => "lencana-awas",
+        "resolved" => "lencana-baik",
+        "closed" => "",
+        _ => "",
     }
 }
 
@@ -188,16 +188,15 @@ pub fn HelpdeskPage() -> impl IntoView {
     view! {
         <PageLayout
             title="Helpdesk"
-            icon="fas fa-headset"
             description="Hubungi layanan bantuan Biro Perlengkapan (LAPAK) lewat WhatsApp"
         >
             // Kontak: layanan resmi Biro Perlengkapan lewat WhatsApp Business (LAPAK). Tidak ada surel
             // atau telepon kantor; nomor, nama layanan, dan jam layanan dari profil bisnis LAPAK
             // (Nota Dinas B-1775/C.6/Cpl.1/12/2026).
-            <div class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <SectionCard title="WhatsApp (LAPAK)" dense=true>
                     <div class="flex items-start gap-3">
-                        <span class="text-success-400 text-lg">
+                        <span class="mt-0.5 shrink-0 text-slate-500">
                             <AppIcon icon=WHATSAPP_LOGO />
                         </span>
                         <div class="text-sm text-slate-300">
@@ -206,7 +205,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                                 href="https://wa.me/628980452009"
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                class="font-medium text-gold-400 hover:underline"
+                                class="tautan font-medium"
                             >
                                 "+62 898-0452-009"
                             </a>
@@ -216,22 +215,22 @@ pub fn HelpdeskPage() -> impl IntoView {
                         </div>
                     </div>
                 </SectionCard>
-                <SectionCard title="Jam Layanan" dense=true>
+                <SectionCard title="Jam layanan" dense=true>
                     <div class="flex items-start gap-3">
-                        <span class="text-gold-400 text-lg">
+                        <span class="mt-0.5 shrink-0 text-slate-500">
                             <AppIcon icon=CLOCK />
                         </span>
                         <div class="text-sm text-slate-300">
-                            "Senin - Jumat, 08.00 - 16.30 WIB"
+                            "Senin–Jumat, 08.00–16.30 WIB"
                             <p class="mt-1 text-xs text-slate-400">
                                 "Sabtu, Minggu, dan hari libur nasional tutup; pesan diproses pada hari kerja berikutnya."
                             </p>
                         </div>
                     </div>
                 </SectionCard>
-                <SectionCard title="Sertakan dalam Pesan" dense=true>
+                <SectionCard title="Sertakan dalam pesan" dense=true>
                     <div class="flex items-start gap-3">
-                        <span class="text-info-400 text-lg">
+                        <span class="mt-0.5 shrink-0 text-slate-500">
                             <AppIcon icon=CHAT_CIRCLE />
                         </span>
                         <span class="text-sm text-slate-300">
@@ -242,7 +241,7 @@ pub fn HelpdeskPage() -> impl IntoView {
             </div>
 
             // Contact form
-            <SectionCard title="Kirim Pesan">
+            <SectionCard title="Kirim pesan">
                 <div class="flex flex-col gap-5">
                     {move || {
                         last_created
@@ -250,15 +249,13 @@ pub fn HelpdeskPage() -> impl IntoView {
                             .map(|t| {
                                 view! {
                                     <div
-                                        class="flex items-start gap-3 rounded-lg border border-success-500/30 bg-success-500/10 p-4"
+                                        class="pesan pesan-baik"
                                         data-testid="helpdesk-success"
                                     >
-                                        <span class="text-lg text-success-400">
-                                            <AppIcon icon=CHECK_CIRCLE />
-                                        </span>
+                                        <AppIcon icon=CHECK_CIRCLE />
                                         <div>
-                                            <p class="text-sm font-semibold text-slate-50">
-                                                "Tiket Terkirim"
+                                            <p class="text-sm font-medium text-slate-50">
+                                                "Tiket terkirim"
                                             </p>
                                             <p class="mt-1 text-sm text-slate-400">
                                                 "Tiket \"" {t.subject.clone()}
@@ -275,30 +272,28 @@ pub fn HelpdeskPage() -> impl IntoView {
                             .map(|e| {
                                 view! {
                                     <div
-                                        class="flex items-start gap-3 rounded-lg border border-danger-500/30 bg-danger-500/10 p-4"
+                                        class="pesan pesan-bahaya"
                                         data-testid="helpdesk-error"
                                     >
-                                        <span class="text-lg text-danger-400">
-                                            <AppIcon icon=WARNING_CIRCLE />
-                                        </span>
-                                        <p class="text-sm text-danger-200">{e}</p>
+                                        <AppIcon icon=WARNING_CIRCLE />
+                                        <p>{e}</p>
                                     </div>
                                 }
                             })
                     }} <FormField label="Subjek" required=true full_width=true>
                         <input
                             type="text"
-                            placeholder="Judul pesan..."
+                            placeholder="Judul pesan…"
                             data-testid="helpdesk-subject"
                             prop:value=move || subject.get()
-                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                            class="isian w-full"
                             on:input=move |ev| subject.set(event_target_value(&ev))
                         />
                     </FormField> <FormField label="Prioritas" full_width=true>
                         <select
                             data-testid="helpdesk-priority"
                             prop:value=move || priority.get()
-                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
+                            class="isian w-full"
                             on:change=move |ev| priority.set(event_target_value(&ev))
                         >
                             {PRIORITY_OPTIONS
@@ -310,25 +305,23 @@ pub fn HelpdeskPage() -> impl IntoView {
                         </select>
                     </FormField> <FormField label="Pesan" required=true full_width=true>
                         <textarea
-                            placeholder="Jelaskan kendala atau pertanyaan Anda..."
+                            placeholder="Jelaskan kendala atau pertanyaan Anda…"
                             data-testid="helpdesk-message"
                             prop:value=move || message.get()
-                            class="focus-ring min-h-[120px] w-full resize-y rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                            class="isian w-full min-h-[120px] resize-y"
                             on:input=move |ev| message.set(event_target_value(&ev))
                         ></textarea>
-                    </FormField> <div class="flex justify-end border-t border-tinta/[0.04] pt-4">
+                    </FormField> <div class="flex justify-end border-t border-garis pt-4">
                         <button
                             type="button"
                             data-testid="helpdesk-submit"
                             disabled=move || submitting.get()
-                            class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                            class="tombol tombol-utama"
                             on:click=submit
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=PAPER_PLANE_TILT />
-                            </span>
+                            <AppIcon icon=PAPER_PLANE_TILT />
                             {move || {
-                                if submitting.get() { "Mengirim..." } else { "Kirim Pesan" }
+                                if submitting.get() { "Mengirim…" } else { "Kirim pesan" }
                             }}
                         </button>
                     </div>
@@ -337,22 +330,25 @@ pub fn HelpdeskPage() -> impl IntoView {
 
             // Server-scoped ticket list: reporters see their own tickets,
             // helpdesk staff see every ticket (widening happens server-side).
-            <div class="mt-6">
+            <div>
                 <SectionCard
-                    title="Tiket Saya"
+                    title="Tiket saya"
                     description="Tiket bantuan yang pernah Anda kirim beserta statusnya. Staf helpdesk melihat semua tiket dan dapat mengubah statusnya."
+                    actions=Box::new(move || {
+                        view! {
+                            <button
+                                type="button"
+                                data-testid="helpdesk-refresh"
+                                class="tombol tombol-garis tombol-kecil"
+                                on:click=move |_| reload()
+                            >
+                                <AppIcon icon=ARROW_CLOCKWISE />
+                                "Muat ulang"
+                            </button>
+                        }
+                            .into_any()
+                    })
                 >
-                    <div class="mb-3 flex justify-end">
-                        <button
-                            type="button"
-                            data-testid="helpdesk-refresh"
-                            class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-tinta/[0.04]"
-                            on:click=move |_| reload()
-                        >
-                            <AppIcon icon=ARROW_CLOCKWISE />
-                            "Muat Ulang"
-                        </button>
-                    </div>
                     {move || {
                         action_error
                             .get()
@@ -381,7 +377,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                         } else if tickets_loading.get() {
                             view! {
                                 <p class="py-6 text-center text-sm text-slate-400">
-                                    "Memuat tiket..."
+                                    "Memuat tiket…"
                                 </p>
                             }
                                 .into_any()
@@ -399,17 +395,17 @@ pub fn HelpdeskPage() -> impl IntoView {
                             view! {
                                 <div class="overflow-x-auto">
                                     <table
-                                        class="w-full text-left text-sm"
+                                        class="tabel"
                                         data-testid="helpdesk-tickets"
                                     >
-                                        <thead class="text-xs uppercase tracking-wide text-slate-400">
-                                            <tr class="border-b border-tinta/[0.06]">
-                                                <th class="px-3 py-2">"Subjek"</th>
-                                                <th class="px-3 py-2">"Prioritas"</th>
-                                                <th class="px-3 py-2">"Status"</th>
-                                                <th class="px-3 py-2">"Satker"</th>
-                                                <th class="px-3 py-2">"Dibuat"</th>
-                                                <th class="px-3 py-2">"Aksi"</th>
+                                        <thead>
+                                            <tr>
+                                                <th>"Subjek"</th>
+                                                <th>"Prioritas"</th>
+                                                <th>"Status"</th>
+                                                <th>"Satker"</th>
+                                                <th>"Dibuat"</th>
+                                                <th>"Aksi"</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -428,28 +424,27 @@ pub fn HelpdeskPage() -> impl IntoView {
                                                     let transitions = allowed_transitions(&status);
                                                     view! {
                                                         <tr
-                                                            class="border-b border-tinta/[0.04]"
                                                             data-testid="helpdesk-ticket-row"
                                                             data-ticket-id=t.id.clone()
                                                             data-status=status.clone()
                                                         >
-                                                            <td class="px-3 py-2 text-slate-200">{t.subject}</td>
-                                                            <td class="px-3 py-2 text-slate-400">{priority_label(&t.priority)}</td>
-                                                            <td class="px-3 py-2">
+                                                            <td>{t.subject}</td>
+                                                            <td class="text-slate-400">{priority_label(&t.priority)}</td>
+                                                            <td>
                                                                 <span class=format!(
-                                                                    "rounded-full px-2 py-0.5 text-xs font-semibold {}",
+                                                                    "lencana {}",
                                                                     status_class(&status),
                                                                 )>{status_label(&status)}</span>
                                                             </td>
-                                                            <td class="px-3 py-2 text-slate-400">{satker}</td>
-                                                            <td class="px-3 py-2 text-slate-400">{format_iso_local(&t.created_at)}</td>
-                                                            <td class="px-3 py-2">
+                                                            <td class="text-slate-400">{satker}</td>
+                                                            <td class="text-slate-400">{format_iso_local(&t.created_at)}</td>
+                                                            <td>
                                                                 <div class="flex items-center gap-2">
                                                                     <button
                                                                         type="button"
                                                                         data-testid="ticket-comments-toggle"
                                                                         data-ticket-id=t.id.clone()
-                                                                        class="inline-flex items-center gap-1 rounded-lg border border-tinta/10 px-2 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.04]"
+                                                                        class="tombol tombol-garis tombol-kecil"
                                                                         on:click=move |_| {
                                                                             expanded
                                                                                 .update(|e| {
@@ -472,7 +467,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                                                                                 <select
                                                                                     data-testid="staff-status-select"
                                                                                     data-ticket-id=tid.clone()
-                                                                                    class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-xs text-slate-200"
+                                                                                    class="isian"
                                                                                     prop:value=""
                                                                                     on:change=move |ev| {
                                                                                         let next = event_target_value(&ev);
@@ -489,7 +484,7 @@ pub fn HelpdeskPage() -> impl IntoView {
                                                                                         });
                                                                                     }
                                                                                 >
-                                                                                    <option value="">"— Ubah Status —"</option>
+                                                                                    <option value="">"Ubah status"</option>
                                                                                     {transitions
                                                                                         .iter()
                                                                                         .map(|s| {
@@ -584,7 +579,7 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
 
     view! {
         <div
-            class="mt-4 rounded-lg border border-tinta/[0.06] bg-tinta/[0.02] p-4"
+            class="kotak mt-4 p-4"
             data-testid="ticket-comments"
         >
             {move || {
@@ -612,7 +607,7 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
                         );
                         view! {
                             <div class="mb-3" data-testid="ticket-detail">
-                                <p class="text-sm font-semibold text-slate-50">{d.subject}</p>
+                                <p class="text-sm font-medium text-slate-50">{d.subject}</p>
                                 <p class="mt-1 text-sm text-slate-300">
                                     {d.description.unwrap_or_default()}
                                 </p>
@@ -623,7 +618,7 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
             }}
             {move || {
                 if loading.get() {
-                    view! { <p class="text-sm text-slate-400">"Memuat komentar..."</p> }.into_any()
+                    view! { <p class="text-sm text-slate-400">"Memuat komentar…"</p> }.into_any()
                 } else if comments.get().is_empty() {
                     view! {
                         <p class="text-sm text-slate-400" data-testid="comments-empty">
@@ -641,7 +636,7 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
                                     let who: String = c.user_id.chars().take(8).collect();
                                     view! {
                                         <div
-                                            class="rounded-lg bg-tinta/[0.03] p-3"
+                                            class="rounded-lg bg-surface-muted p-3"
                                             data-testid="comment-row"
                                             data-comment-id=c.id.clone()
                                         >
@@ -661,20 +656,20 @@ fn TicketComments(ticket_id: String) -> impl IntoView {
             <div class="mt-3 flex gap-2">
                 <input
                     type="text"
-                    placeholder="Tulis komentar..."
+                    placeholder="Tulis komentar…"
                     data-testid="comment-input"
                     prop:value=move || new_comment.get()
-                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                    class="isian w-full"
                     on:input=move |ev| new_comment.set(event_target_value(&ev))
                 />
                 <button
                     type="button"
                     data-testid="comment-submit"
                     disabled=move || sending.get()
-                    class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-tinta/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
+                    class="tombol tombol-garis"
                     on:click=submit
                 >
-                    {move || if sending.get() { "Mengirim..." } else { "Kirim" }}
+                    {move || if sending.get() { "Mengirim…" } else { "Kirim" }}
                 </button>
             </div>
         </div>

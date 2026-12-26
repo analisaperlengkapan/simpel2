@@ -4,14 +4,17 @@
 //! REQ-PORTAL-010
 
 use crate::components::feedback::{EmptyPanel, ErrorBanner, LoadingPanel, SuccessBanner};
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::halaman::Halaman;
+use crate::components::layout::{KepalaHalaman, MainLayout, RemahAdmin};
 use crate::features::admin::temp_password;
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::authenc_api::{CreateUserRequest, IamUser, PegawaiLookup, UpdateUserRequest};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::icon::AppIcon;
 use lib_ui::components::{Avatar, AvatarSize, foto_pegawai_url};
 use lib_ui::hooks::use_latest::LatestOnly;
+use phosphor_leptos::PLUS;
 
 /// Users management page
 #[component]
@@ -25,14 +28,8 @@ pub fn UsersManagementPage() -> impl IntoView {
     let (search_query, set_search_query) = signal(String::new());
     let (page, set_page) = signal(1u32);
     let (total_pages, set_total_pages) = signal(1u32);
-    // All pagination comparisons live here, NOT inline in `view!`. leptosfmt
-    // parses `view!` as markup and splits an attribute expression at the first
-    // `>`, which silently rewrites the markup into something that STILL
-    // COMPILES (verified) but renders wrong. `is_last_page` was mangled twice
-    // that way; `is_first_page`/`has_multiple_pages` are the same hazard class
-    // (`<=`, `>`) and are extracted for the same reason. See antarmuka/AGENTS.md.
-    let is_last_page = Memo::new(move |_| page.get() >= total_pages.get());
-    let is_first_page = Memo::new(move |_| page.get() <= 1);
+    // Perbandingan dihitung di sini, bukan di dalam `view!`: tanda `>` pada atribut merusak markup
+    // tanpa pesan galat (antarmuka/AGENTS.md).
     let has_multiple_pages = Memo::new(move |_| total_pages.get() > 1);
     let (show_create_modal, set_show_create_modal) = signal(false);
 
@@ -218,7 +215,7 @@ pub fn UsersManagementPage() -> impl IntoView {
             if temp_credential.get_untracked().is_some() {
                 set_creating.set(false);
                 set_error.set(Some(
-                    "Tutup panel password sementara di atas (setelah menyalinnya) sebelum menambah pengguna lain."
+                    "Salin dulu kata sandi sementara di atas dan tutup panelnya, baru tambah pengguna lain."
                         .to_string(),
                 ));
                 return;
@@ -260,7 +257,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                 // Creating with `username = NIP` would fail, so explain it now.
                 if lookup.as_ref().is_some_and(|p| p.username_taken) {
                     set_error.set(Some(
-                        "Username NIP ini sudah dipakai akun lain. Buka detail pengguna \
+                        "NIP ini sudah dipakai sebagai nama pengguna akun lain. Buka detail pengguna \
                          tersebut atau kosongkan data dan isi manual dengan username lain."
                             .to_string(),
                     ));
@@ -288,7 +285,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                 let Some(password) = temp_password::generate() else {
                     set_error.set(Some(
                         "Gagal membuat pengguna: browser ini tidak menyediakan pengacak yang aman, \
-                         jadi password sementara tidak dapat dibuat. Gunakan browser yang lebih baru."
+                         jadi kata sandi sementara tidak dapat dibuat. Gunakan peramban yang lebih baru."
                             .to_string(),
                     ));
                     set_creating.set(false);
@@ -348,7 +345,7 @@ pub fn UsersManagementPage() -> impl IntoView {
                             Ok(_) => true,
                             Err(e) => {
                                 set_error.set(Some(format!(
-                                    "Pengguna dibuat, tetapi kewajiban ganti password gagal \
+                                    "Pengguna dibuat, tetapi kewajiban mengganti kata sandi gagal \
                                      ditetapkan ({e}). Nonaktifkan akun ini lalu buat ulang."
                                 )));
                                 false
@@ -417,578 +414,536 @@ pub fn UsersManagementPage() -> impl IntoView {
 
     view! {
         <MainLayout user_session=session.clone() on_logout=on_logout>
-            <div class="max-w-7xl mx-auto px-4 py-8">
-                <div class="flex items-center justify-between mb-6">
-                    <div>
-                        <nav class="text-sm text-gray-500 mb-1">
-                            <a href="/portal/admin" class="hover:text-primary-600">
-                                "Admin"
-                            </a>
-                            " / Pengguna"
-                        </nav>
-                        <h1 class="text-2xl font-bold text-gray-900">"Manajemen Pengguna"</h1>
-                    </div>
-                    <button
-                        on:click=move |_| {
-                            set_lookup_result.set(None);
-                            set_lookup_error.set(None);
-                            set_create_error.set(None);
-                            set_show_create_modal.set(true);
+            <RemahAdmin halaman="Pengguna" />
+            <KepalaHalaman
+                judul="Manajemen pengguna"
+                keterangan="Akun yang bisa masuk ke Portal dan aplikasi SIMPEL."
+            >
+                <button
+                    type="button"
+                    on:click=move |_| {
+                        set_lookup_result.set(None);
+                        set_lookup_error.set(None);
+                        set_create_error.set(None);
+                        set_show_create_modal.set(true);
+                    }
+                    disabled=move || temp_credential.get().is_some()
+                    title=move || {
+                        if temp_credential.get().is_some() {
+                            "Tutup panel kata sandi sementara dulu"
+                        } else {
+                            ""
                         }
-                        disabled=move || temp_credential.get().is_some()
-                        title=move || {
-                            if temp_credential.get().is_some() {
-                                "Tutup panel password sementara dulu"
-                            } else {
-                                ""
-                            }
+                    }
+                    class="tombol tombol-utama"
+                >
+                    <AppIcon icon=PLUS />
+                    "Tambah pengguna"
+                </button>
+            </KepalaHalaman>
+
+            {move || success.get().map(|msg| view! { <SuccessBanner message=msg /> })}
+            {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
+            {move || {
+                temp_credential
+                    .get()
+                    .map(|c| {
+                        view! {
+                            <TempPasswordPanel
+                                credential=c
+                                on_close=Callback::new(move |_| set_temp_credential.set(None))
+                            />
                         }
-                        class="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                        "+ Tambah Pengguna"
-                    </button>
-                </div>
+                    })
+            }}
 
-                {move || success.get().map(|msg| view! { <SuccessBanner message=msg /> })}
-                {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
-                {move || {
-                    temp_credential
-                        .get()
-                        .map(|c| {
-                            view! {
-                                <TempPasswordPanel
-                                    credential=c
-                                    on_close=Callback::new(move |_| set_temp_credential.set(None))
-                                />
-                            }
-                        })
-                }}
+            <form on:submit=handle_search class="mb-4 flex max-w-md gap-2" role="search">
+                <input
+                    type="search"
+                    prop:value=search_query
+                    on:input=move |ev| set_search_query.set(event_target_value(&ev))
+                    placeholder="Cari nama, NIP, atau email"
+                    aria-label="Cari pengguna"
+                    class="isian min-w-0 flex-1"
+                />
+                <button type="submit" class="tombol tombol-garis">
+                    "Cari"
+                </button>
+            </form>
 
-                // Search bar
-                <form on:submit=handle_search class="mb-6">
-                    <div class="flex gap-2">
-                        <input
-                            type="text"
-                            prop:value=search_query
-                            on:input=move |ev| set_search_query.set(event_target_value(&ev))
-                            placeholder="Cari pengguna..."
-                            class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
-                        />
-                        <button
-                            type="submit"
-                            class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"
-                        >
-                            "Cari"
-                        </button>
-                    </div>
-                </form>
-
-                // Users table
-                <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                    <Show
-                        when=move || !loading.get()
-                        fallback=|| view! { <LoadingPanel message="Memuat data pengguna..." /> }
-                    >
-                        <table class="w-full">
-                            <thead class="bg-gray-50 border-b">
-                                <tr>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Username"
-                                    </th>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Email"
-                                    </th>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Nama"
-                                    </th>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Status"
-                                    </th>
-                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">
-                                        "Aksi"
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-200">
-                                <For
-                                    each=move || users.get()
-                                    key=|u| u.id.clone()
-                                    children=move |user| {
-                                        let uid = user.id.clone();
-                                        let uid2 = user.id.clone();
-                                        let is_enabled = user.enabled;
-
-                                        view! {
-                                            <tr class="hover:bg-gray-50">
-                                                <td class="px-4 py-3 font-medium text-gray-900">
-                                                    {user.username.clone()}
-                                                </td>
-                                                <td class="px-4 py-3 text-gray-600">
-                                                    {user.email.clone()}
-                                                </td>
-                                                <td class="px-4 py-3 text-gray-600">
-                                                    {format!(
-                                                        "{} {}",
-                                                        user.first_name.as_deref().unwrap_or(""),
-                                                        user.last_name.as_deref().unwrap_or(""),
-                                                    )
-                                                        .trim()
-                                                        .to_string()}
-                                                </td>
-                                                <td class="px-4 py-3">
-                                                    <span class=if is_enabled {
-                                                        "inline-flex px-2 py-0.5 text-xs rounded-full bg-green-100 text-green-700"
-                                                    } else {
-                                                        "inline-flex px-2 py-0.5 text-xs rounded-full bg-red-100 text-red-700"
-                                                    }>{if is_enabled { "Aktif" } else { "Nonaktif" }}</span>
-                                                </td>
-                                                <td class="px-4 py-3 text-right">
-                                                    <button
-                                                        on:click=move |_| {
-                                                            set_toggle_trigger.set(Some((uid.clone(), !is_enabled)));
-                                                        }
-                                                        class="text-sm text-primary-600 hover:text-primary-700 mr-3"
-                                                    >
-                                                        {if is_enabled { "Nonaktifkan" } else { "Aktifkan" }}
-                                                    </button>
-                                                    <a
-                                                        href=format!("/portal/admin/users/{}", uid2)
-                                                        class="text-sm text-gray-500 hover:text-gray-700"
-                                                    >
-                                                        "Detail"
-                                                    </a>
-                                                </td>
-                                            </tr>
-                                        }
-                                    }
-                                />
-                            </tbody>
-                        </table>
-
-                        <Show when=move || users.get().is_empty()>
-                            <div class="m-4">
-                                <EmptyPanel
-                                    title="Belum ada pengguna"
-                                    message="Belum ditemukan data pengguna untuk filter saat ini."
-                                />
-                            </div>
-                        </Show>
-
-                        // Pagination
-                        <Show when=move || has_multiple_pages.get()>
-                            <div class="flex items-center justify-between px-4 py-3 border-t bg-gray-50">
-                                <button
-                                    on:click=move |_| {
-                                        set_page.set(page.get().saturating_sub(1).max(1))
-                                    }
-                                    disabled=is_first_page
-                                    class="px-3 py-1 text-sm border rounded disabled:opacity-50"
-                                >
-                                    "← Sebelumnya"
-                                </button>
-                                <span class="text-sm text-gray-600">
-                                    "Halaman " {move || page.get()} " dari "
-                                    {move || total_pages.get()}
-                                </span>
-                                <button
-                                    on:click=move |_| {
-                                        set_page.set((page.get() + 1).min(total_pages.get()))
-                                    }
-                                    // `>=` inside an attribute closure trips
-                                    // leptosfmt, which splits the markup at the
-                                    // `>` and turns the rest into text nodes
-                                    // (it did exactly that here). Keep the
-                                    // comparison out of the view macro.
-                                    disabled=is_last_page
-                                    class="px-3 py-1 text-sm border rounded disabled:opacity-50"
-                                >
-                                    "Selanjutnya →"
-                                </button>
-                            </div>
-                        </Show>
-                    </Show>
-                </div>
-
-                // Create user modal
-                <Show when=move || show_create_modal.get()>
-                    <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/50">
-                        <div class="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 p-6 max-h-[90dvh] overflow-y-auto">
-                            <h2 class="text-lg font-bold text-gray-900 mb-4">
-                                "Tambah Pengguna Baru"
-                            </h2>
-                            <form
-                                on:submit=move |ev: web_sys::SubmitEvent| {
-                                    ev.prevent_default();
-                                    set_create_trigger.set(create_trigger.get() + 1);
-                                }
-                                class="space-y-4"
-                            >
-                                <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
-                                    <label class="block text-sm font-medium text-gray-700 mb-1">
-                                        "Cari pegawai dari MySIMKARI"
-                                    </label>
-                                    <div class="flex gap-2">
-                                        <input
-                                            type="text"
-                                            inputmode="numeric"
-                                            data-testid="new-user-nip"
-                                            prop:value=new_nip
-                                            on:input=move |ev| {
-                                                set_new_nip.set(event_target_value(&ev));
-                                                set_lookup_error.set(None);
-                                                // A changed NIP supersedes an in-flight answer.
-                                                lookup_latest.ticket();
-                                                set_looking_up.set(false);
-                                                // A changed NIP no longer belongs to the record
-                                                // that was fetched; drop it so no stale identity
-                                                // can be submitted under the new number.
-                                                if lookup_result.get_untracked().is_some() {
-                                                    set_lookup_result.set(None);
-                                                    reset_lookup_fields();
-                                                }
-                                            }
-                                            on:keydown={
-                                                let handle_lookup_key = handle_lookup_key.clone();
-                                                move |ev| handle_lookup_key(ev)
-                                            }
-                                            placeholder="Masukkan NIP"
-                                            class="flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-                                        />
-                                        <button
-                                            type="button"
-                                            data-testid="lookup-pegawai"
-                                            on:click={
-                                                let handle_lookup = handle_lookup.clone();
-                                                move |ev| handle_lookup(ev)
-                                            }
-                                            disabled=move || looking_up.get()
-                                            class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 disabled:opacity-50"
-                                        >
-                                            {move || {
-                                                if looking_up.get() { "Mencari..." } else { "Cari" }
-                                            }}
-                                        </button>
-                                    </div>
-                                    <p class="mt-1 text-xs text-gray-500">
-                                        "Masukkan NIP, lalu tekan Cari. Nama, jabatan, dan satker diambil "
-                                        "dari MySIMKARI sehingga tidak perlu diketik ulang."
-                                    </p>
-                                </div>
-                                {move || {
-                                    lookup_error
-                                        .get()
-                                        .map(|msg| view! {
-                                            <p
-                                                class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
-                                                role="alert"
-                                            >
-                                                {msg}
-                                            </p>
-                                        })
-                                }}
-                                {move || {
-                                    lookup_result
-                                        .get()
-                                        .map(|p| {
-                                            let sudah = p.sudah_terdaftar;
-                                            let username_taken = p.username_taken;
-                                            let account_count = p.nip_account_count;
-                                            let satker_missing = p.satker_code.trim().is_empty();
-                                            let satker_label =
-                                                match (p.nama_satker.trim(), p.satker_code.trim()) {
-                                                    ("", "") => "Satker belum terpetakan".to_string(),
-                                                    (name, "") => name.to_string(),
-                                                    ("", code) => code.to_string(),
-                                                    (name, code) => format!("{name} ({code})"),
-                                                };
-                                            let user_id = p.user_id.clone();
-                                            let username_owner_id = p.username_owner_id.clone();
-                                            let foto = p.foto.clone();
-                                            let nama = p.nama.clone();
-                                            let status_label = status_pegawai_label(&p.status);
-                                            let detail_link = |id: Option<String>| {
-                                                id.map(|id| {
-                                                    view! {
-                                                        <a
-                                                            href=format!("/portal/admin/users/{}", id)
-                                                            class="underline font-medium"
-                                                        >
-                                                            "Buka detail pengguna"
-                                                        </a>
-                                                    }
-                                                    .into_any()
-                                                })
+            <Show
+                when=move || !loading.get()
+                fallback=|| view! { <LoadingPanel message="Memuat data pengguna…" /> }
+            >
+                <Show
+                    when=move || !users.get().is_empty()
+                    fallback=|| {
+                        view! {
+                            <EmptyPanel
+                                title="Tidak ada pengguna yang cocok"
+                                message="Periksa ejaannya, atau kosongkan pencarian lalu tekan Cari."
+                            />
+                        }
+                    }
+                >
+                    <div class="kartu overflow-hidden">
+                        <div class="overflow-x-auto">
+                            <table class="tabel">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">"Nama"</th>
+                                        <th scope="col">"Nama pengguna"</th>
+                                        <th scope="col">"Email"</th>
+                                        <th scope="col">"Status"</th>
+                                        <th scope="col" class="text-right">
+                                            "Aksi"
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <For
+                                        each=move || users.get()
+                                        key=|u| u.id.clone()
+                                        children=move |user| {
+                                            let uid = user.id.clone();
+                                            let is_enabled = user.enabled;
+                                            let nama = format!(
+                                                "{} {}",
+                                                user.first_name.as_deref().unwrap_or(""),
+                                                user.last_name.as_deref().unwrap_or(""),
+                                            )
+                                                .trim()
+                                                .to_string();
+                                            let nama = if nama.is_empty() {
+                                                user.username.clone()
+                                            } else {
+                                                nama
                                             };
                                             view! {
-                                                <div
-                                                    class="rounded-lg border border-gray-200 bg-white p-4"
-                                                    data-testid="pegawai-preview"
-                                                >
-                                                    <div class="flex items-start gap-3">
-                                                        <Avatar
-                                                            src=foto_pegawai_url(foto.as_deref())
-                                                                .unwrap_or_default()
-                                                            name=nama.clone()
-                                                            size=AvatarSize::Large
-                                                        />
-                                                        <div class="min-w-0 flex-1">
-                                                            <p class="font-semibold text-gray-900 break-words">
-                                                                {nama.clone()}
-                                                            </p>
-                                                            <p class="text-sm text-gray-600 break-words">
-                                                                {p.jabatan.clone()}
-                                                            </p>
-                                                            <p class="text-sm text-gray-500 break-words">
-                                                                {satker_label}
-                                                            </p>
-                                                            <p class="mt-1 text-xs text-gray-500">
-                                                                "Pangkat: " {p.pangkat.clone()} " / "
-                                                                {p.golongan.clone()}
-                                                            </p>
-                                                            <p class="mt-1 text-xs text-gray-500">
-                                                                {status_label}
-                                                            </p>
-                                                        </div>
-                                                    </div>
-                                                    {if sudah {
-                                                        view! {
-                                                            <div class="mt-3 rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">
-                                                                <p>
-                                                                    "NIP ini sudah memiliki akun."
-                                                                    {if account_count > 1 {
-                                                                        format!(
-                                                                            " Ditemukan {account_count} akun dengan NIP ini; bereskan duplikatnya sebelum membuat akun baru."
-                                                                        )
-                                                                    } else {
-                                                                        String::new()
-                                                                    }}
-                                                                    " "
-                                                                    {detail_link(user_id.clone())}
-                                                                </p>
-                                                                {username_owner_id
-                                                                    .clone()
-                                                                    .map(|id| {
-                                                                        view! {
-                                                                            <p class="mt-1">
-                                                                                "Username NIP ini dipakai akun lain: "
-                                                                                {detail_link(Some(id))}
-                                                                            </p>
-                                                                        }
-                                                                    })}
-                                                            </div>
-                                                        }
-                                                            .into_any()
-                                                    } else if username_taken {
-                                                        view! {
-                                                            <div class="mt-3 rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-900">
-                                                                <p>
-                                                                    "Username NIP ini sudah dipakai akun lain. "
-                                                                    {detail_link(user_id.clone())}
-                                                                </p>
-                                                            </div>
-                                                        }
-                                                            .into_any()
-                                                    } else if satker_missing {
-                                                        view! {
-                                                            <div
-                                                                class="mt-3 rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-800"
-                                                                role="alert"
-                                                            >
-                                                                "Satker pegawai ini belum terpetakan di MySIMKARI. "
-                                                                "Akun tidak dapat dibuat sampai data roster diperbaiki; "
-                                                                "atau kosongkan data dan isi manual dengan kode satker yang benar."
-                                                            </div>
-                                                        }
-                                                            .into_any()
-                                                    } else {
-                                                        view! {
-                                                            <p class="mt-3 text-sm text-gray-600">
-                                                                "Data di atas diambil dari MySIMKARI dan akan "
-                                                                "disimpan apa adanya. Periksa lalu tekan Buat Pengguna."
-                                                            </p>
-                                                        }
-                                                            .into_any()
-                                                    }}
-                                                    <button
-                                                        type="button"
-                                                        on:click=move |_| {
-                                                            lookup_latest.ticket();
-                                                            set_looking_up.set(false);
-                                                            set_lookup_result.set(None);
-                                                            set_lookup_error.set(None);
-                                                            reset_lookup_fields();
-                                                        }
-                                                        class="mt-3 text-sm text-gray-500 underline hover:text-gray-700"
-                                                    >
-                                                        "Kosongkan dan isi manual"
-                                                    </button>
-                                                </div>
+                                                <tr>
+                                                    <td>
+                                                        <a
+                                                            href=format!("/portal/admin/users/{}", user.id)
+                                                            class="tautan font-medium"
+                                                        >
+                                                            {nama}
+                                                        </a>
+                                                    </td>
+                                                    <td class="tabular-nums">{user.username.clone()}</td>
+                                                    <td>{user.email.clone()}</td>
+                                                    <td>
+                                                        <span class=if is_enabled {
+                                                            "lencana lencana-baik"
+                                                        } else {
+                                                            "lencana"
+                                                        }>{if is_enabled { "Aktif" } else { "Nonaktif" }}</span>
+                                                    </td>
+                                                    <td class="text-right">
+                                                        <button
+                                                            type="button"
+                                                            on:click=move |_| {
+                                                                set_toggle_trigger
+                                                                    .set(Some((uid.clone(), !is_enabled)));
+                                                            }
+                                                            class="tombol tombol-garis tombol-kecil"
+                                                        >
+                                                            {if is_enabled { "Nonaktifkan" } else { "Aktifkan" }}
+                                                        </button>
+                                                    </td>
+                                                </tr>
                                             }
-                                        })
-                                }}
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-1">
-                                        "Username *"
-                                    </label>
+                                        }
+                                    />
+                                </tbody>
+                            </table>
+                        </div>
+                        <Show when=move || has_multiple_pages.get()>
+                            <Halaman page=page total=total_pages on_page=set_page />
+                        </Show>
+                    </div>
+                </Show>
+            </Show>
+
+            // Create user modal
+            <Show when=move || show_create_modal.get()>
+                <div class="tirai">
+                    <div
+                        class="dialog max-h-[90dvh] max-w-lg overflow-y-auto"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="tambah-pengguna-judul"
+                    >
+                        <h2
+                            id="tambah-pengguna-judul"
+                            class="mb-4 text-base font-semibold text-slate-50"
+                        >
+                            "Tambah pengguna baru"
+                        </h2>
+                        <form
+                            on:submit=move |ev: web_sys::SubmitEvent| {
+                                ev.prevent_default();
+                                set_create_trigger.set(create_trigger.get() + 1);
+                            }
+                            class="space-y-4"
+                        >
+                            <div class="rounded-lg border border-garis bg-surface-muted p-4">
+                                <label class="label-isian">
+                                    "Cari pegawai dari MySIMKARI"
+                                </label>
+                                <div class="flex gap-2">
                                     <input
                                         type="text"
-                                        data-testid="new-user-username"
-                                        prop:value=new_username
+                                        inputmode="numeric"
+                                        data-testid="new-user-nip"
+                                        prop:value=new_nip
                                         on:input=move |ev| {
-                                            set_new_username.set(event_target_value(&ev))
-                                        }
-                                        readonly=move || lookup_result.get().is_some()
-                                        required=true
-                                        class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
-                                    />
-                                    <p class="mt-1 text-xs text-gray-500">
-                                        "Saat data diambil dari MySIMKARI, username diisi NIP dan tidak diubah."
-                                    </p>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-1">
-                                        "Email *"
-                                    </label>
-                                    <input
-                                        type="email"
-                                        data-testid="new-user-email"
-                                        prop:value=new_email
-                                        on:input=move |ev| {
-                                            set_new_email.set(event_target_value(&ev))
-                                        }
-                                        readonly=move || lookup_result.get().is_some()
-                                        required=true
-                                        class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
-                                    />
-                                </div>
-                                <div class="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                                            "Nama Depan"
-                                        </label>
-                                        <input
-                                            type="text"
-                                            data-testid="new-user-first-name"
-                                            prop:value=new_first_name
-                                            on:input=move |ev| {
-                                                set_new_first_name.set(event_target_value(&ev))
-                                            }
-                                            readonly=move || lookup_result.get().is_some()
-                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                                            "Nama Belakang"
-                                        </label>
-                                        <input
-                                            type="text"
-                                            data-testid="new-user-last-name"
-                                            prop:value=new_last_name
-                                            on:input=move |ev| {
-                                                set_new_last_name.set(event_target_value(&ev))
-                                            }
-                                            readonly=move || lookup_result.get().is_some()
-                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
-                                        />
-                                    </div>
-                                </div>
-                                <div class="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                                            "Jabatan"
-                                        </label>
-                                        <input
-                                            type="text"
-                                            data-testid="new-user-jabatan"
-                                            prop:value=new_jabatan
-                                            on:input=move |ev| {
-                                                set_new_jabatan.set(event_target_value(&ev))
-                                            }
-                                            readonly=move || lookup_result.get().is_some()
-                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">
-                                            "Kode Satker"
-                                        </label>
-                                        <input
-                                            type="text"
-                                            data-testid="new-user-satker"
-                                            prop:value=new_satker
-                                            on:input=move |ev| {
-                                                set_new_satker.set(event_target_value(&ev))
-                                            }
-                                            readonly=move || lookup_result.get().is_some()
-                                            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 read-only:bg-gray-50 read-only:text-gray-600"
-                                        />
-                                    </div>
-                                </div>
-                                <p class="text-xs text-gray-500">
-                                    "Kode satker menentukan data yang dapat dilihat akun. Saat memakai data "
-                                    "MySIMKARI, kode ini terisi otomatis."
-                                </p>
-                                <p class="text-sm text-gray-500">
-                                    "Password sementara dibuat otomatis dan ditampilkan sekali setelah "
-                                    "pengguna dibuat. Pengguna wajib menggantinya saat login pertama."
-                                </p>
-                                {move || {
-                                    create_error
-                                        .get()
-                                        .map(|msg| view! {
-                                            <p
-                                                class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
-                                                role="alert"
-                                            >
-                                                {msg}
-                                            </p>
-                                        })
-                                }}
-                                <div class="flex justify-end gap-3 pt-2">
-                                    <button
-                                        type="button"
-                                        on:click=move |_| {
+                                            set_new_nip.set(event_target_value(&ev));
+                                            set_lookup_error.set(None);
+                                            // A changed NIP supersedes an in-flight answer.
                                             lookup_latest.ticket();
                                             set_looking_up.set(false);
-                                            // A canceled lookup must not leave its identity
-                                            // fields behind for the next NIP. Manually typed
-                                            // values (no lookup) are kept as a draft.
+                                            // A changed NIP no longer belongs to the record
+                                            // that was fetched; drop it so no stale identity
+                                            // can be submitted under the new number.
                                             if lookup_result.get_untracked().is_some() {
+                                                set_lookup_result.set(None);
                                                 reset_lookup_fields();
                                             }
-                                            set_lookup_result.set(None);
-                                            set_lookup_error.set(None);
-                                            set_create_error.set(None);
-                                            set_show_create_modal.set(false);
                                         }
-                                        class="px-4 py-2 text-gray-700 border rounded-lg hover:bg-gray-50"
-                                    >
-                                        "Batal"
-                                    </button>
+                                        on:keydown={
+                                            let handle_lookup_key = handle_lookup_key.clone();
+                                            move |ev| handle_lookup_key(ev)
+                                        }
+                                        placeholder="NIP pegawai"
+                                            aria-label="NIP pegawai"
+                                        class="isian flex-1"
+                                    />
                                     <button
-                                        type="submit"
-                                        disabled=move || {
-                                            creating.get()
-                                                || looking_up.get()
-                                                || lookup_result.get().is_some_and(|p| {
-                                                    p.sudah_terdaftar || p.username_taken
-                                                })
-                                                || pegawai_nonaktif.get()
-                                                || pegawai_tanpa_satker.get()
+                                        type="button"
+                                        data-testid="lookup-pegawai"
+                                        on:click={
+                                            let handle_lookup = handle_lookup.clone();
+                                            move |ev| handle_lookup(ev)
                                         }
-                                        class="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50"
+                                        disabled=move || looking_up.get()
+                                        class="tombol tombol-garis"
                                     >
                                         {move || {
-                                            if creating.get() { "Membuat..." } else { "Buat Pengguna" }
+                                            if looking_up.get() { "Mencari…" } else { "Cari" }
                                         }}
                                     </button>
                                 </div>
-                            </form>
-                        </div>
+                                <p class="petunjuk-isian">
+                                    "Nama, jabatan, dan satuan kerja diisi otomatis dari MySIMKARI."
+                                </p>
+                            </div>
+                            {move || {
+                                lookup_error
+                                    .get()
+                                    .map(|msg| view! {
+                                        <p class="pesan pesan-bahaya" role="alert">
+                                            {msg}
+                                        </p>
+                                    })
+                            }}
+                            {move || {
+                                lookup_result
+                                    .get()
+                                    .map(|p| {
+                                        let sudah = p.sudah_terdaftar;
+                                        let username_taken = p.username_taken;
+                                        let account_count = p.nip_account_count;
+                                        let satker_missing = p.satker_code.trim().is_empty();
+                                        let satker_label =
+                                            match (p.nama_satker.trim(), p.satker_code.trim()) {
+                                                ("", "") => "Satker belum terpetakan".to_string(),
+                                                (name, "") => name.to_string(),
+                                                ("", code) => code.to_string(),
+                                                (name, code) => format!("{name} ({code})"),
+                                            };
+                                        let user_id = p.user_id.clone();
+                                        let username_owner_id = p.username_owner_id.clone();
+                                        let foto = p.foto.clone();
+                                        let nama = p.nama.clone();
+                                        let status_label = status_pegawai_label(&p.status);
+                                        let detail_link = |id: Option<String>| {
+                                            id.map(|id| {
+                                                view! {
+                                                    <a
+                                                        href=format!("/portal/admin/users/{}", id)
+                                                        class="tautan"
+                                                    >
+                                                        "Buka detail pengguna"
+                                                    </a>
+                                                }
+                                                .into_any()
+                                            })
+                                        };
+                                        view! {
+                                            <div
+                                                class="kartu p-4"
+                                                data-testid="pegawai-preview"
+                                            >
+                                                <div class="flex items-start gap-3">
+                                                    <Avatar
+                                                        src=foto_pegawai_url(foto.as_deref())
+                                                            .unwrap_or_default()
+                                                        name=nama.clone()
+                                                        size=AvatarSize::Large
+                                                    />
+                                                    <div class="min-w-0 flex-1">
+                                                        <p class="font-semibold text-slate-50 break-words">
+                                                            {nama.clone()}
+                                                        </p>
+                                                        <p class="text-sm text-slate-300 break-words">
+                                                            {p.jabatan.clone()}
+                                                        </p>
+                                                        <p class="text-sm text-slate-400 break-words">
+                                                            {satker_label}
+                                                        </p>
+                                                        <p class="petunjuk-isian">
+                                                            "Pangkat: " {p.pangkat.clone()} " / "
+                                                            {p.golongan.clone()}
+                                                        </p>
+                                                        <p class="petunjuk-isian">
+                                                            {status_label}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                {if sudah {
+                                                    view! {
+                                                        <div class="pesan pesan-awas mt-3">
+                                                            <p>
+                                                                "NIP ini sudah memiliki akun."
+                                                                {if account_count > 1 {
+                                                                    format!(
+                                                                        " Ditemukan {account_count} akun dengan NIP ini; bereskan duplikatnya sebelum membuat akun baru."
+                                                                    )
+                                                                } else {
+                                                                    String::new()
+                                                                }}
+                                                                " "
+                                                                {detail_link(user_id.clone())}
+                                                            </p>
+                                                            {username_owner_id
+                                                                .clone()
+                                                                .map(|id| {
+                                                                    view! {
+                                                                        <p class="mt-1">
+                                                                            "NIP ini dipakai sebagai nama pengguna akun lain: "
+                                                                            {detail_link(Some(id))}
+                                                                        </p>
+                                                                    }
+                                                                })}
+                                                        </div>
+                                                    }
+                                                        .into_any()
+                                                } else if username_taken {
+                                                    view! {
+                                                        <div class="pesan pesan-awas mt-3">
+                                                            <p>
+                                                                "NIP ini sudah dipakai sebagai nama pengguna akun lain. "
+                                                                {detail_link(user_id.clone())}
+                                                            </p>
+                                                        </div>
+                                                    }
+                                                        .into_any()
+                                                } else if satker_missing {
+                                                    view! {
+                                                        <div
+                                                            class="pesan pesan-bahaya mt-3"
+                                                            role="alert"
+                                                        >
+                                                            "Satker pegawai ini belum terpetakan di MySIMKARI. "
+                                                            "Akun tidak dapat dibuat sampai data roster diperbaiki; "
+                                                            "atau kosongkan data dan isi manual dengan kode satker yang benar."
+                                                        </div>
+                                                    }
+                                                        .into_any()
+                                                } else {
+                                                    view! {
+                                                        <p class="mt-3 text-sm text-slate-300">
+                                                            "Data di atas diambil dari MySIMKARI dan akan "
+                                                            "disimpan apa adanya. Periksa, lalu tekan Buat pengguna."
+                                                        </p>
+                                                    }
+                                                        .into_any()
+                                                }}
+                                                <button
+                                                    type="button"
+                                                    on:click=move |_| {
+                                                        lookup_latest.ticket();
+                                                        set_looking_up.set(false);
+                                                        set_lookup_result.set(None);
+                                                        set_lookup_error.set(None);
+                                                        reset_lookup_fields();
+                                                    }
+                                                    class="tombol tombol-hantu tombol-kecil mt-3"
+                                                >
+                                                    "Kosongkan dan isi manual"
+                                                </button>
+                                            </div>
+                                        }
+                                    })
+                            }}
+                            <div>
+                                <label class="label-isian">
+                                    "Nama pengguna (wajib)"
+                                </label>
+                                <input
+                                    type="text"
+                                    data-testid="new-user-username"
+                                    prop:value=new_username
+                                    on:input=move |ev| {
+                                        set_new_username.set(event_target_value(&ev))
+                                    }
+                                    readonly=move || lookup_result.get().is_some()
+                                    required=true
+                                    class="isian w-full"
+                                />
+                                <p class="petunjuk-isian">
+                                    "Diisi NIP bila datanya diambil dari MySIMKARI."
+                                </p>
+                            </div>
+                            <div>
+                                <label class="label-isian">
+                                    "Email (wajib)"
+                                </label>
+                                <input
+                                    type="email"
+                                    data-testid="new-user-email"
+                                    prop:value=new_email
+                                    on:input=move |ev| {
+                                        set_new_email.set(event_target_value(&ev))
+                                    }
+                                    readonly=move || lookup_result.get().is_some()
+                                    required=true
+                                    class="isian w-full"
+                                />
+                            </div>
+                            <div class="grid gap-4 sm:grid-cols-2">
+                                <div>
+                                    <label class="label-isian">
+                                        "Nama depan"
+                                    </label>
+                                    <input
+                                        type="text"
+                                        data-testid="new-user-first-name"
+                                        prop:value=new_first_name
+                                        on:input=move |ev| {
+                                            set_new_first_name.set(event_target_value(&ev))
+                                        }
+                                        readonly=move || lookup_result.get().is_some()
+                                        class="isian w-full"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="label-isian">
+                                        "Nama belakang"
+                                    </label>
+                                    <input
+                                        type="text"
+                                        data-testid="new-user-last-name"
+                                        prop:value=new_last_name
+                                        on:input=move |ev| {
+                                            set_new_last_name.set(event_target_value(&ev))
+                                        }
+                                        readonly=move || lookup_result.get().is_some()
+                                        class="isian w-full"
+                                    />
+                                </div>
+                            </div>
+                            <div class="grid gap-4 sm:grid-cols-2">
+                                <div>
+                                    <label class="label-isian">
+                                        "Jabatan"
+                                    </label>
+                                    <input
+                                        type="text"
+                                        data-testid="new-user-jabatan"
+                                        prop:value=new_jabatan
+                                        on:input=move |ev| {
+                                            set_new_jabatan.set(event_target_value(&ev))
+                                        }
+                                        readonly=move || lookup_result.get().is_some()
+                                        class="isian w-full"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="label-isian">
+                                        "Kode satker"
+                                    </label>
+                                    <input
+                                        type="text"
+                                        data-testid="new-user-satker"
+                                        prop:value=new_satker
+                                        on:input=move |ev| {
+                                            set_new_satker.set(event_target_value(&ev))
+                                        }
+                                        readonly=move || lookup_result.get().is_some()
+                                        class="isian w-full"
+                                    />
+                                </div>
+                            </div>
+                            <p class="text-xs text-slate-400">
+                                "Kode satker menentukan data yang dapat dilihat akun. Saat memakai data "
+                                "MySIMKARI, kode ini terisi otomatis."
+                            </p>
+                            <p class="text-sm text-slate-400">
+                                "Kata sandi sementara dibuat otomatis dan ditampilkan sekali. Pengguna wajib menggantinya saat pertama kali masuk."
+                            </p>
+                            {move || {
+                                create_error
+                                    .get()
+                                    .map(|msg| view! {
+                                        <p class="pesan pesan-bahaya" role="alert">
+                                            {msg}
+                                        </p>
+                                    })
+                            }}
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    on:click=move |_| {
+                                        lookup_latest.ticket();
+                                        set_looking_up.set(false);
+                                        // A canceled lookup must not leave its identity
+                                        // fields behind for the next NIP. Manually typed
+                                        // values (no lookup) are kept as a draft.
+                                        if lookup_result.get_untracked().is_some() {
+                                            reset_lookup_fields();
+                                        }
+                                        set_lookup_result.set(None);
+                                        set_lookup_error.set(None);
+                                        set_create_error.set(None);
+                                        set_show_create_modal.set(false);
+                                    }
+                                    class="tombol tombol-garis"
+                                >
+                                    "Batal"
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled=move || {
+                                        creating.get()
+                                            || looking_up.get()
+                                            || lookup_result.get().is_some_and(|p| {
+                                                p.sudah_terdaftar || p.username_taken
+                                            })
+                                            || pegawai_nonaktif.get()
+                                            || pegawai_tanpa_satker.get()
+                                    }
+                                    class="tombol tombol-utama"
+                                >
+                                    {move || {
+                                        if creating.get() { "Membuat…" } else { "Buat pengguna" }
+                                    }}
+                                </button>
+                            </div>
+                        </form>
                     </div>
-                </Show>
-            </div>
+                </div>
+            </Show>
         </MainLayout>
     }
 }
@@ -1068,34 +1023,33 @@ pub fn TempPasswordPanel(credential: TempCredential, on_close: Callback<()>) -> 
     } = credential;
     view! {
         <div
-            class="mb-4 p-4 bg-amber-50 border border-amber-300 rounded-lg"
+            class="kartu mb-4 border-l-2 border-l-warning-500 p-4"
             role="alert"
             data-testid="temp-password-panel"
         >
-            <p class="font-semibold text-amber-900">
-                "Password sementara untuk " <span class="font-mono">{username}</span>
-            </p>
-            <p class="mt-2 text-sm text-amber-900">
-                "Salin dan sampaikan kepada pengguna sekarang. Password ini hanya ditampilkan "
-                "sekali dan tidak dapat dilihat lagi setelah panel ditutup."
+            <h2 class="text-base font-semibold text-slate-50">
+                "Kata sandi sementara untuk " <span class="tabular-nums">{username}</span>
+            </h2>
+            <p class="mt-1 text-sm text-slate-300">
+                "Salin dan sampaikan kepada pengguna sekarang. Kata sandi ini tidak dapat dilihat lagi setelah panel ditutup."
             </p>
             <code
                 data-testid="temp-password"
-                class="mt-2 inline-block select-all px-3 py-2 bg-white border border-amber-300 rounded font-mono text-lg tracking-wide"
+                class="mt-3 inline-block select-all rounded-md border border-garis bg-surface-muted px-3 py-2 font-mono text-lg text-slate-50"
             >
                 {password}
             </code>
-            <p class="mt-2 text-sm text-amber-900">
+            <p class="mt-3 text-sm text-slate-400">
                 {if enforced {
-                    "Pengguna wajib menggantinya saat login pertama."
+                    "Pengguna wajib menggantinya saat pertama kali masuk."
                 } else {
-                    "Peringatan: kewajiban ganti password belum tertetapkan untuk akun ini."
+                    "Akun ini belum diwajibkan mengganti kata sandinya. Ingatkan pengguna untuk menggantinya sendiri."
                 }}
             </p>
             <button
                 type="button"
                 on:click=move |_| on_close.run(())
-                class="mt-3 px-3 py-1 text-sm border border-amber-400 rounded hover:bg-amber-100"
+                class="tombol tombol-garis tombol-kecil mt-3"
             >
                 "Saya sudah menyalin, tutup"
             </button>

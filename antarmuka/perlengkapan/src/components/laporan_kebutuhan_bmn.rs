@@ -15,22 +15,24 @@ use crate::api::{
 // so these two are wasm-only imports (see `download_export`).
 #[cfg(target_arch = "wasm32")]
 use crate::api::export_rekap_laporan;
+use crate::api::{AppError, KebutuhanBmnStatus};
+use crate::components::layout::{
+    EmptyState, ErrorState, LoadingState, PageLayout, SectionCard, StatCard,
+};
 use leptos::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use leptos::task::spawn_local;
 use leptos_fetch::QueryClient;
+use lib_ui::components::charts::format_id;
 use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::{FILE_PDF, FILE_XLS};
+use phosphor_leptos::DOWNLOAD_SIMPLE;
 
 /// Query wrapper keyed by `(tahun, status_kode)` so flipping either dropdown
 /// refetches with the matching server-side filter.
 async fn query_rekap_laporan(
     key: (Option<i32>, Option<i32>),
-) -> Result<Vec<RekapLaporanRow>, String> {
-    fetch_rekap_laporan(key.0, key.1)
-        .await
-        .map(|r| r.data)
-        .map_err(|e| e.to_string())
+) -> Result<Vec<RekapLaporanRow>, AppError> {
+    fetch_rekap_laporan(key.0, key.1).await.map(|r| r.data)
 }
 
 /// The filter's options come from the server, not from a list here.
@@ -50,28 +52,31 @@ async fn query_status_options(_: ()) -> Result<Vec<StatusOption>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Colour by outcome rather than by a hard-coded code range — the range was
-/// part of what drifted. `is_terminal` comes from the same `ms_workflow_status`
-/// row as the label, so "still moving" (amber) is authoritative.
+/// The colour the other kebutuhan screens give the same status. A code this build does not know is
+/// coloured by outcome: `is_terminal` comes from the same `ms_workflow_status` row as the label, so
+/// "still moving" is authoritative.
 ///
-/// Splitting the terminal states into red and green is NOT: `ms_workflow_status`
+/// Splitting the unknown terminal states into red and green is NOT: `ms_workflow_status`
 /// records whether a state is final, not whether it was a good outcome, so this
 /// reads the label for the two stems every module uses ("Ditolak", "Dibatalkan").
 /// A rejection state named something else would read green. The honest fix is a
 /// column on the master; until there is one, this is a stated heuristic and not
 /// a claim.
-fn status_color(opt: Option<&StatusOption>) -> &'static str {
+fn status_class(opt: Option<&StatusOption>) -> &'static str {
+    if let Some(status) = opt.and_then(|o| KebutuhanBmnStatus::from_code(o.kode)) {
+        return status.badge_class();
+    }
     match opt {
         Some(o) if o.is_terminal => {
             let n = o.nama.to_lowercase();
             if n.contains("tolak") || n.contains("batal") {
-                "rgb(var(--danger-400))"
+                "lencana-bahaya"
             } else {
-                "rgb(var(--success-400))"
+                "lencana-baik"
             }
         }
-        Some(_) => "rgb(var(--warning-400))",
-        None => "rgb(var(--slate-500))",
+        Some(_) => "lencana-info",
+        None => "",
     }
 }
 
@@ -147,63 +152,57 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
     let years: Vec<i32> = ((current_year - 3)..=(current_year + 1)).rev().collect();
 
     view! {
-        <div style="max-width: 1100px; margin: 0 auto;">
-            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px;">
-                <div>
-                    <h1 style="font-size: 1.4rem; font-weight: 800; color: rgb(var(--slate-200)); margin: 0;">
-                        "Laporan Kebutuhan BMN"
-                    </h1>
-                    <p style="font-size: 0.82rem; color: var(--text-dim); margin: 4px 0 0;">
-                        "Rekap dan laporan analisis kebutuhan barang milik negara"
-                    </p>
-                </div>
-                <div style="display: flex; gap: 8px;">
+        <PageLayout
+            title="Laporan kebutuhan BMN"
+            description="Rekap barang yang diusulkan satuan kerja dan yang disetujui"
+            actions=Box::new(move || {
+                view! {
                     <button
-                        style="padding: 8px 16px; background: rgb(var(--tinta) / 0.06); border: 1px solid rgb(var(--tinta) / 0.08); border-radius: 8px; color: rgb(var(--slate-400)); font-size: 0.78rem; font-weight: 600; cursor: pointer;"
+                        type="button"
+                        class="tombol tombol-garis"
+                        title="Unduh rekap sebagai Excel"
                         on:click=move |_| download_export("xlsx", tahun.get(), status_filter.get())
                     >
-                        <span style="margin-right: 6px; color: rgb(var(--success-400));">
-                            <AppIcon icon=FILE_XLS />
-                        </span>
-                        "Export XLSX"
+                        <AppIcon icon=DOWNLOAD_SIMPLE />
+                        "Excel"
                     </button>
                     <button
-                        style="padding: 8px 16px; background: rgb(var(--tinta) / 0.06); border: 1px solid rgb(var(--tinta) / 0.08); border-radius: 8px; color: rgb(var(--slate-400)); font-size: 0.78rem; font-weight: 600; cursor: pointer;"
+                        type="button"
+                        class="tombol tombol-garis"
+                        title="Unduh rekap dalam bentuk PDF"
                         on:click=move |_| download_export("pdf", tahun.get(), status_filter.get())
                     >
-                        <span style="margin-right: 6px; color: rgb(var(--danger-400));">
-                            <AppIcon icon=FILE_PDF />
-                        </span>
-                        "Export PDF"
+                        <AppIcon icon=DOWNLOAD_SIMPLE />
+                        "PDF"
                     </button>
-                </div>
-            </div>
-
-            // Filters
-            <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px;">
+                }
+                    .into_any()
+            })
+        >
+            <div class="flex flex-wrap gap-3">
                 <select
-                    aria-label="Filter tahun"
-                    style="max-width: 100%; padding: 8px 14px; background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.08); border-radius: 8px; color: rgb(var(--slate-200)); font-size: 0.82rem;"
+                    aria-label="Saring menurut tahun"
+                    class="isian w-full sm:w-44"
                     on:change=move |ev| {
                         let v = event_target_value(&ev);
                         tahun.set(v.parse::<i32>().ok());
                     }
                 >
-                    <option value="">"Semua Tahun"</option>
+                    <option value="">"Semua tahun"</option>
                     {years
                         .into_iter()
                         .map(|y| view! { <option value=y.to_string()>{y.to_string()}</option> })
                         .collect_view()}
                 </select>
                 <select
-                    aria-label="Filter status"
-                    style="max-width: 100%; padding: 8px 14px; background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.08); border-radius: 8px; color: rgb(var(--slate-200)); font-size: 0.82rem;"
+                    aria-label="Saring menurut status"
+                    class="isian w-full sm:w-64"
                     on:change=move |ev| {
                         let v = event_target_value(&ev);
                         status_filter.set(v.parse::<i32>().ok());
                     }
                 >
-                    <option value="">"Semua Status"</option>
+                    <option value="">"Semua status"</option>
                     {move || {
                         status_options
                             .get()
@@ -218,132 +217,92 @@ pub fn LaporanKebutuhanBmn() -> impl IntoView {
                 </select>
             </div>
 
-            <Suspense fallback=move || {
-                view! { <div style="color: var(--text-dim); padding: 20px;">"Memuat data..."</div> }
-            }>
+            <Suspense fallback=move || view! { <LoadingState message="Memuat laporan…" /> }>
                 {move || {
-                    let items = data.get().and_then(|r| r.ok()).unwrap_or_default();
                     let opts = status_options.get().and_then(|r| r.ok()).unwrap_or_default();
-                    let total_baris = items.len();
-                    let total_diusulkan: i32 = items.iter().map(|i| i.jumlah).sum();
-                    let total_disetujui: i32 = items.iter().map(|i| i.jml_setuju).sum();
-
-                    view! {
-                        // Summary row — totals over the rows actually returned.
-                        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 24px;">
-                            <div style="background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.06); border-radius: 14px; padding: 18px;">
-                                <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 500;">
-                                    "Total Baris"
-                                </div>
-                                <div style="font-size: 1.5rem; font-weight: 800; color: rgb(var(--slate-200)); margin-top: 4px;">
-                                    {total_baris}
-                                </div>
-                            </div>
-                            <div style="background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.06); border-radius: 14px; padding: 18px;">
-                                <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 500;">
-                                    "Jumlah Diusulkan"
-                                </div>
-                                <div style="font-size: 1.5rem; font-weight: 800; color: rgb(var(--warning-400)); margin-top: 4px;">
-                                    {total_diusulkan}
-                                </div>
-                            </div>
-                            <div style="background: rgb(var(--tinta) / 0.04); border: 1px solid rgb(var(--tinta) / 0.06); border-radius: 14px; padding: 18px;">
-                                <div style="font-size: 0.72rem; color: var(--text-dim); font-weight: 500;">
-                                    "Jumlah Disetujui"
-                                </div>
-                                <div style="font-size: 1.5rem; font-weight: 800; color: rgb(var(--success-400)); margin-top: 4px;">
-                                    {total_disetujui}
-                                </div>
-                            </div>
-                        </div>
-
-                        // Data table
-                        <div style="background: rgb(var(--tinta) / 0.03); border: 1px solid rgb(var(--tinta) / 0.06); border-radius: 16px; overflow-x: auto;">
-                            <table style="width: 100%; border-collapse: collapse;">
-                                <thead>
-                                    <tr style="border-bottom: 1px solid rgb(var(--tinta) / 0.06);">
-                                        <th style="padding: 12px 16px; text-align: left; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
-                                            "No"
-                                        </th>
-                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
-                                            "Nama Barang"
-                                        </th>
-                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
-                                            "Satker"
-                                        </th>
-                                        <th style="padding: 12px 8px; text-align: left; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
-                                            "Status"
-                                        </th>
-                                        <th style="padding: 12px 8px; text-align: right; font-size: 0.72rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
-                                            "Jumlah"
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {if items.is_empty() {
-                                        view! {
-                                            <tr>
-                                                <td
-                                                    colspan="5"
-                                                    style="padding: 24px 16px; text-align: center; font-size: 0.82rem; color: var(--text-dim);"
-                                                >
-                                                    "Tidak ada data untuk filter ini."
-                                                </td>
-                                            </tr>
-                                        }
-                                            .into_any()
-                                    } else {
-                                        items
-                                            .iter()
-                                            .enumerate()
-                                            .map(|(i, item)| {
-                                                let nama = item.nama_barang.clone();
-                                                let satker = item
-                                                    .satker_nama
-                                                    .clone()
-                                                    .unwrap_or_else(|| item.satker_id.clone());
-                                                // Label from the row; colour from the option
-                                                // list, so both trace back to the same master.
-                                                let color = status_color(
-                                                    opts.iter().find(|o| o.kode == item.status_kode),
-                                                );
-                                                let status = item
-                                                    .status_nama
-                                                    .clone()
-                                                    .unwrap_or_else(|| "—".to_string());
-                                                let jumlah = item.jumlah;
-                                                view! {
-                                                    <tr style="border-bottom: 1px solid rgb(var(--tinta) / 0.04);">
-                                                        <td style="padding: 10px 16px; font-size: 0.78rem; color: rgb(var(--slate-600));">
-                                                            {i + 1}
-                                                        </td>
-                                                        <td style="padding: 10px 8px; font-size: 0.8rem; color: rgb(var(--slate-200));">
-                                                            {nama}
-                                                        </td>
-                                                        <td style="padding: 10px 8px; font-size: 0.78rem; color: rgb(var(--slate-400));">
-                                                            {satker}
-                                                        </td>
-                                                        <td style="padding: 10px 8px;">
-                                                            <span style=format!(
-                                                                "font-size: 0.7rem; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: color-mix(in srgb, {color} 9%, transparent); color: {color};",
-                                                                color = color,
-                                                            )>{status}</span>
-                                                        </td>
-                                                        <td style="padding: 10px 8px; font-size: 0.8rem; color: rgb(var(--slate-200)); text-align: right; font-weight: 600;">
-                                                            {jumlah}
-                                                        </td>
-                                                    </tr>
-                                                }
-                                            })
-                                            .collect_view()
-                                            .into_any()
-                                    }}
-                                </tbody>
-                            </table>
-                        </div>
+                    match data.get() {
+                        None => view! { <LoadingState message="Memuat laporan…" /> }.into_any(),
+                        // A failed load used to read "Tidak ada data untuk filter ini."
+                        Some(Err(e)) => view! { <ErrorState error=e /> }.into_any(),
+                        Some(Ok(items)) => isi_laporan(items, opts).into_any(),
                     }
                 }}
             </Suspense>
+        </PageLayout>
+    }
+}
+
+/// The totals and the table. Totals are over the rows actually returned.
+fn isi_laporan(items: Vec<RekapLaporanRow>, opts: Vec<StatusOption>) -> impl IntoView {
+    let total_diusulkan: i32 = items.iter().map(|i| i.jumlah).sum();
+    let total_disetujui: i32 = items.iter().map(|i| i.jml_setuju).sum();
+    let total_baris = items.len();
+
+    view! {
+        <div class="grid gap-4 sm:grid-cols-3">
+            <StatCard label="Baris usulan" value=format_id(total_baris as f64) />
+            <StatCard label="Jumlah diusulkan" value=format_id(f64::from(total_diusulkan)) />
+            <StatCard label="Jumlah disetujui" value=format_id(f64::from(total_disetujui)) />
+        </div>
+        <SectionCard>
+            {if items.is_empty() {
+                view! {
+                    <EmptyState
+                        title="Tidak ada usulan yang cocok".to_string()
+                        description="Ubah tahun atau status di atas untuk melihat usulan lain.".to_string()
+                        icon="fas fa-inbox".to_string()
+                    />
+                }
+                    .into_any()
+            } else {
+                tabel_laporan(items, opts).into_any()
+            }}
+        </SectionCard>
+    }
+}
+
+fn tabel_laporan(items: Vec<RekapLaporanRow>, opts: Vec<StatusOption>) -> impl IntoView {
+    view! {
+        <div class="overflow-x-auto">
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th scope="col">"No"</th>
+                        <th scope="col">"Nama barang"</th>
+                        <th scope="col">"Satuan kerja"</th>
+                        <th scope="col">"Status"</th>
+                        <th scope="col" class="text-right">
+                            "Jumlah"
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {items
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, item)| {
+                            // Label from the row; colour from the option list, so both trace back
+                            // to the same master.
+                            let kelas = status_class(opts.iter().find(|o| o.kode == item.status_kode));
+                            let satker = item.satker_nama.unwrap_or(item.satker_id);
+                            let status = item.status_nama.unwrap_or_else(|| "—".to_string());
+                            view! {
+                                <tr>
+                                    <td class="tabular-nums text-slate-500">{i + 1}</td>
+                                    <td class="text-slate-100">{item.nama_barang}</td>
+                                    <td>{satker}</td>
+                                    <td>
+                                        <span class=format!("lencana {kelas}")>{status}</span>
+                                    </td>
+                                    <td class="text-right font-medium tabular-nums text-slate-100">
+                                        {format_id(f64::from(item.jumlah))}
+                                    </td>
+                                </tr>
+                            }
+                        })
+                        .collect_view()}
+                </tbody>
+            </table>
         </div>
     }
 }

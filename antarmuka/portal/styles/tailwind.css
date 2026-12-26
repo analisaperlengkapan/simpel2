@@ -1,8 +1,19 @@
+@import '../../../lib/ui/styles/tema.css';
+@import '../../../lib/ui/styles/komponen.css';
+@import '../../../lib/ui/styles/cetak-dan-gerak.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Token warna, komponen (tombol, isian, kartu, tabel), dan aturan cetak ada di lib/ui/styles, dipakai
+ * bersama kedua aplikasi. Di sini hanya yang khusus aplikasi ini. `@import` WAJIB di atas segalanya: di
+ * dalam `@layer` ia lolos apa adanya ke CSS jadi dan diabaikan peramban. */
 @layer base {
-    /* Inherit main styles */
-    @import url("./main.css");
+  html,
+  body {
+    background: var(--surface-base);
+    color: var(--text-primary);
+    font-family: theme('fontFamily.sans');
+  }
 }

@@ -8,17 +8,16 @@ use leptos::prelude::*;
 pub fn NotFoundPage() -> impl IntoView {
     view! {
         <AuthLayout>
-            <div class="max-w-md mx-auto text-center">
-                <div class="text-8xl font-bold text-gold-400/30 mb-4">"404"</div>
-                <h1 class="text-2xl font-bold text-white mb-2">"Halaman Tidak Ditemukan"</h1>
-                <p class="text-slate-400 mb-8">
-                    "Halaman yang Anda cari tidak ada atau telah dipindahkan."
+            <div class="mx-auto max-w-md text-center">
+                <p class="text-sm font-medium tabular-nums text-slate-500">"404"</p>
+                <h1 class="mt-2 text-2xl font-semibold text-slate-50">
+                    "Halaman tidak ditemukan"
+                </h1>
+                <p class="mt-2 text-sm leading-6 text-slate-400">
+                    "Alamat ini tidak ada atau sudah dipindahkan. Periksa kembali alamatnya, atau mulai lagi dari beranda."
                 </p>
-                <a
-                    href="/portal/"
-                    class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-gold-500 to-gold-600 text-navy-900 font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all"
-                >
-                    "← Kembali ke Beranda"
+                <a href="/portal/" class="tombol tombol-utama mt-6">
+                    "Ke beranda"
                 </a>
             </div>
         </AuthLayout>

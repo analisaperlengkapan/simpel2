@@ -1,4 +1,5 @@
 use crate::api::{CreateAnalisisRequest, create_analisis};
+use crate::components::layout::PageLayout;
 use crate::routes;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -47,7 +48,7 @@ pub fn AnalisisForm() -> impl IntoView {
                     // the navigation delay to prevent double-submission. Only
                     // call `finish_ok()` after the timeout, right before we
                     // navigate away.
-                    toast.success("Data analisis berhasil disimpan!");
+                    toast.success("Analisis kebutuhan tersimpan");
                     gloo_timers::future::TimeoutFuture::new(1000).await;
                     form.finish_ok();
                     // Pakai relative path (tanpa prefix /perlengkapan/simpel/) supaya
@@ -56,7 +57,7 @@ pub fn AnalisisForm() -> impl IntoView {
                     navigate("/analitik/roadmap", Default::default());
                 }
                 Err(e) => {
-                    let msg = format!("Gagal menyimpan: {:?}", e);
+                    let msg = format!("Analisis gagal disimpan: {}", e.user_message());
                     form.finish_err(msg.clone());
                     toast.error(msg);
                 }
@@ -65,19 +66,20 @@ pub fn AnalisisForm() -> impl IntoView {
     };
 
     view! {
-        <Title text="Buat Analisis — SIMPEL Perlengkapan" />
-        <div class="mx-auto max-w-2xl rounded-xl border border-tinta/[0.06] bg-tinta/[0.04] p-6">
-            <h2 class="mb-6 text-xl font-bold text-slate-100">"Buat Analisis Kebutuhan"</h2>
-
-            <form on:submit=on_submit class="space-y-4">
+        <Title text="Buat analisis — SIMPEL Perlengkapan" />
+        <PageLayout
+            title="Buat analisis kebutuhan"
+            description="Usulan kebutuhan untuk rencana pengadaan"
+        >
+            <form on:submit=on_submit class="kartu w-full max-w-3xl space-y-4 p-5">
                 <div>
-                    <label class="mb-1 block text-sm font-medium text-slate-300">
-                        "Judul Analisis"
+                    <label class="label-isian mb-1">
+                        "Judul analisis"
                     </label>
                     <input
                         type="text"
-                        class="w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-gold-500/40 focus:ring-2 focus:ring-gold-500/30"
-                        placeholder="Contoh: Kebutuhan Server Data Center"
+                        class="isian w-full"
+                        placeholder="Contoh: Peremajaan komputer Kejati Bali"
                         prop:value=move || form.get().judul.clone()
                         on:input=move |ev| form.update(|f| f.judul = event_target_value(&ev))
                         required
@@ -86,18 +88,18 @@ pub fn AnalisisForm() -> impl IntoView {
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label class="mb-1 block text-sm font-medium text-slate-300">
+                        <label class="label-isian mb-1">
                             "Kategori"
                         </label>
                         <select
-                            class="w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-gold-500/40 focus:ring-2 focus:ring-gold-500/30"
+                            class="isian w-full"
                             prop:value=move || form.get().kategori.clone()
                             on:change=move |ev| {
                                 form.update(|f| f.kategori = event_target_value(&ev))
                             }
                             required
                         >
-                            <option value="">"Pilih Kategori"</option>
+                            <option value="">"Pilih kategori"</option>
                             <option value="TIK">"TIK"</option>
                             <option value="Kendaraan">"Kendaraan"</option>
                             <option value="Gedung">"Gedung"</option>
@@ -106,11 +108,11 @@ pub fn AnalisisForm() -> impl IntoView {
                     </div>
 
                     <div>
-                        <label class="mb-1 block text-sm font-medium text-slate-300">
+                        <label class="label-isian mb-1">
                             "Prioritas"
                         </label>
                         <select
-                            class="w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-gold-500/40 focus:ring-2 focus:ring-gold-500/30"
+                            class="isian w-full"
                             prop:value=move || form.get().prioritas.clone()
                             on:change=move |ev| {
                                 form.update(|f| f.prioritas = event_target_value(&ev))
@@ -124,12 +126,12 @@ pub fn AnalisisForm() -> impl IntoView {
                 </div>
 
                 <div>
-                    <label class="mb-1 block text-sm font-medium text-slate-300">
-                        "Estimasi Biaya (Rp)"
+                    <label class="label-isian mb-1">
+                        "Estimasi biaya (Rp)"
                     </label>
                     <input
                         type="number"
-                        class="w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none transition focus:border-gold-500/40 focus:ring-2 focus:ring-gold-500/30"
+                        class="isian w-full"
                         placeholder="0"
                         prop:value=move || form.get().estimasi.clone()
                         on:input=move |ev| form.update(|f| f.estimasi = event_target_value(&ev))
@@ -139,13 +141,13 @@ pub fn AnalisisForm() -> impl IntoView {
                 <div class="pt-4 flex justify-end gap-3">
                     <a
                         href=routes::path::ANALITIK_ROADMAP
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis"
                     >
                         "Batal"
                     </a>
                     <button
                         type="submit"
-                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2 text-sm font-bold text-navy-950 transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="tombol tombol-utama"
                         prop:disabled=move || form.submitting.get()
                     >
                         <Show
@@ -160,6 +162,6 @@ pub fn AnalisisForm() -> impl IntoView {
                     </button>
                 </div>
             </form>
-        </div>
+        </PageLayout>
     }
 }

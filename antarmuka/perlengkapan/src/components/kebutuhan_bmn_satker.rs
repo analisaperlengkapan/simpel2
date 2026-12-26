@@ -16,31 +16,34 @@ use crate::components::kebutuhan_bmn_tabel::{
     KOLOM_ANALISIS, KOLOM_ANGKA_ANALISIS, KOLOM_ANGKA_BARANG, KOLOM_BARANG, baris_analisis,
     baris_barang,
 };
-use crate::components::layout::{FormField, LoadingState, PageLayout, SectionCard};
+use crate::components::layout::{
+    FormField, InfoField, LoadingState, PageLayout, SectionCard, StatCard,
+};
 use crate::components::reference_picker::KodefikasiPicker;
 use crate::components::workflow_ui::{StepStatus, WorkflowStep, WorkflowTimeline};
 use crate::features::auth::AuthService;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_params_map;
+use lib_ui::components::charts::format_id;
 use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar};
-use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
+use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
 use lib_ui::utils::formatters::format_iso_local;
 use phosphor_leptos::{
-    ARROW_COUNTER_CLOCKWISE, ARROW_LEFT, ARROW_RIGHT, CHECK, CHECK_CIRCLE, DATABASE, FAST_FORWARD,
-    INFO, LIST, PACKAGE, PAPER_PLANE_TILT, PLUS, TRASH, WARNING_CIRCLE, X, X_CIRCLE,
+    ARROW_COUNTER_CLOCKWISE, ARROW_LEFT, CHECK, CHECK_CIRCLE, FAST_FORWARD, INFO, PAPER_PLANE_TILT,
+    PLUS, TRASH, WARNING_CIRCLE, X, X_CIRCLE,
 };
 
 fn sync_state_badge_class(state: &str) -> &'static str {
     if state.contains("SUCCESS") {
-        "bg-success-500/15 text-success-300 ring-1 ring-success-500/25"
+        "lencana-baik"
     } else if state.contains("FAILED") {
-        "bg-danger-500/15 text-danger-300 ring-1 ring-danger-500/25"
+        "lencana-bahaya"
     } else if state.contains("RUNNING") {
-        "bg-info-500/15 text-info-300 ring-1 ring-info-500/25"
+        "lencana-info"
     } else {
-        "bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25"
+        ""
     }
 }
 
@@ -122,9 +125,9 @@ fn build_satker_timeline(s: &PengajuanKebutuhanBmnSatker) -> Vec<WorkflowStep> {
 /// Kondisi badge for SIMAN assets.
 fn kondisi_badge_class(kondisi: &str) -> &'static str {
     match kondisi {
-        "Baik" => "bg-success-500/15 text-success-300",
-        "Rusak Ringan" => "bg-warning-500/15 text-warning-300",
-        _ => "bg-danger-500/15 text-danger-300",
+        "Baik" => "lencana-baik",
+        "Rusak Ringan" => "lencana-awas",
+        _ => "lencana-bahaya",
     }
 }
 
@@ -506,24 +509,22 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Detail Satker — Kebutuhan BMN"
-            icon="fas fa-building"
-            description="Detail pengajuan kebutuhan BMN per satker"
+            title="Kebutuhan BMN satker"
+            description="Barang yang diajukan, hasil analisis, dan riwayat satu satuan kerja"
+            actions=Box::new(move || {
+                view! {
+                    <button onclick="history.back()" class="tombol tombol-garis tombol-kecil">
+                        <AppIcon icon=ARROW_LEFT />
+                        "Kembali"
+                    </button>
+                }
+                    .into_any()
+            })
         >
-            // Back link
-            <button
-                onclick="history.back()"
-                class="mb-4 inline-flex items-center gap-2 text-sm text-gold-400 transition hover:text-gold-300"
-            >
-                <span class="text-xs">
-                    <AppIcon icon=ARROW_LEFT />
-                </span>
-                "Kembali"
-            </button>
 
             // Error banner
             <Show when=move || error.get().is_some()>
-                <div class="mb-4 flex items-center gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300">
+                <div class="pesan pesan-bahaya">
                     <AppIcon icon=WARNING_CIRCLE />
                     {move || error.get().unwrap_or_default()}
                 </div>
@@ -532,7 +533,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
             // Main content: loading / data
             {move || {
                 if loading.get() {
-                    return view! { <LoadingState message="Memuat data satker...".to_string() /> }
+                    return view! { <LoadingState message="Memuat data satker…".to_string() /> }
                         .into_any();
                 }
                 let Some(data) = satker_data.get() else {
@@ -553,7 +554,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                 let status = KebutuhanBmnStatus::from_code(satker.status_kode);
                 let badge_class = status
                     .map(|s| s.badge_class())
-                    .unwrap_or("bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25");
+                    .unwrap_or("");
                 let status_label = status.map(|s| s.label()).unwrap_or("Unknown");
                 let sk = satker.status_kode;
 
@@ -562,51 +563,33 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                         // Header
                         <div class="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
                             <div>
-                                <h2 class="text-xl font-bold text-slate-100">
+                                <h2 class="text-xl font-semibold text-slate-100">
                                     {satker
                                         .satker_nama
                                         .clone()
                                         .unwrap_or_else(|| satker.satker_id.clone())}
                                 </h2>
                                 <p class="mt-1 text-sm text-slate-400">
-                                    "Kode Satker: "
-                                    <span class="font-mono text-slate-300">
+                                    "Kode satker: "
+                                    <span class="tabular-nums text-slate-300">
                                         {satker.satker_id.clone()}
                                     </span>
                                 </p>
                             </div>
                             <span class=format!(
-                                "inline-flex items-center rounded-full px-3 py-1 text-xs font-medium {}",
+                                "lencana {}",
                                 badge_class,
                             )>{status_label}</span>
                         </div>
 
-                        // Stats cards
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                            <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                <div class="text-xs font-medium text-info-400">"Total Barang"</div>
-                                <div class="mt-1 text-2xl font-bold text-slate-100">
-                                    {data.total_barang}
-                                </div>
-                            </div>
-                            <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                <div class="text-xs font-medium text-purple-400">
-                                    "Total Jumlah Diminta"
-                                </div>
-                                <div class="mt-1 text-2xl font-bold text-slate-100">
-                                    {data.total_jumlah}
-                                </div>
-                            </div>
-                            <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                <div class="text-xs font-medium text-success-400">"Prioritas"</div>
-                                <div class="mt-1 text-2xl font-bold text-slate-100">
-                                    {satker.prioritas}
-                                </div>
-                            </div>
-                        </div>
+                        <dl class="kartu rincian p-5 sm:grid-cols-3">
+                            <InfoField label="Jenis barang" value=format_id(data.total_barang as f64) />
+                            <InfoField label="Jumlah diminta" value=format_id(data.total_jumlah as f64) />
+                            <InfoField label="Prioritas" value=satker.prioritas.to_string() />
+                        </dl>
 
                         // Riwayat Proses (Fase 2.5 rollout — WorkflowTimeline reusable, tema gelap)
-                        <SectionCard title="Riwayat Proses">
+                        <SectionCard title="Riwayat proses">
                             <WorkflowTimeline steps=build_satker_timeline(&satker) />
                         </SectionCard>
 
@@ -614,51 +597,45 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
                         // Operator: Submit to Wilayah (Draft=2000 or RevisiSatker=2001)
                         <Show when=move || sk == 2000 || sk == 2001>
-                            <div class="flex items-center justify-between rounded-xl border border-gold-500/30 bg-gold-500/[0.08] p-4">
+                            <div class="kartu flex flex-wrap items-center justify-between gap-3 p-4">
                                 <div>
-                                    <p class="text-sm font-medium text-gold-300">
+                                    <p class="text-sm font-medium text-slate-50">
                                         "Siap diajukan?"
                                     </p>
-                                    <p class="text-xs text-gold-400/70">
+                                    <p class="text-sm text-slate-400">
                                         "Kirim pengajuan ke Validator Wilayah untuk verifikasi."
                                     </p>
                                 </div>
                                 <button
-                                    class="inline-flex items-center gap-2 rounded-lg bg-info-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-info-700 disabled:opacity-50"
+                                    class="tombol tombol-utama"
                                     on:click=handle_submit_to_wilayah
                                     prop:disabled=move || action_loading.get()
                                 >
-                                    <span class="text-xs">
-                                        <AppIcon icon=PAPER_PLANE_TILT />
-                                    </span>
-                                    "Submit ke Wilayah"
+                                    <AppIcon icon=PAPER_PLANE_TILT />
+                                    "Ajukan ke wilayah"
                                 </button>
                             </div>
                         </Show>
 
                         // Validator Wilayah: Forward/Return (SubmitWilayah=2002)
                         <Show when=move || sk == 2002>
-                            <SectionCard title="Tindakan Validator Wilayah">
-                                <div class="flex gap-3">
+                            <SectionCard title="Tindakan validator wilayah">
+                                <div class="flex flex-wrap gap-3">
                                     <button
-                                        class="inline-flex items-center gap-2 rounded-lg bg-success-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-success-700 disabled:opacity-50"
+                                        class="tombol tombol-utama"
                                         on:click=handle_forward_to_pusat
                                         prop:disabled=move || action_loading.get()
                                     >
-                                        <span class="text-xs">
-                                            <AppIcon icon=FAST_FORWARD />
-                                        </span>
-                                        "Teruskan ke Pusat"
+                                        <AppIcon icon=FAST_FORWARD />
+                                        "Teruskan ke pusat"
                                     </button>
                                     <button
-                                        class="inline-flex items-center gap-2 rounded-lg bg-warning-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-warning-700 disabled:opacity-50"
+                                        class="tombol tombol-garis"
                                         on:click=move |_| set_show_return_modal.set(true)
                                         prop:disabled=move || action_loading.get()
                                     >
-                                        <span class="text-xs">
-                                            <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
-                                        </span>
-                                        "Kembalikan ke Operator"
+                                        <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
+                                        "Kembalikan ke operator"
                                     </button>
                                 </div>
                             </SectionCard>
@@ -666,10 +643,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
                         // Validator Pusat: Approve/Reject (AnalisisKelayakan=2005)
                         <Show when=move || sk == 2005>
-                            <SectionCard title="Keputusan Validator Pusat">
+                            <SectionCard title="Keputusan validator pusat">
                                 // Blocked warning
                                 <Show when=move || is_validator_decision_blocked()>
-                                    <div class="mb-4 rounded-lg border border-danger-500/30 bg-danger-500/[0.08] p-3 text-sm text-danger-300">
+                                    <div class="pesan pesan-bahaya mb-4">
                                         <div class="font-medium">
                                             "Aksi dikunci: kualitas data integrasi belum aman"
                                         </div>
@@ -710,7 +687,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
                                         // Override darurat (admin only)
                                         <Show when=move || is_override_allowed()>
-                                            <div class="mt-3 rounded-lg border border-tinta/[0.06] bg-surface-panel p-3">
+                                            <div class="kartu mt-3 p-3">
                                                 <label class="flex items-start gap-2 text-sm font-medium text-slate-200">
                                                     <input
                                                         type="checkbox"
@@ -720,12 +697,12 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             set_override_enabled.set(event_target_checked(&ev))
                                                         }
                                                     />
-                                                    <span>"Aktifkan override darurat (khusus admin)"</span>
+                                                    <span>"Setujui meski sinkronisasi bermasalah (khusus administrator)"</span>
                                                 </label>
                                                 <textarea
                                                     rows="3"
-                                                    class="focus-ring mt-2 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
-                                                    placeholder="Wajib diisi minimal 20 karakter. Contoh: keputusan mendesak karena tenggat operasional..."
+                                                    class="isian mt-2 w-full"
+                                                    placeholder="Wajib diisi minimal 20 karakter. Contoh: keputusan mendesak karena tenggat operasional…"
                                                     on:input=move |ev| {
                                                         set_override_reason.set(event_target_value(&ev))
                                                     }
@@ -744,36 +721,32 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                         && !is_override_reason_valid(&override_reason.get())
                                                 }>
                                                     <div class="mt-1 text-xs text-danger-400">
-                                                        "Alasan override minimal 20 karakter."
+                                                        "Alasan minimal 20 karakter."
                                                     </div>
                                                 </Show>
                                             </div>
                                         </Show>
                                     </div>
                                 </Show>
-                                <div class="flex gap-3">
+                                <div class="flex flex-wrap gap-3">
                                     <button
-                                        class="inline-flex items-center gap-2 rounded-lg bg-success-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-success-700 disabled:opacity-50"
+                                        class="tombol tombol-utama"
                                         on:click=handle_approve
                                         prop:disabled=move || {
                                             action_loading.get() || !can_validator_decide()
                                         }
                                     >
-                                        <span class="text-xs">
-                                            <AppIcon icon=CHECK />
-                                        </span>
+                                        <AppIcon icon=CHECK />
                                         "Setujui"
                                     </button>
                                     <button
-                                        class="inline-flex items-center gap-2 rounded-lg bg-danger-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-danger-700 disabled:opacity-50"
+                                        class="tombol tombol-bahaya"
                                         on:click=move |_| set_show_reject_modal.set(true)
                                         prop:disabled=move || {
                                             action_loading.get() || !can_validator_decide()
                                         }
                                     >
-                                        <span class="text-xs">
-                                            <AppIcon icon=X />
-                                        </span>
+                                        <AppIcon icon=X />
                                         "Tolak"
                                     </button>
                                 </div>
@@ -782,69 +755,37 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
                         // Completed / Rejected banners
                         <Show when=move || sk == 2006>
-                            <div class="flex items-center gap-3 rounded-xl border border-success-500/30 bg-success-500/[0.08] p-4">
-                                <span class="text-xl text-success-400">
-                                    <AppIcon icon=CHECK_CIRCLE />
-                                </span>
-                                <div>
-                                    <p class="text-sm font-medium text-success-300">
-                                        "Pengajuan Disetujui"
-                                    </p>
-                                    <p class="text-xs text-success-400/70">
-                                        "Pengajuan kebutuhan BMN telah disetujui oleh Validator Pusat."
-                                    </p>
-                                </div>
+                            <div class="pesan pesan-baik">
+                                <AppIcon icon=CHECK_CIRCLE />
+                                "Pengajuan kebutuhan BMN ini sudah disetujui Validator Pusat."
                             </div>
                         </Show>
                         <Show when=move || sk == 2007>
-                            <div class="flex items-center gap-3 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] p-4">
-                                <span class="text-xl text-danger-400">
-                                    <AppIcon icon=X_CIRCLE />
-                                </span>
-                                <div>
-                                    <p class="text-sm font-medium text-danger-300">
-                                        "Pengajuan Ditolak"
-                                    </p>
-                                    <p class="text-xs text-danger-400/70">
-                                        "Pengajuan kebutuhan BMN ditolak oleh Validator Pusat."
-                                    </p>
-                                </div>
+                            <div class="pesan pesan-bahaya">
+                                <AppIcon icon=X_CIRCLE />
+                                "Pengajuan kebutuhan BMN ini ditolak Validator Pusat."
                             </div>
                         </Show>
 
                         // ── Tabs ──
-                        <div class="border-b border-tinta/[0.06]">
-                            <nav class="flex gap-1">
+                        <div class="border-b border-garis">
+                            <nav class="flex flex-wrap gap-x-5" aria-label="Bagian">
                                 {["barang", "analisis", "aktivitas"]
                                     .into_iter()
                                     .map(|tab| {
-                                        let icon = match tab {
-                                            "barang" => "fas fa-boxes",
-                                            "analisis" => "fas fa-chart-bar",
-                                            _ => "fas fa-history",
-                                        };
                                         let label = match tab {
-                                            "barang" => "Daftar Barang",
-                                            "analisis" => "Analisis Kelayakan",
-                                            _ => "Riwayat Aktivitas",
+                                            "barang" => "Daftar barang",
+                                            "analisis" => "Analisis kelayakan",
+                                            _ => "Riwayat aktivitas",
                                         };
                                         view! {
                                             <button
+                                                type="button"
                                                 class=move || {
-                                                    format!(
-                                                        "border-b-2 px-4 py-2.5 text-sm font-medium transition {}",
-                                                        if active_tab.get() == tab {
-                                                            "border-gold-400 text-gold-400"
-                                                        } else {
-                                                            "border-transparent text-slate-500 hover:text-slate-300"
-                                                        },
-                                                    )
+                                                    if active_tab.get() == tab { "tab tab-aktif" } else { "tab" }
                                                 }
                                                 on:click=move |_| set_active_tab.set(tab)
                                             >
-                                                <span class="mr-1.5 inline-flex">
-                                                    <AppIcon icon=icon_from_fa_class(icon) size=10 />
-                                                </span>
                                                 {label}
                                             </button>
                                         }
@@ -857,17 +798,15 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                         <Show when=move || active_tab.get() == "barang">
                             <div>
                                 <div class="mb-4 flex items-center justify-between">
-                                    <h3 class="text-sm font-semibold text-slate-200">
-                                        "Daftar Barang"
+                                    <h3 class="text-base font-semibold text-slate-50">
+                                        "Daftar barang"
                                     </h3>
                                     <button
-                                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                                        class="tombol tombol-garis tombol-kecil"
                                         on:click=move |_| set_show_add_barang.set(true)
                                     >
-                                        <span class="text-xs">
-                                            <AppIcon icon=PLUS />
-                                        </span>
-                                        "Tambah Barang"
+                                        <AppIcon icon=PLUS />
+                                        "Tambah barang"
                                     </button>
                                 </div>
 
@@ -875,14 +814,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                     when=move || has_barang
                                     fallback=|| {
                                         view! {
-                                            <div class="py-8 text-center">
-                                                <span class="mb-2 text-2xl text-slate-600">
-                                                    <AppIcon icon=PACKAGE />
-                                                </span>
-                                                <p class="text-sm text-slate-500">
-                                                    "Belum ada barang yang ditambahkan"
-                                                </p>
-                                            </div>
+                                            <p class="py-8 text-center text-sm text-slate-500">
+                                                "Belum ada barang yang ditambahkan"
+                                            </p>
                                         }
                                     }
                                 >
@@ -899,30 +833,30 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                             testid_ekspor="kebutuhan-barang-ekspor"
                                         />
                                     </div>
-                                    <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
+                                    <div class="overflow-hidden rounded-xl border border-garis">
                                         <div class="overflow-x-auto">
-                                            <table class="min-w-full divide-y divide-tinta/[0.04]">
-                                                <thead class="bg-tinta/[0.02]">
+                                            <table class="tabel">
+                                                <thead>
                                                     <tr>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                                            "Nama Barang"
+                                                        <th>
+                                                            "Nama barang"
                                                         </th>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th>
                                                             "Kode"
                                                         </th>
-                                                        <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-center">
                                                             "Jumlah"
                                                         </th>
-                                                        <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-center">
                                                             "Disetujui"
                                                         </th>
-                                                        <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-center">
                                                             "Prioritas"
                                                         </th>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th>
                                                             "Alasan"
                                                         </th>
-                                                        <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-center">
                                                             "Aksi"
                                                         </th>
                                                     </tr>
@@ -937,37 +871,36 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                 .row_matches(baris_barang(&barang).bahan);
                                                             view! {
                                                                 <tr
-                                                                    class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]"
                                                                     class:hidden=move || !cocok.get()
                                                                 >
-                                                                    <td class="px-4 py-3 text-sm font-medium text-slate-200">
+                                                                    <td class="font-medium">
                                                                         {barang.nama.clone()}
                                                                     </td>
-                                                                    <td class="px-4 py-3 font-mono text-xs text-slate-400">
+                                                                    <td class="tabular-nums text-slate-400">
                                                                         {barang.kode_barang.clone().unwrap_or("-".into())}
                                                                     </td>
-                                                                    <td class="px-4 py-3 text-center text-sm text-slate-300">
+                                                                    <td class="text-center">
                                                                         {format!("{} {}", barang.jumlah, barang.satuan)}
                                                                     </td>
-                                                                    <td class="px-4 py-3 text-center text-sm font-medium text-success-400">
+                                                                    <td class="text-center font-medium text-success-400">
                                                                         {barang.jml_setuju}
                                                                     </td>
-                                                                    <td class="px-4 py-3 text-center">
-                                                                        <span class="inline-flex items-center rounded-full bg-info-500/15 px-2 py-0.5 text-xs font-medium text-info-300 ring-1 ring-info-500/25">
+                                                                    <td class="text-center">
+                                                                        <span class="lencana lencana-info">
                                                                             {barang.prioritas}
                                                                         </span>
                                                                     </td>
-                                                                    <td class="max-w-xs truncate px-4 py-3 text-sm text-slate-400">
+                                                                    <td class="max-w-xs truncate text-slate-400">
                                                                         {barang.alasan.clone().unwrap_or("-".into())}
                                                                     </td>
-                                                                    <td class="px-4 py-3 text-center">
+                                                                    <td class="text-center">
                                                                         <button
-                                                                            class="text-danger-400 transition hover:text-danger-300"
+                                                                            class="tombol tombol-hantu tombol-ikon text-danger-300"
+                                                                            title="Hapus"
+                                                                            aria-label="Hapus"
                                                                             on:click=move |_| handle_delete_barang(barang_id.clone())
                                                                         >
-                                                                            <span class="text-xs">
-                                                                                <AppIcon icon=TRASH />
-                                                                            </span>
+                                                                            <AppIcon icon=TRASH />
                                                                         </button>
                                                                     </td>
                                                                 </tr>
@@ -1003,7 +936,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                             None => {
                                                 view! {
                                                     <div data-testid="analisis-memuat">
-                                                        <LoadingState message="Memuat analisis...".to_string() />
+                                                        <LoadingState message="Memuat analisis…".to_string() />
                                                     </div>
                                                 }
                                                     .into_any()
@@ -1020,6 +953,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                             let barang_items = StoredValue::new(a.barang_list.clone());
                                             let is_snapshot = a.is_snapshot;
                                             let snapshot_at = a.snapshot_at.clone();
+                                            let kelayakan = format!("{:.1}%", a.summary.kelayakan_persen).replace('.', ",");
 
                                             view! {
                                                 <div class="space-y-5">
@@ -1028,18 +962,17 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                         .then(|| {
                                                             let waktu = snapshot_at
                                                                 .as_deref()
-                                                                .map(|t| t.split('T').next().unwrap_or(t).to_string())
+                                                                .map(format_iso_local)
                                                                 .unwrap_or_default();
                                                             view! {
-                                                                <div class="flex items-start gap-2 rounded-xl border border-info-500/30 bg-info-500/10 p-3 text-xs text-info-200">
-                                                                    <span class="font-semibold">"Snapshot saat submit"</span>
-                                                                    <span class="text-info-300/80">
+                                                                <div class="pesan pesan-info">
+                                                                    <span>
                                                                         {format!(
-                                                                            "Data analisis dibekukan saat Operator Satker submit{} — sama persis dgn yg dilihat operator (bukan fetch SIMAN ulang).",
+                                                                            "Data analisis dibekukan saat operator satker mengajukan{}, jadi isinya sama dengan yang dilihat operator.",
                                                                             if waktu.is_empty() {
                                                                                 String::new()
                                                                             } else {
-                                                                                format!(" ({waktu})")
+                                                                                format!(" pada {waktu}")
                                                                             },
                                                                         )}
                                                                     </span>
@@ -1047,39 +980,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             }
                                                         })} // Summary stats
                                                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                                            <div class="text-xs font-medium text-info-400">
-                                                                "Total Diminta"
-                                                            </div>
-                                                            <div class="mt-1 text-2xl font-bold text-slate-100">
-                                                                {a.summary.total_diminta}
-                                                            </div>
-                                                        </div>
-                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                                            <div class="text-xs font-medium text-success-400">
-                                                                "Total Existing"
-                                                            </div>
-                                                            <div class="mt-1 text-2xl font-bold text-slate-100">
-                                                                {a.summary.total_existing}
-                                                            </div>
-                                                        </div>
-                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                                            <div class="text-xs font-medium text-warning-400">
-                                                                "Gap Kebutuhan"
-                                                            </div>
-                                                            <div class="mt-1 text-2xl font-bold text-slate-100">
-                                                                {a.summary.total_gap}
-                                                            </div>
-                                                        </div>
-                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                                            <div class="text-xs font-medium text-purple-400">
-                                                                "% Kelayakan"
-                                                            </div>
-                                                            <div class="mt-1 text-2xl font-bold text-slate-100">
-                                                                {format!("{:.1}%", a.summary.kelayakan_persen)}
-                                                            </div>
-                                                        </div>
-                                                    // Integrasi sync status
+                                                        <StatCard label="Jumlah diminta" value=format_id(a.summary.total_diminta as f64) />
+                                                        <StatCard label="Sudah ada di SIMAN" value=format_id(a.summary.total_existing as f64) />
+                                                        <StatCard label="Selisih" value=format_id(a.summary.total_gap as f64) />
+                                                        <StatCard label="Kelayakan" value=kelayakan />
                                                     </div>
                                                     {sync_data
                                                         .map(|sync| {
@@ -1091,11 +995,13 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             let si_label = sync_state_label(&siman.state);
                                                             let my_last = mysimkari
                                                                 .last_sync_at
-                                                                .clone()
+                                                                .as_deref()
+                                                                .map(format_iso_local)
                                                                 .unwrap_or_else(|| "Belum tersedia".to_string());
                                                             let si_last = siman
                                                                 .last_sync_at
-                                                                .clone()
+                                                                .as_deref()
+                                                                .map(format_iso_local)
                                                                 .unwrap_or_else(|| "Belum tersedia".to_string());
                                                             let my_err = mysimkari.error_message.clone();
                                                             let my_has_err = my_err.is_some();
@@ -1107,33 +1013,33 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                             view! {
                                                                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                                                     // MySIMKARI sync card
-                                                                    <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
+                                                                    <div class="kartu p-4">
                                                                         <div class="flex items-start justify-between gap-3">
                                                                             <div>
-                                                                                <div class="text-sm font-semibold text-slate-200">
-                                                                                    "MySIMKARI Sync"
+                                                                                <div class="text-sm font-medium text-slate-200">
+                                                                                    "Sinkronisasi MySIMKARI"
                                                                                 </div>
                                                                                 <div class="mt-1 text-xs text-slate-400">
                                                                                     {format!(
-                                                                                        "Records tersinkron: {}",
+                                                                                        "Data tersinkron: {}",
                                                                                         mysimkari.records_synced,
                                                                                     )}
                                                                                 </div>
                                                                             </div>
                                                                             <span class=format!(
-                                                                                "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {}",
+                                                                                "lencana {}",
                                                                                 my_badge,
                                                                             )>{my_label}</span>
                                                                         </div>
                                                                         <div class="mt-3 space-y-1 text-xs text-slate-500">
                                                                             <div>
-                                                                                <span class="font-medium">"Last Sync:"</span>
+                                                                                <span class="font-medium">"Sinkron terakhir:"</span>
                                                                                 " "
                                                                                 {my_last}
                                                                             </div>
                                                                             <Show when=move || my_has_err>
                                                                                 <div class="text-danger-400">
-                                                                                    <span class="font-medium">"Error:"</span>
+                                                                                    <span class="font-medium">"Galat:"</span>
                                                                                     " "
                                                                                     {my_err_text.clone()}
                                                                                 </div>
@@ -1141,30 +1047,30 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                         </div>
                                                                     </div>
                                                                     // SIMAN sync card
-                                                                    <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
+                                                                    <div class="kartu p-4">
                                                                         <div class="flex items-start justify-between gap-3">
                                                                             <div>
-                                                                                <div class="text-sm font-semibold text-slate-200">
-                                                                                    "SIMAN Sync"
+                                                                                <div class="text-sm font-medium text-slate-200">
+                                                                                    "Sinkronisasi SIMAN"
                                                                                 </div>
                                                                                 <div class="mt-1 text-xs text-slate-400">
-                                                                                    {format!("Records tersinkron: {}", siman.records_synced)}
+                                                                                    {format!("Data tersinkron: {}", siman.records_synced)}
                                                                                 </div>
                                                                             </div>
                                                                             <span class=format!(
-                                                                                "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {}",
+                                                                                "lencana {}",
                                                                                 si_badge,
                                                                             )>{si_label}</span>
                                                                         </div>
                                                                         <div class="mt-3 space-y-1 text-xs text-slate-500">
                                                                             <div>
-                                                                                <span class="font-medium">"Last Sync:"</span>
+                                                                                <span class="font-medium">"Sinkron terakhir:"</span>
                                                                                 " "
                                                                                 {si_last}
                                                                             </div>
                                                                             <Show when=move || si_has_err>
                                                                                 <div class="text-danger-400">
-                                                                                    <span class="font-medium">"Error:"</span>
+                                                                                    <span class="font-medium">"Galat:"</span>
                                                                                     " "
                                                                                     {si_err_text.clone()}
                                                                                 </div>
@@ -1174,7 +1080,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                 </div>
                                                             }
                                                         })} // Gap analysis table
-                                                    <SectionCard title="Detail Analisis per Barang">
+                                                    <SectionCard title="Detail analisis per barang">
                                                         <div class="mb-4">
                                                             <TableToolbar
                                                                 search=pencarian_analisis
@@ -1188,24 +1094,24 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                 testid_ekspor="kebutuhan-analisis-ekspor"
                                                             />
                                                         </div>
-                                                        <div class="overflow-hidden rounded-xl border border-tinta/[0.06]">
+                                                        <div class="overflow-hidden rounded-xl border border-garis">
                                                             <div class="overflow-x-auto">
-                                                                <table class="min-w-full divide-y divide-tinta/[0.04]">
-                                                                    <thead class="bg-tinta/[0.02]">
+                                                                <table class="tabel">
+                                                                    <thead>
                                                                         <tr>
-                                                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                                                                "Nama Barang"
+                                                                            <th>
+                                                                                "Nama barang"
                                                                             </th>
-                                                                            <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                                            <th class="text-center">
                                                                                 "Diminta"
                                                                             </th>
-                                                                            <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                                                                "Existing (SIMAN)"
+                                                                            <th class="text-center">
+                                                                                "Sudah ada di SIMAN"
                                                                             </th>
-                                                                            <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                                                                "Gap"
+                                                                            <th class="text-center">
+                                                                                "Selisih"
                                                                             </th>
-                                                                            <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                                            <th>
                                                                                 "Rekomendasi"
                                                                             </th>
                                                                         </tr>
@@ -1224,26 +1130,22 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
                                                                                 view! {
                                                                                     <tr
-                                                                                        class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]"
                                                                                         class:hidden=move || !cocok.get()
                                                                                     >
-                                                                                        <td class="px-4 py-3">
+                                                                                        <td>
                                                                                             <div class="text-sm font-medium text-slate-200">
                                                                                                 {item.barang.nama.clone()}
                                                                                             </div>
                                                                                             <Show when=move || has_existing>
                                                                                                 <div class="mt-0.5 text-xs text-slate-500">
-                                                                                                    <span class="mr-1">
-                                                                                                        <AppIcon icon=DATABASE />
-                                                                                                    </span>
                                                                                                     {format!("{} aset ditemukan di SIMAN", existing_count)}
                                                                                                 </div>
                                                                                             </Show>
                                                                                         </td>
-                                                                                        <td class="px-4 py-3 text-center text-sm font-medium text-slate-200">
+                                                                                        <td class="text-center font-medium">
                                                                                             {item.barang.jumlah}
                                                                                         </td>
-                                                                                        <td class="px-4 py-3 text-center text-sm font-medium text-info-400">
+                                                                                        <td class="text-center font-medium">
                                                                                             {existing_count as i32}
                                                                                         </td>
                                                                                         <td class=format!(
@@ -1256,7 +1158,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                                 item.gap.to_string()
                                                                                             }}
                                                                                         </td>
-                                                                                        <td class="px-4 py-3 text-sm text-slate-300">
+                                                                                        <td>
                                                                                             {item.recommendation.clone()}
                                                                                         </td>
                                                                                     </tr>
@@ -1265,16 +1167,12 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                         !item_store.with_value(|i| i.existing_assets.is_empty())
                                                                                     }>
                                                                                         <tr
-                                                                                            class="bg-tinta/[0.015]"
                                                                                             class:hidden=move || !cocok.get()
                                                                                         >
-                                                                                            <td colspan="5" class="p-2">
+                                                                                            <td colspan="5">
                                                                                                 <details class="cursor-pointer">
-                                                                                                    <summary class="text-xs font-medium text-info-400">
-                                                                                                        <span class="mr-1">
-                                                                                                            <AppIcon icon=LIST />
-                                                                                                        </span>
-                                                                                                        "Lihat aset existing dari SIMAN"
+                                                                                                    <summary class="tautan text-xs font-medium">
+                                                                                                        "Lihat aset yang sudah ada di SIMAN"
                                                                                                     </summary>
                                                                                                     <div class="mt-2 max-h-40 space-y-1 overflow-y-auto">
                                                                                                         <For
@@ -1283,9 +1181,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                                             children=move |ea| {
                                                                                                                 let kc = kondisi_badge_class(&ea.kondisi);
                                                                                                                 view! {
-                                                                                                                    <div class="flex items-center justify-between rounded-lg bg-tinta/[0.03] px-2 py-1 text-xs">
+                                                                                                                    <div class="flex items-center justify-between rounded-lg bg-surface-muted px-2 py-1 text-xs">
                                                                                                                         <div>
-                                                                                                                            <span class="font-mono text-slate-500">
+                                                                                                                            <span class="tabular-nums text-slate-500">
                                                                                                                                 {ea.no_aset.clone()}
                                                                                                                             </span>
                                                                                                                             " - "
@@ -1294,7 +1192,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                                                             </span>
                                                                                                                         </div>
                                                                                                                         <span class=format!(
-                                                                                                                            "rounded-full px-2 py-0.5 text-xs {}",
+                                                                                                                            "lencana {}",
                                                                                                                             kc,
                                                                                                                         )>{ea.kondisi.clone()}</span>
                                                                                                                     </div>
@@ -1315,11 +1213,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                         </div>
 
                                                         // SIMAN note
-                                                        <div class="mt-4 rounded-lg border border-info-500/20 bg-info-500/[0.06] p-3 text-xs text-info-300">
-                                                            <span class="mr-1.5">
-                                                                <AppIcon icon=INFO />
-                                                            </span>
-                                                            "Data aset existing diambil dari SIMAN. Gap dihitung berdasarkan jumlah diminta dikurangi aset sejenis."
+                                                        <div class="pesan pesan-info mt-4">
+                                                            <AppIcon icon=INFO />
+                                                            "Aset yang sudah ada diambil dari SIMAN. Selisih adalah jumlah yang diminta dikurangi aset sejenis."
                                                         </div>
                                                     // Pegawai data (MySIMKARI)
                                                     </SectionCard>
@@ -1335,40 +1231,26 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                 dp.rekap_non_eselon,
                                                             );
                                                             view! {
-                                                                <SectionCard title="Rekap Data Pegawai (MySIMKARI)">
-                                                                    <div class="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                                                            <div class="text-xs font-medium text-success-400">
-                                                                                "Total Pegawai"
-                                                                            </div>
-                                                                            <div class="mt-1 text-2xl font-bold text-slate-100">
-                                                                                {total_pegawai}
-                                                                            </div>
-                                                                        </div>
-                                                                        <div class="rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                                                            <div class="text-xs font-medium text-info-400">
-                                                                                "Sumber Data"
-                                                                            </div>
-                                                                            <div class="mt-1 text-sm font-medium text-slate-200">
-                                                                                "MySIMKARI — Sistem Informasi Manajemen Kepegawaian"
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
+                                                                <SectionCard title="Rekap data pegawai (MySIMKARI)">
+                                                                    <dl class="rincian mb-4">
+                                                                        <InfoField label="Jumlah pegawai" value=total_pegawai.to_string() />
+                                                                        <InfoField label="Sumber data" value="MySIMKARI (kepegawaian)" />
+                                                                    </dl>
 
                                                                     // Eselon table
                                                                     <Show when=move || !rekap_eselon_empty>
                                                                         <div class="mb-4">
                                                                             <h5 class="mb-2 text-xs font-medium text-slate-400">
-                                                                                "Rekap per Eselon"
+                                                                                "Rekap per eselon"
                                                                             </h5>
-                                                                            <div class="overflow-hidden rounded-lg border border-tinta/[0.06]">
-                                                                                <table class="min-w-full divide-y divide-tinta/[0.04] text-sm">
-                                                                                    <thead class="bg-tinta/[0.02]">
+                                                                            <div class="overflow-hidden rounded-lg border border-garis">
+                                                                                <table class="tabel">
+                                                                                    <thead>
                                                                                         <tr>
-                                                                                            <th class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-400">
+                                                                                            <th>
                                                                                                 "Eselon"
                                                                                             </th>
-                                                                                            <th class="px-3 py-2 text-center text-xs font-semibold uppercase text-slate-400">
+                                                                                            <th class="text-center">
                                                                                                 "Jumlah"
                                                                                             </th>
                                                                                         </tr>
@@ -1379,11 +1261,11 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                             key=|e| e.tingkat_eselon.clone()
                                                                                             children=move |item| {
                                                                                                 view! {
-                                                                                                    <tr class="border-b border-tinta/[0.04]">
-                                                                                                        <td class="px-3 py-2 text-slate-300">
+                                                                                                    <tr>
+                                                                                                        <td>
                                                                                                             {item.tingkat_eselon}
                                                                                                         </td>
-                                                                                                        <td class="px-3 py-2 text-center font-medium text-slate-200">
+                                                                                                        <td class="text-center font-medium">
                                                                                                             {item.jumlah}
                                                                                                         </td>
                                                                                                     </tr>
@@ -1400,16 +1282,16 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                     <Show when=move || !rekap_non_eselon_empty>
                                                                         <div>
                                                                             <h5 class="mb-2 text-xs font-medium text-slate-400">
-                                                                                "Rekap per Golongan (Non-Eselon)"
+                                                                                "Rekap per golongan (non-eselon)"
                                                                             </h5>
-                                                                            <div class="overflow-hidden rounded-lg border border-tinta/[0.06]">
-                                                                                <table class="min-w-full divide-y divide-tinta/[0.04] text-sm">
-                                                                                    <thead class="bg-tinta/[0.02]">
+                                                                            <div class="overflow-hidden rounded-lg border border-garis">
+                                                                                <table class="tabel">
+                                                                                    <thead>
                                                                                         <tr>
-                                                                                            <th class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-400">
+                                                                                            <th>
                                                                                                 "Golongan"
                                                                                             </th>
-                                                                                            <th class="px-3 py-2 text-center text-xs font-semibold uppercase text-slate-400">
+                                                                                            <th class="text-center">
                                                                                                 "Jumlah"
                                                                                             </th>
                                                                                         </tr>
@@ -1420,9 +1302,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                                             key=|e| e.golongan.clone()
                                                                                             children=move |item| {
                                                                                                 view! {
-                                                                                                    <tr class="border-b border-tinta/[0.04]">
-                                                                                                        <td class="px-3 py-2 text-slate-300">{item.golongan}</td>
-                                                                                                        <td class="px-3 py-2 text-center font-medium text-slate-200">
+                                                                                                    <tr>
+                                                                                                        <td>{item.golongan}</td>
+                                                                                                        <td class="text-center font-medium">
                                                                                                             {item.jumlah}
                                                                                                         </td>
                                                                                                     </tr>
@@ -1482,12 +1364,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                     .clone()
                                                     .unwrap_or_default();
                                                 view! {
-                                                    <div class="flex items-start gap-4 rounded-xl border border-tinta/[0.06] bg-surface-panel p-4">
-                                                        <div class="flex h-10 w-10 items-center justify-center rounded-full bg-info-500/15">
-                                                            <span class="text-info-400">
-                                                                <AppIcon icon=ARROW_RIGHT />
-                                                            </span>
-                                                        </div>
+                                                    <div class="kartu flex items-start gap-4 p-4">
                                                         <div class="flex-1">
                                                             <div class="text-sm font-medium text-slate-200">
                                                                 {akt.aksi.clone()}
@@ -1497,11 +1374,11 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                                                 {to_status.map(|s| s.label()).unwrap_or("Unknown")}
                                                             </div>
                                                             <Show when=move || has_komentar>
-                                                                <div class="mt-2 text-xs italic text-slate-500">
+                                                                <div class="mt-2 text-xs text-slate-400">
                                                                     "\"" {komentar_text.clone()} "\""
                                                                 </div>
                                                             </Show>
-                                                            <div class="mt-2 text-xs text-slate-600">
+                                                            <div class="mt-2 text-xs tabular-nums text-slate-500">
                                                                 {format!(
                                                                     "{} — {}",
                                                                     akt.nama.clone().unwrap_or("System".into()),
@@ -1526,9 +1403,9 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
             // Add barang modal
             <Show when=move || show_add_barang.get()>
-                <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
-                        <h3 class="mb-4 text-lg font-bold text-slate-100">"Tambah Barang"</h3>
+                <div class="tirai">
+                    <div class="dialog max-w-lg">
+                        <h3 class="mb-4 text-lg font-semibold text-slate-100">"Tambah barang"</h3>
                         <form on:submit=handle_add_barang class="flex flex-col gap-4">
                             <KodefikasiPicker
                                 on_pick=on_pick_kodefikasi
@@ -1540,7 +1417,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                         type="number"
                                         min="1"
                                         required
-                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
+                                        class="isian w-full"
                                         on:input=move |ev| {
                                             if let Ok(v) = event_target_value(&ev).parse() {
                                                 set_new_jumlah.set(v);
@@ -1552,7 +1429,7 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                 <FormField label="Satuan">
                                     <input
                                         type="text"
-                                        class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100"
+                                        class="isian w-full"
                                         on:input=move |ev| {
                                             set_new_satuan.set(event_target_value(&ev))
                                         }
@@ -1560,10 +1437,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                     />
                                 </FormField>
                             </div>
-                            <FormField label="Alasan / Justifikasi">
+                            <FormField label="Alasan / justifikasi">
                                 <textarea
                                     rows="2"
-                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                    class="isian w-full"
                                     on:input=move |ev| {
                                         let v = event_target_value(&ev);
                                         set_new_alasan
@@ -1571,10 +1448,10 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                     }
                                 ></textarea>
                             </FormField>
-                            <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-4">
+                            <div class="flex justify-end gap-3 border-t border-garis pt-4">
                                 <button
                                     type="button"
-                                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                                    class="tombol tombol-garis"
                                     on:click=move |_| set_show_add_barang.set(false)
                                 >
                                     "Batal"
@@ -1587,13 +1464,13 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
                                 <button
                                     type="submit"
                                     data-testid="barang-simpan"
-                                    class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                                    class="tombol tombol-utama"
                                     disabled=move || {
                                         submitting.get() || new_nama.get().trim().is_empty()
                                     }
                                 >
                                     {move || {
-                                        if submitting.get() { "Menyimpan..." } else { "Simpan" }
+                                        if submitting.get() { "Menyimpan…" } else { "Simpan" }
                                     }}
                                 </button>
                             </div>
@@ -1604,35 +1481,35 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
             // Return to operator modal
             <Show when=move || show_return_modal.get()>
-                <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
-                        <h3 class="mb-4 text-lg font-bold text-slate-100">
-                            "Kembalikan ke Operator"
+                <div class="tirai">
+                    <div class="dialog max-w-lg">
+                        <h3 class="mb-4 text-lg font-semibold text-slate-100">
+                            "Kembalikan ke operator"
                         </h3>
                         <form on:submit=handle_return_to_operator class="flex flex-col gap-4">
-                            <FormField label="Catatan / Alasan Pengembalian" required=true>
+                            <FormField label="Catatan / alasan pengembalian" required=true>
                                 <textarea
                                     rows="3"
                                     required
-                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
-                                    placeholder="Jelaskan alasan pengembalian..."
+                                    class="isian w-full"
+                                    placeholder="Jelaskan alasan pengembalian…"
                                     on:input=move |ev| {
                                         set_return_catatan.set(event_target_value(&ev))
                                     }
                                     prop:value=move || return_catatan.get()
                                 ></textarea>
                             </FormField>
-                            <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-4">
+                            <div class="flex justify-end gap-3 border-t border-garis pt-4">
                                 <button
                                     type="button"
-                                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                                    class="tombol tombol-garis"
                                     on:click=move |_| set_show_return_modal.set(false)
                                 >
                                     "Batal"
                                 </button>
                                 <button
                                     type="submit"
-                                    class="rounded-lg bg-warning-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-warning-700 disabled:opacity-50"
+                                    class="tombol tombol-garis"
                                     disabled=move || action_loading.get()
                                 >
                                     "Kembalikan"
@@ -1645,33 +1522,33 @@ pub fn KebutuhanBmnSatkerDetail() -> impl IntoView {
 
             // Reject modal
             <Show when=move || show_reject_modal.get()>
-                <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-                    <div class="mx-4 w-full max-w-lg rounded-2xl border border-tinta/[0.06] bg-surface-panel p-6 shadow-xl">
-                        <h3 class="mb-4 text-lg font-bold text-slate-100">"Tolak Pengajuan"</h3>
+                <div class="tirai">
+                    <div class="dialog max-w-lg">
+                        <h3 class="mb-4 text-lg font-semibold text-slate-100">"Tolak pengajuan"</h3>
                         <form on:submit=handle_reject class="flex flex-col gap-4">
-                            <FormField label="Alasan Penolakan" required=true>
+                            <FormField label="Alasan penolakan" required=true>
                                 <textarea
                                     rows="3"
                                     required
-                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
-                                    placeholder="Jelaskan alasan penolakan..."
+                                    class="isian w-full"
+                                    placeholder="Jelaskan alasan penolakan…"
                                     on:input=move |ev| {
                                         set_reject_alasan.set(event_target_value(&ev))
                                     }
                                     prop:value=move || reject_alasan.get()
                                 ></textarea>
                             </FormField>
-                            <div class="flex justify-end gap-3 border-t border-tinta/[0.04] pt-4">
+                            <div class="flex justify-end gap-3 border-t border-garis pt-4">
                                 <button
                                     type="button"
-                                    class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                                    class="tombol tombol-garis"
                                     on:click=move |_| set_show_reject_modal.set(false)
                                 >
                                     "Batal"
                                 </button>
                                 <button
                                     type="submit"
-                                    class="rounded-lg bg-danger-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-danger-700 disabled:opacity-50"
+                                    class="tombol tombol-bahaya"
                                     disabled=move || action_loading.get()
                                 >
                                     "Tolak"

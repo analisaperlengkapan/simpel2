@@ -8,8 +8,8 @@
 //! seeded configuration; their secret never leaves the backend.
 //! REQ-PORTAL-017
 
-use crate::components::feedback::{ErrorBanner, LoadingPanel};
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::feedback::{ErrorBanner, LoadingPanel, Rincian};
+use crate::components::layout::{MainLayout, RemahAdmin};
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::async_load::load_value_once;
 use crate::utils::authenc_api::ClientInfo;
@@ -51,7 +51,7 @@ pub fn ClientDetailPage() -> impl IntoView {
         client
             .get()
             .and_then(|c| c.name.clone())
-            .unwrap_or_else(|| "Klien Tanpa Nama".to_string())
+            .unwrap_or_else(|| "Klien tanpa nama".to_string())
     };
     let client_client_id = move || {
         client
@@ -86,147 +86,70 @@ pub fn ClientDetailPage() -> impl IntoView {
 
     view! {
         <MainLayout user_session=session.clone() on_logout=on_logout>
-            <div class="max-w-6xl mx-auto px-4 py-8">
-                <nav class="text-sm text-gray-500 mb-4">
-                    <a href="/portal/admin" class="hover:text-primary-600">
-                        "Admin"
-                    </a>
-                    " / "
-                    <a href="/portal/admin/clients" class="hover:text-primary-600">
-                        "Klien"
-                    </a>
-                    " / Detail"
-                </nav>
+            <RemahAdmin halaman="Detail klien" induk=("Klien OAuth2", "/portal/admin/clients") />
+            {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
 
-                {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
+            <Show
+                when=move || !loading.get()
+                fallback=|| view! { <LoadingPanel message="Memuat detail klien…" /> }
+            >
+                <Show when=move || client.get().is_some()>
+                    <div class="mb-6 flex flex-wrap items-center gap-3">
+                        <h1 class="text-xl font-semibold text-slate-50">{client_name}</h1>
+                        {move || {
+                            if client_enabled() {
+                                view! { <span class="lencana lencana-baik">"Aktif"</span> }
+                            } else {
+                                view! { <span class="lencana lencana-bahaya">"Nonaktif"</span> }
+                            }
+                        }}
+                    </div>
 
-                <Show
-                    when=move || !loading.get()
-                    fallback=|| view! { <LoadingPanel message="Memuat detail klien..." /> }
-                >
-                    <Show when=move || client.get().is_some()>
-                        // Client header
-                        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden mb-6">
-                            <div class="px-6 py-5 bg-gradient-to-r from-indigo-50 via-purple-50 to-pink-50">
-                                <div class="flex items-center gap-4">
-                                    <div class="w-14 h-14 rounded-xl bg-indigo-100 flex items-center justify-center text-2xl">
-                                        "🔐"
-                                    </div>
-                                    <div class="flex-1">
-                                        <h1 class="text-xl font-bold text-gray-900">
-                                            {client_name}
-                                        </h1>
-                                        <p class="text-sm text-gray-500 font-mono">
-                                            {client_client_id}
-                                        </p>
-                                    </div>
-                                    <div class="flex items-center gap-2">
-                                        {move || {
-                                            if client_enabled() {
-                                                view! {
-                                                    <span class="px-3 py-1 text-xs font-medium rounded-full bg-green-100 text-green-700">
-                                                        "Aktif"
-                                                    </span>
-                                                }
-                                                    .into_any()
-                                            } else {
-                                                view! {
-                                                    <span class="px-3 py-1 text-xs font-medium rounded-full bg-red-100 text-red-700">
-                                                        "Nonaktif"
-                                                    </span>
-                                                }
-                                                    .into_any()
-                                            }
-                                        }}
-                                        <span class="px-3 py-1 text-xs font-medium rounded-full bg-indigo-100 text-indigo-700">
-                                            {client_type}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="grid grid-cols-3 divide-x border-t">
-                                <div class="px-4 py-3 text-center">
-                                    <p class="text-xs text-gray-500">"ID Internal"</p>
-                                    <p class="text-xs font-mono text-gray-700 truncate">
-                                        {client_id_display}
-                                    </p>
-                                </div>
-                                <div class="px-4 py-3 text-center">
-                                    <p class="text-xs text-gray-500">"Dibuat"</p>
-                                    <p class="text-sm text-gray-700">{client_created}</p>
-                                </div>
-                                <div class="px-4 py-3 text-center">
-                                    <p class="text-xs text-gray-500">"URI Pengalihan"</p>
-                                    <p class="text-sm text-gray-700">
-                                        {move || client_uris().len()}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        // Configuration details
-                        <div class="bg-white rounded-xl border border-gray-200 p-6">
-                            <h2 class="text-lg font-semibold text-gray-900 mb-4">
-                                "Konfigurasi Klien"
-                            </h2>
-                            <dl class="space-y-4">
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div class="border rounded-lg p-4">
-                                        <dt class="text-xs text-gray-500 mb-1">"ID Klien"</dt>
-                                        <dd class="text-sm font-mono font-semibold text-gray-900">
-                                            {client_client_id}
-                                        </dd>
-                                    </div>
-                                    <div class="border rounded-lg p-4">
-                                        <dt class="text-xs text-gray-500 mb-1">"Tipe Klien"</dt>
-                                        <dd class="text-sm font-semibold text-gray-900">
-                                            {client_type}
-                                        </dd>
-                                    </div>
-                                </div>
-                                <div class="border rounded-lg p-4">
-                                    <dt class="text-xs text-gray-500 mb-2">"Redirect URIs"</dt>
-                                    <dd>
-                                        {move || {
-                                            let uris = client_uris();
-                                            if uris.is_empty() {
-                                                view! {
-                                                    <p class="text-sm text-gray-400 italic">
-                                                        "Tidak ada redirect URI."
-                                                    </p>
-                                                }
-                                                    .into_any()
-                                            } else {
-                                                view! {
-                                                    <ul class="space-y-1">
-                                                        {uris
-                                                            .into_iter()
-                                                            .map(|uri| {
-                                                                view! {
-                                                                    <li class="text-sm font-mono text-gray-700 bg-gray-50 px-3 py-1.5 rounded">
-                                                                        {uri}
-                                                                    </li>
-                                                                }
-                                                            })
-                                                            .collect::<Vec<_>>()}
-                                                    </ul>
-                                                }
-                                                    .into_any()
-                                            }
-                                        }}
-                                    </dd>
-                                </div>
-                                <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
-                                    <p class="text-xs text-gray-500">
-                                        "Klien merupakan konfigurasi ter-seed. Rahasia klien tidak pernah ditampilkan; perubahan konfigurasi dilakukan lewat seed/migrasi."
-                                    </p>
-                                </div>
-                            </dl>
-                        </div>
-                    </Show>
+                    <section class="max-w-3xl">
+                        <h2 class="mb-3 text-base font-semibold text-slate-50">
+                            "Konfigurasi klien"
+                        </h2>
+                        <dl class="kartu divide-y divide-garis text-sm">
+                            <Rincian label="ID klien">
+                                <code class="font-mono">{client_client_id}</code>
+                            </Rincian>
+                            <Rincian label="Tipe">{client_type}</Rincian>
+                            <Rincian label="Dibuat">{client_created}</Rincian>
+                            <Rincian label="ID internal">
+                                <code class="break-all font-mono text-slate-300">{client_id_display}</code>
+                            </Rincian>
+                            <Rincian label="Alamat kembali setelah masuk">
+                                {move || {
+                                    let uris = client_uris();
+                                    if uris.is_empty() {
+                                        view! {
+                                            <span class="text-slate-400">"Belum ada alamat terdaftar"</span>
+                                        }
+                                            .into_any()
+                                    } else {
+                                        view! {
+                                            <ul class="space-y-1">
+                                                {uris
+                                                    .into_iter()
+                                                    .map(|uri| {
+                                                        view! {
+                                                            <li class="break-all font-mono">{uri}</li>
+                                                        }
+                                                    })
+                                                    .collect_view()}
+                                            </ul>
+                                        }
+                                            .into_any()
+                                    }
+                                }}
+                            </Rincian>
+                        </dl>
+                        <p class="mt-3 text-sm text-slate-400">
+                            "Klien didaftarkan lewat migrasi, jadi hanya bisa dilihat di sini. Rahasia klien tidak pernah ditampilkan."
+                        </p>
+                    </section>
                 </Show>
-            </div>
+            </Show>
         </MainLayout>
     }
 }

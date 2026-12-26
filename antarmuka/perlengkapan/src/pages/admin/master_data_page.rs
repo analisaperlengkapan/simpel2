@@ -7,12 +7,13 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::charts::format_id;
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
 use lib_ui::hooks::LatestOnly;
 use lib_ui::utils::formatters::format_iso_local_opt;
 use phosphor_leptos::{
-    ARROW_LEFT, ARROW_RIGHT, CARET_LEFT, CARET_RIGHT, CHECK, CLOCK, MAGNIFYING_GLASS, MINUS,
-    PENCIL, PLUS, TRASH, WARNING, X,
+    ARROW_LEFT, CARET_LEFT, CARET_RIGHT, CHECK, MAGNIFYING_GLASS, MINUS, PENCIL, PLUS, TRASH,
+    WARNING, X,
 };
 use web_sys::SubmitEvent;
 
@@ -49,27 +50,26 @@ pub fn AdminMasterDataPage() -> impl IntoView {
     });
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", crate::routes::path::DASHBOARD),
         // Admin has no index route; Otorisasi is the always-reachable admin home.
         PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_ROLES),
-        PageBreadcrumb::leaf("Master Data"),
+        PageBreadcrumb::leaf("Data master"),
     ];
 
     view! {
         <PageLayout
-            title="Master Data"
+            title="Data master"
             description="Kelola data referensi sistem: aktivitas BMN, jenis pakaian, spesifikasi, ukuran standar, kode barang."
-            icon="fas fa-database"
             breadcrumbs=breadcrumbs
         >
             {move || match selected.get() {
                 None => {
                     view! {
-                        <SectionCard title="Sumber Data" icon="fas fa-layer-group">
+                        <SectionCard title="Sumber data">
                             {move || {
                                 if sources_loading.get() {
                                     view! {
-                                        <LoadingState message="Memuat daftar sumber data..." />
+                                        <LoadingState message="Memuat daftar sumber data…" />
                                     }
                                         .into_any()
                                 } else if let Some(e) = sources_error.get() {
@@ -132,39 +132,29 @@ fn SourceGrid(
                         view! {
                             <button
                                 type="button"
-                                class="focus-ring group flex flex-col items-start gap-3 rounded-2xl border border-tinta/[0.06] bg-tinta/[0.02] p-5 text-left transition hover:border-gold-500/40 hover:bg-tinta/[0.04]"
+                                class="kartu flex flex-col items-start gap-1 p-5 text-left transition-colors hover:border-garis-kuat"
                                 on:click=move |_| set_selected.set(Some(source_for_click.clone()))
                             >
-                                <div class="flex w-full items-start justify-between gap-3">
-                                    <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-gold-500/10 text-gold-400 ring-1 ring-gold-500/20">
-                                        <AppIcon icon=icon_from_fa_class(&icon_class) size=18 />
+                                <span class="flex w-full items-center gap-2.5">
+                                    <span class="shrink-0 text-slate-400">
+                                        <AppIcon icon=icon_from_fa_class(&icon_class) size=20 />
                                     </span>
-                                    <span class="rounded-lg border border-info-500/30 bg-info-500/10 px-2 py-0.5 text-[0.7rem] font-semibold text-info-300">
-                                        {format!("{} record", source.record_count)}
-                                    </span>
-                                </div>
-                                <div>
-                                    <h3 class="text-base font-semibold text-slate-50 transition group-hover:text-gold-300">
+                                    <span class="min-w-0 flex-1 text-base font-semibold text-slate-50">
                                         {source.label.clone()}
-                                    </h3>
-                                    <p class="mt-1 text-sm leading-relaxed text-slate-400">
-                                        {source.description.clone()}
-                                    </p>
-                                </div>
-                                <div class="mt-auto flex w-full items-center justify-between gap-2 text-[0.7rem] text-slate-500">
-                                    <span>
-                                        <span class="mr-1 text-[0.65rem]">
-                                            <AppIcon icon=CLOCK />
-                                        </span>
-                                        "Diperbarui: "
-                                        {updated}
                                     </span>
-                                    <span class="font-semibold text-gold-400">
-                                        "Kelola" <span class="ml-1 text-[0.65rem]">
-                                            <AppIcon icon=ARROW_RIGHT />
-                                        </span>
+                                    <span class="shrink-0 text-slate-500">
+                                        <AppIcon icon=CARET_RIGHT size=14 />
                                     </span>
-                                </div>
+                                </span>
+                                <span class="mt-1 text-sm text-slate-400">
+                                    {source.description.clone()}
+                                </span>
+                                <span class="mt-auto pt-3 text-xs tabular-nums text-slate-500">
+                                    {format!(
+                                        "{} data · diperbarui {updated}",
+                                        format_id(source.record_count as f64),
+                                    )}
+                                </span>
                             </button>
                         }
                     })
@@ -264,28 +254,23 @@ fn SourceDetail(source: MasterSource, #[prop(into)] on_back: Callback<()>) -> im
     view! {
         <SectionCard
             title=label_for_header
-            icon=source.icon.clone().unwrap_or_else(|| "fas fa-table".to_string())
             description=source.description.clone()
             actions=Box::new(move || {
                 view! {
                     <button
                         type="button"
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis"
                         on:click=move |_| on_back.run(())
                     >
-                        <span class="mr-1.5">
-                            <AppIcon icon=ARROW_LEFT />
-                        </span>
+                        <AppIcon icon=ARROW_LEFT />
                         "Kembali"
                     </button>
                     <button
                         type="button"
-                        class="focus-ring rounded-lg bg-gold-gradient px-3 py-2 text-sm font-semibold text-navy-950 shadow-card transition hover:brightness-105"
+                        class="tombol tombol-utama"
                         on:click=move |_| set_show_create.set(true)
                     >
-                        <span class="mr-1.5">
-                            <AppIcon icon=PLUS />
-                        </span>
+                        <AppIcon icon=PLUS />
                         "Tambah"
                     </button>
                 }
@@ -295,14 +280,14 @@ fn SourceDetail(source: MasterSource, #[prop(into)] on_back: Callback<()>) -> im
             <form class="mb-4 flex gap-2" on:submit=on_search_submit>
                 <input
                     type="search"
-                    placeholder="Cari kode atau nama..."
+                    placeholder="Cari kode atau nama…"
                     prop:value=move || search.get()
                     on:input=move |e| set_search.set(event_target_value(&e))
-                    class="focus-ring flex-1 rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
+                    class="isian flex-1"
                 />
                 <button
                     type="submit"
-                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
+                    class="tombol tombol-garis"
                 >
                     <AppIcon icon=MAGNIFYING_GLASS />
                 </button>
@@ -313,9 +298,9 @@ fn SourceDetail(source: MasterSource, #[prop(into)] on_back: Callback<()>) -> im
                     .get()
                     .map(|(ok, msg)| {
                         let class = if ok {
-                            "rounded-xl border border-success-500/30 bg-success-500/10 p-3 text-xs text-success-400"
+                            "pesan pesan-baik"
                         } else {
-                            "rounded-xl border border-danger-500/30 bg-danger-500/10 p-3 text-xs text-danger-400"
+                            "pesan pesan-bahaya"
                         };
                         view! { <div class=class>{msg}</div> }
                     })
@@ -323,7 +308,7 @@ fn SourceDetail(source: MasterSource, #[prop(into)] on_back: Callback<()>) -> im
 
             {move || {
                 if loading.get() {
-                    view! { <LoadingState message="Memuat record..." /> }.into_any()
+                    view! { <LoadingState message="Memuat record…" /> }.into_any()
                 } else if let Some(e) = error.get() {
                     let retry: Box<dyn Fn()> = Box::new(move || {
                         set_reload_tick.update(|t| *t += 1);
@@ -428,23 +413,23 @@ fn RecordTable(
     set_deleting: WriteSignal<Option<MasterRecord>>,
 ) -> impl IntoView {
     view! {
-        <div class="overflow-x-auto rounded-xl border border-tinta/[0.06]">
-            <table class="min-w-full border-collapse">
+        <div class="overflow-x-auto rounded-xl border border-garis">
+            <table class="tabel">
                 <thead>
-                    <tr class="bg-tinta/[0.02]">
-                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                    <tr>
+                        <th>
                             "Kode"
                         </th>
-                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                        <th>
                             "Nama"
                         </th>
-                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                        <th>
                             "Deskripsi"
                         </th>
-                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-center text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                        <th class="text-center">
                             "Aktif"
                         </th>
-                        <th class="border-b border-tinta/[0.06] px-3 py-2 text-right text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                        <th class="text-right">
                             "Aksi"
                         </th>
                     </tr>
@@ -460,17 +445,17 @@ fn RecordTable(
                                 let desc = rec.description.clone().unwrap_or_default();
                                 let active = rec.active;
                                 view! {
-                                    <tr class="border-b border-tinta/[0.04] text-xs">
-                                        <td class="px-3 py-2 font-mono text-slate-300">{code}</td>
-                                        <td class="px-3 py-2 font-semibold text-slate-50">
+                                    <tr>
+                                        <td class="font-mono">{code}</td>
+                                        <td class="font-semibold text-slate-50">
                                             {rec.name.clone()}
                                         </td>
-                                        <td class="px-3 py-2 text-slate-400">{desc}</td>
-                                        <td class="px-3 py-2 text-center">
+                                        <td class="text-slate-400">{desc}</td>
+                                        <td class="text-center">
                                             {if active {
                                                 view! {
                                                     <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-success-500/30 bg-success-500/15 text-success-400">
-                                                        <span class="text-[0.65rem]">
+                                                        <span class="text-xs">
                                                             <AppIcon icon=CHECK />
                                                         </span>
                                                     </span>
@@ -478,8 +463,8 @@ fn RecordTable(
                                                     .into_any()
                                             } else {
                                                 view! {
-                                                    <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-tinta/[0.06] bg-tinta/[0.02] text-slate-500">
-                                                        <span class="text-[0.65rem]">
+                                                    <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-garis bg-surface-muted text-slate-500">
+                                                        <span class="text-xs">
                                                             <AppIcon icon=MINUS />
                                                         </span>
                                                     </span>
@@ -487,20 +472,22 @@ fn RecordTable(
                                                     .into_any()
                                             }}
                                         </td>
-                                        <td class="px-3 py-2 text-right">
+                                        <td class="text-right">
                                             <div class="inline-flex gap-1">
                                                 <button
                                                     type="button"
-                                                    class="focus-ring rounded-md border border-info-500/30 bg-info-500/10 px-2 py-1 text-[0.7rem] font-semibold text-info-300 transition hover:bg-info-500/20"
+                                                    class="tombol tombol-hantu tombol-ikon"
                                                     title="Edit"
+                                                    aria-label="Edit"
                                                     on:click=move |_| set_editing.set(Some(rec_edit.clone()))
                                                 >
                                                     <AppIcon icon=PENCIL />
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    class="focus-ring rounded-md border border-danger-500/30 bg-danger-500/10 px-2 py-1 text-[0.7rem] font-semibold text-danger-400 transition hover:bg-danger-500/20"
+                                                    class="tombol tombol-hantu tombol-ikon text-danger-300"
                                                     title="Hapus"
+                                                    aria-label="Hapus"
                                                     on:click=move |_| set_deleting.set(Some(rec_del.clone()))
                                                 >
                                                     <AppIcon icon=TRASH />
@@ -556,25 +543,21 @@ fn PaginationRow(
             <div class="flex gap-2">
                 <button
                     type="button"
-                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                    class="tombol tombol-garis tombol-kecil"
                     prop:disabled=move || page.get() <= 1
                     on:click=prev_handler
                 >
-                    <span class="mr-1">
-                        <AppIcon icon=CARET_LEFT />
-                    </span>
+                    <AppIcon icon=CARET_LEFT />
                     "Sebelumnya"
                 </button>
                 <button
                     type="button"
-                    class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                    class="tombol tombol-garis tombol-kecil"
                     prop:disabled=move || { page.get() >= total_pages.get() }
                     on:click=next_handler
                 >
-                    "Berikutnya"
-                    <span class="ml-1">
-                        <AppIcon icon=CARET_RIGHT />
-                    </span>
+                    "Selanjutnya"
+                    <AppIcon icon=CARET_RIGHT />
                 </button>
             </div>
         </div>
@@ -590,9 +573,9 @@ fn RecordEditorModal(
 ) -> impl IntoView {
     let is_create = record.is_none();
     let title = if is_create {
-        "Tambah Record"
+        "Tambah data"
     } else {
-        "Edit Record"
+        "Ubah data"
     };
 
     let (code, set_code) = signal(
@@ -648,7 +631,7 @@ fn RecordEditorModal(
 
     view! {
         <div
-            class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+            class="tirai"
             on:click=move |e| {
                 if e.target() == e.current_target() {
                     on_close.run(());
@@ -656,14 +639,14 @@ fn RecordEditorModal(
             }
         >
             <form
-                class="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-tinta/[0.08] bg-surface-panel shadow-panel"
+                class="dialog flex max-w-lg flex-col overflow-hidden !p-0"
                 on:submit=on_submit
             >
-                <header class="flex items-start justify-between gap-4 border-b border-tinta/[0.06] p-6">
-                    <h2 class="text-lg font-bold text-slate-50">{title}</h2>
+                <header class="flex items-start justify-between gap-4 border-b border-garis p-6">
+                    <h2 class="text-lg font-semibold text-slate-50">{title}</h2>
                     <button
                         type="button"
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] p-2 text-slate-300 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis tombol-ikon"
                         on:click=move |_| on_close.run(())
                     >
                         <AppIcon icon=X />
@@ -676,7 +659,7 @@ fn RecordEditorModal(
                             .get()
                             .map(|msg| {
                                 view! {
-                                    <div class="mb-4 flex items-start gap-3 rounded-xl border border-danger-500/30 bg-danger-500/10 p-3">
+                                    <div class="pesan pesan-bahaya mb-4">
                                         <span class="mt-0.5 text-danger-400">
                                             <AppIcon icon=WARNING />
                                         </span>
@@ -686,7 +669,7 @@ fn RecordEditorModal(
                             })
                     }} <div class="flex flex-col gap-4">
                         <div>
-                            <label class="mb-2 block text-sm font-semibold text-slate-50">
+                            <label class="mb-2 block text-sm font-medium text-slate-50">
                                 "Kode"
                             </label>
                             <input
@@ -694,11 +677,11 @@ fn RecordEditorModal(
                                 prop:value=move || code.get()
                                 prop:disabled=move || saving.get()
                                 on:input=move |e| set_code.set(event_target_value(&e))
-                                class="focus-ring w-full rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
+                                class="isian w-full"
                             />
                         </div>
                         <div>
-                            <label class="mb-2 block text-sm font-semibold text-slate-50">
+                            <label class="mb-2 block text-sm font-medium text-slate-50">
                                 "Nama " <span class="text-danger-400">"*"</span>
                             </label>
                             <input
@@ -707,11 +690,11 @@ fn RecordEditorModal(
                                 prop:value=move || name.get()
                                 prop:disabled=move || saving.get()
                                 on:input=move |e| set_name.set(event_target_value(&e))
-                                class="focus-ring w-full rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
+                                class="isian w-full"
                             />
                         </div>
                         <div>
-                            <label class="mb-2 block text-sm font-semibold text-slate-50">
+                            <label class="mb-2 block text-sm font-medium text-slate-50">
                                 "Deskripsi"
                             </label>
                             <textarea
@@ -719,19 +702,19 @@ fn RecordEditorModal(
                                 prop:value=move || description.get()
                                 prop:disabled=move || saving.get()
                                 on:input=move |e| set_description.set(event_target_value(&e))
-                                class="focus-ring w-full rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-3 py-2 text-sm text-slate-50 placeholder:text-slate-500"
+                                class="isian w-full"
                             ></textarea>
                         </div>
-                        <label class="flex items-center gap-3 rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] p-3">
+                        <label class="flex items-center gap-3 rounded-xl border border-garis bg-surface-muted p-3">
                             <input
                                 type="checkbox"
                                 prop:checked=move || active.get()
                                 prop:disabled=move || saving.get()
                                 on:change=move |e| set_active.set(event_target_checked(&e))
-                                class="h-4 w-4 cursor-pointer accent-gold-400"
+                                class="h-4 w-4 cursor-pointer"
                             />
                             <div>
-                                <div class="text-sm font-semibold text-slate-50">"Aktif"</div>
+                                <div class="text-sm font-medium text-slate-50">"Aktif"</div>
                                 <div class="text-xs text-slate-400">
                                     "Nonaktifkan untuk menyembunyikan record dari dropdown tanpa menghapusnya."
                                 </div>
@@ -740,10 +723,10 @@ fn RecordEditorModal(
                     </div>
                 </div>
 
-                <footer class="flex justify-end gap-2 border-t border-tinta/[0.06] p-4">
+                <footer class="flex justify-end gap-2 border-t border-garis p-4">
                     <button
                         type="button"
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis"
                         prop:disabled=move || saving.get()
                         on:click=move |_| on_close.run(())
                     >
@@ -751,10 +734,10 @@ fn RecordEditorModal(
                     </button>
                     <button
                         type="submit"
-                        class="focus-ring rounded-lg bg-gold-gradient px-4 py-2 text-sm font-semibold text-navy-950 shadow-card transition hover:brightness-105 disabled:opacity-60"
+                        class="tombol tombol-utama"
                         prop:disabled=move || saving.get() || name.get().trim().is_empty()
                     >
-                        {move || if saving.get() { "Menyimpan..." } else { "Simpan" }}
+                        {move || if saving.get() { "Menyimpan…" } else { "Simpan" }}
                     </button>
                 </footer>
             </form>
@@ -771,21 +754,16 @@ fn ConfirmDeleteModal(
     let name = record.name.clone();
     view! {
         <div
-            class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+            class="tirai"
             on:click=move |e| {
                 if e.target() == e.current_target() {
                     on_close.run(());
                 }
             }
         >
-            <div class="w-full max-w-md rounded-2xl border border-tinta/[0.08] bg-surface-panel p-6 shadow-panel">
+            <div class="dialog max-w-md">
                 <div class="mb-5 flex flex-col items-center text-center">
-                    <div class="mb-4 flex h-14 w-14 items-center justify-center rounded-full border-2 border-danger-500/30 bg-danger-500/10 text-danger-400">
-                        <span class="text-xl">
-                            <AppIcon icon=WARNING />
-                        </span>
-                    </div>
-                    <h2 class="text-lg font-bold text-slate-50">"Hapus Record?"</h2>
+                    <h2 class="text-lg font-semibold text-slate-50">"Hapus data ini?"</h2>
                     <p class="mt-2 text-sm text-slate-400">
                         "Anda yakin ingin menghapus " <strong class="text-slate-50">{name}</strong>
                         "? Tindakan ini tidak dapat dibatalkan."
@@ -794,14 +772,14 @@ fn ConfirmDeleteModal(
                 <div class="flex gap-2">
                     <button
                         type="button"
-                        class="focus-ring flex-1 rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis flex-1"
                         on:click=move |_| on_close.run(())
                     >
                         "Batal"
                     </button>
                     <button
                         type="button"
-                        class="focus-ring flex-1 rounded-lg bg-danger-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-danger-600"
+                        class="tombol tombol-bahaya flex-1"
                         on:click=move |_| on_confirm.run(())
                     >
                         "Hapus"

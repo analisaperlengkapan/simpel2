@@ -24,16 +24,7 @@ use crate::api::dashboard::PerlengkapanDashboardMetrics;
 use chrono::Datelike;
 use leptos::prelude::*;
 use lib_ui::components::DateInput;
-use lib_ui::components::charts::{
-    DonutChart, HBarChart, Slice, TrendLine, format_id, format_rupiah_short,
-};
-
-/// Qualitative palette for the taxonomy series. Distinguishable at small size
-/// and on a dark ground; category identity is also carried by the legend text,
-/// so colour is never the only signal.
-pub const SERIES: [&str; 7] = [
-    "#60a5fa", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#22d3ee", "#94a3b8",
-];
+use lib_ui::components::charts::{HBarChart, Slice, TrendLine, format_id, format_rupiah_short};
 
 /// Shell shared by every panel so the page reads as one surface.
 #[component]
@@ -43,23 +34,21 @@ pub fn Panel(
     children: Children,
 ) -> impl IntoView {
     view! {
-        <section class="rounded-2xl border border-tinta/10 bg-slate-900/50 p-5 backdrop-blur">
+        <section class="kartu min-w-0 p-4 sm:p-5">
             <header class="mb-4">
-                <h3 class="text-sm font-bold uppercase tracking-[0.08em] text-slate-200">
-                    {title}
-                </h3>
-                {subtitle.map(|s| view! { <p class="mt-1 text-xs text-slate-500">{s}</p> })}
+                <h3 class="text-base font-semibold leading-6 text-slate-50">{title}</h3>
+                {subtitle.map(|s| view! { <p class="mt-0.5 text-sm text-slate-400">{s}</p> })}
             </header>
             {children()}
         </section>
     }
 }
 
-/// Asset count by SIMAN taxonomy (`jenis_aset`).
+/// Asset count by SIMAN taxonomy (`jenis_aset`), largest first, each with its share of the total.
 ///
-/// Long tail folded into "Lainnya" past the sixth slice: a donut with fifteen
-/// wedges communicates less than one with seven, and the full breakdown is one
-/// click away on Bank Aset.
+/// Bars rather than a donut: with seven categories the reader compares lengths, not angles, and the
+/// share is printed beside the count. Long tail folded into "Lainnya" past the sixth row; the full
+/// breakdown is one click away on Bank Aset.
 #[component]
 pub fn KomposisiAset(data: BankAsetDashboard) -> impl IntoView {
     let mut cats = data.kategori_breakdown.clone();
@@ -67,32 +56,26 @@ pub fn KomposisiAset(data: BankAsetDashboard) -> impl IntoView {
     let (head, tail) = cats.split_at(cats.len().min(6));
     let mut slices: Vec<Slice> = head
         .iter()
-        .enumerate()
-        .map(|(i, c)| Slice::new(c.kategori.clone(), c.count as f64, SERIES[i % SERIES.len()]))
+        .map(|c| Slice::new(c.kategori.clone(), c.count as f64))
         .collect();
     let rest: i64 = tail.iter().map(|c| c.count).sum();
     if rest > 0 {
         slices.push(Slice::new(
             format!("Lainnya ({} jenis)", tail.len()),
             rest as f64,
-            SERIES[6],
         ));
     }
 
     view! {
-        <Panel title="Komposisi Aset" subtitle="Jumlah unit per jenis BMN — sumber SIMAN">
-            <DonutChart
-                slices=slices
-                center_value=format_id(data.total_aset as f64)
-                center_label="unit"
-            />
+        <Panel title="Komposisi aset" subtitle="Jumlah unit per jenis BMN">
+            <HBarChart slices=slices total=data.total_aset as f64 />
         </Panel>
     }
 }
 
 /// Acquisition value by taxonomy.
 ///
-/// Deliberately a SECOND panel rather than a second column on the donut: count
+/// Deliberately a SECOND panel rather than a second column beside the counts: count
 /// and value rank differently and the gap is the finding. On the national set,
 /// Tanah is 0,3% of units and a fifth of the value — a dashboard that shows
 /// only counts hides where the money is.
@@ -107,16 +90,19 @@ pub fn NilaiPerJenis(data: BankAsetDashboard) -> impl IntoView {
     let slices: Vec<Slice> = cats
         .iter()
         .take(7)
-        .enumerate()
-        .map(|(i, c)| Slice::new(c.kategori.clone(), c.nilai, SERIES[i % SERIES.len()]))
+        .map(|c| Slice::new(c.kategori.clone(), c.nilai))
         .collect();
 
     view! {
         <Panel
-            title="Nilai Perolehan"
+            title="Nilai perolehan"
             subtitle=format!("Total {}", format_rupiah_short(data.total_nilai_perolehan))
         >
-            <HBarChart slices=slices fmt=Callback::new(format_rupiah_short) />
+            <HBarChart
+                slices=slices
+                fmt=Callback::new(format_rupiah_short)
+                total=data.total_nilai_perolehan
+            />
         </Panel>
     }
 }
@@ -134,13 +120,8 @@ pub fn TrenPerolehan(data: BankAsetDashboard) -> impl IntoView {
     let berjalan = years.last().map(|t| t.tahun) == Some(crate::tahun::tahun_berjalan());
 
     view! {
-        <Panel title="Tren Perolehan Aset" subtitle="Jumlah unit menurut tahun perolehan">
-            <TrendLine
-                points=points
-                color="#34d399".to_string()
-                height=110
-                partial_last=berjalan
-            />
+        <Panel title="Tren perolehan aset" subtitle="Jumlah unit menurut tahun perolehan">
+            <TrendLine points=points partial_last=berjalan />
         </Panel>
     }
 }
@@ -156,7 +137,7 @@ pub fn KesenjanganKebutuhan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
     if rows.is_empty() {
         return view! {
             <Panel
-                title="Kesenjangan Kebutuhan"
+                title="Kesenjangan kebutuhan"
                 subtitle="Selisih permintaan terhadap aset kondisi baik"
             >
                 <p class="py-6 text-center text-sm text-slate-500">
@@ -169,17 +150,17 @@ pub fn KesenjanganKebutuhan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
 
     view! {
         <Panel
-            title="Kesenjangan Kebutuhan"
+            title="Kesenjangan kebutuhan"
             subtitle="Selisih permintaan terhadap aset kondisi baik yang sudah dimiliki"
         >
-            <div class="-mx-2 overflow-x-auto">
-                <table class="w-full min-w-[540px] text-sm">
+            <div class="overflow-x-auto">
+                <table class="tabel min-w-[540px]">
                     <thead>
-                        <tr class="border-b border-tinta/10 text-left text-xs uppercase tracking-wider text-slate-500">
-                            <th class="px-2 pb-2 font-semibold">"Nama Barang"</th>
-                            <th class="px-2 pb-2 text-right font-semibold">"Diminta"</th>
-                            <th class="px-2 pb-2 text-right font-semibold">"Dimiliki"</th>
-                            <th class="px-2 pb-2 text-right font-semibold">"Selisih"</th>
+                        <tr>
+                            <th>"Nama barang"</th>
+                            <th class="text-right">"Diminta"</th>
+                            <th class="text-right">"Dimiliki"</th>
+                            <th class="text-right">"Selisih"</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -193,22 +174,22 @@ pub fn KesenjanganKebutuhan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
                                     format_id(r.gap as f64)
                                 };
                                 let gap_class = if surplus {
-                                    "px-2 py-2 text-right font-semibold text-emerald-300"
+                                    "text-right font-medium tabular-nums text-success-300"
                                 } else {
-                                    "px-2 py-2 text-right font-semibold text-amber-300"
+                                    "text-right font-medium tabular-nums text-warning-300"
                                 };
                                 view! {
-                                    <tr class="border-b border-tinta/5 last:border-0">
-                                        <td class="px-2 py-2">
+                                    <tr>
+                                        <td>
                                             <span class="text-slate-200">{r.nama_barang}</span>
-                                            <span class="ml-2 text-xs text-slate-600">
+                                            <span class="ml-2 text-xs text-slate-500">
                                                 {r.kode_barang}
                                             </span>
                                         </td>
-                                        <td class="px-2 py-2 text-right text-slate-300">
+                                        <td class="text-right tabular-nums">
                                             {format_id(r.standard_quantity as f64)}
                                         </td>
-                                        <td class="px-2 py-2 text-right text-slate-300">
+                                        <td class="text-right tabular-nums">
                                             {format_id(r.existing_good_quantity as f64)}
                                         </td>
                                         <td class=gap_class>{gap_text}</td>
@@ -219,12 +200,12 @@ pub fn KesenjanganKebutuhan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
                     </tbody>
                 </table>
             </div>
-            <p class="mt-3 text-xs text-slate-600">
+            <p class="mt-3 text-xs text-slate-500">
                 "Selisih bertanda + berarti aset yang dimiliki melebihi yang diminta."
             </p>
         </Panel>
     }
-        .into_any()
+    .into_any()
 }
 
 /// Kebutuhan campaign responses by workflow state.
@@ -239,13 +220,12 @@ pub fn StatusKebutuhan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
     items.sort_by_key(|i| std::cmp::Reverse(i.1));
     let slices: Vec<Slice> = items
         .iter()
-        .enumerate()
-        .map(|(i, (k, v))| Slice::new(k.clone(), *v as f64, SERIES[i % SERIES.len()]))
+        .map(|(k, v)| Slice::new(k.clone(), *v as f64))
         .collect();
 
     view! {
         <Panel
-            title="Status Pengajuan Kebutuhan"
+            title="Status pengajuan kebutuhan"
             subtitle="Tanggapan per satuan kerja menurut tahap persetujuan"
         >
             <HBarChart slices=slices />
@@ -261,12 +241,11 @@ pub fn SatkerTeratas(data: BankAsetDashboard) -> impl IntoView {
         .top_satker
         .iter()
         .take(7)
-        .enumerate()
-        .map(|(i, s)| Slice::new(s.satker.clone(), s.count as f64, SERIES[i % SERIES.len()]))
+        .map(|s| Slice::new(s.satker.clone(), s.count as f64))
         .collect();
 
     view! {
-        <Panel title="Satuan Kerja Teratas" subtitle="Menurut jumlah aset BMN">
+        <Panel title="Satuan kerja teratas" subtitle="Menurut jumlah aset BMN">
             <HBarChart slices=slices />
         </Panel>
     }
@@ -278,7 +257,7 @@ pub fn Hambatan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
     let b = m.workflow_metrics.bottlenecks.clone();
     if b.is_empty() {
         return view! {
-            <Panel title="Hambatan Alur" subtitle="Tahap yang sedang menahan berkas paling lama (rata-rata lama berada di tahap itu)">
+            <Panel title="Hambatan alur" subtitle="Tahap yang paling lama menahan berkas, menurut rata-rata lama di tahap itu">
                 <p class="py-6 text-center text-sm text-slate-500">
                     "Tidak ada tahap yang tertahan lebih dari 24 jam"
                 </p>
@@ -287,18 +266,18 @@ pub fn Hambatan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
         .into_any();
     }
     view! {
-        <Panel title="Hambatan Alur" subtitle="Tahap yang sedang menahan berkas paling lama (rata-rata lama berada di tahap itu)">
-            <ul class="space-y-3">
+        <Panel title="Hambatan alur" subtitle="Tahap yang paling lama menahan berkas, menurut rata-rata lama di tahap itu">
+            <ul class="divide-y divide-garis">
                 {b
                     .into_iter()
                     .map(|x| {
                         view! {
-                            <li class="flex items-baseline justify-between gap-3 border-b border-tinta/5 pb-2 last:border-0 last:pb-0">
+                            <li class="flex items-baseline justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
                                 <span class="min-w-0 truncate text-sm text-slate-300">
                                     {x.state}
                                 </span>
                                 <span class="shrink-0 text-sm">
-                                    <strong class="text-amber-300">
+                                    <strong class="font-medium tabular-nums text-slate-50">
                                         {format!("{:.0} jam", x.average_time_hours)}
                                     </strong>
                                     <span class="ml-2 text-xs text-slate-500">
@@ -324,8 +303,7 @@ pub fn KebutuhanPerSatker(m: PerlengkapanDashboardMetrics) -> impl IntoView {
         .total_by_satker
         .iter()
         .take(7)
-        .enumerate()
-        .map(|(i, s)| {
+        .map(|s| {
             Slice::new(
                 if s.satker_nama.is_empty() {
                     s.satker_id.clone()
@@ -333,14 +311,13 @@ pub fn KebutuhanPerSatker(m: PerlengkapanDashboardMetrics) -> impl IntoView {
                     s.satker_nama.clone()
                 },
                 s.count as f64,
-                SERIES[i % SERIES.len()],
             )
         })
         .collect();
 
     view! {
         <Panel
-            title="Kebutuhan per Satuan Kerja"
+            title="Kebutuhan per satuan kerja"
             subtitle="Jumlah tanggapan pada tahun anggaran berjalan"
         >
             <HBarChart slices=slices />
@@ -367,13 +344,8 @@ pub fn TrenKebutuhan(m: PerlengkapanDashboardMetrics) -> impl IntoView {
         .collect();
 
     view! {
-        <Panel title="Tren Pengajuan Kebutuhan" subtitle="Tanggapan satuan kerja per tahun">
-            <TrendLine
-                points=points
-                color="#fbbf24".to_string()
-                height=110
-                partial_last=berjalan
-            />
+        <Panel title="Tren pengajuan kebutuhan" subtitle="Tanggapan satuan kerja per tahun">
+            <TrendLine points=points partial_last=berjalan />
         </Panel>
     }
 }
@@ -396,15 +368,14 @@ pub fn DistribusiUkuran(m: PerlengkapanDashboardMetrics) -> impl IntoView {
     let slices: Vec<Slice> = items
         .iter()
         .take(10)
-        .enumerate()
-        .map(|(i, (k, v))| Slice::new(k.clone(), *v as f64, SERIES[i % SERIES.len()]))
+        .map(|(k, v)| Slice::new(k.clone(), *v as f64))
         .collect();
 
     let jenis: i64 = m.pakaian_dinas_metrics.total_by_jenis.values().sum();
 
     view! {
         <Panel
-            title="Distribusi Ukuran Pakaian Dinas"
+            title="Distribusi ukuran pakaian dinas"
             subtitle=format!(
                 "Jumlah pegawai per ukuran, dari {} kampanye tahun berjalan",
                 format_id(jenis as f64),
@@ -426,8 +397,7 @@ pub fn StatusModul(
     items.sort_by_key(|i| std::cmp::Reverse(i.1));
     let slices: Vec<Slice> = items
         .iter()
-        .enumerate()
-        .map(|(i, (k, v))| Slice::new(k.clone(), *v as f64, SERIES[i % SERIES.len()]))
+        .map(|(k, v)| Slice::new(k.clone(), *v as f64))
         .collect();
 
     view! {
@@ -475,13 +445,11 @@ pub fn FilterBar(
     let now = chrono::Local::now().year();
     let years: Vec<i32> = (now - 5..=now).rev().collect();
 
-    // `w-full max-w-full` here and `min-w-0` on each wrapper: a flex item will not shrink below
+    // `w-full` here and `min-w-0` on each wrapper: a grid item will not shrink below
     // its content, and a select's content is its longest option (a satker name). On a phone that
     // made the row 154px wider than its card, clipped on the right with no scrollbar.
-    let sel = "w-full max-w-full rounded-lg border border-tinta/10 bg-slate-900/70 px-3 py-2 text-sm \
-               text-slate-100 outline-none transition-colors hover:border-tinta/20 \
-               focus:border-gold-400/50";
-    let lab = "mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500";
+    let sel = "isian w-full";
+    let lab = "label-isian mb-1";
 
     let has_any = move || {
         wilayah.get().is_some()
@@ -559,18 +527,15 @@ pub fn FilterBar(
     };
 
     view! {
-        <section class="rounded-2xl border border-tinta/10 bg-slate-900/40 p-4 backdrop-blur">
-            <p
-                data-testid="filter-ringkasan"
-                class="mb-3 text-xs text-slate-400 sm:text-sm"
-            >
-                "Menampilkan: " <strong class="text-slate-100">{ringkasan}</strong>
+        <section class="kartu p-4 sm:p-5">
+            <p data-testid="filter-ringkasan" class="mb-3 text-sm text-slate-400">
+                "Menampilkan: " <strong class="font-medium text-slate-50">{ringkasan}</strong>
             </p>
-            <div class="flex flex-wrap items-end gap-3">
+            <div class="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
                 {show_wilayah
                     .then(|| {
                         view! {
-                    <div class="w-full min-w-0 sm:w-auto sm:max-w-full">
+                    <div class="min-w-0">
                         <label class=lab for="f-wilayah">
                             "Wilayah"
                         </label>
@@ -614,9 +579,9 @@ pub fn FilterBar(
                 {show_satker
                     .then(|| {
                         view! {
-                    <div class="w-full min-w-0 sm:w-auto sm:max-w-full">
+                    <div class="min-w-0">
                         <label class=lab for="f-satker">
-                            "Satuan Kerja"
+                            "Satuan kerja"
                         </label>
                         <select
                             id="f-satker"
@@ -655,9 +620,9 @@ pub fn FilterBar(
                         }
                     })}
 
-                <div class="w-full min-w-0 sm:w-auto sm:max-w-full">
+                <div class="min-w-0">
                     <label class=lab for="f-jenis">
-                        "Jenis Aset"
+                        "Jenis aset"
                     </label>
                     <select
                         id="f-jenis"
@@ -693,9 +658,9 @@ pub fn FilterBar(
                     </select>
                 </div>
 
-                <div class="w-full min-w-0 sm:w-auto sm:max-w-full">
+                <div class="min-w-0">
                     <label class=lab for="f-tahun">
-                        "Tahun Anggaran"
+                        "Tahun anggaran"
                     </label>
                     <select
                         id="f-tahun"
@@ -719,9 +684,9 @@ pub fn FilterBar(
                     </select>
                 </div>
 
-                <div class="w-full min-w-0 sm:w-auto sm:max-w-full">
+                <div class="min-w-0">
                     <label class=lab for="f-from">
-                        "Perolehan Dari"
+                        "Perolehan dari"
                     </label>
                     <DateInput
                         id="f-from"
@@ -730,9 +695,9 @@ pub fn FilterBar(
                         on_change=move |v: String| tgl_from.set(if v.is_empty() { None } else { Some(v) })
                     />
                 </div>
-                <div class="w-full min-w-0 sm:w-auto sm:max-w-full">
+                <div class="min-w-0">
                     <label class=lab for="f-to">
-                        "Sampai"
+                        "Perolehan sampai"
                     </label>
                     <DateInput
                         id="f-to"
@@ -746,7 +711,7 @@ pub fn FilterBar(
                     <button
                         type="button"
                         data-testid="filter-bersihkan"
-                        class="rounded-lg border border-tinta/10 px-3 py-2 text-sm font-semibold text-slate-300 transition-colors hover:border-tinta/25 hover:text-slate-50"
+                        class="tombol tombol-hantu justify-self-start"
                         on:click=move |_| {
                             wilayah.set(None);
                             satker.set(None);

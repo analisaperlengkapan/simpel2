@@ -241,6 +241,10 @@ antarmuka/*/Cargo.lock
 # Cargo Chef auto-generated
 recipe.json
 !**/tailwind.config.js
+# Lapisan desain bersama Portal dan Perlengkapan: preset dimuat oleh kedua tailwind.config.js, dan lisensi OFL
+# wajib ikut disajikan bersama fonnya. Tanpa pengecualian ini `**/*.js` dan `*.txt` di atas melewatkannya diam-diam.
+!lib/ui/tailwind-preset.js
+!lib/ui/assets/fonts/*.txt
 !**/profile.rs
 .env
 

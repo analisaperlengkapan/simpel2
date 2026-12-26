@@ -11,9 +11,7 @@ pub fn TransitionMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
     let state_names: Vec<String> = steps.iter().map(|s| s.state_name.clone()).collect();
     if state_names.is_empty() {
         return view! {
-            <div class="rounded-xl border border-dashed border-tinta/[0.08] bg-tinta/[0.02] p-6 text-center text-sm text-slate-400">
-                "Belum ada langkah pada workflow ini."
-            </div>
+            <p class="py-6 text-center text-sm text-slate-400">"Belum ada langkah pada alur kerja ini."</p>
         }
         .into_any();
     }
@@ -22,7 +20,7 @@ pub fn TransitionMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
         .iter()
         .map(|name| {
             view! {
-                <th class="whitespace-nowrap border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                <th>
                     {name.clone()}
                 </th>
             }
@@ -40,39 +38,25 @@ pub fn TransitionMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
                 .iter()
                 .map(|target| {
                     let allowed = next_states.iter().any(|n| n == target);
-                    let cell_class = if allowed {
-                        "border-b border-tinta/[0.04] px-3 py-2 text-center"
-                    } else {
-                        "border-b border-tinta/[0.04] px-3 py-2 text-center text-slate-600"
-                    };
-                    if allowed {
-                        view! {
-                            <td class=cell_class>
-                                <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-success-500/15 text-[0.7rem] text-success-400">
-                                    <AppIcon icon=CHECK />
-                                </span>
-                            </td>
-                        }
-                        .into_any()
-                    } else {
-                        view! {
-                            <td class=cell_class>
-                                <span class="text-[0.7rem] text-slate-600">"—"</span>
-                            </td>
-                        }
-                        .into_any()
+                    view! {
+                        <td class="text-center">
+                            {allowed
+                                .then(|| {
+                                    view! {
+                                        <span class="inline-flex text-slate-50" title="Boleh">
+                                            <AppIcon icon=CHECK />
+                                        </span>
+                                    }
+                                })}
+                        </td>
                     }
                 })
                 .collect::<Vec<_>>();
             view! {
                 <tr>
-                    <th class="whitespace-nowrap border-b border-tinta/[0.04] bg-tinta/[0.02] px-3 py-2 text-left text-xs font-semibold text-slate-200">
+                    <th>
                         <div class="flex items-center gap-2">
-                            <span class=if is_terminal {
-                                "inline-flex text-danger-400"
-                            } else {
-                                "inline-flex text-info-400"
-                            }>
+                            <span class="inline-flex text-slate-500">
                                 <AppIcon
                                     icon=if is_terminal { FLAG_CHECKERED } else { CIRCLE }
                                     size=10
@@ -88,12 +72,12 @@ pub fn TransitionMatrix(steps: Vec<WorkflowStep>) -> impl IntoView {
         .collect::<Vec<_>>();
 
     view! {
-        <div class="overflow-x-auto rounded-xl border border-tinta/[0.06] bg-tinta/[0.02]">
-            <table class="min-w-full border-collapse text-xs">
+        <div class="overflow-x-auto">
+            <table class="tabel">
                 <thead>
                     <tr>
-                        <th class="whitespace-nowrap border-b border-tinta/[0.06] bg-tinta/[0.02] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-500">
-                            "Dari ↓ / Ke →"
+                        <th>
+                            "Dari tahap"
                         </th>
                         {header_cells}
                     </tr>

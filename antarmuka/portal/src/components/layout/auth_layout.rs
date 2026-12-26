@@ -1,42 +1,50 @@
 //! Authentication layout component
 //!
-//! Layout wrapper for public/authentication pages (login, home, 404, etc.)
-//! Uses navy/gold government branding with dark-mode support.
+//! Layout wrapper for public/authentication pages (login, home, 404, etc.): the page surface with
+//! the brass line on top, the content in the middle, and one line of footer.
 
 use leptos::prelude::*;
 
 /// Layout for authentication pages (login, register, etc.)
 ///
-/// Features:
-/// - Navy-to-dark gradient background consistent with Kejaksaan RI branding
-/// - Gold accent top bar
-/// - Responsive padding and centering
-/// - Proper dark mode support
-/// - Accessible landmark roles
+/// Selalu terang, apa pun tema pilihan pengguna: `data-theme` di sini menetapkan ulang token warna hanya
+/// untuk isi halaman ini, tanpa menyentuh `<html>`.
 #[component]
 pub fn AuthLayout(
     /// Page content
     children: Children,
 ) -> impl IntoView {
     view! {
-        <div class="min-h-screen flex flex-col bg-gradient-to-br from-navy-800 via-navy-900 to-navy-950 overflow-x-hidden">
-            // Decorative top accent bar — gold branding
-            <div class="h-1 w-full bg-gradient-to-r from-gold-400 via-gold-500 to-gold-400 flex-shrink-0"></div>
-
+        <div
+            data-theme="light"
+            class="flex min-h-screen flex-col overflow-x-hidden border-t-2 border-t-kuningan bg-surface text-slate-300"
+        >
             <main
-                class="flex-1 flex items-center justify-center px-4 py-8 sm:py-12 w-full"
+                class="flex w-full flex-1 items-center justify-center px-4 py-8 sm:py-12"
                 role="main"
             >
                 <div class="w-full">{children()}</div>
             </main>
 
-            <footer class="flex-shrink-0 border-t border-white/10" role="contentinfo">
-                <div class="max-w-7xl mx-auto px-4 py-4">
-                    <p class="text-center text-sm text-slate-400">
-                        "© 2026 Kejaksaan Republik Indonesia — Portal SIMPEL"
-                    </p>
-                </div>
+            <footer
+                class="shrink-0 px-4 pb-6 text-center text-xs text-slate-500"
+                role="contentinfo"
+            >
+                "© 2026 Kejaksaan Republik Indonesia"
             </footer>
         </div>
+    }
+}
+
+/// Logo aplikasi di atas kartu halaman masuk dan halaman publik lain.
+#[component]
+pub fn LogoMasuk() -> impl IntoView {
+    view! {
+        <img
+            src="/portal/assets/simpel-logo-terang.png"
+            alt="SIMPEL v2"
+            data-testid="logo-login"
+            class="mx-auto block h-14 w-auto"
+        />
     }
 }

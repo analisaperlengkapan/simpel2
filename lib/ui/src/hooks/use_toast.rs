@@ -263,60 +263,24 @@ fn ToastOverlay(ctx: ToastContext) -> impl IntoView {
                     let duration_ms = item.duration_ms;
                     let show_progress = item.show_progress;
                     let paused = item.paused;
-                    let (border, bg, icon_color, progress_bg, icon_data) = match item.variant {
-                        ToastVariant::Success => {
-                            (
-                                "border-emerald-500/40",
-                                "bg-emerald-950/90",
-                                "text-emerald-400",
-                                "bg-emerald-400",
-                                CHECK_CIRCLE,
-                            )
-                        }
-                        ToastVariant::Error => {
-                            (
-                                "border-red-500/40",
-                                "bg-red-950/90",
-                                "text-red-400",
-                                "bg-red-400",
-                                WARNING_CIRCLE,
-                            )
-                        }
-                        ToastVariant::Warning => {
-                            (
-                                "border-yellow-500/40",
-                                "bg-yellow-950/90",
-                                "text-yellow-400",
-                                "bg-yellow-400",
-                                WARNING,
-                            )
-                        }
-                        ToastVariant::Info => {
-                            (
-                                "border-blue-500/40",
-                                "bg-blue-950/90",
-                                "text-blue-400",
-                                "bg-blue-400",
-                                INFO,
-                            )
-                        }
+                    let (warna_ikon, warna_bilah, ikon) = match item.variant {
+                        ToastVariant::Success => ("text-success-400", "bg-success-500", CHECK_CIRCLE),
+                        ToastVariant::Error => ("text-danger-400", "bg-danger-500", WARNING_CIRCLE),
+                        ToastVariant::Warning => ("text-warning-400", "bg-warning-500", WARNING),
+                        ToastVariant::Info => ("text-info-400", "bg-info-500", INFO),
                     };
 
                     view! {
                         <div
                             role=role
-                            class=format!(
-                                "pointer-events-auto relative overflow-hidden flex items-start gap-3 rounded-xl border {} {} px-4 py-3 shadow-lg backdrop-blur-sm min-w-[280px] max-w-sm animate-slide-in-right",
-                                border,
-                                bg,
-                            )
+                            class="menu-melayang pointer-events-auto relative flex min-w-[280px] max-w-sm items-start gap-3 px-4 py-3 animate-slide-in-right"
                             on:mouseenter=move |_| paused.set(true)
                             on:mouseleave=move |_| paused.set(false)
                             on:focusin=move |_| paused.set(true)
                             on:focusout=move |_| paused.set(false)
                         >
-                            <span class=format!("{} mt-0.5", icon_color)>
-                                <AppIcon icon=icon_data size=18 />
+                            <span class=format!("mt-0.5 {warna_ikon}")>
+                                <AppIcon icon=ikon size=18 />
                             </span>
                             <p class="flex-1 text-sm text-slate-100">{item.message.clone()}</p>
                             <button
@@ -333,7 +297,7 @@ fn ToastOverlay(ctx: ToastContext) -> impl IntoView {
                                         <span
                                             class=format!(
                                                 "absolute bottom-0 left-0 h-0.5 {} origin-left animate-toast-progress",
-                                                progress_bg,
+                                                warna_bilah,
                                             )
                                             style=move || {
                                                 format!(

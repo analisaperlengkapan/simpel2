@@ -3,17 +3,17 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
-use lib_ui::components::charts::format_rupiah_short;
+use lib_ui::components::charts::{format_persen, format_rupiah_short};
 use lib_ui::components::icon::AppIcon;
 use lib_ui::utils::formatters::format_iso_local;
-use phosphor_leptos::{DATABASE, LIST, MAP_PIN_AREA};
+use phosphor_leptos::{LIST, MAP_PIN_AREA};
 
 use super::akses::AksiBankAset;
 use crate::api::bank_aset::{self, BankAsetDashboard, LastSyncInfo};
 use crate::api::error::AppError;
 use crate::components::feature_access::use_features;
 use crate::components::layout::{
-    ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard, StatCard, StatTone,
+    ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard, StatCard,
 };
 use crate::routes::path;
 
@@ -48,37 +48,32 @@ pub fn BankAsetDashboardPage() -> impl IntoView {
     });
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
-        PageBreadcrumb::leaf("Bank Aset"),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
+        PageBreadcrumb::leaf("Bank aset"),
     ];
 
     view! {
         <PageLayout
-            title="Dashboard Bank Aset"
+            title="Dasbor bank aset"
             description="Ringkasan data BMN dari hasil sinkronisasi SIMAN."
-            icon="fas fa-boxes-stacked"
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <Show when=move || aksi.get().daftar>
                         <A
                             href=path::BANK_ASET_DAFTAR
-                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                            attr:class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.7rem]">
-                                <AppIcon icon=LIST />
-                            </span>
-                            "Daftar Aset"
+                            <AppIcon icon=LIST />
+                            "Daftar aset"
                         </A>
                     </Show>
                     <Show when=move || aksi.get().sebaran>
                         <A
                             href=path::BANK_ASET_SEBARAN
-                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                            attr:class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.7rem]">
-                                <AppIcon icon=MAP_PIN_AREA />
-                            </span>
+                            <AppIcon icon=MAP_PIN_AREA />
                             "Sebaran"
                         </A>
                     </Show>
@@ -88,7 +83,7 @@ pub fn BankAsetDashboardPage() -> impl IntoView {
         >
             {move || {
                 if loading.get() && data.get().is_none() {
-                    view! { <LoadingState message="Memuat ringkasan bank aset..." /> }.into_any()
+                    view! { <LoadingState message="Memuat ringkasan bank aset…" /> }.into_any()
                 } else if let Some(err) = error.get() {
                     view! {
                         <ErrorState
@@ -102,7 +97,7 @@ pub fn BankAsetDashboardPage() -> impl IntoView {
                 } else if let Some(d) = data.get() {
                     view! { <DashboardContent data=d last_sync=last_sync.get() /> }.into_any()
                 } else {
-                    view! { <LoadingState message="Memuat ringkasan bank aset..." /> }.into_any()
+                    view! { <LoadingState message="Memuat ringkasan bank aset…" /> }.into_any()
                 }
             }}
         </PageLayout>
@@ -134,88 +129,53 @@ fn DashboardContent(data: BankAsetDashboard, last_sync: Option<LastSyncInfo>) ->
     let per_tahun_view = render_per_tahun(&data);
 
     view! {
-        <SectionCard
-            title="Ringkasan"
-            description="Agregat BMN lintas kategori dan satuan kerja."
-            icon="fas fa-chart-simple"
-        >
-            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard
-                    label="Total Aset"
-                    value=total_aset
-                    caption="unit tercatat"
-                    icon="fas fa-cube"
-                    tone=StatTone::Gold
-                />
-                <StatCard
-                    label="Nilai Perolehan"
-                    value=total_nilai
-                    caption=format!("{total_nilai_persis} · akumulasi rupiah")
-                    icon="fas fa-sack-dollar"
-                    tone=StatTone::Success
-                />
-                <StatCard
-                    label="Satuan Kerja"
-                    value=total_satker
-                    caption="satker dengan aset"
-                    icon="fas fa-building"
-                    tone=StatTone::Info
-                />
-                <StatCard
-                    label="Kategori"
-                    value=total_kategori
-                    caption="klasifikasi SIMAN"
-                    icon="fas fa-tags"
-                    tone=StatTone::Neutral
-                />
-            </div>
-            <p class="mt-4 text-xs text-slate-500">
-                <span class="mr-2 text-gold-400">
-                    <AppIcon icon=DATABASE />
-                </span>
-                "Sumber data: SIMAN — sinkron terakhir: "
-                <span class="font-medium text-slate-300">{sync_label}</span>
-            </p>
-        </SectionCard>
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard label="Total aset" value=total_aset caption="Unit tercatat" />
+            <StatCard label="Nilai perolehan" value=total_nilai caption=total_nilai_persis />
+            <StatCard label="Satuan kerja" value=total_satker caption="Yang memiliki aset" />
+            <StatCard label="Kategori" value=total_kategori caption="Klasifikasi SIMAN" />
+        </div>
 
         <div class="grid gap-4 lg:grid-cols-2">
-            <SectionCard
-                title="Kondisi Aset"
-                description="Distribusi aset berdasarkan kondisi."
-                icon="fas fa-heart-pulse"
-            >
+            <SectionCard title="Kondisi aset" description="Jumlah unit menurut kondisi">
                 {kondisi_view}
             </SectionCard>
-            <SectionCard
-                title="Kategori Aset"
-                description="10 kategori terbanyak."
-                icon="fas fa-layer-group"
-            >
+            <SectionCard title="Kategori aset" description="Sepuluh kategori terbanyak">
                 {kategori_view}
             </SectionCard>
         </div>
 
         <SectionCard
-            title="Top 10 Satker"
-            description="Satker dengan aset terbanyak."
-            icon="fas fa-trophy"
+            title="Sepuluh satuan kerja teratas"
+            description="Satuan kerja dengan aset terbanyak"
         >
             {top_satker_view}
         </SectionCard>
 
-        <SectionCard
-            title="Perolehan per Tahun"
-            description="Jumlah aset menurut tahun perolehan."
-            icon="fas fa-calendar-days"
-        >
+        <SectionCard title="Perolehan per tahun" description="Jumlah unit menurut tahun perolehan">
             {per_tahun_view}
         </SectionCard>
+
+        <p class="text-xs text-slate-500">
+            "Sumber: SIMAN. Sinkron terakhir " {sync_label}
+        </p>
+    }
+}
+
+/// Bar colour of a condition: the three SIMAN states carry the status colours used everywhere else,
+/// anything unknown stays neutral.
+fn warna_kondisi(kondisi: &str) -> &'static str {
+    match kondisi.trim().to_uppercase().as_str() {
+        "BAIK" => "bg-success-500",
+        "RUSAK RINGAN" => "bg-warning-500",
+        "RUSAK BERAT" => "bg-danger-500",
+        _ => "bg-garis-kuat",
     }
 }
 
 fn render_kondisi(data: &BankAsetDashboard) -> impl IntoView + use<> {
     if data.kondisi_breakdown.is_empty() {
-        return view! { <p class="py-6 text-center text-sm text-slate-500">"Belum ada data kondisi."</p> }
+        return view! { <p class="py-6 text-center text-sm text-slate-500">"Belum ada data kondisi"</p> }
         .into_any();
     }
     let total: i64 = data.kondisi_breakdown.iter().map(|k| k.count).sum();
@@ -223,22 +183,26 @@ fn render_kondisi(data: &BankAsetDashboard) -> impl IntoView + use<> {
         .into_iter()
         .take(8)
         .map(|(kondisi, count)| {
-            let pct = if total > 0 {
+            let bagian = if total > 0 {
                 (count as f64) / (total as f64) * 100.0
             } else {
                 0.0
             };
-            let pct_label = format!("{:.1}%", pct);
-            let width = format!("width: {:.1}%;", pct.clamp(2.0, 100.0));
-            let count_label = format_thousands(count);
+            let isian = format!("h-full rounded-sm {}", warna_kondisi(&kondisi));
+            let lebar = format!("width:{:.1}%", bagian.clamp(0.5, 100.0));
             view! {
                 <div>
-                    <div class="flex items-center justify-between text-xs">
-                        <span class="font-medium text-slate-200">{kondisi}</span>
-                        <span class="text-slate-400">{count_label} " (" {pct_label} ")"</span>
+                    <div class="flex items-baseline justify-between gap-3 text-sm">
+                        <span class="text-slate-300">{kondisi}</span>
+                        <span class="shrink-0 tabular-nums">
+                            <span class="font-medium text-slate-50">{format_thousands(count)}</span>
+                            <span class="ml-2 inline-block w-11 text-right text-xs text-slate-500">
+                                {format_persen(count as f64, total as f64)}
+                            </span>
+                        </span>
                     </div>
-                    <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-tinta/[0.05]">
-                        <div class="h-full rounded-full bg-gold-gradient" style=width></div>
+                    <div class="mt-1.5 h-1.5 w-full rounded-sm bg-grafik-jalur">
+                        <div class=isian style=lebar></div>
                     </div>
                 </div>
             }
@@ -273,31 +237,49 @@ fn kondisi_digabung(rows: &[crate::api::bank_aset::KondisiStat]) -> Vec<(String,
 
 fn render_kategori(data: &BankAsetDashboard) -> impl IntoView + use<> {
     if data.kategori_breakdown.is_empty() {
-        return view! { <p class="py-6 text-center text-sm text-slate-500">"Belum ada data kategori."</p> }
+        return view! { <p class="py-6 text-center text-sm text-slate-500">"Belum ada data kategori"</p> }
         .into_any();
     }
-    let rows: Vec<_> = data.kategori_breakdown.iter().take(10).map(|k| {
-        let kategori = k.kategori.clone();
-        let count = format_thousands(k.count);
-        let nilai = format_rupiah(k.nilai);
-        view! {
-            <li class="flex items-center justify-between gap-3 rounded-lg border border-tinta/[0.05] bg-tinta/[0.03] px-3 py-2">
-                <div class="min-w-0">
-                    <p class="truncate text-sm font-medium text-slate-100">{kategori}</p>
-                    <p class="mt-0.5 text-xs text-slate-500">{nilai}</p>
-                </div>
-                <span class="shrink-0 rounded-full bg-gold-500/10 px-2.5 py-1 text-xs font-semibold text-gold-300 ring-1 ring-gold-500/20">
-                    {count}
-                </span>
-            </li>
-        }
-    }).collect();
-    view! { <ul class="flex flex-col gap-2">{rows}</ul> }.into_any()
+    let rows: Vec<_> = data
+        .kategori_breakdown
+        .iter()
+        .take(10)
+        .map(|k| {
+            view! {
+                <tr>
+                    <td class="text-slate-100">{k.kategori.clone()}</td>
+                    <td class="text-right tabular-nums">{format_thousands(k.count)}</td>
+                    <td class="whitespace-nowrap text-right tabular-nums">
+                        {format_rupiah_short(k.nilai)}
+                    </td>
+                </tr>
+            }
+        })
+        .collect();
+    view! {
+        <div class="overflow-x-auto">
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th scope="col">"Kategori"</th>
+                        <th scope="col" class="text-right">
+                            "Unit"
+                        </th>
+                        <th scope="col" class="text-right">
+                            "Nilai"
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
+        </div>
+    }
+    .into_any()
 }
 
 fn render_top_satker(data: &BankAsetDashboard) -> impl IntoView + use<> {
     if data.top_satker.is_empty() {
-        return view! { <p class="py-6 text-center text-sm text-slate-500">"Belum ada data satker."</p> }
+        return view! { <p class="py-6 text-center text-sm text-slate-500">"Belum ada data satuan kerja"</p> }
         .into_any();
     }
     let rows: Vec<_> = data
@@ -305,29 +287,29 @@ fn render_top_satker(data: &BankAsetDashboard) -> impl IntoView + use<> {
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            let rank = (i + 1).to_string();
-            let satker = s.satker.clone();
-            let count = format_thousands(s.count);
-            let nilai = format_rupiah(s.nilai);
             view! {
-                <tr class="border-b border-tinta/[0.04] last:border-0">
-                    <td class="py-3 pr-3 text-xs font-semibold text-gold-300">{rank}</td>
-                    <td class="py-3 pr-3 text-sm text-slate-100">{satker}</td>
-                    <td class="py-3 pr-3 text-right text-sm text-slate-300">{count}</td>
-                    <td class="py-3 text-right text-sm text-slate-300">{nilai}</td>
+                <tr>
+                    <td class="w-10 tabular-nums text-slate-500">{i + 1}</td>
+                    <td class="text-slate-100">{s.satker.clone()}</td>
+                    <td class="text-right tabular-nums">{format_thousands(s.count)}</td>
+                    <td class="whitespace-nowrap text-right tabular-nums">{format_rupiah(s.nilai)}</td>
                 </tr>
             }
         })
         .collect();
     view! {
         <div class="overflow-x-auto">
-            <table class="w-full">
-                <thead class="border-b border-tinta/[0.08]">
-                    <tr class="text-xs uppercase tracking-wide text-slate-500">
-                        <th class="py-2 pr-3 text-left font-medium">"#"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Satker"</th>
-                        <th class="py-2 pr-3 text-right font-medium">"Jumlah Aset"</th>
-                        <th class="py-2 text-right font-medium">"Nilai Perolehan"</th>
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th scope="col">"No"</th>
+                        <th scope="col">"Satuan kerja"</th>
+                        <th scope="col" class="text-right">
+                            "Jumlah unit"
+                        </th>
+                        <th scope="col" class="text-right">
+                            "Nilai perolehan"
+                        </th>
                     </tr>
                 </thead>
                 <tbody>{rows}</tbody>
@@ -339,7 +321,7 @@ fn render_top_satker(data: &BankAsetDashboard) -> impl IntoView + use<> {
 
 fn render_per_tahun(data: &BankAsetDashboard) -> impl IntoView + use<> {
     if data.per_tahun.is_empty() {
-        return view! { <p class="py-6 text-center text-sm text-slate-500">"Belum ada data tahun perolehan."</p> }
+        return view! { <p class="py-6 text-center text-sm text-slate-500">"Belum ada data tahun perolehan"</p> }
         .into_any();
     }
     // The server answers newest first. A time axis reads oldest to newest, left to right, and the
@@ -354,14 +336,14 @@ fn render_per_tahun(data: &BankAsetDashboard) -> impl IntoView + use<> {
         .iter()
         .map(|t| {
             let pct = (t.count as f64) / (max as f64) * 100.0;
-            let height = format!("height: {:.1}%;", pct.max(4.0));
+            let height = format!("height: {:.1}%;", pct.max(1.0));
             // The current year is not over: a muted bar and a star, so its short bar is not read as
             // a collapse.
             let sedang_berjalan = t.tahun == berjalan;
             let bar = if sedang_berjalan {
-                "w-full rounded-t bg-gold-gradient opacity-50"
+                "w-full max-w-10 rounded-t bg-grafik-redup"
             } else {
-                "w-full rounded-t bg-gold-gradient"
+                "w-full max-w-10 rounded-t bg-grafik"
             };
             let year = if sedang_berjalan {
                 format!("{}*", t.tahun)
@@ -371,14 +353,14 @@ fn render_per_tahun(data: &BankAsetDashboard) -> impl IntoView + use<> {
             let count = format_thousands(t.count);
             view! {
                 <div
-                    class="flex min-w-[2.75rem] flex-1 flex-col items-center gap-2"
+                    class="flex min-w-[2.5rem] flex-1 flex-col items-center"
                     data-tahun=t.tahun.to_string()
                 >
-                    <div class="flex h-28 w-full items-end">
+                    <span class="mb-1 text-xs tabular-nums text-slate-400">{count}</span>
+                    <div class="flex h-32 w-full items-end justify-center border-b border-garis-kuat">
                         <div class=bar style=height></div>
                     </div>
-                    <span class="text-[0.65rem] font-semibold text-slate-200">{year}</span>
-                    <span class="text-[0.6rem] text-slate-500">{count}</span>
+                    <span class="mt-1.5 text-xs tabular-nums text-slate-500">{year}</span>
                 </div>
             }
         })
@@ -391,8 +373,8 @@ fn render_per_tahun(data: &BankAsetDashboard) -> impl IntoView + use<> {
         {ada_berjalan
             .then(|| {
                 view! {
-                    <p class="mt-2 text-[0.7rem] text-slate-500">
-                        "* tahun berjalan, belum setahun penuh"
+                    <p class="mt-2 text-xs text-slate-500">
+                        "* Tahun berjalan, belum setahun penuh"
                     </p>
                 }
             })}
@@ -414,7 +396,8 @@ pub(super) fn format_thousands<N: Into<i128>>(n: N) -> String {
     if n < 0 { format!("-{out}") } else { out }
 }
 
-pub(super) fn format_rupiah(n: f64) -> String {
+/// Whole rupiah with grouped thousands (`Rp 15.000.000`): the one money format on screen.
+pub fn format_rupiah(n: f64) -> String {
     let truncated = n.round() as i128;
     format!("Rp {}", format_thousands(truncated))
 }

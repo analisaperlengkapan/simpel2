@@ -38,7 +38,7 @@ pub fn Logo(
     view! {
         <div class="flex items-center space-x-3">
             <div class=format!("flex-shrink-0 {}", logo_classes)>
-                <svg viewBox="0 0 100 100" class="w-full h-full text-blue-600" fill="currentColor">
+                <svg viewBox="0 0 100 100" class="w-full h-full text-info-400" fill="currentColor">
                     // Simplified Indonesian government emblem-inspired design
                     <circle
                         cx="50"
@@ -68,7 +68,7 @@ pub fn Logo(
                         x="50"
                         y="80"
                         text-anchor="middle"
-                        class="text-xs font-bold"
+                        class="text-xs font-medium"
                         fill="currentColor"
                     >
                         RI
@@ -78,8 +78,8 @@ pub fn Logo(
 
             <Show when=move || show_text>
                 <div class="flex flex-col">
-                    <span class="text-lg font-bold text-gray-900 dark:text-white">SIMPEL</span>
-                    <span class="text-sm text-gray-600 dark:text-gray-300">Kejaksaan RI</span>
+                    <span class="text-lg font-semibold text-slate-50">SIMPEL</span>
+                    <span class="text-sm text-slate-300">Kejaksaan RI</span>
                 </div>
             </Show>
         </div>

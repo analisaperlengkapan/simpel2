@@ -282,10 +282,10 @@ async function navigateToLogin(page: Page): Promise<void> {
   await page.goto(`${PORTAL_URL}/portal/login`, { waitUntil: 'domcontentloaded' });
 
   // Wait for WASM to mount — "Masuk ke Sistem" is rendered by Leptos
-  await expect(page.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Masuk ke sistem')).toBeVisible({ timeout: 30000 });
 
   // Open password form if passkey UI is showing
-  const passwordToggle = page.getByText('Atau masuk dengan password');
+  const passwordToggle = page.getByText('Atau masuk dengan kata sandi');
   if (await passwordToggle.isVisible({ timeout: 3000 }).catch(() => false)) {
     await passwordToggle.click();
   }
@@ -293,7 +293,7 @@ async function navigateToLogin(page: Page): Promise<void> {
 
 /** Fill captcha answer and submit within the captcha component, wait for verify response */
 async function solveCaptchaInUI(page: Page, answer: string): Promise<void> {
-  const captchaInput = page.locator('input[placeholder="Masukkan teks..."]');
+  const captchaInput = page.locator('input[placeholder="Teks pada gambar"]');
   await expect(captchaInput).toBeVisible({ timeout: 5000 });
   await captchaInput.fill(answer);
 
@@ -340,13 +340,14 @@ test.describe('Portal Authentication - Real E2E', () => {
     await page.goto(`${PORTAL_URL}/portal/login`, { waitUntil: 'domcontentloaded' });
 
     // Wait for WASM to mount — "Masuk ke Sistem" is Leptos-rendered
-    await expect(page.getByText('Masuk ke Sistem')).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Masuk ke sistem')).toBeVisible({ timeout: 30000 });
 
-    // Should display the SIMPEL heading (use first h1 to avoid strict mode with multiple headings)
-    await expect(page.locator('h1').first()).toContainText('SIMPEL');
+    // The SIMPEL v2 logo is above the card; the card itself carries the page's only heading.
+    await expect(page.getByTestId('logo-login')).toBeVisible();
+    await expect(page.locator('h1')).toHaveCount(1);
 
     // Open password form if passkey UI is present
-    const passwordToggle = page.getByText('Atau masuk dengan password');
+    const passwordToggle = page.getByText('Atau masuk dengan kata sandi');
     if (await passwordToggle.isVisible({ timeout: 3000 }).catch(() => false)) {
       await passwordToggle.click();
     }
@@ -396,7 +397,7 @@ test.describe('Portal Authentication - Real E2E', () => {
     expect(firstAnswer).toBeTruthy();
 
     // enter an obviously incorrect answer and submit
-    const captchaInput = page.locator('input[placeholder="Masukkan teks..."]');
+    const captchaInput = page.locator('input[placeholder="Teks pada gambar"]');
     await captchaInput.fill('wrong');
 
     // Wait for the verify response AND set up listener for the subsequent challenge request
@@ -551,7 +552,7 @@ test.describe('Portal Authentication - Real E2E', () => {
     expect(loginResponse.status()).not.toBe(200);
 
     // Should show error message (not redirect to dashboard)
-    const errorBanner = page.locator('.bg-red-50, [class*="bg-red"]');
+    const errorBanner = page.getByRole('alert');
     await expect(errorBanner).toBeVisible({ timeout: 10000 });
 
     // Should still be on the login page

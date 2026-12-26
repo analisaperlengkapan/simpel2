@@ -31,17 +31,17 @@ pub enum MetricStatus {
 impl MetricStatus {
     pub fn color(&self) -> &'static str {
         match self {
-            Self::Good => "text-green-600",
-            Self::Warning => "text-yellow-600",
-            Self::Critical => "text-red-600",
+            Self::Good => "text-success-400",
+            Self::Warning => "text-warning-400",
+            Self::Critical => "text-danger-400",
         }
     }
 
     pub fn bg_color(&self) -> &'static str {
         match self {
-            Self::Good => "bg-green-50",
-            Self::Warning => "bg-yellow-50",
-            Self::Critical => "bg-red-50",
+            Self::Good => "bg-success-500/10",
+            Self::Warning => "bg-warning-500/10",
+            Self::Critical => "bg-danger-500/10",
         }
     }
 }
@@ -104,16 +104,14 @@ pub fn MonitoringDashboard(
     view! {
         <div class="monitoring-dashboard p-6 space-y-6">
             <div class="flex justify-between items-center">
-                <h1 class="text-3xl font-bold text-gray-900">"Monitoring Dashboard"</h1>
+                <h1 class="text-3xl font-semibold text-slate-50">"Monitoring Dashboard"</h1>
                 <button
-                    class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary-dark"
+                    class="tombol tombol-garis"
                     on:click=move |_| {
                         set_loading.set(true);
                     }
                 >
-                    <span class="mr-2">
-                        <AppIcon icon=ARROW_CLOCKWISE />
-                    </span>
+                    <AppIcon icon=ARROW_CLOCKWISE />
                     "Refresh"
                 </button>
             </div>
@@ -166,14 +164,14 @@ fn PerformanceSection(metrics: ReadSignal<Vec<MetricCard>>) -> impl IntoView {
 fn MetricCardComponent(metric: MetricCard) -> impl IntoView {
     view! {
         <div class=format!("p-4 rounded-lg border {}", metric.status.bg_color())>
-            <div class="text-sm text-gray-600 mb-1">{metric.title}</div>
+            <div class="text-sm text-slate-300 mb-1">{metric.title}</div>
             <div class=format!("text-2xl font-bold {}", metric.status.color())>{metric.value}</div>
             {metric
                 .change
                 .map(|change| {
                     let is_positive = change > 0.0;
                     let icon = if is_positive { ARROW_UP } else { ARROW_DOWN };
-                    let color = if is_positive { "text-green-600" } else { "text-red-600" };
+                    let color = if is_positive { "text-success-400" } else { "text-danger-400" };
 
                     view! {
                         <div class=format!("text-sm mt-2 {}", color)>
@@ -240,9 +238,9 @@ fn CoreWebVitalsChart() -> impl IntoView {
 fn VitalBar(label: &'static str, value: f64, threshold: f64, unit: &'static str) -> impl IntoView {
     let percentage = (value / threshold * 100.0).min(100.0);
     let status = if value <= threshold {
-        "bg-green-500"
+        "bg-success-500"
     } else {
-        "bg-red-500"
+        "bg-danger-500"
     };
 
     view! {
@@ -251,7 +249,7 @@ fn VitalBar(label: &'static str, value: f64, threshold: f64, unit: &'static str)
                 <span class="font-medium">{label}</span>
                 <span>{format!("{:.2}{}", value, unit)}</span>
             </div>
-            <div class="w-full bg-gray-200 rounded-full h-2">
+            <div class="w-full bg-tinta/10 rounded-full h-2">
                 <div
                     class=format!("h-2 rounded-full {}", status)
                     style=format!("width: {}%", percentage)
@@ -267,44 +265,44 @@ fn ErrorSection(errors: ReadSignal<Vec<ErrorSummary>>) -> impl IntoView {
     view! {
         <Card title="Recent Errors".to_string()>
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
+                <table class="tabel">
+                    <thead class="bg-surface-muted">
                         <tr>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                            <th>
                                 "Error"
                             </th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                            <th>
                                 "Count"
                             </th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                            <th>
                                 "Severity"
                             </th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                            <th>
                                 "Last Seen"
                             </th>
                         </tr>
                     </thead>
-                    <tbody class="bg-white divide-y divide-gray-200">
+                    <tbody class="bg-surface-panel">
                         <For
                             each=move || errors.get()
                             key=|error| error.id.clone()
                             children=move |error: ErrorSummary| {
                                 view! {
-                                    <tr class="hover:bg-gray-50">
-                                        <td class="px-6 py-4 text-sm text-gray-900">
+                                    <tr>
+                                        <td class="text-slate-50">
                                             {error.message}
                                         </td>
-                                        <td class="px-6 py-4 text-sm">
-                                            <span class="px-2 py-1 bg-red-100 text-red-800 rounded text-xs font-medium">
+                                        <td>
+                                            <span class="lencana lencana-bahaya">
                                                 {error.count.to_string()}
                                             </span>
                                         </td>
-                                        <td class="px-6 py-4 text-sm">
-                                            <span class="px-2 py-1 bg-yellow-100 text-yellow-800 rounded text-xs font-medium">
+                                        <td>
+                                            <span class="lencana lencana-awas">
                                                 {error.severity}
                                             </span>
                                         </td>
-                                        <td class="px-6 py-4 text-sm text-gray-500">
+                                        <td class="text-slate-400">
                                             {error.last_seen}
                                         </td>
                                     </tr>
@@ -330,30 +328,30 @@ fn AnalyticsSection(analytics: ReadSignal<Option<AnalyticsSummary>>) -> impl Int
                     .map(|data| {
                         view! {
                             <Grid cols=4>
-                                <div class="p-4 bg-blue-50 rounded-lg">
-                                    <div class="text-sm text-gray-600 mb-1">"Page Views"</div>
-                                    <div class="text-2xl font-bold text-blue-600">
+                                <div class="p-4 bg-info-500/10 rounded-lg">
+                                    <div class="text-sm text-slate-300 mb-1">"Page Views"</div>
+                                    <div class="text-2xl font-semibold text-info-400">
                                         {format!("{}", data.page_views)}
                                     </div>
                                 </div>
 
-                                <div class="p-4 bg-green-50 rounded-lg">
-                                    <div class="text-sm text-gray-600 mb-1">"Unique Users"</div>
-                                    <div class="text-2xl font-bold text-green-600">
+                                <div class="p-4 bg-success-500/10 rounded-lg">
+                                    <div class="text-sm text-slate-300 mb-1">"Unique Users"</div>
+                                    <div class="text-2xl font-semibold text-success-400">
                                         {format!("{}", data.unique_users)}
                                     </div>
                                 </div>
 
-                                <div class="p-4 bg-purple-50 rounded-lg">
-                                    <div class="text-sm text-gray-600 mb-1">"Avg Session"</div>
-                                    <div class="text-2xl font-bold text-purple-600">
+                                <div class="p-4 bg-surface-muted rounded-lg">
+                                    <div class="text-sm text-slate-300 mb-1">"Avg Session"</div>
+                                    <div class="text-2xl font-semibold text-slate-400">
                                         {format!("{:.1}m", data.avg_session_duration / 60.0)}
                                     </div>
                                 </div>
 
-                                <div class="p-4 bg-orange-50 rounded-lg">
-                                    <div class="text-sm text-gray-600 mb-1">"Bounce Rate"</div>
-                                    <div class="text-2xl font-bold text-orange-600">
+                                <div class="p-4 bg-warning-500/10 rounded-lg">
+                                    <div class="text-sm text-slate-300 mb-1">"Bounce Rate"</div>
+                                    <div class="text-2xl font-semibold text-warning-400">
                                         {format!("{:.1}%", data.bounce_rate)}
                                     </div>
                                 </div>

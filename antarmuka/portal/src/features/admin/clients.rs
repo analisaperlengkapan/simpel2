@@ -4,11 +4,12 @@
 //! REQ-PORTAL-012
 
 use crate::components::feedback::{EmptyPanel, ErrorBanner, LoadingPanel};
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::layout::{KepalaHalaman, MainLayout, RemahAdmin};
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::async_load::load_vec_once;
 use crate::utils::authenc_api::ClientInfo;
 use leptos::prelude::*;
+use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar, search_haystack};
 
 /// OAuth2 clients management page
 #[component]
@@ -18,6 +19,7 @@ pub fn ClientsManagementPage() -> impl IntoView {
     let (clients, set_clients) = signal(Vec::<ClientInfo>::new());
     let (loading, set_loading) = signal(true);
     let (error, set_error) = signal(Option::<String>::None);
+    let pencarian = TableSearch::new();
 
     {
         let api = api.clone();
@@ -40,90 +42,121 @@ pub fn ClientsManagementPage() -> impl IntoView {
 
     view! {
         <MainLayout user_session=session.clone() on_logout=on_logout>
-            <div class="max-w-7xl mx-auto px-4 py-8">
-                <nav class="text-sm text-gray-500 mb-1">
-                    <a href="/portal/admin" class="hover:text-primary-600">
-                        "Admin"
-                    </a>
-                    " / Klien OAuth2"
-                </nav>
-                <div class="flex items-center justify-between mb-6">
-                    <h1 class="text-2xl font-bold text-gray-900">"Manajemen Klien OAuth2"</h1>
-                </div>
+            <RemahAdmin halaman="Klien OAuth2" />
+            <KepalaHalaman
+                judul="Manajemen klien OAuth2"
+                keterangan="Aplikasi yang masuk lewat akun Portal."
+            />
 
-                {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
+            {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
 
-                <Show
-                    when=move || !loading.get()
-                    fallback=|| view! { <LoadingPanel message="Memuat data klien OAuth2..." /> }
-                >
-                    <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                        <table class="w-full">
-                            <thead class="bg-gray-50 border-b">
-                                <tr>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Client ID"
-                                    </th>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Nama"
-                                    </th>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Tipe"
-                                    </th>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Status"
-                                    </th>
-                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                        "Redirect URI"
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-200">
-                                <For
-                                    each=move || clients.get()
-                                    key=|c| c.id.clone()
-                                    children=move |client| {
-                                        let is_enabled = client.enabled;
-                                        let redirect_uris = client.redirect_uris.clone();
-                                        view! {
-                                            <tr class="hover:bg-gray-50">
-                                                <td class="px-4 py-3 font-mono text-sm text-gray-900">
-                                                    {client.client_id.clone()}
-                                                </td>
-                                                <td class="px-4 py-3 text-gray-700">
-                                                    {client.name.clone().unwrap_or_default()}
-                                                </td>
-                                                <td class="px-4 py-3 text-gray-500 text-sm">
-                                                    {client.client_type.clone()}
-                                                </td>
-                                                <td class="px-4 py-3">
-                                                    <span class=if is_enabled {
-                                                        "text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700"
-                                                    } else {
-                                                        "text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700"
-                                                    }>{if is_enabled { "Aktif" } else { "Nonaktif" }}</span>
-                                                </td>
-                                                <td class="px-4 py-3 text-xs text-gray-500 max-w-xs truncate">
-                                                    {redirect_uris.join(", ")}
-                                                </td>
-                                            </tr>
-                                        }
-                                    }
-                                />
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <Show when=move || clients.get().is_empty()>
-                        <div class="mt-4">
+            <Show
+                when=move || !loading.get()
+                fallback=|| view! { <LoadingPanel message="Memuat data klien…" /> }
+            >
+                {move || {
+                    let daftar = clients.get();
+                    if daftar.is_empty() {
+                        view! {
                             <EmptyPanel
                                 title="Belum ada klien OAuth2"
-                                message="Daftar klien masih kosong pada realm aktif."
+                                message="Aplikasi yang didaftarkan akan tampil di sini."
                             />
-                        </div>
-                    </Show>
-                </Show>
-            </div>
+                        }
+                            .into_any()
+                    } else {
+                        tabel_klien(daftar, pencarian).into_any()
+                    }
+                }}
+            </Show>
         </MainLayout>
+    }
+}
+
+const KOLOM: [&str; 5] = ["ID klien", "Nama", "Tipe", "Status", "Alamat kembali"];
+
+fn status_klien(aktif: bool) -> &'static str {
+    if aktif { "Aktif" } else { "Nonaktif" }
+}
+
+fn baris_klien(c: &ClientInfo) -> BarisTabel {
+    let nama = c.name.clone().unwrap_or_default();
+    BarisTabel::new(
+        search_haystack([Some(c.client_id.as_str()), Some(nama.as_str())]),
+        [
+            c.client_id.clone(),
+            nama.clone(),
+            c.client_type.clone(),
+            status_klien(c.enabled).to_string(),
+            c.redirect_uris.join(", "),
+        ],
+    )
+}
+
+fn tabel_klien(daftar: Vec<ClientInfo>, pencarian: TableSearch) -> impl IntoView {
+    let baris: Vec<BarisTabel> = daftar.iter().map(baris_klien).collect();
+    let bahan: Vec<String> = baris.iter().map(|b| b.bahan.clone()).collect();
+    view! {
+        <div class="space-y-3">
+            <TableToolbar
+                search=pencarian
+                judul="Klien OAuth2"
+                kolom=KOLOM.map(str::to_string).to_vec()
+                baris=baris
+                placeholder="Cari ID atau nama klien"
+                noun="klien"
+                testid_cari="klien-cari"
+                testid_ekspor="klien-ekspor"
+            />
+            <div class="kartu overflow-x-auto">
+                <table class="tabel">
+                    <thead>
+                        <tr>
+                            {KOLOM
+                                .into_iter()
+                                .map(|k| view! { <th scope="col">{k}</th> })
+                                .collect_view()}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {daftar
+                            .into_iter()
+                            .zip(bahan)
+                            .map(|(client, bahan)| {
+                                let cocok = pencarian.row_matches(bahan);
+                                let alamat = client.redirect_uris.join(", ");
+                                view! {
+                                    <tr class:hidden=move || !cocok.get()>
+                                        <td>
+                                            <a
+                                                href=format!("/portal/admin/clients/{}", client.id)
+                                                class="tautan font-mono"
+                                            >
+                                                {client.client_id}
+                                            </a>
+                                        </td>
+                                        <td>{client.name.unwrap_or_default()}</td>
+                                        <td>{client.client_type}</td>
+                                        <td>
+                                            <span class=if client.enabled {
+                                                "lencana lencana-baik"
+                                            } else {
+                                                "lencana"
+                                            }>{status_klien(client.enabled)}</span>
+                                        </td>
+                                        <td
+                                            class="max-w-xs truncate text-slate-400"
+                                            title=alamat.clone()
+                                        >
+                                            {alamat.clone()}
+                                        </td>
+                                    </tr>
+                                }
+                            })
+                            .collect_view()}
+                    </tbody>
+                </table>
+            </div>
+        </div>
     }
 }

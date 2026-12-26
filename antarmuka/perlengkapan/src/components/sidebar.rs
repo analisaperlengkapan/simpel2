@@ -1,4 +1,4 @@
-//! Sidebar — dark navy Kejaksaan-branded navigation.
+//! Sidebar — the application menu. Rows are the shared `nav-*` classes (lib/ui/styles/komponen.css).
 //!
 //! Menu structure:
 //!   Dashboard (single link)
@@ -72,23 +72,6 @@ pub fn simpan_sidebar_tersembunyi(tersembunyi: bool) {
     }
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// Helper: section header
-// ══════════════════════════════════════════════════════════════════════
-
-#[component]
-fn SectionHeader(label: &'static str) -> impl IntoView {
-    view! {
-        <div style="padding: 16px 18px 6px; font-size: 0.6rem; font-weight: 700; color: rgb(var(--slate-600)); text-transform: uppercase; letter-spacing: 0.1em;">
-            {label}
-        </div>
-    }
-}
-
-// ══════════════════════════════════════════════════════════════════════
-// Helper: single nav link
-// ══════════════════════════════════════════════════════════════════════
-
 /// Does `path` belong to the menu entry at `href`? The entry's own page and everything below it:
 /// `/pakaian-dinas/pengajuan/<id>/satker` is part of "Pengajuan". A bare prefix test would also
 /// claim `/pakaian-dinas/pengajuan-lama`, so the next character must be a `/`.
@@ -155,56 +138,46 @@ fn dalam_modul(path: &str, items: &[navigation::NavItem]) -> bool {
 fn gaya_isi_grup(terbuka: bool) -> &'static str {
     if terbuka {
         "overflow: hidden; max-height: 500px; visibility: visible; \
-         transition: max-height 0.25s ease, visibility 0s;"
+         transition: max-height 0.2s ease-out, visibility 0s;"
     } else {
         "overflow: hidden; max-height: 0; visibility: hidden; \
-         transition: max-height 0.25s ease, visibility 0s linear 0.25s;"
+         transition: max-height 0.2s ease-out, visibility 0s linear 0.2s;"
     }
 }
 
+/// One link of the menu. With an `icon` it is a top-level entry; without one it sits under its
+/// group, its label lined up with the group's (`nav-anak`).
 #[component]
 fn NavLink(
     href: &'static str,
-    icon: &'static str,
     label: &'static str,
-    #[prop(default = false)] gold: bool,
+    #[prop(optional, into)] icon: Option<String>,
     /// Whether this entry is the page being shown, or the entry a page below it belongs to. Drives
     /// the highlight and is exposed as `data-active` (the router's own `aria-current` only follows
     /// an exact URL match, so a detail page that belongs to "Daftar" has none).
     #[prop(into, default = Signal::stored(false))]
     active: Signal<bool>,
 ) -> impl IntoView {
-    let icon_color = if gold {
-        "rgb(var(--gold-400))"
+    let kelas = if icon.is_some() {
+        "nav-baris"
     } else {
-        "rgb(var(--slate-500))"
+        "nav-baris nav-anak"
     };
     view! {
         <A
             href=href
-            attr:style=move || {
-                // Inline, not utility classes: the base style is inline too, and an inline
-                // declaration beats any class, so a `hover:`/`text-slate-50` class could not
-                // restyle it.
-                let (color, border, background) = if active.get() {
-                    ("rgb(var(--slate-50))", "rgb(var(--gold-400))", "rgb(var(--tinta) / 0.06)")
-                } else {
-                    ("rgb(var(--slate-400))", "transparent", "transparent")
-                };
-                format!(
-                    "display: flex; align-items: center; gap: 10px; padding: 8px 18px; text-decoration: none; font-size: 0.8rem; color: {color}; background: {background}; transition: all 0.15s; border-left: 2px solid {border};",
-                )
-            }
-            attr:class="hover:bg-tinta/[0.04] hover:text-slate-50"
+            attr:class=kelas
             attr:data-active=move || active.get().to_string()
         >
-            <span style=format!(
-                "color: {}; width: 18px; display: inline-flex; justify-content: center;",
-                icon_color,
-            )>
-                <AppIcon icon=icon_from_fa_class(icon) size=12 />
-            </span>
-            <span>{label}</span>
+            {icon
+                .map(|i| {
+                    view! {
+                        <span class="nav-ikon">
+                            <AppIcon icon=icon_from_fa_class(&i) size=16 />
+                        </span>
+                    }
+                })}
+            <span class="truncate">{label}</span>
         </A>
     }
 }
@@ -269,38 +242,35 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
             view! {
                 <div>
                     <button
+                        type="button"
                         on:click=move |_| is_open.update(|o| *o = !*o)
-                        style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 18px; border: none; background: none; color: rgb(var(--slate-400)); font-size: 0.8rem; cursor: pointer; transition: all 0.15s; text-align: left;"
-                        class="hover:bg-tinta/[0.04] hover:text-slate-50"
+                        class="nav-baris"
+                        aria-expanded=move || is_open.get().to_string()
                     >
-                        <span style=format!(
-                            "color: {}; width: 18px; display: inline-flex; justify-content: center;",
-                            group.accent,
-                        )>
-                            <AppIcon icon=icon_from_fa_class(group.icon) size=12 />
+                        <span class="nav-ikon">
+                            <AppIcon icon=icon_from_fa_class(group.icon) size=16 />
                         </span>
-                        <span style="flex: 1;">{group.label}</span>
-                        <span style=move || {
-                            format!(
-                                "color: rgb(var(--slate-600)); transition: transform 0.2s; transform: rotate({}deg); display: inline-flex;",
-                                if is_open.get() { 90 } else { 0 },
-                            )
+                        <span class="flex-1 truncate">{group.label}</span>
+                        <span class=move || {
+                            if is_open.get() {
+                                "inline-flex rotate-90 text-slate-500 transition-transform"
+                            } else {
+                                "inline-flex text-slate-500 transition-transform"
+                            }
                         }>
-                            <AppIcon icon=CARET_RIGHT size=10 />
+                            <AppIcon icon=CARET_RIGHT size=12 />
                         </span>
                     </button>
                     <div style=move || gaya_isi_grup(is_open.get())>
-                        <div style="padding-left: 14px; border-left: 1px solid rgb(var(--tinta) / 0.05); margin-left: 27px;">
+                        <div class="flex flex-col gap-0.5 py-0.5">
                             {items
                                 .iter()
                                 .map(|item| {
                                     let href = item.href;
-                                    let icon = item.icon;
                                     let label = item.label;
                                     view! {
                                         <NavLink
                                             href=href
-                                            icon=icon
                                             label=label
                                             active=Signal::derive(move || active.get() == Some(href))
                                         />
@@ -324,68 +294,52 @@ fn NavSection(group: navigation::NavGroup) -> impl IntoView {
 pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> impl IntoView {
     let location = use_location();
     let features = use_features();
-    // Sidebar menutupi seluruh tinggi layar dan header yang menempel (57px) menimpa bagian atasnya,
-    // jadi bagian atas sidebar tak pernah terlihat: dulu berisi logo dan nama, kini hanya penyangga
-    // setinggi header supaya menu tak tertutup. Logo ada di header.
+    // Layar lebar: kolom yang menempel di bawah header. Layar sempit: laci di atas isi halaman, dengan
+    // tabir yang menutupnya bila ditekan. Header (z-50) tetap di atas keduanya, jadi tombol menu selalu
+    // terjangkau.
     view! {
-        <div
+        <Show when=move || sidebar_open.get()>
+            <button
+                type="button"
+                aria-label="Tutup menu"
+                on:click=move |_| sidebar_open.set(false)
+                class="fixed inset-0 z-30 cursor-default bg-navy-950/40 lg:hidden"
+            ></button>
+        </Show>
+        <aside
             id="sidebar-utama"
             class=move || {
                 format!(
-                    "transition-transform duration-300 transform lg:translate-x-0 lg:static lg:inset-0 {} {}",
+                    "fixed bottom-0 left-0 top-14 z-40 w-[272px] shrink-0 overflow-y-auto border-r border-garis bg-surface px-3 pb-6 pt-3 transition-transform lg:sticky lg:z-10 lg:h-[calc(100vh-3.5rem)] lg:w-[248px] lg:translate-x-0 {} {}",
                     if sidebar_open.get() { "translate-x-0" } else { "-translate-x-full" },
-                    // `!` karena gaya inline `display: flex` di bawah mengalahkan kelas biasa.
-                    // Hanya di layar lebar: di layar kecil sidebar adalah panel yang dibuka tombol menu.
-                    if tersembunyi.get() { "lg:!hidden" } else { "" },
+                    // Hanya di layar lebar: di layar kecil sidebar adalah laci yang dibuka tombol menu.
+                    if tersembunyi.get() { "lg:hidden" } else { "" },
                 )
             }
-            style="position: fixed; inset-y: 0; left: 0; z-index: 40; width: 250px; background: linear-gradient(180deg, var(--surface-panel) 0%, var(--surface-base) 40%, var(--surface-panel) 100%); border-right: 1px solid rgb(var(--tinta) / 0.06); display: flex; flex-direction: column; overflow: hidden;"
         >
-            // ── Penyangga ────────────────────────────────────────
-            <div
-                aria-hidden="true"
-                style="height: 64px; flex-shrink: 0; border-bottom: 1px solid rgb(var(--tinta) / 0.05);"
-            ></div>
-
-            // ── Navigation ───────────────────────────────────────
-            <nav style="flex: 1; overflow-y: auto; padding: 8px 0;">
-
-                // Dashboard (single link, gold accent). A configurable entry like the
-                // others: it shows only for a role the matrix grants `dashboard`.
+            <nav class="flex flex-col gap-0.5" aria-label="Menu utama">
+                // A configurable entry like the others: it shows only for a role the matrix grants
+                // `dashboard`.
                 <Show when=move || {
                     navigation::DASHBOARD_ITEM
                         .feature
                         .is_none_or(|feature| features.get().contains(feature))
                 }>
-                    <div style="padding: 2px 0 6px;">
-                        <NavLink
-                            href=navigation::DASHBOARD_ITEM.href
-                            icon=navigation::DASHBOARD_ITEM.icon
-                            label=navigation::DASHBOARD_ITEM.label
-                            gold=true
-                            active=Signal::derive(move || {
-                                belongs_to(
-                                    &location.pathname.get(),
-                                    navigation::DASHBOARD_ITEM.href,
-                                )
-                            })
-                        />
-                    </div>
+                    <NavLink
+                        href=navigation::DASHBOARD_ITEM.href
+                        label=navigation::DASHBOARD_ITEM.label
+                        icon="fas fa-home"
+                        active=Signal::derive(move || {
+                            belongs_to(&location.pathname.get(), navigation::DASHBOARD_ITEM.href)
+                        })
+                    />
                 </Show>
 
                 {navigation::SIDEBAR_SECTIONS
                     .iter()
-                    .enumerate()
-                    .map(|(idx, section)| {
+                    .map(|section| {
                         view! {
-                            <div style=if idx == 0 {
-                                "border-bottom: 1px solid rgb(var(--tinta) / 0.04); margin: 4px 18px;"
-                                    .to_string()
-                            } else {
-                                "border-bottom: 1px solid rgb(var(--tinta) / 0.04); margin: 6px 18px;"
-                                    .to_string()
-                            }></div>
-                            <SectionHeader label=section.title />
+                            <p class="nav-bagian">{section.title}</p>
                             {section
                                 .groups
                                 .iter()
@@ -411,14 +365,8 @@ pub fn Sidebar(sidebar_open: RwSignal<bool>, tersembunyi: RwSignal<bool>) -> imp
                         }
                     })
                     .collect_view()}
-
             </nav>
-
-            // ── Footer ───────────────────────────────────────────
-            <div style="padding: 12px 18px; border-top: 1px solid rgb(var(--tinta) / 0.05); font-size: 0.6rem; color: rgb(var(--slate-600));">
-                "v" {crate::APP_VERSION}
-            </div>
-        </div>
+        </aside>
     }
 }
 
@@ -429,13 +377,11 @@ mod tests {
     const ITEMS: &[navigation::NavItem] = &[
         navigation::NavItem {
             href: "/perlengkapan/simpel/kebutuhan-bmn",
-            icon: "",
             label: "Daftar",
             feature: None,
         },
         navigation::NavItem {
             href: "/perlengkapan/simpel/kebutuhan-bmn/laporan",
-            icon: "",
             label: "Laporan",
             feature: None,
         },
@@ -513,15 +459,15 @@ mod tests {
     #[test]
     fn the_detail_pages_of_every_other_module_are_found_by_prefix() {
         for (label, url) in [
-            ("Bank Aset", routes::url::bank_aset_detail("abc")),
+            ("Bank aset", routes::url::bank_aset_detail("abc")),
             ("Pengelolaan BMN", routes::url::pemakaian_detail("abc")),
             ("Pengelolaan BMN", routes::url::penghapusan_detail("abc")),
-            ("Pakaian Dinas", routes::url::pakaian_satker_list("abc")),
+            ("Pakaian dinas", routes::url::pakaian_satker_list("abc")),
             (
-                "Pakaian Dinas",
+                "Pakaian dinas",
                 routes::url::pakaian_pengisian("abc", "SKR001"),
             ),
-            ("Pakaian Dinas", routes::url::pakaian_spesifikasi("abc")),
+            ("Pakaian dinas", routes::url::pakaian_spesifikasi("abc")),
         ] {
             let g = grup(label);
             assert!(active_item(&url, g.items).is_some(), "{label}: {url}");

@@ -1,15 +1,17 @@
 use crate::api::bank_aset::BankAsetItem;
+use crate::api::penghapusan_bmn::METODE_PENGHAPUSAN;
 use crate::api::{
     CreatePenghapusanBmnItemRequest, CreatePenghapusanBmnWorkflowRequest,
     create_penghapusan_bmn_workflow,
 };
+use crate::components::layout::PageLayout;
 use crate::components::reference_picker::AsetPicker;
+use crate::pages::bank_aset::format_rupiah;
 use crate::routes;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_meta::Title;
 use leptos_router::hooks::use_navigate;
-use lib_perlengkapan::utils::format_rupiah;
 use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::{use_form, use_toast::use_toast};
@@ -168,7 +170,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                     );
                 }
                 Err(e) => {
-                    let msg = format!("Gagal menyimpan: {:?}", e);
+                    let msg = format!("Usulan gagal disimpan: {}", e.user_message());
                     form.finish_err(msg.clone());
                     toast.error(msg);
                 }
@@ -177,27 +179,28 @@ pub fn PenghapusanForm() -> impl IntoView {
     };
 
     view! {
-        <Title text="Usulan Penghapusan BMN — SIMPEL" />
-        <div class="max-w-2xl mx-auto p-6 bg-surface-panel rounded-xl shadow-sm border border-tinta/[0.06]">
-            <h2 class="text-xl font-bold text-slate-100 mb-6">"Usulan SK Penghapusan BMN"</h2>
-
-            <form on:submit=on_submit class="space-y-4">
+        <Title text="Usulan penghapusan BMN — SIMPEL" />
+        <PageLayout
+            title="Usulan SK penghapusan BMN"
+            description="Pilih BMN yang diusulkan, lalu lengkapi alasan dan dokumennya"
+        >
+            <form on:submit=on_submit class="kartu w-full max-w-4xl space-y-4 p-5">
                 // -- Identifikasi BMN --
-                <h3 class="text-lg font-semibold text-slate-200 border-b pb-2">
+                <h3 class="border-b border-garis pb-2 text-base font-semibold text-slate-50">
                     "Identifikasi BMN"
                 </h3>
 
                 <AsetPicker on_pick=on_pick_aset />
 
                 // -- Item BMN tambahan (Fase 2.8, multi-item) --
-                <div class="mt-4 rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] p-4">
+                <div class="kotak mt-4 p-4">
                     <div class="flex items-center justify-between mb-2">
-                        <h4 class="text-sm font-semibold text-slate-200">
-                            "Item BMN Tambahan (opsional)"
+                        <h4 class="text-sm font-medium text-slate-200">
+                            "Item BMN tambahan (opsional)"
                         </h4>
                         <button
                             type="button"
-                            class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                            class="tombol tombol-garis tombol-kecil"
                             on:click=move |_| {
                                 let kunci = kunci_berikutnya.get_value();
                                 kunci_berikutnya.set_value(kunci + 1);
@@ -211,7 +214,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                                     });
                             }
                         >
-                            "+ Tambah Item"
+                            "Tambah barang"
                         </button>
                     </div>
                     <p class="mb-3 text-xs text-slate-500">
@@ -232,7 +235,7 @@ pub fn PenghapusanForm() -> impl IntoView {
                         when=move || !baris_tambahan.get().is_empty()
                         fallback=|| {
                             view! {
-                                <p class="text-xs text-slate-500 italic">"Belum ada item tambahan."</p>
+                                <p class="text-xs text-slate-500">"Belum ada item tambahan."</p>
                             }
                         }
                     >
@@ -260,11 +263,11 @@ pub fn PenghapusanForm() -> impl IntoView {
                                     let label = "Cari BMN tambahan".to_string();
                                     let testid_nilai = format!("nilai-tambahan-{}", baris.kunci);
                                     view! {
-                                        <div class="relative rounded-lg border border-tinta/10 bg-slate-900/40 p-3">
+                                        <div class="relative rounded-lg border border-garis bg-slate-900/40 p-3">
                                             <button
                                                 type="button"
                                                 aria-label="Hapus item tambahan"
-                                                class="absolute top-2 right-2 z-10 text-danger-400 hover:text-red-700"
+                                                class="absolute top-2 right-2 z-10 text-danger-400 hover:text-danger-700"
                                                 on:click=move |_| {
                                                     baris_tambahan
                                                         .update(|daftar| {
@@ -296,14 +299,14 @@ pub fn PenghapusanForm() -> impl IntoView {
                 </div>
 
                 // -- Detail Penghapusan --
-                <h3 class="text-lg font-semibold text-slate-200 border-b pb-2 mt-6">
-                    "Detail Penghapusan"
+                <h3 class="border-b border-garis pb-2 text-base font-semibold text-slate-50 mt-6">
+                    "Detail penghapusan"
                 </h3>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-sm font-medium text-slate-200 mb-1" for="tanggal">
-                            "Tanggal Penghapusan"
+                        <label class="label-isian mb-1" for="tanggal">
+                            "Tanggal penghapusan"
                         </label>
                         <DateInput
                             id="tanggal"
@@ -313,32 +316,32 @@ pub fn PenghapusanForm() -> impl IntoView {
                         />
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-slate-200 mb-1" for="metode">
-                            "Metode Penghapusan"
+                        <label class="label-isian mb-1" for="metode">
+                            "Metode penghapusan"
                         </label>
                         <select
                             id="metode"
-                            class="w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                            class="isian w-full"
                             prop:value=move || form.get().metode.clone()
                             on:change=move |ev| form.update(|f| f.metode = event_target_value(&ev))
                             required
                         >
-                            <option value="">"Pilih Metode"</option>
-                            <option value="Lelang">"Lelang"</option>
-                            <option value="Musnah">"Musnah"</option>
-                            <option value="Hibah">"Hibah Keluar"</option>
-                            <option value="Tukar Menukar">"Tukar Menukar"</option>
+                            <option value="">"Pilih metode"</option>
+                            {METODE_PENGHAPUSAN
+                                .iter()
+                                .map(|(nilai, label)| view! { <option value=*nilai>{*label}</option> })
+                                .collect_view()}
                         </select>
                     </div>
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-slate-200 mb-1" for="alasan">
-                        "Alasan Penghapusan"
+                    <label class="label-isian mb-1" for="alasan">
+                        "Alasan penghapusan"
                     </label>
                     <textarea
                         id="alasan"
-                        class="w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                        class="isian w-full"
                         rows="3"
                         placeholder="Kondisi rusak berat, hilang, dsb."
                         prop:value=move || form.get().alasan.clone()
@@ -349,15 +352,15 @@ pub fn PenghapusanForm() -> impl IntoView {
 
                 <div>
                     <label
-                        class="block text-sm font-medium text-slate-200 mb-1"
+                        class="label-isian mb-1"
                         for="nilai_perolehan"
                     >
-                        "Nilai Perolehan (Rp)"
+                        "Nilai perolehan (Rp)"
                     </label>
                     <input
                         id="nilai_perolehan"
                         type="number"
-                        class="w-full cursor-not-allowed rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] px-4 py-2 text-slate-400"
+                        class="isian w-full"
                         placeholder="Terisi setelah BMN dipilih"
                         prop:value=move || form.get().nilai_perolehan.clone()
                         readonly=true
@@ -369,18 +372,18 @@ pub fn PenghapusanForm() -> impl IntoView {
                 </div>
 
                 // -- Lampiran & Catatan --
-                <h3 class="text-lg font-semibold text-slate-200 border-b pb-2 mt-6">
-                    "Lampiran & Catatan"
+                <h3 class="border-b border-garis pb-2 text-base font-semibold text-slate-50 mt-6">
+                    "Lampiran & catatan"
                 </h3>
 
                 <div>
-                    <label class="block text-sm font-medium text-slate-200 mb-1" for="lampiran">
-                        "Lampiran Persyaratan (URL)"
+                    <label class="label-isian mb-1" for="lampiran">
+                        "Lampiran persyaratan (URL)"
                     </label>
                     <input
                         id="lampiran"
                         type="text"
-                        class="w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                        class="isian w-full"
                         placeholder="URL dokumen persyaratan penghapusan"
                         prop:value=move || form.get().lampiran_persyaratan.clone()
                         on:input=move |ev| {
@@ -389,17 +392,17 @@ pub fn PenghapusanForm() -> impl IntoView {
                         required
                     />
                     <p class="text-xs text-slate-500 mt-1">
-                        "Upload dokumen persyaratan terlebih dahulu, kemudian tempel URL-nya di sini."
+                        "Unggah dokumen persyaratan lebih dulu, lalu tempel alamatnya (URL) di sini."
                     </p>
                 </div>
 
                 <div>
-                    <label class="block text-sm font-medium text-slate-200 mb-1" for="catatan">
-                        "Catatan Operator"
+                    <label class="label-isian mb-1" for="catatan">
+                        "Catatan operator"
                     </label>
                     <textarea
                         id="catatan"
-                        class="w-full px-4 py-2 rounded-lg border border-tinta/10 bg-slate-900/70 text-slate-100 placeholder:text-slate-500 outline-none transition-colors hover:border-tinta/20 focus:border-gold-400/60 focus:ring-2 focus:ring-gold-400/40"
+                        class="isian w-full"
                         rows="2"
                         placeholder="Catatan tambahan (opsional)"
                         prop:value=move || form.get().catatan_operator.clone()
@@ -412,13 +415,13 @@ pub fn PenghapusanForm() -> impl IntoView {
                 <div class="pt-4 flex justify-end gap-3">
                     <a
                         href=routes::path::PENGELOLAAN_PENGHAPUSAN
-                        class="px-4 py-2 text-slate-200 bg-tinta/[0.05] rounded-lg hover:bg-tinta/[0.09] transition-colors"
+                        class="tombol tombol-garis"
                     >
                         "Batal"
                     </a>
                     <button
                         type="submit"
-                        class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+                        class="tombol tombol-utama"
                         prop:disabled=move || form.submitting.get()
                     >
                         <Show
@@ -429,10 +432,10 @@ pub fn PenghapusanForm() -> impl IntoView {
                                 <AppIcon icon=SPINNER />
                             </span>
                         </Show>
-                        "Simpan Draft"
+                        "Simpan draf"
                     </button>
                 </div>
             </form>
-        </div>
+        </PageLayout>
     }
 }

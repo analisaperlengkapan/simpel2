@@ -33,7 +33,7 @@ use leptos::prelude::*;
 #[component]
 pub fn RouteSuspense(
     /// Message shown while the underlying resource is pending.
-    #[prop(default = "Memuat data...".to_string(), into)]
+    #[prop(default = "Memuat data…".to_string(), into)]
     loading_message: String,
     /// Title shown when an error bubbles up to the outer
     /// `<ErrorBoundary>`. The error message itself is rendered

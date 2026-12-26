@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
-"""`antarmuka/perlengkapan` has two themes (dark by default, light on request). Classes that do
-not follow the theme are bugs there.
+"""Portal, Perlengkapan and `lib/ui` have two themes (light by default, dark on request).
+Classes that do not follow the theme are bugs there.
 
-Two kinds are flagged:
+Every colour comes from the shared tokens in `lib/ui/styles/tema.css`, named by
+`lib/ui/tailwind-preset.js`. Flagged:
 
-  * the solid light shades (`bg-white`, `text-gray-700`, ...) — they ignore the theme, so on
-    the dark default they are the bug described below;
+  * the solid light shades (`bg-white`, `text-gray-700`, ...) — they ignore the theme;
+  * any other family Tailwind ships (`bg-blue-100`, `text-red-600`, ...): it exists, so it
+    renders, but it is neither themed nor checked for contrast. Neutral = `slate`,
+    status = `success`/`warning`/`danger`/`info`;
   * translucent WHITE (`bg-white/5`, `border-white/10`, ...) — white at low alpha is the
     hairline/overlay of a DARK surface; on the light theme it is invisible. The theme token
     `tinta` is white in the dark theme and navy in the light one: write `bg-tinta/5`;
-  * in the shared chart primitives (`lib/ui/src/components/charts`, widgets only Perlengkapan
-    uses), SOLID white text or fill (`text-white`, `fill-white`): the numbers a chart prints sit
-    on the page surface, which is white in the light theme. Write `text-slate-50` / `fill-slate-50`;
-  * a theme-darkened accent shade used as a SOLID fill under a fixed text colour (`bg-gold-500
-    text-navy-900`): the light theme darkens `gold-200..500` and the status shades 200-400 so they
-    work as TEXT on white, which leaves a dark fill under dark text (1.6:1). A fill with a label
-    on it is `bg-gold-gradient` (fixed) or a 500+ status shade.
+  * in the shared chart primitives (`lib/ui/src/components/charts`), SOLID white text or fill
+    (`text-white`, `fill-white`): the numbers a chart prints sit on the page surface, which is
+    white in the light theme. Write `text-slate-50` / `fill-slate-50`;
+  * a themed status shade used as a SOLID fill under a fixed text colour (`bg-warning-400
+    text-navy-900`): the light theme darkens the 200-400 shades so they work as TEXT on white,
+    which leaves a dark fill under dark text (1.6:1). A fill with a label on it is a component
+    class (`tombol-utama`, `lencana-*`) or a 600+ status shade.
 
-The app's surface is `--surface-base: #0f172a`. A screen written against
-Tailwind's light defaults — `bg-white`, `text-gray-700`, `border-gray-200` —
-does not merely look inconsistent on it. Measured on staging, 2026-08-29:
+A screen written against Tailwind's light defaults does not merely look inconsistent.
+Measured on staging, 2026-08-29, when Perlengkapan was dark only:
 
   * `/admin/roles` drew four solid white cards on the navy page, and its `<h1>`
     was `text-gray-900` on that navy: a near-black heading no one could read.
@@ -31,14 +33,8 @@ does not merely look inconsistent on it. Measured on staging, 2026-08-29:
     colour — the browser default background with an inherited light text is an
     empty-looking control that in fact has a value selected.
 
-None of that fails a build. `notifikasi/inbox.rs` records the same failure from
+None of that fails a build. `notifikasi/inbox.rs` recorded the same failure from
 an earlier round, and its comment did not stop the next four.
-
-Scope
------
-`antarmuka/perlengkapan` only. `antarmuka/portal` and `lib/ui` still carry
-light-palette screens; converting them is separate work, and a guard that
-fails on known-unconverted code teaches people to ignore it.
 
 Deliberate exceptions carry their reason here, not a blanket suppression:
 
@@ -53,11 +49,11 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = "antarmuka/perlengkapan/src"
+ROOTS = ["antarmuka/perlengkapan/src", "antarmuka/portal/src", "lib/ui/src"]
 
-# Path suffix → why the light palette is correct there.
+# Path → why the light palette is correct there.
 ALLOWED = {
-    "pages/bank_aset/qrcode_page.rs": "pratinjau lembar label yang dicetak di atas kertas",
+    "antarmuka/perlengkapan/src/pages/bank_aset/qrcode_page.rs": "pratinjau lembar label yang dicetak di atas kertas",
 }
 
 # `bg-white` only when solid — `bg-white/10` is an alpha tint on a dark
@@ -72,6 +68,14 @@ LIGHT = re.compile(
     r")(?![\w/\[-])"
 )
 
+# Families Tailwind ships that the design system does not use (`gray` is in LIGHT above).
+RAW_FAMILY = re.compile(
+    r"(?<![\w-])((?:[a-z0-9-]+:)*"
+    r"(?:bg|border(?:-[trblxy])?|divide|ring|from|via|to|text|placeholder|shadow|outline|fill|stroke|accent|caret|decoration)"
+    r"-(?:zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo"
+    r"|violet|purple|fuchsia|pink|rose)-\d{2,3})(?!\w)"
+)
+
 # Translucent white in any utility, with any variant prefix (`hover:`, `group-hover:`, `md:` ...).
 WHITE_ALPHA = re.compile(
     r"(?<![\w-])((?:[a-z0-9-]+:)*"
@@ -79,15 +83,15 @@ WHITE_ALPHA = re.compile(
     r"-white/)"
 )
 
-# Chart primitives: widgets in lib/ui that only Perlengkapan renders, drawn on the page surface.
+# Chart primitives: drawn on the page surface.
 CHART_DIRS = ["lib/ui/src/components/charts"]
 CHART_SOLID_WHITE = re.compile(r"(?<![\w:/\[-])(?:text|fill|stroke)-white(?![\w/\[-])")
 
 # A solid fill whose colour the light theme changes, on the same line as a text colour that it does
-# not: `bg-gold-500 ... text-navy-900`. Decorative dots/bars carry no `text-` and are not flagged.
+# not: `bg-warning-400 ... text-navy-900`. Decorative dots/bars carry no `text-` and are not flagged.
 THEMED_SOLID_FILL = re.compile(
     r"(?<![\w:/\[-])(?:hover:|focus:|active:|group-hover:)?"
-    r"bg-(?:gold-[2-5]00|(?:success|warning|danger|info)-[234]00)(?![\w/\[-])"
+    r"bg-(?:success|warning|danger|info)-[234]00(?![\w/\[-])"
 )
 FIXED_TEXT = re.compile(r"(?<![\w:/\[-])text-(?:navy-\d{3}|white|black|slate-950)(?![\w/\[-])")
 
@@ -129,31 +133,34 @@ def strip_comments(src: str) -> str:
 
 def main() -> int:
     repo = Path(__file__).resolve().parents[2]
-    base = repo / ROOT
-    if not base.is_dir():
-        print(f"::error::guard scope {ROOT} does not exist", file=sys.stderr)
-        return 1
-
     scanned, total = 0, 0
-    for path in sorted(base.rglob("*.rs")):
-        rel = path.relative_to(base).as_posix()
-        if rel in ALLOWED:
-            continue
-        scanned += 1
-        src = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
-        for i, line in enumerate(src.splitlines(), 1):
-            for m in LIGHT.finditer(line):
-                print(f"{path.relative_to(repo)}:{i}  {m.group(1)}")
-                total += 1
-            for m in WHITE_ALPHA.finditer(line):
-                print(f"{path.relative_to(repo)}:{i}  {m.group(1)}…  (use the `tinta` token)")
-                total += 1
-            if THEMED_SOLID_FILL.search(line) and FIXED_TEXT.search(line):
-                print(
-                    f"{path.relative_to(repo)}:{i}  themed accent shade as a solid fill under "
-                    f"fixed text (use `bg-gold-gradient`)"
-                )
-                total += 1
+    for root in ROOTS:
+        base = repo / root
+        if not base.is_dir():
+            print(f"::error::guard scope {root} does not exist", file=sys.stderr)
+            return 1
+        for path in sorted(base.rglob("*.rs")):
+            rel = path.relative_to(repo).as_posix()
+            if rel in ALLOWED:
+                continue
+            scanned += 1
+            src = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+            for i, line in enumerate(src.splitlines(), 1):
+                for m in LIGHT.finditer(line):
+                    print(f"{rel}:{i}  {m.group(1)}")
+                    total += 1
+                for m in RAW_FAMILY.finditer(line):
+                    print(f"{rel}:{i}  {m.group(1)}  (not a SIMPEL token)")
+                    total += 1
+                for m in WHITE_ALPHA.finditer(line):
+                    print(f"{rel}:{i}  {m.group(1)}…  (use the `tinta` token)")
+                    total += 1
+                if THEMED_SOLID_FILL.search(line) and FIXED_TEXT.search(line):
+                    print(
+                        f"{rel}:{i}  themed status shade as a solid fill under fixed text "
+                        f"(use a component class or a 600+ shade)"
+                    )
+                    total += 1
 
     for rel_dir in CHART_DIRS:
         charts = repo / rel_dir
@@ -182,9 +189,9 @@ def main() -> int:
     if total:
         print(
             f"\n{total} class(es) that do not follow the theme in a frontend with two themes.\n"
-            f"Use the app's tokens: bg-surface-panel, border-tinta/[0.06],\n"
-            f"text-slate-100/200/400/500. Translucent white (`bg-white/10`) is invisible\n"
-            f"on the light theme: write `bg-tinta/10`. Solid light shades are flagged too.\n"
+            f"Use the shared tokens: bg-surface-panel, border-garis, text-slate-50/300/400/500,\n"
+            f"success/warning/danger/info. Translucent white (`bg-white/10`) is invisible on the\n"
+            f"light theme: write `bg-tinta/10`.\n"
             f"If a screen genuinely must be light (a print preview), add it to\n"
             f"ALLOWED in this script WITH its reason.",
             file=sys.stderr,

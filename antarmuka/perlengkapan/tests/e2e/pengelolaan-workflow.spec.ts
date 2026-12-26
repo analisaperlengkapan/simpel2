@@ -165,7 +165,7 @@ test.describe("Penghapusan BMN — pusat verifies + generates konsep SK", () => 
     // Step 2 — Generate Konsep SK via the UI (the button renders only when the
     // backend says can_generate_sk, i.e. at 4004).
     await openDetail(page, H3_PUSAT);
-    const generate = page.getByRole("button", { name: "Generate Konsep SK" });
+    const generate = page.getByRole("button", { name: "Buat konsep SK" });
     await expect(generate).toBeVisible({ timeout: 20000 });
     await generate.click();
 
@@ -303,7 +303,7 @@ test.describe("Izin Pemakaian BMN — list & detail render seeded data", () => {
       timeout: 20000,
     });
     // ACTIVE permits expose the lifecycle actions (Perpanjang / Cabut Izin)
-    await expect(page.getByRole("button", { name: "Cabut Izin" })).toBeVisible({
+    await expect(page.getByRole("button", { name: "Cabut izin" })).toBeVisible({
       timeout: 20000,
     });
   });
@@ -481,7 +481,7 @@ test.describe("Pengelolaan — create-form pages", () => {
     await expect(status).toContainText("tersedia");
     // The holder is context, not a refusal: it says what comes before this permit.
     await expect(status).toContainText("E2E Operator Jakpus");
-    await expect(status).toContainText("2026-12-31");
+    await expect(status).toContainText("31/12/2026");
 
     // Move the period onto I1's: same asset, different answer, no re-pick.
     await page.locator("#periode-mulai").fill("01/06/2026");
@@ -504,7 +504,7 @@ test.describe("Pengelolaan — create-form pages", () => {
     const dibalas = page.waitForResponse(
       (r) => r.request().method() === "POST" && r.url().endsWith("/pemakaian-bmn"),
     );
-    await page.getByRole("button", { name: "Ajukan Permohonan" }).click();
+    await page.getByRole("button", { name: "Ajukan permohonan" }).click();
     const balasan = await dibalas;
     expect(
       balasan.status(),
@@ -579,7 +579,7 @@ test.describe("Pengelolaan — create-form pages", () => {
     await page.goto(`${BASE}/pengelolaan/penghapusan/buat`, { waitUntil: "domcontentloaded" });
 
     await expect(page.getByText("Belum ada item tambahan.")).toBeVisible();
-    await page.getByRole("button", { name: "+ Tambah Item" }).click();
+    await page.getByRole("button", { name: "Tambah barang" }).click();
     await pickAset(page, "E2E-A-2", "aset-tambahan-0");
 
     // Identity is read from the picked row, not transcribed — and so is the
@@ -626,7 +626,7 @@ test.describe("Pengelolaan — create-form pages", () => {
     page.on("request", (r) => {
       if (r.method() === "POST" && r.url().endsWith("/penghapusan-bmn")) sent = true;
     });
-    await page.getByRole("button", { name: "Simpan Draft" }).click();
+    await page.getByRole("button", { name: "Simpan draf" }).click();
     await expect(page.getByText("Pilih BMN yang diusulkan terlebih dahulu").first()).toBeVisible();
     expect(sent, "a request went out with no asset named").toBe(false);
   });
@@ -677,7 +677,7 @@ test.describe("Pengelolaan — create-form pages", () => {
     const dibalas = page.waitForResponse(
       (r) => r.request().method() === "POST" && r.url().endsWith("/pemakaian-bmn"),
     );
-    await page.getByRole("button", { name: "Ajukan Permohonan" }).click();
+    await page.getByRole("button", { name: "Ajukan permohonan" }).click();
 
     const body = (await kirim).postDataJSON() as Record<string, unknown>;
     for (const f of [
@@ -741,7 +741,7 @@ test.describe("Pengelolaan — create-form pages", () => {
     const dibalas = page.waitForResponse(
       (r) => r.request().method() === "POST" && r.url().endsWith("/pemakaian-bmn"),
     );
-    await page.getByRole("button", { name: "Ajukan Permohonan" }).click();
+    await page.getByRole("button", { name: "Ajukan permohonan" }).click();
     const balasan = await dibalas;
     expect(balasan.status(), `create refused: ${await balasan.text()}`).toBe(201);
     const id = (await balasan.json()).data.id as string;
@@ -797,9 +797,14 @@ test.describe("Pengelolaan — create-form pages", () => {
 
     await page.goto(`${BASE}/pengelolaan/penghapusan/buat`, { waitUntil: "domcontentloaded" });
     await pickAset(page, "E2E-A-1");
-    await page.getByRole("button", { name: "+ Tambah Item" }).click();
+    await page.getByRole("button", { name: "Tambah barang" }).click();
     await pickAset(page, "E2E-A-2", "aset-tambahan-0");
     await page.locator("#tanggal").fill("01/03/2031");
+    const pilihanMetode = (select: import("@playwright/test").Locator) =>
+      select
+        .locator("option")
+        .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean));
+    const metodeFormulir = await pilihanMetode(page.locator("#metode"));
     await page.locator("#metode").selectOption("Musnah");
     await page.locator("#alasan").fill(alasan);
     await page.locator("#lampiran").fill("https://storage.example.com/lampiran-uji.pdf");
@@ -810,7 +815,7 @@ test.describe("Pengelolaan — create-form pages", () => {
     const dibalas = page.waitForResponse(
       (r) => r.request().method() === "POST" && r.url().endsWith("/penghapusan-bmn"),
     );
-    await page.getByRole("button", { name: "Simpan Draft" }).click();
+    await page.getByRole("button", { name: "Simpan draf" }).click();
 
     const body = (await kirim).postDataJSON() as {
       items: Array<Record<string, unknown>>;
@@ -855,6 +860,28 @@ test.describe("Pengelolaan — create-form pages", () => {
     await expect(tabel).toContainText("Station Wagon");
     await expect(tabel).toContainText("Note Book");
     await expect(page.getByTestId("total-nilai-usulan")).toContainText("265.000.000");
+
+    // The list finds it again by the method the form wrote, and by no other. The
+    // filter used to offer words of its own (LELANG, PEMUSNAHAN, …), so every
+    // choice came back empty.
+    await page.goto(`${BASE}/pengelolaan/penghapusan`, { waitUntil: "domcontentloaded" });
+    const baris = page.locator("tr", { has: page.locator(`a[href$="${id}"]`) });
+    await expect(baris).toBeVisible({ timeout: 20000 });
+    const saringan = page.locator("select", { hasText: "Semua metode" });
+    expect(await pilihanMetode(saringan)).toEqual(metodeFormulir);
+    expect(metodeFormulir).toContain("Musnah");
+    for (const metode of [...metodeFormulir.filter((m) => m !== "Musnah"), "Musnah"]) {
+      const disaring = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return (
+          url.pathname.endsWith("/penghapusan-bmn") &&
+          url.searchParams.get("metode_penghapusan") === metode
+        );
+      });
+      await saringan.selectOption(metode);
+      expect((await disaring).status()).toBe(200);
+      await expect(baris, `filter "${metode}"`).toHaveCount(metode === "Musnah" ? 1 : 0);
+    }
   });
 });
 

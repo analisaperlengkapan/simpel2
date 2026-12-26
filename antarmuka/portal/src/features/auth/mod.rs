@@ -193,6 +193,17 @@ pub struct LoginResponse {
     pub message: String,
 }
 
+/// Server menjawab "berhasil" tetapi isinya tidak bisa dipakai. Rinciannya untuk konsol; orang yang
+/// sedang masuk mendapat kalimat yang bilang apa yang bisa dilakukan.
+#[cfg(target_arch = "wasm32")]
+fn jawaban_tak_utuh(rincian: &str) -> LoginResult {
+    leptos::logging::error!("login: {rincian}");
+    LoginResult::Error(
+        "Jawaban server tidak lengkap. Coba lagi, dan hubungi administrator bila berulang."
+            .to_string(),
+    )
+}
+
 /// Authentication service
 pub struct AuthService;
 
@@ -223,11 +234,11 @@ impl AuthService {
     pub async fn login(credentials: LoginCredentials) -> LoginResult {
         // Validate input
         if credentials.username.trim().is_empty() {
-            return LoginResult::Error("Username tidak boleh kosong".to_string());
+            return LoginResult::Error("Nama pengguna belum diisi".to_string());
         }
 
         if credentials.password.is_empty() {
-            return LoginResult::Error("Password tidak boleh kosong".to_string());
+            return LoginResult::Error("Kata sandi belum diisi".to_string());
         }
 
         // Call authenc login endpoint with MFA support
@@ -252,7 +263,7 @@ impl AuthService {
                 .json(&body)
             {
                 Ok(req) => req,
-                Err(e) => return LoginResult::Error(format!("Failed to build request: {}", e)),
+                Err(e) => return jawaban_tak_utuh(&format!("cannot build request: {e}")),
             };
 
             match request.send().await {
@@ -267,19 +278,15 @@ impl AuthService {
                                     if let Some(temp_token) = login_resp.temp_token {
                                         LoginResult::MfaSetupRequired(temp_token)
                                     } else {
-                                        LoginResult::Error(
-                                            "MFA setup required but no temp token provided"
-                                                .to_string(),
-                                        )
+                                        jawaban_tak_utuh("MFA setup required but no temp token")
                                     }
                                 } else if login_resp.mfa_required {
                                     // User needs to verify MFA
                                     if let Some(temp_token) = login_resp.temp_token {
                                         LoginResult::MfaVerificationRequired(temp_token)
                                     } else {
-                                        LoginResult::Error(
-                                            "MFA verification required but no temp token provided"
-                                                .to_string(),
+                                        jawaban_tak_utuh(
+                                            "MFA verification required but no temp token",
                                         )
                                     }
                                 } else if let Some(access_token) =
@@ -306,21 +313,15 @@ impl AuthService {
                                                 LoginResult::Success(Box::new(session))
                                             }
                                         }
-                                        Err(e) => LoginResult::Error(format!(
-                                            "Failed to decode token: {}",
-                                            e
-                                        )),
+                                        Err(e) => {
+                                            jawaban_tak_utuh(&format!("cannot decode token: {e}"))
+                                        }
                                     }
                                 } else {
-                                    LoginResult::Error(
-                                        "Invalid login response: no token or MFA status"
-                                            .to_string(),
-                                    )
+                                    jawaban_tak_utuh("no token and no MFA status")
                                 }
                             }
-                            Err(e) => {
-                                LoginResult::Error(format!("Failed to parse response: {}", e))
-                            }
+                            Err(e) => jawaban_tak_utuh(&format!("cannot parse body: {e}")),
                         }
                     } else {
                         let status = response.status();
@@ -332,7 +333,7 @@ impl AuthService {
                                 .map(|s| s.to_string())
                                 .unwrap_or_else(|| {
                                     if status == 401 {
-                                        "Username atau password salah".to_string()
+                                        "Nama pengguna atau kata sandi salah".to_string()
                                     } else {
                                         "Terjadi kesalahan sistem. Silakan coba lagi nanti."
                                             .to_string()
@@ -340,7 +341,7 @@ impl AuthService {
                                 }),
                             Err(_) => {
                                 if status == 401 {
-                                    "Username atau password salah".to_string()
+                                    "Nama pengguna atau kata sandi salah".to_string()
                                 } else {
                                     "Terjadi kesalahan sistem. Silakan coba lagi nanti.".to_string()
                                 }
@@ -349,7 +350,13 @@ impl AuthService {
                         LoginResult::Error(error_msg)
                     }
                 }
-                Err(e) => LoginResult::Error(format!("Network error: {}", e)),
+                Err(e) => {
+                    leptos::logging::error!("login: request not answered: {e}");
+                    LoginResult::Error(
+                        "Server tidak dapat dihubungi. Periksa jaringan Anda, lalu coba lagi."
+                            .to_string(),
+                    )
+                }
             }
         }
 

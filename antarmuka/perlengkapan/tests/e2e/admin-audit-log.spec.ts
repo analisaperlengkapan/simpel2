@@ -119,13 +119,13 @@ test.describe('Admin audit log shows the real trail', () => {
 
     // The vocabulary comes from the data: what we just wrote is offered …
     await expect.poll(() => optionsOf(page, 'Modul'), { timeout: 20000 }).toContain('bantuan');
-    expect(await optionsOf(page, 'Jenis Entitas')).toContain('tiket');
+    expect(await optionsOf(page, 'Jenis entitas')).toContain('tiket');
     expect(await optionsOf(page, 'Aksi')).toContain('create');
     // … and the values the old hand-written lists invented are not. `delete` is
     // NOT in this list: pakaian dinas now audits its deletes, so the trail can
     // legitimately hold that verb.
     for (const [label, invented] of [
-      ['Jenis Entitas', ['bank_aset', 'master_data', 'user', 'workflow']],
+      ['Jenis entitas', ['bank_aset', 'master_data', 'user', 'workflow']],
       ['Aksi', ['login', 'logout']],
     ] as const) {
       const offered = await optionsOf(page, label);
@@ -140,7 +140,7 @@ test.describe('Admin audit log shows the real trail', () => {
     // option that matches nothing stays "empty" and fails.
     for (const [label, attr] of [
       ['Modul', 'data-module'],
-      ['Jenis Entitas', 'data-entity'],
+      ['Jenis entitas', 'data-entity'],
       ['Aksi', 'data-action'],
     ] as const) {
       for (const value of await optionsOf(page, label)) {
@@ -362,7 +362,7 @@ test.describe('Admin audit log shows the real trail', () => {
     await expect(
       page.getByLabel('Peran', { exact: true }).locator(`option[value="${terkecil.role}"]`),
     ).toHaveCount(1, { timeout: 20000 });
-    await page.getByRole('button', { name: 'Berikutnya' }).click();
+    await page.getByRole('button', { name: 'Selanjutnya' }).click();
     await expect(page.getByText(/Halaman\s*2\s*dari/)).toBeVisible();
 
     await page.getByLabel('Peran', { exact: true }).selectOption(terkecil.role);

@@ -2,11 +2,12 @@
 //!
 //! Handles initial Multi-Factor Authentication setup for users
 
+use super::{IsianKode, KartuMfa, pesan_galat_mfa};
+use crate::components::feedback::{LoadingPanel, Pemutar};
 use crate::components::layout::AuthLayout;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use lib_ui::components::captcha::Captcha;
-use lib_ui::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,8 +67,7 @@ pub fn MfaSetupPage() -> impl IntoView {
                                 set_is_generating.set(false);
                             }
                             Err(e) => {
-                                set_error_message
-                                    .set(format!("Failed to generate MFA setup: {}", e));
+                                set_error_message.set(galat_menyiapkan(&e.to_string()));
                                 set_is_generating.set(false);
                             }
                         }
@@ -100,7 +100,7 @@ pub fn MfaSetupPage() -> impl IntoView {
                     set_show_captcha.set(false);
                 }
                 Err(e) => {
-                    set_error_message.set(format!("Failed to generate MFA setup: {}", e));
+                    set_error_message.set(galat_menyiapkan(&e.to_string()));
                     set_is_generating.set(false);
                 }
             }
@@ -108,314 +108,169 @@ pub fn MfaSetupPage() -> impl IntoView {
     };
 
     let handle_captcha_failure = move |error: String| {
-        set_error_message.set(format!("CAPTCHA verification failed: {}", error));
+        set_error_message.set(format!("Verifikasi keamanan gagal: {error}"));
         setcaptcha_token.set(None);
+    };
+
+    let siap = Memo::new(move |_| mfa_data.with(|d| d.is_some()));
+    let isian_mati = Signal::derive(move || is_loading.get() || !siap.get());
+
+    let selesaikan = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let code = otp_code.get_untracked();
+        if code.len() != 6 {
+            set_error_message.set("Kode autentikator terdiri dari 6 angka.".to_string());
+            return;
+        }
+        set_is_loading.set(true);
+        set_error_message.set(String::new());
+        let nav = navigate.clone();
+        let is_mounted = mounted.clone();
+        spawn_local(async move {
+            match verify_mfa_setup(&code).await {
+                Ok(_) => {
+                    set_setup_complete.set(true);
+                    crate::features::auth::AuthService::update_session_mfa_enabled();
+                    crate::features::auth::AuthService::clear_temp_token();
+                    gloo_timers::future::TimeoutFuture::new(2000).await;
+                    if is_mounted.load(Ordering::SeqCst) {
+                        nav("/login", Default::default());
+                    }
+                }
+                Err(e) => {
+                    set_error_message.set(pesan_galat_mfa(&e.to_string()));
+                    set_is_loading.set(false);
+                }
+            }
+        });
     };
 
     view! {
         <AuthLayout>
-            <div class="w-full max-w-2xl mx-auto">
-                // Header
-                <div class="text-center mb-8">
-                    <div class="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-emerald-600 to-emerald-700 rounded-full shadow-lg mb-4">
-                        <span class="text-4xl">"🔐"</span>
-                    </div>
-                    <h1 class="text-3xl font-bold text-white mb-2">
-                        "Pengaturan Autentikasi Multi-Faktor"
-                    </h1>
-                    <p class="text-navy-200">
-                        "Lindungi akun Anda dengan lapisan keamanan tambahan"
-                    </p>
-                </div>
+            <KartuMfa
+                judul="Aktifkan verifikasi dua langkah"
+                keterangan="Setelah aktif, masuk memerlukan kata sandi dan kode dari ponsel Anda."
+                lebar="max-w-lg"
+            >
+                <p
+                    class="pesan pesan-baik"
+                    role="status"
+                    class:hidden=move || !setup_complete.get()
+                >
+                    "Verifikasi dua langkah sudah aktif. Membuka halaman masuk…"
+                </p>
 
-                // Main Card
-                <div class="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8">
-                    <Show when=move || setup_complete.get()>
-                        <div class="text-center p-8">
-                            <div class="inline-flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mb-4">
-                                <svg
-                                    class="w-8 h-8 text-green-600"
-                                    fill="currentColor"
-                                    viewBox="0 0 20 20"
-                                >
-                                    <path
-                                        fill-rule="evenodd"
-                                        d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                                        clip-rule="evenodd"
-                                    />
-                                </svg>
-                            </div>
-                            <h3 class="text-xl font-semibold text-gray-900 dark:text-white mb-2">
-                                "Pengaturan MFA Selesai!"
-                            </h3>
-                            <p class="text-gray-600 dark:text-gray-400 mb-4">
-                                "Akun Anda kini dilindungi autentikasi multi-faktor."
+                <div class="space-y-8" class:hidden=move || setup_complete.get()>
+                    <Show when=move || show_captcha.get()>
+                        <div>
+                            <p class="mb-3 text-sm text-slate-300">
+                                "Selesaikan verifikasi keamanan ini untuk melanjutkan."
                             </p>
-                            <div class="animate-pulse text-sm text-gray-500">
-                                "Mengarahkan ke halaman masuk..."
+                            <div class="rounded-lg border border-garis bg-surface-muted p-3">
+                                <Captcha
+                                    on_success=Callback::new(handle_captcha_success)
+                                    on_failure=Callback::new(handle_captcha_failure)
+                                    difficulty=5u8
+                                    accessibility_enabled=true
+                                    behavioral_analysis=true
+                                    class="captcha-mfa-setup"
+                                />
                             </div>
                         </div>
                     </Show>
 
-                    <Show when=move || !setup_complete.get()>
-                        <div class="space-y-8">
-                            // Risk-based CAPTCHA verification (shown for high-risk scenarios)
-                            <Show when=move || show_captcha.get()>
-                                <div class="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-6">
-                                    <div class="flex items-start mb-4">
-                                        <svg
-                                            class="w-6 h-6 text-yellow-600 mt-0.5 mr-3 flex-shrink-0"
-                                            fill="currentColor"
-                                            viewBox="0 0 20 20"
-                                        >
-                                            <path
-                                                fill-rule="evenodd"
-                                                d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
-                                                clip-rule="evenodd"
-                                            />
-                                        </svg>
-                                        <div>
-                                            <h3 class="text-lg font-medium text-yellow-800 dark:text-yellow-300">
-                                                "Diperlukan Verifikasi Keamanan Tambahan"
-                                            </h3>
-                                            <p class="text-sm text-yellow-700 dark:text-yellow-400 mt-1">
-                                                "Kami mendeteksi aktivitas tidak biasa. Selesaikan verifikasi keamanan untuk melanjutkan pengaturan MFA."
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <div class="bg-white dark:bg-gray-800 rounded-lg p-4">
-                                        <Captcha
-                                            on_success=Callback::new(handle_captcha_success)
-                                            on_failure=Callback::new(handle_captcha_failure)
-                                            difficulty=5u8
-                                            accessibility_enabled=true
-                                            behavioral_analysis=true
-                                            class="captcha-mfa-setup"
-                                        />
-                                    </div>
-                                </div>
-                            </Show>
-
-                            // Step 1: QR Code Display
-                            <div>
-                                <h2 class="text-xl font-semibold text-gray-900 dark:text-white mb-4">
-                                    "Langkah 1: Pindai Kode QR"
-                                </h2>
-                                <p class="text-gray-600 dark:text-gray-400 mb-6">
-                                    "Gunakan aplikasi autentikator Anda untuk memindai kode QR ini. Kami menyarankan Google Authenticator, Microsoft Authenticator, atau FreeOTP."
-                                </p>
-
-                                <Show when=move || is_generating.get()>
-                                    <div class="flex justify-center py-12">
-                                        <div class="text-center">
-                                            <svg
-                                                class="animate-spin h-12 w-12 text-emerald-600 mx-auto mb-4"
-                                                xmlns="http://www.w3.org/2000/svg"
-                                                fill="none"
-                                                viewBox="0 0 24 24"
-                                            >
-                                                <circle
-                                                    class="opacity-25"
-                                                    cx="12"
-                                                    cy="12"
-                                                    r="10"
-                                                    stroke="currentColor"
-                                                    stroke-width="4"
-                                                ></circle>
-                                                <path
-                                                    class="opacity-75"
-                                                    fill="currentColor"
-                                                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                                ></path>
-                                            </svg>
-                                            <p class="text-gray-600">"Generating QR code..."</p>
-                                        </div>
-                                    </div>
-                                </Show>
-
-                                <Show when=move || mfa_data.get().is_some()>
-                                    <div>
-                                        <div class="flex justify-center mb-6">
-                                            <QrCodeDisplay
-                                                qr_url=mfa_data
-                                                    .get()
-                                                    .map(|d| d.qr_code_url)
-                                                    .unwrap_or_default()
-                                                size="280px".to_string()
+                    <section>
+                        <h2 class="text-sm font-semibold text-slate-50">"1. Pindai kode QR"</h2>
+                        <p class="mt-1 text-sm text-slate-400">
+                            "Pakai Google Authenticator, Microsoft Authenticator, FreeOTP, atau Authy."
+                        </p>
+                        <Show when=move || is_generating.get()>
+                            <LoadingPanel message="Menyiapkan kode QR…" />
+                        </Show>
+                        {move || {
+                            mfa_data
+                                .get()
+                                .map(|data| {
+                                    view! {
+                                        <div class="mx-auto mt-4 w-56 rounded-lg border border-garis bg-surface-panel p-3">
+                                            <img
+                                                src=data.qr_code_url
+                                                alt="Kode QR untuk aplikasi autentikator"
+                                                class="block aspect-square w-full object-contain"
+                                                style="image-rendering: pixelated;"
                                             />
                                         </div>
-
-                                        // Manual setup option
-                                        <details class="bg-gray-50 dark:bg-gray-700 rounded-lg p-4">
-                                            <summary class="cursor-pointer text-sm font-medium text-gray-700 dark:text-gray-300 hover:text-emerald-600">
-                                                "Tidak bisa memindai kode QR? Masukkan secara manual"
+                                        <details class="mt-4 text-sm">
+                                            <summary class="tautan cursor-pointer">
+                                                "Tidak bisa memindai? Ketik kuncinya"
                                             </summary>
-                                            <div class="mt-4 space-y-3">
-                                                <div>
-                                                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                                                        "Nama Akun:"
-                                                    </label>
-                                                    <code class="block text-sm bg-white dark:bg-gray-800 p-2 rounded border font-mono">
-                                                        "SIMPEL (nama-pengguna@kejaksaan.go.id)"
-                                                    </code>
-                                                </div>
-                                                <div>
-                                                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                                                        "Kunci Rahasia:"
-                                                    </label>
-                                                    <code class="block text-sm bg-white dark:bg-gray-800 p-2 rounded border font-mono break-all">
-                                                        {move || {
-                                                            mfa_data.get().map(|d| d.secret_key).unwrap_or_default()
-                                                        }}
-                                                    </code>
-                                                </div>
-                                            </div>
+                                            <p class="mt-3 text-slate-400">"Kunci rahasia"</p>
+                                            <code class="mt-1 block select-all break-all rounded-md border border-garis bg-surface-muted px-3 py-2 font-mono text-slate-50">
+                                                {data.secret_key}
+                                            </code>
                                         </details>
-                                    </div>
-                                </Show>
-                            </div>
+                                    }
+                                })
+                        }}
+                    </section>
 
-                            // Step 2: Verification
-                            <div class="border-t pt-8">
-                                <h2 class="text-xl font-semibold text-gray-900 dark:text-white mb-4">
-                                    "Langkah 2: Verifikasi"
-                                </h2>
-                                <p class="text-gray-600 dark:text-gray-400 mb-6">
-                                    "Masukkan kode 6 digit dari aplikasi autentikator Anda untuk menyelesaikan pengaturan."
+                    <section>
+                        <h2 class="text-sm font-semibold text-slate-50">
+                            "2. Masukkan kode yang tampil di aplikasi"
+                        </h2>
+                        <form on:submit=selesaikan class="mt-3 space-y-4">
+                            <div>
+                                <IsianKode
+                                    id="kode-autentikator"
+                                    label="Kode autentikator"
+                                    digit=6
+                                    nilai=otp_code
+                                    set_nilai=set_otp_code
+                                    disabled=isian_mati
+                                />
+                                <p
+                                    class="galat-isian"
+                                    role="alert"
+                                    class:hidden=move || error_message.get().is_empty()
+                                >
+                                    {move || error_message.get()}
                                 </p>
-
-                                <div class="max-w-md mx-auto">
-                                    <OtpInput
-                                        label="Verification Code".to_string()
-                                        value=otp_code
-                                        on_change=set_otp_code
-                                        disabled=is_loading.get() || mfa_data.get().is_none()
-                                        loading=is_loading.get()
-                                        hint="Masukkan kode 6 digit dari aplikasi autentikator Anda"
-                                            .to_string()
-                                        error=if error_message.get().is_empty() {
-                                            String::new()
-                                        } else {
-                                            error_message.get()
-                                        }
-                                    />
-
-                                    <button
-                                        type="button"
-                                        disabled=otp_code.get().len() != 6 || is_loading.get()
-                                            || mfa_data.get().is_none()
-                                        class="mt-6 w-full inline-flex items-center justify-center px-6 py-3 text-lg font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2"
-                                        on:click={
-                                            let navigate = navigate.clone();
-                                            let mounted = mounted.clone();
-                                            move |_| {
-                                                let code = otp_code.get();
-                                                if code.len() != 6 {
-                                                    set_error_message
-                                                        .set("Please enter a 6-digit code".to_string());
-                                                    return;
-                                                }
-                                                set_is_loading.set(true);
-                                                set_error_message.set(String::new());
-                                                let nav = navigate.clone();
-                                                let is_mounted = mounted.clone();
-                                                spawn_local(async move {
-                                                    match verify_mfa_setup(&code).await {
-                                                        Ok(_) => {
-                                                            set_setup_complete.set(true);
-                                                            crate::features::auth::AuthService::update_session_mfa_enabled();
-                                                            crate::features::auth::AuthService::clear_temp_token();
-                                                            gloo_timers::future::TimeoutFuture::new(2000).await;
-                                                            if is_mounted.load(Ordering::SeqCst) {
-                                                                nav("/login", Default::default());
-                                                            }
-                                                        }
-                                                        Err(e) => {
-                                                            set_error_message
-                                                                .set(format!("Verification failed: {}", e));
-                                                            set_is_loading.set(false);
-                                                        }
-                                                    }
-                                                });
-                                            }
-                                        }
-                                    >
-                                        {move || {
-                                            if is_loading.get() {
-                                                view! {
-                                                    <svg
-                                                        class="animate-spin -ml-1 mr-2 h-5 w-5"
-                                                        xmlns="http://www.w3.org/2000/svg"
-                                                        fill="none"
-                                                        viewBox="0 0 24 24"
-                                                    >
-                                                        <circle
-                                                            class="opacity-25"
-                                                            cx="12"
-                                                            cy="12"
-                                                            r="10"
-                                                            stroke="currentColor"
-                                                            stroke-width="4"
-                                                        ></circle>
-                                                        <path
-                                                            class="opacity-75"
-                                                            fill="currentColor"
-                                                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 714 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                                        ></path>
-                                                    </svg>
-                                                    "Memverifikasi..."
-                                                }
-                                                    .into_any()
-                                            } else {
-                                                view! { "Complete MFA Setup" }.into_any()
-                                            }
-                                        }}
-                                    </button>
-                                </div>
                             </div>
-
-                            // Backup codes info
-                            <Show when=move || mfa_data.get().is_some()>
-                                <div class="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-                                    <div class="flex items-start">
-                                        <svg
-                                            class="w-5 h-5 text-blue-600 mt-0.5 mr-3 flex-shrink-0"
-                                            fill="currentColor"
-                                            viewBox="0 0 20 20"
-                                        >
-                                            <path
-                                                fill-rule="evenodd"
-                                                d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z"
-                                                clip-rule="evenodd"
-                                            />
-                                        </svg>
-                                        <div>
-                                            <h4 class="text-sm font-medium text-blue-800 dark:text-blue-300">
-                                                "Kode Pemulihan Dibuat"
-                                            </h4>
-                                            <p class="text-sm text-blue-700 dark:text-blue-400 mt-1">
-                                                "Setelah pengaturan selesai, Anda menerima kode pemulihan yang dapat dipakai bila Anda kehilangan akses ke aplikasi autentikator. Simpan di tempat yang aman!"
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </Show>
-                        </div>
-                    </Show>
+                            <button
+                                type="submit"
+                                disabled=move || otp_code.get().len() != 6 || isian_mati.get()
+                                class="tombol tombol-utama w-full"
+                            >
+                                {move || {
+                                    if is_loading.get() {
+                                        view! {
+                                            <Pemutar />
+                                            "Memeriksa…"
+                                        }
+                                            .into_any()
+                                    } else {
+                                        "Aktifkan".into_any()
+                                    }
+                                }}
+                            </button>
+                        </form>
+                        <p class="mt-4 text-sm text-slate-400">
+                            "Sesudah aktif, buat kode cadangan di Pengaturan untuk berjaga-jaga bila ponsel hilang."
+                        </p>
+                    </section>
                 </div>
-
-                // Help section
-                <div class="mt-6 text-center">
-                    <p class="text-sm text-gray-500 dark:text-gray-400">
-                        "Butuh bantuan? "
-                        <a href="#" class="text-emerald-600 hover:text-emerald-500 font-medium">
-                            "Lihat panduan pengaturan MFA"
-                        </a>
-                    </p>
-                </div>
-            </div>
+            </KartuMfa>
         </AuthLayout>
+    }
+}
+
+/// Gagal menyiapkan kode QR: berbeda dari kode yang salah, jadi kalimatnya juga berbeda.
+fn galat_menyiapkan(mentah: &str) -> String {
+    let pesan = pesan_galat_mfa(mentah);
+    if pesan.starts_with("Kode tidak diterima") {
+        "Kode QR tidak dapat dibuat. Muat ulang halaman, atau masuk kembali dari awal.".to_string()
+    } else {
+        pesan
     }
 }
 

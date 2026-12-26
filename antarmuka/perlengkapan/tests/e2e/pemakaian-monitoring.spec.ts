@@ -206,7 +206,9 @@ test.describe('Monitoring pemakaian BMN — rendered table', () => {
     await expect(cells.nth(1), 'nama barang column').toContainText(row.nama_barang);
     await expect(cells.nth(2), 'NUP column').toHaveText(row.nup);
     await expect(cells.nth(3), 'pegawai column').toContainText(row.pegawai_nama);
-    await expect(cells.nth(4), 'jangka waktu column').toContainText(row.tanggal_selesai);
+    // The screen writes dates as DD/MM/YYYY; the API sends YYYY-MM-DD.
+    const [tahun, bulan, hari] = row.tanggal_selesai.slice(0, 10).split('-');
+    await expect(cells.nth(4), 'jangka waktu column').toContainText(`${hari}/${bulan}/${tahun}`);
   });
 
   test('the table never renders another satker’s permit', async ({ page, request }) => {

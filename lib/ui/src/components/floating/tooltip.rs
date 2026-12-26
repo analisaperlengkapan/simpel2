@@ -46,7 +46,7 @@ pub fn Tooltip(
     /// Override the bubble's Tailwind classes (sans positioning, which
     /// `Popover` owns). Default: dark pill with white text.
     #[prop(
-        default = "rounded-md bg-gray-900 px-2 py-1 text-xs font-medium text-white shadow-lg".into(),
+        default = "lencana".into(),
         into
     )]
     class: String,

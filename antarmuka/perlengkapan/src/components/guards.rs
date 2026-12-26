@@ -168,11 +168,11 @@ fn gate_decision(
 fn FeatureLoadingPanel() -> impl IntoView {
     view! {
         <div
-            class="flex min-h-[280px] items-center justify-center rounded-xl border border-slate-700/60 bg-slate-900/80 p-6 text-slate-300"
+            class="flex min-h-[280px] items-center justify-center text-sm text-slate-400"
             role="status"
             data-testid="fitur-memuat"
         >
-            "Memuat akses..."
+            "Memuat akses…"
         </div>
     }
 }
@@ -240,8 +240,8 @@ fn RedirectToPerlengkapanLogin() -> impl IntoView {
     }
 
     view! {
-        <div class="flex min-h-[280px] items-center justify-center rounded-xl border border-slate-700/60 bg-slate-900/80 p-6 text-slate-200">
-            "Mengalihkan ke halaman login Perlengkapan..."
+        <div class="flex min-h-[280px] items-center justify-center text-sm text-slate-400">
+            "Mengalihkan ke halaman masuk…"
         </div>
     }
 }
@@ -249,17 +249,17 @@ fn RedirectToPerlengkapanLogin() -> impl IntoView {
 #[component]
 fn ForbiddenPage() -> impl IntoView {
     view! {
-        <div class="flex min-h-[280px] items-center justify-center rounded-xl border border-red-500/20 bg-slate-900/80 p-6 text-center text-slate-200">
+        <div class="kartu flex min-h-[280px] items-center justify-center p-6 text-center">
             <div>
-                <p class="text-lg font-semibold text-red-300">"Akses Ditolak"</p>
-                <p class="mt-2 text-sm text-slate-300">
+                <h1 class="text-lg font-semibold text-slate-50">"Akses ditolak"</h1>
+                <p class="mt-1 text-sm text-slate-400">
                     "Anda tidak memiliki izin untuk membuka halaman ini."
                 </p>
                 <A
                     href=routes::path::DASHBOARD
-                    attr:class="mt-4 inline-flex rounded-lg bg-slate-700 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600"
+                    attr:class="tombol tombol-garis mt-4"
                 >
-                    "Kembali ke Dashboard"
+                    "Kembali ke Dasbor"
                 </A>
             </div>
         </div>

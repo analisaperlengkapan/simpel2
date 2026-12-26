@@ -109,7 +109,7 @@ pub fn AccessibleLink(
     disabled: bool,
 ) -> impl IntoView {
     let class = class.unwrap_or_default();
-    let base_class = "underline hover:no-underline focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 rounded";
+    let base_class = "underline hover:no-underline rounded-md";
 
     view! {
         <a
@@ -225,10 +225,10 @@ pub fn AccessibleAlert(
     let (visible, set_visible) = signal(true);
 
     let (bg_class, icon) = match alert_type {
-        AlertType::Success => ("bg-green-50 border-green-200 text-green-800", "✓"),
-        AlertType::Info => ("bg-blue-50 border-blue-200 text-blue-800", "ℹ"),
-        AlertType::Warning => ("bg-yellow-50 border-yellow-200 text-yellow-800", "⚠"),
-        AlertType::Error => ("bg-red-50 border-red-200 text-red-800", "✕"),
+        AlertType::Success => ("lencana-baik", "✓"),
+        AlertType::Info => ("lencana-info", "ℹ"),
+        AlertType::Warning => ("lencana-awas", "⚠"),
+        AlertType::Error => ("lencana-bahaya", "✕"),
     };
 
     let role = match alert_type {
@@ -254,7 +254,7 @@ pub fn AccessibleAlert(
                             view! {
                                 <button
                                     type="button"
-                                    class="flex-shrink-0 ml-3 hover:opacity-75 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 rounded"
+                                    class="flex-shrink-0 ml-3 hover:opacity-75 rounded-md"
                                     aria-label="Dismiss alert"
                                     on:click=move |_| {
                                         set_visible.set(false);
@@ -306,13 +306,13 @@ pub fn AccessibleProgressBar(
     view! {
         <div class=format!("space-y-2 {}", class)>
             <div class="flex justify-between items-center">
-                <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                <span class="text-sm font-medium text-slate-200">
                     {label.clone()}
                 </span>
                 {show_percentage
                     .then(|| {
                         view! {
-                            <span class="text-sm text-gray-600 dark:text-gray-400">
+                            <span class="text-sm text-slate-300">
                                 {move || format!("{}%", value.get().round())}
                             </span>
                         }
@@ -324,10 +324,10 @@ pub fn AccessibleProgressBar(
                 aria-valuemin="0"
                 aria-valuemax="100"
                 aria-label=label
-                class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5 overflow-hidden"
+                class="w-full bg-tinta/10 rounded-full h-2.5 overflow-hidden"
             >
                 <div
-                    class="bg-primary-600 h-2.5 rounded-full transition-all duration-300"
+                    class="bg-primary-600 h-2.5 rounded-full transition-colors"
                     style=move || format!("width: {}%", value.get().clamp(0.0, 100.0))
                 ></div>
             </div>
@@ -384,7 +384,7 @@ pub fn AccessibleTabs(
             <div
                 role="tablist"
                 aria-label="Tabs"
-                class="flex border-b border-gray-200 dark:border-gray-700"
+                class="flex border-b border-garis"
             >
                 {tabs
                     .iter()
@@ -403,11 +403,11 @@ pub fn AccessibleTabs(
                                 tabindex=move || if is_active() { "0" } else { "-1" }
                                 class=move || {
                                     format!(
-                                        "px-4 py-2 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 {}",
+                                        "px-4 py-2 font-medium transition-colors {}",
                                         if is_active() {
                                             "border-b-2 border-primary-600 text-primary-600"
                                         } else {
-                                            "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200"
+                                            "text-slate-300 hover:text-slate-50"
                                         },
                                     )
                                 }
@@ -504,7 +504,7 @@ pub fn AccessibleTooltip(
                     id=tooltip_id_stored.get_value()
                     role="tooltip"
                     class=format!(
-                        "absolute z-tooltip px-3 py-2 text-sm text-white bg-gray-900 rounded-md shadow-lg whitespace-nowrap {}",
+                        "absolute z-tooltip px-3 py-2 text-sm text-white bg-slate-600 rounded-md shadow-lg whitespace-nowrap {}",
                         position_class,
                     )
                 >

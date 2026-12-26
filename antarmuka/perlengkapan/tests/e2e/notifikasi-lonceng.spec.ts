@@ -120,7 +120,7 @@ test.describe("Notifikasi — the bell lists notifications", () => {
     await expect(page).toHaveURL(new RegExp(`${BASE}/pakaian-dinas/pengajuan$`));
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
     await expect(
-      page.getByRole("heading", { name: "Pengajuan Pakaian Dinas", exact: true }),
+      page.getByRole("heading", { name: "Pengajuan pakaian dinas", exact: true }),
     ).toBeVisible({
       timeout: 20000,
     });
@@ -180,7 +180,7 @@ test.describe("Notifikasi — the bell lists notifications", () => {
     await row.getByRole("link", { name: "Buka" }).click();
     await expect(page).toHaveURL(new RegExp(`${BASE}/pakaian-dinas/pengajuan$`));
     await expect(
-      page.getByRole("heading", { name: "Pengajuan Pakaian Dinas", exact: true }),
+      page.getByRole("heading", { name: "Pengajuan pakaian dinas", exact: true }),
     ).toBeVisible({
       timeout: 20000,
     });

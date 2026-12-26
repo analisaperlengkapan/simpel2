@@ -68,54 +68,33 @@ pub fn ErrorPanel(
     /// Visual severity level.
     #[prop(default = ErrorPanelSeverity::Error)]
     severity: ErrorPanelSeverity,
-    /// Optional retry callback. When provided, a "Coba Lagi" button is shown.
+    /// Optional retry callback. When provided, a "Coba lagi" button is shown.
     #[prop(optional)]
     on_retry: Option<Callback<()>>,
 ) -> impl IntoView {
-    let (border, bg, icon_color, icon): (&str, &str, &str, IconData) = match severity {
-        ErrorPanelSeverity::Info => (
-            "border-blue-500/30",
-            "bg-blue-950/30",
-            "text-blue-400",
-            INFO,
-        ),
-        ErrorPanelSeverity::Warning => (
-            "border-yellow-500/30",
-            "bg-yellow-950/30",
-            "text-yellow-400",
-            WARNING,
-        ),
-        ErrorPanelSeverity::Error => (
-            "border-red-500/30",
-            "bg-red-950/30",
-            "text-red-400",
-            WARNING_CIRCLE,
-        ),
+    let (kelas_ikon, icon): (&str, IconData) = match severity {
+        ErrorPanelSeverity::Info => ("text-info-400", INFO),
+        ErrorPanelSeverity::Warning => ("text-warning-400", WARNING),
+        ErrorPanelSeverity::Error => ("text-danger-400", WARNING_CIRCLE),
     };
 
     view! {
-        <div class=format!(
-            "flex flex-col items-center justify-center rounded-xl border {} {} p-8 text-center",
-            border,
-            bg,
-        )>
-            <span class=format!("mb-4 inline-flex {}", icon_color)>
-                <AppIcon icon=icon size=32 />
+        <div class="kartu flex flex-col items-center justify-center px-6 py-10 text-center">
+            <span class=format!("mb-3 inline-flex {kelas_ikon}")>
+                <AppIcon icon=icon size=28 />
             </span>
-            <p class="text-lg font-semibold text-slate-100 mb-2">{title}</p>
-            <p class="text-sm text-slate-400 max-w-md">{message}</p>
+            <p class="text-base font-semibold text-slate-50">{title}</p>
+            <p class="mt-1 max-w-md text-sm text-slate-400">{message}</p>
             {on_retry
                 .map(|retry| {
                     view! {
                         <button
                             type="button"
-                            class="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-700 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600 transition-colors"
+                            class="tombol tombol-garis mt-4"
                             on:click=move |_| retry.run(())
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=ARROW_CLOCKWISE />
-                            </span>
-                            "Coba Lagi"
+                            <AppIcon icon=ARROW_CLOCKWISE />
+                            "Coba lagi"
                         </button>
                     }
                 })}
@@ -133,13 +112,13 @@ pub fn ErrorPanel(
 #[component]
 pub fn LoadingPanel(
     /// Loading message shown below the spinner.
-    #[prop(default = "Memuat data...".to_string(), into)]
+    #[prop(default = "Memuat data…".to_string(), into)]
     message: String,
 ) -> impl IntoView {
     view! {
         <div class="flex flex-col items-center justify-center rounded-xl border border-slate-700/40 bg-slate-900/50 p-8">
             <svg
-                class="animate-spin h-8 w-8 text-amber-400 mb-4"
+                class="animate-spin h-8 w-8 text-warning-400 mb-4"
                 xmlns="http://www.w3.org/2000/svg"
                 fill="none"
                 viewBox="0 0 24 24"
@@ -205,7 +184,7 @@ pub fn DarkPagination(
     on_next: Callback<()>,
 ) -> impl IntoView {
     view! {
-        <div class="flex items-center justify-between border-t border-tinta/[0.04] px-5 py-3">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-garis px-5 py-3">
             <p class="text-xs text-slate-400">
                 "Menampilkan " <span class="font-medium text-slate-200">{items_shown}</span>
                 " dari " <span class="font-medium text-slate-200">{total_items}</span> " data"
@@ -213,28 +192,24 @@ pub fn DarkPagination(
             <div class="flex items-center gap-2">
                 <button
                     type="button"
-                    class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                    class="tombol tombol-garis tombol-kecil"
                     prop:disabled=move || current_page.get() <= 1
                     on:click=move |_| on_prev.run(())
                 >
-                    <span class="text-[0.6rem]">
-                        <AppIcon icon=CARET_LEFT />
-                    </span>
+                    <AppIcon icon=CARET_LEFT />
                     "Sebelumnya"
                 </button>
-                <span class="text-xs text-slate-400">
+                <span class="whitespace-nowrap text-xs tabular-nums text-slate-400">
                     {move || current_page.get()} " / " {total_pages}
                 </span>
                 <button
                     type="button"
-                    class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                    class="tombol tombol-garis tombol-kecil"
                     prop:disabled=move || { current_page.get() >= total_pages }
                     on:click=move |_| on_next.run(())
                 >
                     "Selanjutnya"
-                    <span class="text-[0.6rem]">
-                        <AppIcon icon=CARET_RIGHT />
-                    </span>
+                    <AppIcon icon=CARET_RIGHT />
                 </button>
             </div>
         </div>
@@ -281,7 +256,7 @@ pub fn ResourceView<T, V>(
     /// Render function called with the successful data.
     children: Box<dyn Fn(T) -> V + Send + Sync>,
     /// Loading message shown while the resource is pending.
-    #[prop(default = "Memuat data...".to_string(), into)]
+    #[prop(default = "Memuat data…".to_string(), into)]
     loading_message: String,
     /// Error title shown when the resource fails.
     #[prop(default = "Gagal Memuat Data".to_string(), into)]

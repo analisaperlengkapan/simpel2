@@ -16,6 +16,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_fetch::QueryClient;
 use lib_ui::components::icon::AppIcon;
+use lib_ui::utils::formatters::format_tanggal;
 use phosphor_leptos::{LIST, PLUS, TRASH, WARNING_CIRCLE};
 
 /// leptos-fetch query keyed by `(page, refresh_trigger)`. The
@@ -91,30 +92,29 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Jenis Pakaian Dinas"
-            icon="fas fa-tshirt"
-            description="Kelola master data jenis pakaian dinas"
-        >
-            // Action bar
-            <Show when=move || can_admin>
-                <div class="mb-4 flex justify-end">
-                    <button
-                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
-                        on:click=move |_| set_show_form.update(|v| *v = !*v)
-                    >
-                        <span class="text-xs">
+            title="Jenis pakaian dinas"
+            description="Jenis pakaian yang dapat dipilih saat membuat pengajuan"
+            actions=Box::new(move || {
+                view! {
+                    <Show when=move || can_admin && !show_form.get()>
+                        <button
+                            class="tombol tombol-utama"
+                            on:click=move |_| set_show_form.set(true)
+                        >
                             <AppIcon icon=PLUS />
-                        </span>
-                        "Tambah Jenis"
-                    </button>
-                </div>
-            </Show>
+                            "Tambah jenis"
+                        </button>
+                    </Show>
+                }
+                    .into_any()
+            })
+        >
 
             // Create form
             <Show when=move || show_form.get() && can_admin>
-                <SectionCard title="Tambah Jenis Pakaian Dinas Baru">
+                <SectionCard title="Tambah jenis pakaian dinas baru">
                     <Show when=move || error_message.get().is_some()>
-                        <div class="mb-4 flex items-center gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300">
+                        <div class="pesan pesan-bahaya mb-4">
                             <AppIcon icon=WARNING_CIRCLE />
                             {move || error_message.get()}
                         </div>
@@ -122,10 +122,10 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
 
                     <form on:submit=on_submit>
                         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                            <FormField label="Nama Jenis">
+                            <FormField label="Nama jenis">
                                 <input
                                     type="text"
-                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                    class="isian w-full"
                                     placeholder="Contoh: PDH, PDL, Toga"
                                     prop:value=move || form_nama.get()
                                     on:input=move |ev| set_form_nama.set(event_target_value(&ev))
@@ -135,7 +135,7 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                             <FormField label="Keterangan">
                                 <input
                                     type="text"
-                                    class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                                    class="isian w-full"
                                     placeholder="Keterangan (opsional)"
                                     prop:value=move || form_keterangan.get()
                                     on:input=move |ev| {
@@ -144,17 +144,17 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                                 />
                             </FormField>
                         </div>
-                        <div class="mt-5 flex gap-3 border-t border-tinta/[0.04] pt-4">
+                        <div class="mt-5 flex gap-3 border-t border-garis pt-4">
                             <button
                                 type="submit"
-                                class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                                class="tombol tombol-utama"
                                 prop:disabled=move || is_loading.get()
                             >
-                                {move || if is_loading.get() { "Menyimpan..." } else { "Simpan" }}
+                                {move || if is_loading.get() { "Menyimpan…" } else { "Simpan" }}
                             </button>
                             <button
                                 type="button"
-                                class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                                class="tombol tombol-garis"
                                 on:click=move |_| set_show_form.set(false)
                             >
                                 "Batal"
@@ -178,8 +178,8 @@ pub fn PakaianDinasJenisList() -> impl IntoView {
                             view! {
                                 <EmptyState
                                     icon="fas fa-tshirt"
-                                    title="Belum Ada Data"
-                                    description="Klik \"Tambah Jenis\" untuk menambahkan jenis pakaian dinas."
+                                    title="Belum ada data"
+                                    description="Tekan Tambah jenis untuk menambahkan."
                                 />
                             }
                                 .into_any()
@@ -219,29 +219,29 @@ fn render_jenis_table(
         ..
     } = response;
     view! {
-        <SectionCard title="Daftar Jenis">
+        <SectionCard title="Daftar jenis">
             {boleh_gambar.then(|| view! { <PetunjukGambar /> })}
-            <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
+            <div>
                 <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-tinta/[0.04]">
-                        <thead class="bg-tinta/[0.02]">
+                    <table class="tabel">
+                        <thead>
                             <tr>
-                                <th class="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                <th>
                                     "No"
                                 </th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                <th>
                                     "Gambar"
                                 </th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                    "Nama Jenis"
+                                <th>
+                                    "Nama jenis"
                                 </th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                <th>
                                     "Keterangan"
                                 </th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                <th>
                                     "Dibuat"
                                 </th>
-                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                <th>
                                     "Aksi"
                                 </th>
                             </tr>
@@ -262,16 +262,11 @@ fn render_jenis_table(
                                     let id_pengelola = item.id.clone();
                                     let ada_gambar = item.gambar_versi.is_some();
                                     let ket = item.deskripsi.unwrap_or_else(|| "-".to_string());
-                                    let date = item.created_at.chars().take(10).collect::<String>();
-                                    let bg = if idx % 2 == 0 {
-                                        "bg-transparent"
-                                    } else {
-                                        "bg-tinta/[0.015]"
-                                    };
+                                    let date = format_tanggal(&item.created_at);
                                     view! {
-                                        <tr class=format!("border-b border-tinta/[0.04] {}", bg)>
-                                            <td class="px-4 py-3 text-sm text-slate-400">{num}</td>
-                                            <td class="px-4 py-3">
+                                        <tr>
+                                            <td class="text-slate-400">{num}</td>
+                                            <td>
                                                 <div class="flex flex-col items-start gap-1.5">
                                                     <GambarReferensi
                                                         pemilik=PemilikGambar::Jenis
@@ -294,26 +289,26 @@ fn render_jenis_table(
                                                         })}
                                                 </div>
                                             </td>
-                                            <td class="px-4 py-3 text-sm font-semibold text-gold-400">
+                                            <td class="font-medium text-slate-50">
                                                 {item.nama}
                                             </td>
-                                            <td class="px-4 py-3 text-sm text-slate-400">{ket}</td>
-                                            <td class="px-4 py-3 text-xs text-slate-500">{date}</td>
-                                            <td class="px-4 py-3">
-                                                <div class="flex items-center gap-3">
+                                            <td class="text-slate-400">{ket}</td>
+                                            <td class="tabular-nums text-slate-400">{date}</td>
+                                            <td>
+                                                <div class="flex items-center gap-1">
                                                     <a
                                                         href=crate::routes::url::pakaian_spesifikasi(&item_id)
-                                                        class="text-success-400 transition hover:text-success-300"
-                                                        title="Lihat Spesifikasi"
+                                                        class="tombol tombol-hantu tombol-ikon"
+                                                        title="Lihat spesifikasi"
+                                                        aria-label="Lihat spesifikasi"
                                                     >
-                                                        <span class="text-xs">
-                                                            <AppIcon icon=LIST />
-                                                        </span>
+                                                        <AppIcon icon=LIST />
                                                     </a>
                                                     <Show when=move || can_admin>
                                                     <button
-                                                        class="text-danger-400 transition hover:text-danger-300"
+                                                        class="tombol tombol-hantu tombol-ikon text-danger-300"
                                                         title="Hapus"
+                                                        aria-label="Hapus"
                                                         on:click=move |_| {
                                                             let id = id_del.get_untracked();
                                                             let confirmed = web_sys::window()
@@ -334,9 +329,7 @@ fn render_jenis_table(
                                                             }
                                                         }
                                                     >
-                                                        <span class="text-xs">
-                                                            <AppIcon icon=TRASH />
-                                                        </span>
+                                                        <AppIcon icon=TRASH />
                                                     </button>
                                                     </Show>
                                                 </div>
@@ -351,7 +344,7 @@ fn render_jenis_table(
             </div>
 
             // Pagination
-            <div class="mt-4 flex items-center justify-between border-t border-tinta/[0.04] pt-4">
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-garis pt-4">
                 <p class="text-xs text-slate-400">
                     "Halaman " <span class="font-medium text-slate-200">{current_page}</span>
                     " dari " <span class="font-medium text-slate-200">{total_pages}</span> " ("
@@ -359,14 +352,14 @@ fn render_jenis_table(
                 </p>
                 <div class="flex gap-2">
                     <button
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                        class="tombol tombol-garis tombol-kecil"
                         prop:disabled=move || page.get() <= 1
                         on:click=move |_| set_page.update(|p| *p -= 1)
                     >
                         "Sebelumnya"
                     </button>
                     <button
-                        class="rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                        class="tombol tombol-garis tombol-kecil"
                         prop:disabled=move || { page.get() >= total_pages }
                         on:click=move |_| set_page.update(|p| *p += 1)
                     >

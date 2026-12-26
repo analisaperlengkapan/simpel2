@@ -187,25 +187,25 @@ pub fn ExcelPengisian(
     };
 
     view! {
-        <div class="mb-4 rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] px-4 py-3">
+        <div class="kotak mb-4 px-4 py-3">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <p class="max-w-xl text-xs text-slate-400">{petunjuk}</p>
                 <div class="flex flex-wrap gap-2">
                     <button
                         type="button"
                         data-testid="unduh-excel"
-                        class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-50"
+                        class="tombol tombol-garis"
                         prop:disabled=move || sibuk_unduh.get()
                         on:click=unduh
                     >
-                        <AppIcon icon=DOWNLOAD_SIMPLE size=16 />
+                        <AppIcon icon=DOWNLOAD_SIMPLE />
                         {move || if sibuk_unduh.get() { "Menyiapkan…" } else { "Unduh Excel" }}
                     </button>
                     <Show when=move || dapat_diubah>
                         <button
                             type="button"
                             data-testid="unggah-excel"
-                            class="inline-flex items-center gap-2 rounded-lg border border-gold-500/40 bg-gold-500/[0.08] px-3 py-2 text-sm text-gold-200 transition hover:bg-gold-500/[0.14] disabled:opacity-50"
+                            class="tombol tombol-garis"
                             prop:disabled=move || sibuk_unggah.get() || tertahan_tampil()
                             title=move || tertahan_tampil().then_some(PESAN_TERTAHAN)
                             on:click=move |_| {
@@ -214,7 +214,7 @@ pub fn ExcelPengisian(
                                 }
                             }
                         >
-                            <AppIcon icon=UPLOAD_SIMPLE size=16 />
+                            <AppIcon icon=UPLOAD_SIMPLE />
                             {move || if sibuk_unggah.get() { "Memeriksa…" } else { "Unggah Excel" }}
                         </button>
                     </Show>
@@ -234,7 +234,7 @@ pub fn ExcelPengisian(
                 <p
                     data-testid="excel-galat-umum"
                     role="alert"
-                    class="mt-3 rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-2 text-sm text-danger-300"
+                    class="pesan pesan-bahaya mt-3"
                 >
                     {move || galat.get()}
                 </p>
@@ -250,7 +250,7 @@ pub fn ExcelPengisian(
                                     data-testid="excel-hasil"
                                     data-diterapkan="true"
                                     role="status"
-                                    class="mt-3 flex items-start gap-2 rounded-lg border border-success-500/20 bg-success-500/10 px-3 py-2 text-sm text-success-300"
+                                    class="pesan pesan-baik mt-3"
                                 >
                                     <AppIcon icon=CHECK_CIRCLE />
                                     {format!(
@@ -268,7 +268,7 @@ pub fn ExcelPengisian(
                                     data-testid="excel-hasil"
                                     data-diterapkan="false"
                                     role="alert"
-                                    class="mt-3 rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-3 text-sm text-danger-200"
+                                    class="pesan pesan-bahaya mt-3"
                                 >
                                     <div class="flex items-start justify-between gap-3">
                                         <p class="font-semibold">
@@ -287,13 +287,13 @@ pub fn ExcelPengisian(
                                         </button>
                                     </div>
                                     <div class="mt-2 max-h-80 overflow-auto rounded-lg border border-danger-500/20">
-                                        <div class="sticky top-0 hidden bg-surface-panel px-3 py-2 text-xs font-semibold text-slate-300 sm:grid sm:grid-cols-[3.5rem_11rem_9rem_minmax(0,1fr)] sm:gap-x-3">
+                                        <div class="sticky top-0 hidden bg-surface-panel px-3 py-2 text-xs font-medium text-slate-300 sm:grid sm:grid-cols-[3.5rem_11rem_9rem_minmax(0,1fr)] sm:gap-x-3">
                                             <span>"Baris"</span>
                                             <span>"NIP"</span>
                                             <span>"Kolom"</span>
                                             <span>"Masalah"</span>
                                         </div>
-                                        <ul class="divide-y divide-tinta/[0.06] text-xs">
+                                        <ul class="divide-y divide-garis text-xs">
                                             {h
                                                 .galat
                                                 .into_iter()

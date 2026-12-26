@@ -59,12 +59,10 @@ use lib_ui::utils::formatters::{format_iso_local, format_iso_wib};
 use phosphor_leptos::{ARROW_LEFT, CHECK_CIRCLE, PAPER_PLANE_TILT, USER_MINUS, WARNING_CIRCLE};
 
 /// Kotak isian di dalam sel tabel: lebih rapat daripada formulir, supaya satu baris tetap muat.
-const SEL: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-tinta/10 \
-                   bg-tinta/[0.04] px-2 py-1.5 text-sm text-slate-100 disabled:opacity-60";
+const SEL: &str = "isian isian-rapat w-full min-w-[7rem]";
 /// Sama dengan `SEL`, tetapi redup: kotak pilihan yang belum diisi tak boleh tampak seperti yang
 /// sudah berisi "Pilih".
-const SEL_KOSONG: &str = "focus-ring w-full min-w-[7rem] rounded-lg border border-tinta/10 \
-                          bg-tinta/[0.04] px-2 py-1.5 text-sm text-slate-400 disabled:opacity-60";
+const SEL_KOSONG: &str = "isian isian-rapat w-full min-w-[7rem] text-slate-500";
 
 /// Kunci roster: pengajuan, satker, kemunculan halaman, pencacah muat ulang. Kemunculan halaman ikut
 /// kunci supaya membuka halaman ini lagi TIDAK dijawab dari salinan tersimpan roster yang dimuat
@@ -394,7 +392,7 @@ fn menunggu_penyimpanan_lama(kunci: KunciRoster) -> AnyView {
             <p
                 data-testid="pengisian-menunggu"
                 role="status"
-                class="mt-4 flex items-start gap-2 rounded-lg border border-info-500/20 bg-info-500/10 px-3 py-2 text-sm text-info-300"
+                class="pesan pesan-info mt-4"
             >
                 <AppIcon icon=WARNING_CIRCLE />
                 "Perubahan sebelumnya masih disimpan. Daftar dibuka begitu semuanya tersimpan, supaya yang baru Anda ubah tidak tertimpa."
@@ -726,8 +724,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Pengisian Ukuran Pakaian Dinas"
-            icon="fas fa-tshirt"
+            title="Pengisian ukuran pakaian dinas"
             description="Pilih ukuran tiap pegawai di tabel; setiap perubahan tersimpan otomatis. Ajukan setelah seluruhnya sesuai."
         >
             <Suspense fallback=move || {
@@ -785,7 +782,7 @@ pub fn PakaianDinasPengisian() -> impl IntoView {
                             });
                         let id_lanjut = p.pengajuan_satker_id.clone();
                         let label = if warning.is_some() {
-                            "Tetap Ajukan"
+                            "Tetap ajukan"
                         } else {
                             "Ajukan"
                         };
@@ -820,7 +817,7 @@ const STATUS_REVISI_PELAKSANA: i32 = 1003;
 /// Riwayat & Aksi" di halaman daftar satker, satu halaman dan satu klik dari
 /// tempat operator memperbaikinya. Halaman pengisian hanya berubah dari "Isi
 /// Ukuran" menjadi "Ubah Ukuran", sehingga operator yang membuka tautan
-/// "Isi Ukuran Pegawai" tak tahu bahwa ia sedang memperbaiki apa pun, apalagi
+/// "Isi ukuran pegawai" tak tahu bahwa ia sedang memperbaiki apa pun, apalagi
 /// apa yang harus diperbaiki.
 #[component]
 fn CatatanRevisi(pengajuan_satker_id: String) -> impl IntoView {
@@ -851,7 +848,7 @@ fn CatatanRevisi(pengajuan_satker_id: String) -> impl IntoView {
                 view! {
                     <div
                         data-testid="pengisian-catatan-revisi"
-                        class="mt-4 rounded-lg border border-danger-500/30 bg-danger-500/10 px-4 py-3 text-sm text-danger-200"
+                        class="pesan pesan-bahaya mt-4"
                     >
                         <p class="flex items-center gap-2 font-semibold">
                             <AppIcon icon=WARNING_CIRCLE />
@@ -943,7 +940,7 @@ fn halaman(
         <SectionCard title=data.pengajuan_nama.clone()>
             <a
                 href=crate::routes::url::pakaian_satker_list(&pengajuan_id_url)
-                class="mb-4 inline-flex items-center gap-2 text-sm text-slate-400 transition hover:text-slate-200"
+                class="mb-2 inline-flex items-center gap-2 text-sm text-slate-400 transition-colors hover:text-slate-200"
             >
                 <AppIcon icon=ARROW_LEFT size=14 />
                 "Kembali ke daftar satker"
@@ -968,7 +965,7 @@ fn halaman(
                     <button
                         type="button"
                         data-testid="ajukan-pengisian"
-                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-5 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                        class="tombol tombol-utama"
                         prop:disabled=move || { !aksi_daftar_ok.get() || terisi.get() == 0 }
                         title=move || {
                             if !aksi_daftar_ok.get() {
@@ -1005,7 +1002,7 @@ fn halaman(
                 <p
                     data-testid="pengisian-tertunda"
                     role="alert"
-                    class="mt-4 flex items-start gap-2 rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-2 text-sm text-danger-300"
+                    class="pesan pesan-bahaya mt-4"
                 >
                     <AppIcon icon=WARNING_CIRCLE />
                     <span>
@@ -1025,7 +1022,7 @@ fn halaman(
                     view! {
                         <p
                             data-testid="pengisian-snapshot-info"
-                            class="mt-4 flex items-start gap-2 rounded-lg border border-info-500/20 bg-info-500/10 px-3 py-2 text-sm text-info-300"
+                            class="pesan pesan-info mt-4"
                         >
                             <AppIcon icon=WARNING_CIRCLE />
                             <span>
@@ -1042,7 +1039,7 @@ fn halaman(
             <Show when=move || !boleh_isi>
                 <p
                     data-testid="pengisian-pemantau"
-                    class="mt-4 flex items-start gap-2 rounded-lg border border-info-500/20 bg-info-500/10 px-3 py-2 text-sm text-info-300"
+                    class="pesan pesan-info mt-4"
                 >
                     <AppIcon icon=WARNING_CIRCLE />
                     "Anda membuka halaman ini sebagai pemantau. Ukuran pegawai hanya diisi dan diajukan oleh operator satker."
@@ -1052,7 +1049,7 @@ fn halaman(
             <Show when=move || terkunci>
                 <p
                     data-testid="pengisian-terkunci"
-                    class="mt-4 flex items-start gap-2 rounded-lg border border-warning-500/20 bg-warning-500/10 px-3 py-2 text-sm text-warning-300"
+                    class="pesan pesan-awas mt-4"
                 >
                     <AppIcon icon=WARNING_CIRCLE />
                     "Pengajuan ini sudah diajukan, sehingga ukurannya tidak dapat diubah lagi. Isinya ditampilkan apa adanya."
@@ -1060,18 +1057,18 @@ fn halaman(
             </Show>
 
             <Show when=move || pesan.get().is_some()>
-                <p class="mt-4 rounded-lg border border-danger-500/20 bg-danger-500/10 px-3 py-2 text-sm text-danger-300">
+                <p class="pesan pesan-bahaya mt-4">
                     {move || pesan.get()}
                 </p>
             </Show>
         </SectionCard>
 
-        <SectionCard title="Daftar Pegawai">
+        <SectionCard title="Daftar pegawai">
             {if pakaian.is_empty() {
                 view! {
                     <p
                         data-testid="pengisian-tanpa-jenis-pakaian"
-                        class="rounded-lg border border-warning-500/20 bg-warning-500/10 px-3 py-2 text-sm text-warning-300"
+                        class="pesan pesan-awas"
                     >
                         "Pengajuan ini belum memuat satu pun jenis pakaian, jadi tidak ada ukuran yang bisa diisi. Hubungi pengelola pusat."
                     </p>
@@ -1378,7 +1375,7 @@ fn daftar_pegawai(
                     view! {
                         <div
                             data-testid="pengisian-dikeluarkan"
-                            class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.02] px-4 py-3"
+                            class="kotak px-4 py-3"
                             class:hidden=move || keluar_tersembunyi.get()
                         >
                             <p class="text-sm font-medium text-slate-200">
@@ -1387,7 +1384,7 @@ fn daftar_pegawai(
                             <p class="mt-1 text-xs text-slate-500">
                                 "Tidak dihitung sebagai belum mengisi. Masukkan kembali bila pegawai ini ternyata memerlukan pakaian dinas."
                             </p>
-                            <ul class="mt-3 divide-y divide-tinta/[0.04]">
+                            <ul class="mt-3 divide-y divide-garis">
                                 {dikeluarkan
                                     .into_iter()
                                     .map(|p| baris_dikeluarkan(p, aksi.clone()))
@@ -1439,7 +1436,7 @@ fn baris_dikeluarkan(p: RosterPegawai, aksi: AksiRoster) -> AnyView {
             <button
                 type="button"
                 data-testid="masukkan-kembali"
-                class="rounded-lg border border-tinta/10 px-3 py-1.5 text-sm text-slate-200 transition hover:bg-tinta/[0.04] disabled:opacity-50"
+                class="tombol tombol-garis tombol-kecil"
                 prop:disabled=move || diblok.get()
                 on:click=on_click
                 title="Kembalikan pegawai ini ke daftar yang harus diisi"
@@ -1482,20 +1479,20 @@ fn tabel(
 ) -> AnyView {
     let kepala = pakaian.iter().map(|item| kepala_kolom(item)).collect_view();
     view! {
-        <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
+        <div class="kartu overflow-hidden">
             <div class="overflow-x-auto">
                 <table
                     data-testid="pengisian-tabel"
-                    class="min-w-full divide-y divide-tinta/[0.04]"
+                    class="tabel"
                 >
-                    <thead class="bg-tinta/[0.02]">
+                    <thead>
                         <tr>
                             <th class=KEPALA_NAMA>"Nama / NIP"</th>
-                            <th class=KEPALA_JABATAN>"Jabatan / Pangkat"</th>
+                            <th class=KEPALA_JABATAN>"Jabatan / pangkat"</th>
                             {kepala}
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-tinta/[0.04]">
+                    <tbody>
                         {pegawai
                             .into_iter()
                             .map(|p| {
@@ -1751,7 +1748,7 @@ fn pilihan_kolom(mut opsi: Vec<String>, tersimpan: Option<&str>) -> Vec<String> 
 /// ukuran yang belum diisi — dua keadaan yang berbeda.
 fn sel_tak_berlaku() -> AnyView {
     view! {
-        <td class="px-3 py-2 align-top">
+        <td class="align-top">
             <span class="text-xs text-slate-600" title="Tidak berlaku untuk pegawai ini">
                 {TAK_BERLAKU}
             </span>
@@ -1767,7 +1764,7 @@ fn sel_dibaca(nilai: Option<String>) -> AnyView {
             // Isian teks (nama dada) bisa sampai 100 karakter: dipotong di sel, utuhnya di tooltip.
             let utuh = v.clone();
             view! {
-                <td class="px-3 py-2 align-top text-sm">
+                <td class="align-top">
                     <span class="block max-w-[14rem] truncate text-slate-100" title=utuh>
                         {v}
                     </span>
@@ -1776,7 +1773,7 @@ fn sel_dibaca(nilai: Option<String>) -> AnyView {
             .into_any()
         }
         None => view! {
-            <td class="px-3 py-2 align-top text-sm">
+            <td class="align-top">
                 <span class="text-xs text-slate-500">"belum diisi"</span>
             </td>
         }
@@ -1883,7 +1880,7 @@ fn sel_isian(
     };
     let petunjuk_dipilih = daftar.petunjuk_pilihan(&grup);
     view! {
-        <td class="px-3 py-2 align-top">
+        <td class="align-top">
             {kontrol}
             {move || {
                 let dipilih = nilai.with(|m| m.get(&id_arti).cloned()).unwrap_or_default();
@@ -2207,12 +2204,11 @@ fn BarisPegawai(
 
     view! {
         <tr
-            class="transition-colors hover:bg-tinta/[0.02]"
             class:hidden=move || !cocok.get()
             data-testid="pengisian-baris"
             data-nip=p.nip.clone()
         >
-            <td class="px-3 py-2 align-top max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-surface-panel">
+            <td class="align-top max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-surface-panel">
                 <div class="max-w-[14rem] max-md:max-w-[9rem]">
                     <div class="flex items-start justify-between gap-2">
                         <p class="flex items-center gap-2 text-sm font-medium text-slate-100">
@@ -2235,7 +2231,7 @@ fn BarisPegawai(
                                             type="button"
                                             data-testid="keluarkan-pegawai"
                                             aria-label=aria_keluarkan.clone()
-                                            class="focus-ring shrink-0 rounded-md p-1 text-slate-500 transition-colors hover:text-danger-300 disabled:opacity-50"
+                                            class="shrink-0 rounded-md p-1 text-slate-500 transition-colors hover:text-danger-300 disabled:opacity-50"
                                             title=move || {
                                                 if !aksi_ok.get() {
                                                     "Tunggu sampai semua perubahan tersimpan"
@@ -2308,7 +2304,7 @@ fn BarisPegawai(
                                                     <button
                                                         type="button"
                                                         data-testid="coba-lagi"
-                                                        class="focus-ring rounded-sm underline"
+                                                        class="rounded-sm underline"
                                                         on:click=move |_| simpan.run(())
                                                     >
                                                         "Coba lagi"
@@ -2322,7 +2318,7 @@ fn BarisPegawai(
                                         <button
                                             type="button"
                                             data-testid="pakai-usulan"
-                                            class="focus-ring rounded-sm text-slate-300 underline decoration-dotted hover:text-slate-100"
+                                            class="rounded-sm text-slate-300 underline decoration-dotted hover:text-slate-100"
                                             title="Isi kolom yang masih kosong dengan ukuran yang sudah tercatat di profil pegawai ini"
                                             on:click=move |_| pakai_usulan.run(())
                                         >
@@ -2344,7 +2340,7 @@ fn BarisPegawai(
                             <button
                                 type="button"
                                 data-testid="keluarkan-yakin"
-                                class="focus-ring rounded-sm font-medium text-danger-300 underline disabled:opacity-50"
+                                class="rounded-sm font-medium text-danger-300 underline disabled:opacity-50"
                                 title=move || {
                                     (!aksi_ok.get())
                                         .then_some("Tunggu sampai semua perubahan tersimpan")
@@ -2356,7 +2352,7 @@ fn BarisPegawai(
                             </button>
                             <button
                                 type="button"
-                                class="focus-ring rounded-sm text-slate-400 underline"
+                                class="rounded-sm text-slate-400 underline"
                                 on:click=move |_| konfirmasi_keluar.set(false)
                             >
                                 "Batal"
@@ -2365,7 +2361,7 @@ fn BarisPegawai(
                     </Show>
                 </div>
             </td>
-            <td class="hidden px-3 py-2 align-top md:table-cell">
+            <td class="hidden align-top md:table-cell">
                 <p class="text-sm text-slate-300">
                     {p.jabatan.clone().unwrap_or_else(|| "-".to_string())}
                 </p>
@@ -3299,7 +3295,7 @@ mod isian_langsung_tests {
         drop(kedua);
         assert!(
             !roster_masih_menyimpan_sekarang(&a),
-            "habis untuk roster ini..."
+            "habis untuk roster ini…"
         );
         assert!(
             roster_masih_menyimpan_sekarang(&b),

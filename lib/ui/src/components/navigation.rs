@@ -18,19 +18,19 @@ pub fn AppHeader(
     let title = title.unwrap_or_else(|| APP_NAME.to_string());
 
     view! {
-        <header class="bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700">
+        <header class="bg-surface-panel border-b border-garis">
             <div class="container mx-auto px-4 sm:px-6 lg:px-8">
                 <div class="flex items-center justify-between h-16">
                     // Left section: Logo and Title
                     <div class="flex items-center space-x-4">
                         {show_logo.then(|| view! { <Logo size="sm" /> })} <div>
-                            <h1 class="text-xl font-bold text-gray-900 dark:text-gray-100">
+                            <h1 class="text-xl font-semibold text-slate-50">
                                 {title}
                             </h1>
                             {subtitle
                                 .map(|s| {
                                     view! {
-                                        <p class="text-sm text-gray-600 dark:text-gray-400">{s}</p>
+                                        <p class="text-sm text-slate-300">{s}</p>
                                     }
                                 })}
                         </div>
@@ -65,7 +65,7 @@ pub fn Breadcrumb(#[prop(into)] items: Vec<BreadcrumbItem>) -> impl IntoView {
                                     .then(|| {
                                         view! {
                                             <svg
-                                                class="w-3 h-3 text-gray-400 mx-1"
+                                                class="w-3 h-3 text-slate-500 mx-1"
                                                 fill="currentColor"
                                                 viewBox="0 0 20 20"
                                             >
@@ -79,7 +79,7 @@ pub fn Breadcrumb(#[prop(into)] items: Vec<BreadcrumbItem>) -> impl IntoView {
                                     })}
                                 {if is_last {
                                     view! {
-                                        <span class="text-sm font-medium text-gray-500 dark:text-gray-400">
+                                        <span class="text-sm font-medium text-slate-400">
                                             {item.label}
                                         </span>
                                     }
@@ -88,7 +88,7 @@ pub fn Breadcrumb(#[prop(into)] items: Vec<BreadcrumbItem>) -> impl IntoView {
                                     view! {
                                         <A
                                             href=item.path.unwrap_or_else(|| "#".to_string())
-                                            attr:class="inline-flex items-center text-sm font-medium text-gray-700 hover:text-emerald-600 dark:text-gray-300"
+                                            attr:class="inline-flex items-center text-sm font-medium text-slate-200 hover:text-success-400"
                                         >
                                             {item
                                                 .icon
@@ -137,9 +137,9 @@ pub fn NavMenu(
 #[component]
 pub fn NavMenuItem(item: NavItem, #[prop(default = false)] vertical: bool) -> impl IntoView {
     let active_class = if item.active {
-        "bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300"
+        "lencana-baik"
     } else {
-        "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+        "text-slate-200 hover:bg-surface-muted"
     };
 
     view! {
@@ -157,7 +157,7 @@ pub fn NavMenuItem(item: NavItem, #[prop(default = false)] vertical: bool) -> im
                     .badge
                     .map(|badge| {
                         view! {
-                            <span class="ml-2 px-2 py-0.5 text-xs font-semibold rounded-full bg-emerald-600 text-white">
+                            <span class="ml-2 px-2 py-0.5 text-xs font-medium rounded-full bg-success-600 text-white">
                                 {badge}
                             </span>
                         }
@@ -197,20 +197,20 @@ pub fn Logo(
     view! {
         <div class="flex items-center space-x-2">
             <div class=format!(
-                "{} bg-emerald-700 rounded-lg flex items-center justify-center",
+                "{} bg-success-700 rounded-lg flex items-center justify-center",
                 img_size,
             )>
-                <span class="text-white font-bold text-2xl">"K"</span>
+                <span class="text-white font-semibold text-2xl">"K"</span>
             </div>
             {show_text
                 .then(|| {
                     view! {
                         <div class="flex flex-col">
                             <span class=format!(
-                                "font-bold text-gray-900 dark:text-gray-100 {}",
+                                "font-bold text-slate-50 {}",
                                 text_size,
                             )>{APP_NAME}</span>
-                            <span class="text-xs text-gray-600 dark:text-gray-400">
+                            <span class="text-xs text-slate-300">
                                 {ORG_SHORT}
                             </span>
                         </div>
@@ -240,15 +240,15 @@ pub fn Sidebar(
 
     view! {
         <aside class=format!(
-            "flex flex-col bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 {}",
+            "flex flex-col bg-surface-panel border-r border-garis transition-all duration-300 {}",
             width_class,
         )>
             // Header
-            <div class="h-16 flex items-center justify-between px-4 border-b border-gray-200 dark:border-gray-700">
+            <div class="h-16 flex items-center justify-between px-4 border-b border-garis">
                 {(!collapsed).then(|| view! { <Logo size="sm" /> })}
                 <button
                     type="button"
-                    class="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700"
+                    class="p-2 rounded-md hover:bg-surface-muted"
                     on:click=handle_toggle
                 >
                     <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -294,7 +294,7 @@ pub fn Tabs(
     let on_change_rc = Rc::new(on_change);
 
     view! {
-        <div class=format!("border-b border-gray-200 dark:border-gray-700 {}", class)>
+        <div class=format!("border-b border-garis {}", class)>
             <nav class="-mb-px flex space-x-8" aria-label="Tabs" role="tablist">
                 {items
                     .into_iter()
@@ -312,11 +312,11 @@ pub fn Tabs(
                                 id=format!("tab-{}", item.id)
                                 disabled=item.disabled
                                 class=format!(
-                                    "whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed {}",
+                                    "whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed {}",
                                     if is_active {
-                                        "border-emerald-600 text-emerald-600"
+                                        "border-success-500/30 text-success-400"
                                     } else {
-                                        "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300"
+                                        "border-transparent text-slate-400 hover:text-slate-200 hover:border-garis-kuat"
                                     },
                                 )
                                 on:click=move |_| {
@@ -385,7 +385,7 @@ pub fn MobileMenuButton(
         <button
             type="button"
             class=format!(
-                "inline-flex items-center justify-center p-2 rounded-md text-gray-400 hover:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary-500 {}",
+                "inline-flex items-center justify-center p-2 rounded-md text-slate-500 hover:text-slate-400 hover:bg-surface-muted {}",
                 class,
             )
             aria-expanded=open
@@ -458,7 +458,7 @@ pub fn BackButton(
             <A
                 href=path
                 attr:class=format!(
-                    "inline-flex items-center text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 {}",
+                    "inline-flex items-center text-sm font-medium text-slate-400 hover:text-slate-200 {}",
                     class,
                 )
             >
@@ -484,7 +484,7 @@ pub fn BackButton(
             <button
                 type="button"
                 class=format!(
-                    "inline-flex items-center text-sm font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 rounded {}",
+                    "inline-flex items-center text-sm font-medium text-slate-400 hover:text-slate-200 rounded {}",
                     class,
                 )
                 on:click=handle_click

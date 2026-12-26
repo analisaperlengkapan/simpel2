@@ -18,11 +18,7 @@ pub fn Card(
 ) -> impl IntoView {
     let padding_class = if padding { "p-6" } else { "" };
     let class = class.unwrap_or_default();
-    let hover_class = if hoverable {
-        "hover:shadow-lg transition-shadow duration-200"
-    } else {
-        ""
-    };
+    let hover_class = if hoverable { "transition-shadow" } else { "" };
     let cursor_class = if clickable { "cursor-pointer" } else { "" };
 
     use std::rc::Rc;
@@ -51,17 +47,7 @@ pub fn Card(
 
     view! {
         <div
-            class=format!(
-                "bg-white dark:bg-gray-800 rounded-lg shadow-md border border-gray-200 dark:border-gray-700 {} {} {} {}",
-                hover_class,
-                cursor_class,
-                class,
-                if clickable {
-                    "focus:outline-none focus:ring-2 focus:ring-primary-500"
-                } else {
-                    ""
-                },
-            )
+            class=format!("kartu {hover_class} {cursor_class} {class}")
             role=if clickable { Some("button") } else { None }
             tabindex=if clickable { Some("0") } else { None }
             on:click=handle_click
@@ -70,8 +56,8 @@ pub fn Card(
             {title
                 .map(|t| {
                     view! {
-                        <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-                            <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
+                        <div class="px-6 py-4 border-b border-garis">
+                            <h3 class="text-lg font-semibold text-slate-50">
                                 {t}
                             </h3>
                         </div>
@@ -234,12 +220,12 @@ pub fn Footer(
 
     view! {
         <footer class=format!(
-            "bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 mt-auto {}",
+            "bg-surface-panel border-t border-garis mt-auto {}",
             class,
         )>
             <div class="container mx-auto px-4 py-6">
                 <div class="flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
-                    <div class="text-sm text-gray-600 dark:text-gray-400">{copyright}</div>
+                    <div class="text-sm text-slate-300">{copyright}</div>
                     {children
                         .map(|children| {
                             view! { <div class="flex items-center space-x-4">{children()}</div> }
@@ -266,11 +252,11 @@ pub fn Divider(
         // Divider with label
         view! {
             <div class=format!("relative flex items-center {}", class)>
-                <div class="flex-grow border-t border-gray-300 dark:border-gray-600"></div>
-                <span class="flex-shrink mx-4 text-sm text-gray-500 dark:text-gray-400">
+                <div class="flex-grow border-t border-garis-kuat"></div>
+                <span class="flex-shrink mx-4 text-sm text-slate-400">
                     {text}
                 </span>
-                <div class="flex-grow border-t border-gray-300 dark:border-gray-600"></div>
+                <div class="flex-grow border-t border-garis-kuat"></div>
             </div>
         }
         .into_any()
@@ -278,7 +264,7 @@ pub fn Divider(
         // Vertical divider
         view! {
             <div
-                class=format!("w-px bg-gray-300 dark:bg-gray-600 {}", class)
+                class=format!("w-px bg-tinta/10 {}", class)
                 role="separator"
                 aria-orientation="vertical"
             ></div>
@@ -288,7 +274,7 @@ pub fn Divider(
         // Horizontal divider
         view! {
             <hr
-                class=format!("border-t border-gray-300 dark:border-gray-600 {}", class)
+                class=format!("border-t border-garis-kuat {}", class)
                 role="separator"
                 aria-orientation="horizontal"
             />
@@ -327,14 +313,14 @@ pub fn Section(
                             {title
                                 .map(|t| {
                                     view! {
-                                        <h2 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">
+                                        <h2 class="text-2xl font-semibold text-slate-50 mb-2">
                                             {t}
                                         </h2>
                                     }
                                 })}
                             {description
                                 .map(|d| {
-                                    view! { <p class="text-gray-600 dark:text-gray-400">{d}</p> }
+                                    view! { <p class="text-slate-300">{d}</p> }
                                 })}
                         </div>
                     }

@@ -88,15 +88,15 @@ use leptos::prelude::*;
 #[component]
 pub fn RouteLoadingSkeleton() -> impl IntoView {
     view! {
-        <div class="min-h-screen bg-gray-50 animate-pulse">
+        <div class="min-h-screen bg-surface-muted animate-pulse">
             // Header skeleton
-            <div class="bg-white shadow">
+            <div class="bg-surface-panel">
                 <div class="container mx-auto px-4 py-4">
                     <div class="flex items-center justify-between">
-                        <div class="h-8 w-48 bg-gray-200 rounded"></div>
+                        <div class="h-8 w-48 bg-tinta/10 rounded-md"></div>
                         <div class="flex space-x-4">
-                            <div class="h-8 w-24 bg-gray-200 rounded"></div>
-                            <div class="h-8 w-24 bg-gray-200 rounded"></div>
+                            <div class="h-8 w-24 bg-tinta/10 rounded-md"></div>
+                            <div class="h-8 w-24 bg-tinta/10 rounded-md"></div>
                         </div>
                     </div>
                 </div>
@@ -105,13 +105,13 @@ pub fn RouteLoadingSkeleton() -> impl IntoView {
             // Content skeleton
             <div class="container mx-auto px-4 py-8">
                 <div class="space-y-6">
-                    <div class="h-12 w-64 bg-gray-200 rounded"></div>
+                    <div class="h-12 w-64 bg-tinta/10 rounded-md"></div>
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        <div class="h-32 bg-gray-200 rounded"></div>
-                        <div class="h-32 bg-gray-200 rounded"></div>
-                        <div class="h-32 bg-gray-200 rounded"></div>
+                        <div class="h-32 bg-tinta/10 rounded-md"></div>
+                        <div class="h-32 bg-tinta/10 rounded-md"></div>
+                        <div class="h-32 bg-tinta/10 rounded-md"></div>
                     </div>
-                    <div class="h-64 bg-gray-200 rounded"></div>
+                    <div class="h-64 bg-tinta/10 rounded-md"></div>
                 </div>
             </div>
         </div>

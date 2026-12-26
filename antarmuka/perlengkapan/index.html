@@ -21,6 +21,10 @@
     </script>
     <title>SIMPEL — Kejaksaan RI</title>
 
+    <!-- Font dilayani sendiri (CSP: font-src 'self'); lisensi OFL ikut disalin. -->
+    <link rel="preload" href="assets/fonts/ibm-plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link data-trunk rel="copy-file" href="../../lib/ui/assets/fonts/ibm-plex-sans-latin.woff2" data-target-path="assets/fonts" />
+    <link data-trunk rel="copy-file" href="../../lib/ui/assets/fonts/ibm-plex-sans-OFL.txt" data-target-path="assets/fonts" />
     <link data-trunk rel="tailwind-css" href="styles/tailwind.css" />
     <link data-trunk rel="copy-dir" href="assets/" />
     <link rel="icon" type="image/png" sizes="64x64" href="/perlengkapan/simpel/assets/simpel-ikon-64.png" />
@@ -47,17 +51,11 @@
     <meta name="robots" content="noindex, nofollow">
 
     <style>
-        *,
-        *::before,
-        *::after {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
+        /* Layar muat awal, sebelum WASM siap. Warna dari token tema (lib/ui/styles/tema.css); nilai
+           cadangannya hanya terpakai bila CSS utama belum tiba. */
         body {
-            font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-            background: var(--halaman-a, #f1f5f9);
+            margin: 0;
+            background: var(--surface-base, #f4f6f9);
         }
 
         #loading-screen {
@@ -65,17 +63,17 @@
             inset: 0;
             z-index: 9999;
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
-            background: var(--halaman-a, #f1f5f9);
+            gap: 1rem;
+            background: var(--surface-base, #f4f6f9);
         }
 
-        /* Logo versi latar gelap (tulisan terang, latar transparan): dipakai saat tema gelap. */
         .loader-logo {
             display: block;
-            height: 64px;
+            height: 56px;
             width: auto;
-            margin: 0 auto;
         }
 
         /* Dua berkas, satu per tema; atribut data-theme dipasang skrip di <head> sebelum cat pertama. */
@@ -84,26 +82,18 @@
         html[data-theme="light"] .loader-logo-gelap { display: none; }
 
         .loader-sub {
-            color: rgb(var(--slate-500, 100 116 139));
-            font-size: .75rem;
-            margin-top: .4rem;
-        }
-
-        .loader-dots {
-            color: rgb(var(--gold-400, 212 168 67));
-            font-size: .75rem;
-            margin-top: 1.2rem;
+            color: var(--text-muted, #4a5a73);
+            font-size: .875rem;
+            margin: 0;
         }
     </style>
 </head>
 
 <body>
     <div id="loading-screen">
-        <div style="text-align: center;">
-            <img src="/perlengkapan/simpel/assets/simpel-logo-terang.png" alt="SIMPEL v2" class="loader-logo loader-logo-terang">
-            <img src="/perlengkapan/simpel/assets/simpel-logo.png" alt="SIMPEL v2" class="loader-logo loader-logo-gelap">
-            <div class="loader-sub">Memuat aplikasi…</div>
-        </div>
+        <img src="/perlengkapan/simpel/assets/simpel-logo-terang.png" alt="SIMPEL v2" class="loader-logo loader-logo-terang">
+        <img src="/perlengkapan/simpel/assets/simpel-logo.png" alt="SIMPEL v2" class="loader-logo loader-logo-gelap">
+        <p class="loader-sub">Memuat aplikasi…</p>
     </div>
     <script>
         const obs = new MutationObserver(m => {

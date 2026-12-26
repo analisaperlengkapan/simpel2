@@ -94,11 +94,11 @@ test.describe('Kebutuhan BMN — operator submit to wilayah', () => {
     // spellings of one item that stop aggregating together. The form now picks
     // an entry, so the assertion is on the STANDARD name that belongs to the
     // code, not on a string this test invented.
-    await page.getByRole('button', { name: 'Tambah Barang' }).click();
+    await page.getByRole('button', { name: 'Tambah barang' }).click();
     const form = page.locator('form:has(button:has-text("Simpan"))');
     await expect(form).toBeVisible();
 
-    await form.getByLabel('Cari Barang').fill('Station Wagon');
+    await form.getByLabel('Cari barang').fill('Station Wagon');
     const hasil = form.getByTestId('kodefikasi-hasil');
     await expect(hasil, 'codification picker returned nothing').toBeVisible({ timeout: 20000 });
     const baris = hasil.locator('li');
@@ -123,7 +123,7 @@ test.describe('Kebutuhan BMN — operator submit to wilayah', () => {
     // request naming one is legitimate. It also has to be an ESCAPE hatch —
     // reachable only after a search actually came back empty, never offered
     // alongside the picker as an equal path.
-    await page.getByRole('button', { name: 'Tambah Barang' }).click();
+    await page.getByRole('button', { name: 'Tambah barang' }).click();
     await expect(form).toBeVisible();
     await expect(
       form.getByTestId('kodefikasi-manual'),
@@ -134,7 +134,7 @@ test.describe('Kebutuhan BMN — operator submit to wilayah', () => {
       'nothing picked, nothing to save',
     ).toBeDisabled();
 
-    await form.getByLabel('Cari Barang').fill('Barang Yang Belum Ada Di Register');
+    await form.getByLabel('Cari barang').fill('Barang Yang Belum Ada Di Register');
     await expect(form.getByTestId('kodefikasi-kosong')).toBeVisible({ timeout: 20000 });
     await form.getByRole('button', { name: 'Isi manual' }).click();
     await expect(form.getByTestId('kodefikasi-manual')).toBeVisible();
@@ -150,14 +150,14 @@ test.describe('Kebutuhan BMN — operator submit to wilayah', () => {
     // submit to wilayah
     await clickAction(
       page,
-      page.getByRole('button', { name: /Submit ke Wilayah/i }),
+      page.getByRole('button', { name: /Ajukan ke wilayah/i }),
       'submit-wilayah',
     );
 
     // UI reflects the transition: the operator submit action is gone after reload
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('button', { name: /Submit ke Wilayah/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Ajukan ke wilayah/i })).toHaveCount(0);
 
     // backend source-of-truth: S1 moved 2001 → 2002
     await expect
@@ -176,14 +176,14 @@ test.describe('Kebutuhan BMN — validator wilayah forwards to pusat', () => {
     await openSatker(page, S2_WILAYAH);
     await clickAction(
       page,
-      page.getByRole('button', { name: /Teruskan ke Pusat/i }),
+      page.getByRole('button', { name: /Teruskan ke pusat/i }),
       'validator-wilayah',
     );
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(shell(page)).toBeVisible({ timeout: 20000 });
     // the wilayah forward action is no longer offered
-    await expect(page.getByRole('button', { name: /Teruskan ke Pusat/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Teruskan ke pusat/i })).toHaveCount(0);
 
     // backend: S2 advanced past "submitted to wilayah" (2002)
     await expect.poll(() => beStatusKode(request, S2_WILAYAH), { timeout: 15000 }).not.toBe(2002);
@@ -359,7 +359,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     const csv = await unduh('kebutuhan-satker-ekspor-csv');
     expect(csv.nama).toMatch(/^Satker-pada-kebutuhan-BMN_\d{4}-\d{2}-\d{2}\.csv$/);
     const baris = lembar(csv.isi);
-    expect(baris[0]).toEqual(['Nama Satker', 'Status', 'Prioritas']);
+    expect(baris[0]).toEqual(['Nama satker', 'Status', 'Prioritas']);
     expect(baris.slice(1).map((b) => b[1]), 'every exported row carries the word searched').toEqual([kata, kata]);
     expect(baris.map((b) => b[0]), 'the unnamed satker is named by its code in the file').toContain('0300010');
 
@@ -424,7 +424,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     await expect(page.getByTestId('kebutuhan-barang-cari-hasil')).toHaveText('1 cocok');
     await expect(tampak, 'the two other goods leave the screen, not only the count').toHaveCount(1);
     const satu = lembar((await unduh('kebutuhan-barang-ekspor-csv')).isi);
-    expect(satu[0]).toEqual(['Nama Barang', 'Kode', 'Jumlah', 'Satuan', 'Disetujui', 'Prioritas', 'Alasan']);
+    expect(satu[0]).toEqual(['Nama barang', 'Kode', 'Jumlah', 'Satuan', 'Disetujui', 'Prioritas', 'Alasan']);
     expect(satu[1], 'quantity and unit come apart, so the quantity is a number').toEqual(['Laptop', '3.10.01.02.001', '5', 'unit', '3', '1', 'Peremajaan']);
     // 77 is the quantity of the printer and appears in no text of any row: a figure is not searched.
     await page.getByTestId('kebutuhan-barang-cari').fill('77');
@@ -440,17 +440,17 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     expect(xml, 'a missing code stays an empty text cell').toContain('<c r="B3" s="0" t="inlineStr">');
 
     // ── Analisis kelayakan
-    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await page.getByRole('button', { name: /Analisis kelayakan/ }).click();
     const analisis = page.getByTestId('kebutuhan-analisis-cari');
     await expect(analisis).toBeVisible({ timeout: 20000 });
-    const buka = page.getByText('Lihat aset existing dari SIMAN');
+    const buka = page.getByText('Lihat aset yang sudah ada di SIMAN');
     await expect(buka, 'only the laptop has existing assets').toHaveCount(1);
     await expect(buka).toBeVisible();
     await analisis.fill('meja');
     await expect(page.getByTestId('kebutuhan-analisis-cari-hasil')).toHaveText('1 cocok');
     await expect(buka, 'the laptop row and its drawer left together').toBeHidden();
     const hasil = lembar((await unduh('kebutuhan-analisis-ekspor-csv')).isi);
-    expect(hasil[0]).toEqual(['Nama Barang', 'Diminta', 'Existing (SIMAN)', 'Gap', 'Rekomendasi']);
+    expect(hasil[0]).toEqual(['Nama barang', 'Diminta', 'Sudah ada di SIMAN', 'Selisih', 'Rekomendasi']);
     expect(hasil[1], 'a surplus is a plain negative number').toEqual(['Meja Kerja', '10', '0', '-2', 'Kebutuhan terpenuhi']);
     await analisis.fill('pengadaan');
     await expect(page.getByTestId('kebutuhan-analisis-cari-hasil'), 'the recommendation text is searched').toHaveText('2 cocok');
@@ -507,8 +507,8 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     const tampak = page.locator('table tbody tr:visible');
     await expect(tampak, 'all 201 goods, not the 200 of the first page').toHaveCount(201, { timeout: 20000 });
     expect(halamanDiminta, 'the second page was asked for').toContain(2);
-    // 1 + 2 + ... + 201 = 20301. The server summed only the page it sent (20100); the card must say 20301.
-    await expect(page.getByText('Total Jumlah Diminta', { exact: true }).locator('xpath=..')).toContainText('20301');
+    // 1 + 2 + ... + 201 = 20301. The server summed only the page it sent (20100); the card must say 20.301.
+    await expect(page.getByText('Jumlah diminta', { exact: true }).locator('xpath=..')).toContainText('20.301');
     await page.getByTestId('kebutuhan-barang-cari').fill('printer');
     await expect(page.getByTestId('kebutuhan-barang-cari-hasil'), 'the 201st is found').toHaveText('1 cocok');
     const unduh = async () => {
@@ -552,9 +552,9 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     await page.goto(`${BASE}/kebutuhan-bmn/satker/${sid}`, { waitUntil: 'domcontentloaded' });
 
     // The analysis is loaded once, with the printer in it.
-    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await page.getByRole('button', { name: /Analisis kelayakan/ }).click();
     await expect(page.getByTestId('kebutuhan-analisis-cari')).toBeVisible({ timeout: 20000 });
-    await page.getByRole('button', { name: /Daftar Barang/ }).click();
+    await page.getByRole('button', { name: /Daftar barang/ }).click();
 
     // Delete the printer from the goods tab.
     const tampak = page.locator('table tbody tr:visible');
@@ -563,7 +563,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     await expect(tampak, 'the printer is gone from the goods tab').toHaveCount(2, { timeout: 20000 });
 
     // The analysis is being reloaded: no table, no export buttons, only the word that says so.
-    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await page.getByRole('button', { name: /Analisis kelayakan/ }).click();
     await expect(page.getByTestId('analisis-memuat')).toBeVisible();
     await expect(page.getByTestId('kebutuhan-analisis-ekspor-csv'), 'no export of the old analysis while it reloads').toHaveCount(0);
 
@@ -571,7 +571,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     await expect(page.getByTestId('kebutuhan-analisis-cari')).toBeVisible({ timeout: 20000 });
     const [berkas] = await Promise.all([page.waitForEvent('download'), page.getByTestId('kebutuhan-analisis-ekspor-csv').click()]);
     const baris = lembar(readFileSync((await berkas.path())!));
-    expect(baris.map((b) => b[0]), 'the deleted goods are not in the file').toEqual(['Nama Barang', 'Laptop', 'Meja Kerja']);
+    expect(baris.map((b) => b[0]), 'the deleted goods are not in the file').toEqual(['Nama barang', 'Laptop', 'Meja Kerja']);
     expect(muatAnalisis, 'the analysis was fetched again after the change').toBeGreaterThanOrEqual(2);
     expect(galat, 'no error thrown inside the page').toEqual([]);
   });
@@ -608,9 +608,9 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     });
     await page.goto(`${BASE}/kebutuhan-bmn/satker/${sid}`, { waitUntil: 'domcontentloaded' });
 
-    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await page.getByRole('button', { name: /Analisis kelayakan/ }).click();
     await expect(page.getByTestId('kebutuhan-analisis-cari')).toBeVisible({ timeout: 20000 });
-    await page.getByRole('button', { name: /Daftar Barang/ }).click();
+    await page.getByRole('button', { name: /Daftar barang/ }).click();
 
     const tampak = page.locator('table tbody tr:visible');
     await expect(tampak).toHaveCount(3);
@@ -619,7 +619,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     await tampak.filter({ hasText: 'Meja Kerja' }).locator('button').click(); // analysis request no. 3: fast, only the laptop
     await expect(tampak).toHaveCount(1, { timeout: 20000 });
 
-    await page.getByRole('button', { name: /Analisis Kelayakan/ }).click();
+    await page.getByRole('button', { name: /Analisis kelayakan/ }).click();
     await expect(page.getByTestId('kebutuhan-analisis-cari')).toBeVisible({ timeout: 20000 });
     await lambat; // the old answer has now been delivered to the page
     await page.waitForTimeout(500);
@@ -627,7 +627,7 @@ test.describe('Kebutuhan BMN — search and export of the tables', () => {
     expect(
       lembar(readFileSync((await berkas.path())!)).map((b) => b[0]),
       'the late, old answer did not bring the meja back',
-    ).toEqual(['Nama Barang', 'Laptop']);
+    ).toEqual(['Nama barang', 'Laptop']);
     expect(galat, 'no error thrown inside the page').toEqual([]);
   });
   // Meninggalkan halaman satker membuang sinyal-sinyal komponennya, tetapi tidak membatalkan pekerjaan `spawn_local`

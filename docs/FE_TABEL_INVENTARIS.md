@@ -8,6 +8,10 @@ Komponen standar: `lib_ui::components::data_table`. Komponen tabel lama (`compon
 `components::data_table_v2`) tak punya pengguna dan akan digantikan.
 Sudah ada: `TableSearch`/`SearchBox`/`SearchEmpty` (pencarian), `ExportBar`/`TabelEkspor` (Excel, CSV, PDF), dan `TableToolbar`/`BarisTabel` (keduanya sekaligus untuk tabel baca-saja). Menyusul: `DataTable<T>` yang juga menggambar tabelnya.
 
+Perombakan tampilan Desember 2026 menyentuh hampir semua tabel, tetapi hanya mengganti kelasnya (`tabel`), bukan
+cara datanya dimuat. Tabel berhalaman dari server tidak diberi ekspor di perubahan itu: berkasnya harus dibuat di
+server dengan saringan yang sama, dan endpoint-nya belum ada. Baris yang tertulis **belum** di bawah tetap berlaku.
+
 Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarmuka/portal/src lib/ui/src`
 (42 tag; nomor baris bisa bergeser). Kolom **Jenis** dan **Mode** diisi saat modul itu diaudit:
 
@@ -20,7 +24,7 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 |---|---|---|---|---|
 | `perlengkapan: components/admin_roles.rs` (matriks Otorisasi role × fitur) | matriks | — | dikecualikan | dikecualikan. Ini layar konfigurasi (daftar centang per role), bukan daftar rekaman yang dicari/diekspor; daftar role sudah dikelompokkan dan setiap role dibuka satu per satu |
 | `perlengkapan: components/pakaian_dinas_pengisian.rs` (pengisian ukuran) | data | klien | **ya** (PR #1180) | **ya**: Excel, CSV, PDF (cetak) lewat `ExportBar` (PR-1); templat Excel unduh/unggah terpisah (#1179) |
-| `perlengkapan: components/analisis_list.rs:66` | ? | ? | belum | belum |
+| `perlengkapan: components/analisis_list.rs` (daftar analisis) | data | **server** (20 per halaman) | belum | belum. Menunggu pencarian dan ekspor dari server |
 | `perlengkapan: components/helpdesk.rs:318` | ? | ? | belum | belum |
 | `perlengkapan: components/kebutuhan_bmn_detail.rs:356` (satker pada pengajuan) | data | klien (satker ikut jawaban detail) | **ya**: nama satker, kata status (PR-3) | **ya**: Excel, CSV, PDF lewat `TableToolbar`; Prioritas ditulis sebagai angka |
 | `perlengkapan: components/kebutuhan_bmn_list.rs:243` (daftar pengajuan) | data | **server** (20 per halaman) | **ya**, di server (`search`, ditunda 300 ms) | belum. Menunggu PR mode server: berkas dari server dengan filter tahun, status, dan `search` yang sama |
@@ -33,10 +37,8 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 | `perlengkapan: components/pakaian_dinas_laporan.rs:1089` (daftar pegawai) | data | **server** (20 per halaman) | belum | Excel dan PDF dari server sudah ada (tombol Cetak di halaman); belum ada CSV dan parameter `q`. Menunggu PR mode server |
 | `perlengkapan: components/pakaian_dinas_laporan.rs:901` (rekap ukuran) | matriks | — | dikecualikan | dikecualikan. Satu tabel kecil per grup pakaian (laki-laki, perempuan, jumlah × ukuran), bukan daftar rekaman, tak ada yang dicari; seluruh laporan sudah punya Excel dan PDF dari server dengan filter yang sama |
 | `perlengkapan: components/pakaian_dinas_progres.rs:213` (wilayah) | data | klien (seluruh wilayah termuat) | **ya**: nama wilayah (PR-2) | **ya**: Excel, CSV, PDF lewat `TableToolbar`, semua wilayah yang cocok termasuk yang terlipat; kolom angka ditulis sebagai angka di Excel. Daftar "Satker paling tertinggal" di bawahnya adalah panel peringkat pendek (`<ul>`), bukan daftar lengkap: yang lengkap ada di halaman satker dan pengisian |
-| `perlengkapan: components/pemakaian_bmn_monitoring.rs:233` | ? | ? | belum | belum |
-| `perlengkapan: components/pemakaian_bmn_monitoring.rs:418` | ? | ? | belum | belum |
-| `perlengkapan: components/pemakaian_bmn_monitoring.rs:578` | ? | ? | belum | belum |
-| `perlengkapan: components/pemakaian_bmn_monitoring.rs:661` | ? | ? | belum | belum |
+| `perlengkapan: components/pemakaian_bmn_monitoring.rs` (daftar pemakaian) | data | **server** (berhalaman) | belum | belum. Menunggu pencarian dan ekspor dari server |
+| `perlengkapan: components/pemakaian_bmn_monitoring.rs` (izin yang berakhir dalam 30 hari; riwayat pemakaian) | data | klien | belum | belum |
 | `perlengkapan: pages/admin/audit_page.rs:388` (Audit Log admin + Aktivitas Saya) | data | **server** (25 per halaman) | **ya**: kotak "Pencarian bebas" (`q` di server: ringkasan, nama aksi, pengguna) + filter modul/entitas/aksi/tanggal | belum. Audit berhalaman dan lintas modul; ekspor harus memakai filter yang sama di server (bukan satu halaman di browser). Butuh endpoint ekspor `/audit` lebih dulu |
 | `perlengkapan: pages/admin/master_data_page.rs:431` | ? | ? | belum | belum |
 | `perlengkapan: pages/admin/sync_status_page.rs:232` | ? | ? | belum | belum |
@@ -53,10 +55,10 @@ Daftar di bawah dibuat dari `grep -rn '<table' antarmuka/perlengkapan/src antarm
 | `perlengkapan: pages/workflow/config_management.rs:244` | ? | ? | belum | belum |
 | `perlengkapan: pages/workflow/config/role_matrix.rs:81` | ? | ? | belum | belum |
 | `perlengkapan: pages/workflow/config/transition_matrix.rs:92` | ? | ? | belum | belum |
-| `perlengkapan: pages/workflow/monitoring.rs:189` | ? | ? | belum | belum |
-| `portal: features/admin/audit.rs:262` | ? | ? | belum | belum |
-| `portal: features/admin/clients.rs:61` | ? | ? | belum | belum |
-| `portal: features/admin/users.rs:302` | ? | ? | belum | belum |
+| `perlengkapan: pages/workflow/monitoring.rs` (berkas aktif) | data | klien (semua berkas termuat) | **ya**: satuan kerja dan tahap | **ya**: Excel, CSV, PDF lewat `TableToolbar` |
+| `portal: features/admin/audit.rs` (jejak audit) | data | **server** (berhalaman) | **ya**, di server: akun dan jenis tindakan | belum. Menunggu ekspor dari server dengan saringan yang sama |
+| `portal: features/admin/clients.rs` (klien OAuth2) | data | klien (semua klien termuat) | **ya**: ID dan nama klien | **ya**: Excel, CSV, PDF lewat `TableToolbar` |
+| `portal: features/admin/users.rs` (pengguna) | data | **server** (berhalaman) | **ya**, di server: nama, NIP, email | belum. Menunggu ekspor dari server dengan pencarian yang sama |
 | `lib/ui: components/dashboard.rs:551` | ? | ? | belum | belum |
 | `lib/ui: components/display.rs:33` | ? | ? | belum | belum |
 | `lib/ui: components/display.rs:644` | ? | ? | belum | belum |

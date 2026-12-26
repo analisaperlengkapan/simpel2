@@ -24,8 +24,8 @@
 /// Logo untuk permukaan GELAP (tulisan hampir putih). Untuk permukaan terang pakai [`LOGO_TERANG`].
 pub const LOGO: &str = "/perlengkapan/simpel/assets/simpel-logo-kecil.png";
 
-/// The same logo at login size (760px wide, for the login card), for dark surfaces.
-pub const LOGO_BESAR: &str = "/perlengkapan/simpel/assets/simpel-logo.png";
+/// Logo ukuran halaman masuk (lebar 760px), untuk permukaan TERANG: halaman masuk selalu terang.
+pub const LOGO_BESAR_TERANG: &str = "/perlengkapan/simpel/assets/simpel-logo-terang.png";
 
 /// Logo untuk permukaan TERANG: berkas aslinya, bertulisan abu-abu gelap. Di atas navy ia nyaris
 /// tak terbaca, dan versi latar gelap nyaris tak terbaca di atas putih; tema memilih salah satunya.

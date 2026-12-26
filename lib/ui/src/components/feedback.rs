@@ -1,7 +1,19 @@
 //! Feedback components: Toast, Modal, Alert, Loading
 
+use crate::components::icon::AppIcon;
 use crate::core::types::{AlertVariant, ToastType};
 use leptos::prelude::*;
+use phosphor_leptos::{CHECK_CIRCLE, CIRCLE_NOTCH, INFO, IconData, WARNING, WARNING_CIRCLE, X};
+
+/// Ikon dan kelas warnanya untuk satu jenis pemberitahuan.
+fn ikon_toast(jenis: ToastType) -> (IconData, &'static str) {
+    match jenis {
+        ToastType::Success => (CHECK_CIRCLE, "text-success-400"),
+        ToastType::Error => (WARNING_CIRCLE, "text-danger-400"),
+        ToastType::Warning => (WARNING, "text-warning-400"),
+        ToastType::Info => (INFO, "text-info-400"),
+    }
+}
 
 // ============================================================================
 // TOAST COMPONENT
@@ -20,51 +32,30 @@ pub fn Toast(
         }
     };
 
+    let (ikon, kelas_ikon) = ikon_toast(toast_type);
+
     view! {
         <div class=format!(
-            "fixed top-4 right-4 max-w-sm w-full bg-white dark:bg-gray-800 rounded-lg shadow-lg border-l-4 {} p-4 transition-all duration-300 z-toast {}",
-            match toast_type {
-                ToastType::Success => "border-green-500",
-                ToastType::Error => "border-red-500",
-                ToastType::Warning => "border-yellow-500",
-                ToastType::Info => "border-blue-500",
-            },
-            if show { "translate-x-0 opacity-100" } else { "translate-x-full opacity-0" },
+            "menu-melayang fixed right-4 top-4 z-toast w-full max-w-sm p-4 transition-opacity {}",
+            if show { "opacity-100" } else { "pointer-events-none opacity-0" },
         )>
             <div class="flex items-start">
-                <div class="flex-shrink-0">
-                    <span class=format!(
-                        "text-2xl {}",
-                        match toast_type {
-                            ToastType::Success => "text-green-500",
-                            ToastType::Error => "text-red-500",
-                            ToastType::Warning => "text-yellow-500",
-                            ToastType::Info => "text-blue-500",
-                        },
-                    )>{toast_type.icon()}</span>
+                <div class="mt-0.5 shrink-0">
+                    <span class=format!("inline-flex {kelas_ikon}")>
+                        <AppIcon icon=ikon size=18 />
+                    </span>
                 </div>
                 <div class="ml-3 flex-1">
-                    <p class="text-sm font-medium text-gray-900 dark:text-gray-100">{message}</p>
+                    <p class="text-sm font-medium text-slate-50">{message}</p>
                 </div>
                 <div class="ml-4 flex-shrink-0 flex">
                     <button
                         type="button"
-                        class="inline-flex text-gray-400 hover:text-gray-500 focus:outline-none"
+                        class="tombol tombol-hantu tombol-ikon tombol-kecil"
                         on:click=handle_close
                     >
-                        <span class="sr-only">"Close"</span>
-                        <svg
-                            class="h-5 w-5"
-                            xmlns="http://www.w3.org/2000/svg"
-                            viewBox="0 0 20 20"
-                            fill="currentColor"
-                        >
-                            <path
-                                fill-rule="evenodd"
-                                d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-                                clip-rule="evenodd"
-                            />
-                        </svg>
+                        <span class="sr-only">"Tutup"</span>
+                        <AppIcon icon=X />
                     </button>
                 </div>
             </div>
@@ -110,24 +101,24 @@ pub fn Modal(
 
     view! {
         <div class=format!(
-            "fixed inset-0 z-modal overflow-y-auto transition-all duration-300 {}",
+            "fixed inset-0 z-modal overflow-y-auto transition-opacity {}",
             if show { "opacity-100 pointer-events-auto" } else { "opacity-0 pointer-events-none" },
         )>
             // Backdrop
             <div
-                class="fixed inset-0 bg-black bg-opacity-50 transition-opacity"
+                class="fixed inset-0 bg-navy-950/55"
                 on:click=handle_backdrop_click
             ></div>
 
             // Modal content
             <div class="flex min-h-full items-center justify-center p-4">
                 <div class=format!(
-                    "relative bg-white dark:bg-gray-800 rounded-lg shadow-xl transform transition-all w-full {}",
+                    "dialog relative !p-0 {}",
                     width,
                 )>
                     // Header
-                    <div class="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
-                        <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">
+                    <div class="flex items-center justify-between border-b border-garis px-5 py-3">
+                        <h3 class="text-lg font-semibold text-slate-50">
                             {title}
                         </h3>
                         {show_close
@@ -135,31 +126,18 @@ pub fn Modal(
                                 view! {
                                     <button
                                         type="button"
-                                        class="text-gray-400 hover:text-gray-500 focus:outline-none"
+                                        class="tombol tombol-hantu tombol-ikon"
                                         on:click=handle_close
                                     >
-                                        <span class="sr-only">"Close"</span>
-                                        <svg
-                                            class="h-6 w-6"
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            fill="none"
-                                            viewBox="0 0 24 24"
-                                            stroke="currentColor"
-                                        >
-                                            <path
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                stroke-width="2"
-                                                d="M6 18L18 6M6 6l12 12"
-                                            />
-                                        </svg>
+                                        <span class="sr-only">"Tutup"</span>
+                                        <AppIcon icon=X />
                                     </button>
                                 }
                             })}
                     </div>
 
                     // Body
-                    <div class="p-6">{children()}</div>
+                    <div class="p-5">{children()}</div>
                 </div>
             </div>
         </div>
@@ -185,37 +163,15 @@ pub fn Alert(
         }
     };
 
-    let (bg_class, text_class, border_class) = match variant {
-        AlertVariant::Info => (
-            "bg-blue-50 dark:bg-blue-900/20",
-            "text-blue-800 dark:text-blue-200",
-            "border-blue-200 dark:border-blue-800",
-        ),
-        AlertVariant::Success => (
-            "bg-green-50 dark:bg-green-900/20",
-            "text-green-800 dark:text-green-200",
-            "border-green-200 dark:border-green-800",
-        ),
-        AlertVariant::Warning => (
-            "bg-yellow-50 dark:bg-yellow-900/20",
-            "text-yellow-800 dark:text-yellow-200",
-            "border-yellow-200 dark:border-yellow-800",
-        ),
-        AlertVariant::Error => (
-            "bg-red-50 dark:bg-red-900/20",
-            "text-red-800 dark:text-red-200",
-            "border-red-200 dark:border-red-800",
-        ),
+    let kelas = match variant {
+        AlertVariant::Info => "pesan-info",
+        AlertVariant::Success => "pesan-baik",
+        AlertVariant::Warning => "pesan-awas",
+        AlertVariant::Error => "pesan-bahaya",
     };
 
     view! {
-        <div class=format!(
-            "rounded-md border p-4 {} {} {} {}",
-            bg_class,
-            text_class,
-            border_class,
-            if show { "block" } else { "hidden" },
-        )>
+        <div class=format!("pesan {kelas}") class:hidden=!show>
             <div class="flex">
                 <div class="flex-1">
                     {title.map(|t| view! { <h3 class="text-sm font-medium mb-1">{t}</h3> })}
@@ -226,22 +182,11 @@ pub fn Alert(
                         view! {
                             <button
                                 type="button"
-                                class="ml-3 inline-flex flex-shrink-0 focus:outline-none"
+                                class="ml-3 inline-flex shrink-0"
                                 on:click=handle_dismiss
                             >
-                                <span class="sr-only">"Dismiss"</span>
-                                <svg
-                                    class="h-5 w-5"
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 20 20"
-                                    fill="currentColor"
-                                >
-                                    <path
-                                        fill-rule="evenodd"
-                                        d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-                                        clip-rule="evenodd"
-                                    />
-                                </svg>
+                                <span class="sr-only">"Tutup"</span>
+                                <AppIcon icon=X />
                             </button>
                         }
                     })}
@@ -261,37 +206,20 @@ pub fn Loading(
     #[prop(default = "md".to_string(), into)] size: String,
 ) -> impl IntoView {
     let class = class.unwrap_or_default();
-    let size_class = match size.as_str() {
-        "sm" => "h-4 w-4",
-        "lg" => "h-12 w-12",
-        _ => "h-8 w-8",
+    let ukuran = match size.as_str() {
+        "sm" => 16,
+        "lg" => 40,
+        _ => 28,
     };
 
     view! {
         <div class=format!("flex flex-col items-center justify-center {}", class)>
-            <svg
-                class=format!("animate-spin {} text-emerald-600", size_class)
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-            >
-                <circle
-                    class="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    stroke-width="4"
-                ></circle>
-                <path
-                    class="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                ></path>
-            </svg>
+            <span class="inline-flex animate-spin text-slate-500">
+                <AppIcon icon=CIRCLE_NOTCH size=ukuran />
+            </span>
             {text
                 .map(|t| {
-                    view! { <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{t}</p> }
+                    view! { <p class="mt-2 text-sm text-slate-300">{t}</p> }
                 })}
         </div>
     }
@@ -320,14 +248,14 @@ pub fn ProgressBar(
                 .then(|| {
                     view! {
                         <div class="flex justify-between mb-1">
-                            <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                            <span class="text-sm font-medium text-slate-200">
                                 {format!("{}%", percentage as u32)}
                             </span>
                         </div>
                     }
-                })} <div class="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
+                })} <div class="h-2 w-full rounded-sm bg-grafik-jalur">
                 <div
-                    class="bg-emerald-600 h-2.5 rounded-full transition-all duration-300"
+                    class="h-full rounded-sm bg-grafik"
                     style=format!("width: {}%", percentage)
                 ></div>
             </div>
@@ -367,10 +295,10 @@ pub fn Skeleton(
 
     view! {
         <div
-            class=format!("animate-pulse bg-gray-200 dark:bg-gray-700 {} {}", base_class, class)
+            class=format!("bg-tinta/10 {base_class} {class}")
             style=style
             role="status"
-            aria-label="Loading..."
+            aria-label="Memuat"
         ></div>
     }
 }
@@ -423,63 +351,42 @@ pub fn Notification(
         }
     };
 
+    let (ikon, kelas_ikon) = ikon_toast(notification_type);
+
     view! {
         <div
             class=format!(
-                "fixed {} max-w-sm w-full bg-white dark:bg-gray-800 rounded-lg shadow-lg border-l-4 {} p-4 transition-all duration-300 z-toast {}",
+                "menu-melayang fixed {} z-toast w-full max-w-sm p-4 transition-opacity {}",
                 position_class,
-                match notification_type {
-                    ToastType::Success => "border-green-500",
-                    ToastType::Error => "border-red-500",
-                    ToastType::Warning => "border-yellow-500",
-                    ToastType::Info => "border-blue-500",
-                },
-                if show { "translate-x-0 opacity-100" } else { "translate-x-full opacity-0" },
+                if show { "opacity-100" } else { "pointer-events-none opacity-0" },
             )
             role="alert"
             aria-live="polite"
         >
             <div class="flex items-start">
-                <div class="flex-shrink-0">
-                    <span class=format!(
-                        "text-2xl {}",
-                        match notification_type {
-                            ToastType::Success => "text-green-500",
-                            ToastType::Error => "text-red-500",
-                            ToastType::Warning => "text-yellow-500",
-                            ToastType::Info => "text-blue-500",
-                        },
-                    )>{notification_type.icon()}</span>
+                <div class="mt-0.5 shrink-0">
+                    <span class=format!("inline-flex {kelas_ikon}")>
+                        <AppIcon icon=ikon size=18 />
+                    </span>
                 </div>
                 <div class="ml-3 flex-1">
                     {title
                         .map(|t| {
                             view! {
-                                <h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-1">
+                                <h3 class="text-sm font-medium text-slate-50 mb-1">
                                     {t}
                                 </h3>
                             }
-                        })} <p class="text-sm text-gray-700 dark:text-gray-300">{message}</p>
+                        })} <p class="text-sm text-slate-200">{message}</p>
                 </div>
                 <div class="ml-4 flex-shrink-0 flex">
                     <button
                         type="button"
-                        class="inline-flex text-gray-400 hover:text-gray-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 rounded"
+                        class="tombol tombol-hantu tombol-ikon tombol-kecil"
                         on:click=handle_close
-                        aria-label="Close notification"
+                        aria-label="Tutup pemberitahuan"
                     >
-                        <svg
-                            class="h-5 w-5"
-                            xmlns="http://www.w3.org/2000/svg"
-                            viewBox="0 0 20 20"
-                            fill="currentColor"
-                        >
-                            <path
-                                fill-rule="evenodd"
-                                d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-                                clip-rule="evenodd"
-                            />
-                        </svg>
+                        <AppIcon icon=X />
                     </button>
                 </div>
             </div>
@@ -498,36 +405,21 @@ pub fn Spinner(
     #[prop(optional, into)] color: Option<String>,
 ) -> impl IntoView {
     let class = class.unwrap_or_default();
-    let size_class = match size.as_str() {
-        "sm" => "h-4 w-4",
-        "lg" => "h-12 w-12",
-        "xl" => "h-16 w-16",
-        _ => "h-8 w-8",
+    let ukuran = match size.as_str() {
+        "sm" => 16,
+        "lg" => 40,
+        "xl" => 56,
+        _ => 28,
     };
-    let color_class = color.unwrap_or_else(|| "text-emerald-600".to_string());
+    let color_class = color.unwrap_or_else(|| "text-slate-500".to_string());
 
     view! {
-        <svg
-            class=format!("animate-spin {} {} {}", size_class, color_class, class)
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
+        <span
+            class=format!("inline-flex animate-spin {color_class} {class}")
             role="status"
-            aria-label="Loading"
+            aria-label="Memuat"
         >
-            <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-            ></circle>
-            <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-            ></path>
-        </svg>
+            <AppIcon icon=CIRCLE_NOTCH size=ukuran />
+        </span>
     }
 }

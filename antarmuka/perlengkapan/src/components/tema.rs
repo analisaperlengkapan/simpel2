@@ -1,7 +1,7 @@
 //! Pengalih tema terang/gelap.
 //!
 //! Tema dipilih lewat atribut `data-theme` dan kelas `dark`/`light` pada `<html>`; token warnanya
-//! ada di `styles/tailwind.css`. Skrip kecil di `index.html` memasang tema tersimpan SEBELUM cat
+//! ada di `lib/ui/styles/tema.css`. Skrip kecil di `index.html` memasang tema tersimpan SEBELUM cat
 //! pertama (tanpa itu layar terang berkedip gelap saat memuat), dan komponen ini yang mengubahnya
 //! sesudahnya. Keadaan awal terang: pengguna yang belum memilih apa pun tidak boleh mendadak
 //! melihat tampilan gelap karena sistem operasinya gelap.
@@ -41,21 +41,19 @@ pub fn PengalihTema() -> impl IntoView {
             type="button"
             data-testid="tema-ganti"
             on:click=ganti
-            class="focus-ring inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-400 hover:text-slate-100"
+            class="tombol tombol-hantu tombol-ikon"
             aria-label=move || {
                 if terang.get() { "Ganti ke tema gelap" } else { "Ganti ke tema terang" }
             }
             title=move || if terang.get() { "Tema gelap" } else { "Tema terang" }
         >
-            <span class="text-xl">
-                {move || {
-                    if terang.get() {
-                        view! { <AppIcon icon=MOON /> }.into_any()
-                    } else {
-                        view! { <AppIcon icon=SUN /> }.into_any()
-                    }
-                }}
-            </span>
+            {move || {
+                if terang.get() {
+                    view! { <AppIcon icon=MOON /> }.into_any()
+                } else {
+                    view! { <AppIcon icon=SUN /> }.into_any()
+                }
+            }}
         </button>
     }
 }

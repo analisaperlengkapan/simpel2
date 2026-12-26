@@ -107,7 +107,7 @@ test.describe('Sidebar — the group of the current page is open, the current en
     await expect(page).toHaveURL(/pakaian-dinas\/laporan$/);
 
     // Collapse by hand, then go back to the other entry of the same group.
-    await page.locator('nav button', { hasText: 'Pakaian Dinas' }).click();
+    await page.locator('nav button', { hasText: 'Pakaian dinas' }).click();
     await expect(page.locator('nav a[href$="/pakaian-dinas/pengajuan"]')).toBeHidden();
     await page.goBack();
     await expect(page).toHaveURL(/pakaian-dinas\/pengajuan$/);

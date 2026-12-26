@@ -151,23 +151,14 @@ pub fn App() -> impl IntoView {
                             || normalized.ends_with("/login")
                     };
                     let main_class = move || {
-                        if is_login_page() {
-                            "flex-1 overflow-y-auto p-0"
-                        } else if sidebar_tersembunyi.get() {
-                            "flex-1 overflow-y-auto p-6"
-                        } else {
-                            "flex-1 overflow-y-auto p-6 lg:ml-[250px]"
-                        }
+                        if is_login_page() { "flex-1" } else { "flex-1 px-4 py-5 sm:px-6 sm:py-6" }
                     };
                     // use_location() HARUS dipanggil di dalam Router scope.
                     // location.pathname adalah reactive signal → closures
                     // di bawahnya re-evaluate setiap kali router nav.
 
                     view! {
-                        <div class="flex min-h-screen flex-col bg-app-gradient font-sans text-slate-100">
-                            // Keep this static class token so Tailwind/JIT always emits the desktop offset utility.
-                            <div class="hidden lg:ml-[250px]"></div>
-
+                        <div class="flex min-h-screen flex-col bg-surface font-sans text-slate-100">
                             {move || {
                                 (!is_login_page())
                                     .then(|| {
@@ -176,19 +167,20 @@ pub fn App() -> impl IntoView {
                                         });
                                         view! {
                                             <AppHeader on_toggle_sidebar=toggle tersembunyi=sidebar_tersembunyi />
-                                            <IntegrasiHealthBanner />
                                         }
                                     })
                             }}
 
                             <div class="flex min-h-0 flex-1">
                                 {move || {
-                                    if is_login_page() {
-                                        ().into_any()
-                                    } else {
-                                        view! { <Sidebar sidebar_open=sidebar_open tersembunyi=sidebar_tersembunyi /> }.into_any()
-                                    }
-                                }} <main class=main_class>
+                                    (!is_login_page())
+                                        .then(|| {
+                                            view! { <Sidebar sidebar_open=sidebar_open tersembunyi=sidebar_tersembunyi /> }
+                                        })
+                                }}
+                                <div class="flex min-w-0 flex-1 flex-col">
+                                {move || (!is_login_page()).then(|| view! { <IntegrasiHealthBanner /> })}
+                                <main class=main_class>
                                     <Routes fallback=move || view! { <NotFound /> }.into_any()>
                                         // ══════════════════════════════════════════
                                         // PUBLIC ROUTES (no auth required)
@@ -399,9 +391,9 @@ pub fn App() -> impl IntoView {
                                         </ParentRoute>
                                     </Routes>
                                 </main>
+                                {move || (!is_login_page()).then(|| view! { <AppFooter /> })}
+                                </div>
                             </div>
-
-                            {move || (!is_login_page()).then(|| view! { <AppFooter /> })}
                         </div>
                     }
                 }
