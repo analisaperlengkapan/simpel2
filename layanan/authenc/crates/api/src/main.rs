@@ -391,6 +391,11 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 {
                     warn!("{e}");
                 }
+                if let Err(e) =
+                    authenc_api::akun_otomatis::perbarui_data_akun_dari_pegawai(&db).await
+                {
+                    warn!("{e}");
+                }
             }
         });
     }

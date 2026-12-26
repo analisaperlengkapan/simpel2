@@ -81,7 +81,11 @@ pub struct UserResponse {
     pub nip: Option<String>,
     pub nama: Option<String>,
     pub jabatan: Option<String>,
+    pub phone_number: Option<String>,
     pub satker_code: String,
+    /// Name of that satker. Only for one account ([`get_user`]), not for the list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nama_satker: Option<String>,
     pub require_password_change: bool,
     /// Role names from the user_roles → roles relation (the same set the
     /// login flow embeds in `realm_access.roles`)
@@ -92,18 +96,30 @@ pub struct UserResponse {
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// Update user request
+/// Update user request: what an administrator decides about an account.
+///
+/// Who the account belongs to is not among it. Name, NIP, address, post and satker
+/// come from MySIMKARI (`crate::provisioning`), so a request that carries one is
+/// refused instead of having it silently dropped.
 #[derive(Debug, Deserialize)]
 pub struct UpdateUserRequest {
-    pub email: Option<String>,
-    pub first_name: Option<String>,
-    pub last_name: Option<String>,
     pub enabled: Option<bool>,
-    pub nip: Option<String>,
-    pub nama: Option<String>,
-    pub jabatan: Option<String>,
-    pub satker_code: Option<String>,
     pub require_password_change: Option<bool>,
+    #[serde(flatten)]
+    pub others: serde_json::Map<String, serde_json::Value>,
+}
+
+impl UpdateUserRequest {
+    /// `null` counts as absent: that is how a console from before this rule sends
+    /// the fields it leaves alone.
+    fn refuse_identity_fields(&self) -> Result<(), AuthencError> {
+        if self.others.values().all(serde_json::Value::is_null) {
+            return Ok(());
+        }
+        Err(AuthencError::validation(
+            "Data pegawai pada akun hanya berasal dari MySIMKARI. Gunakan Perbarui dari MySIMKARI di halaman detail pengguna.",
+        ))
+    }
 }
 
 /// Reset password request
@@ -133,7 +149,9 @@ fn user_to_response(user: &authenc_types::domain::user::User) -> UserResponse {
         nip: user.nip.clone(),
         nama: user.nama.clone(),
         jabatan: user.jabatan.clone(),
+        phone_number: user.phone_number.clone(),
         satker_code: user.satker_code.clone(),
+        nama_satker: None,
         require_password_change: user.require_password_change,
         roles: user.roles.iter().map(|r| r.name.clone()).collect(),
         last_login_at: user.last_login_at,
@@ -202,23 +220,45 @@ pub async fn get_user(
         .await
         .map_err(crate::error::ApiError)?;
 
-    Ok(Json(user_to_response(&user)))
+    let mut response = user_to_response(&user);
+    response.nama_satker = satker_name(&state, &user.satker_code).await;
+    Ok(Json(response))
 }
 
-/// Whether an update moved the account to another satker. `before` is `None` when the
-/// request did not touch the satker at all, which is not a move.
-fn satker_moved(before: Option<&str>, after: &str) -> bool {
-    before.is_some_and(|before| before != after)
+/// What MySIMKARI calls this satker. `None` when it is unknown or integrasi does not
+/// answer quickly: the page then shows the code, and never waits for a name.
+async fn satker_name(state: &IamApiState, code: &str) -> Option<String> {
+    let client = state.integrasi_client.as_ref()?;
+    if code.trim().is_empty() {
+        return None;
+    }
+    let lookup = client.get_satker_by_code(code);
+    match tokio::time::timeout(std::time::Duration::from_secs(2), lookup).await {
+        Ok(Ok(satker)) => satker
+            .map(|s| s.nama_satker)
+            .filter(|name| !name.trim().is_empty()),
+        Ok(Err(e)) => {
+            tracing::warn!("satker name lookup failed: {e}");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("satker name lookup timed out");
+            None
+        }
+    }
 }
 
-/// PUT /api/v1/iam/users/{id} - Update user
+/// PUT /api/v1/iam/users/{id} - Switch an account on or off, or make its user choose
+/// a new password.
 pub async fn update_user(
     State(state): State<Arc<IamApiState>>,
     Extension(admin): Extension<AdminUser>,
     Extension(addr): Extension<ClientAddr>,
     Path(id): Path<Uuid>,
-    Json(mut req): Json<UpdateUserRequest>,
+    Json(req): Json<UpdateUserRequest>,
 ) -> ApiResult<Json<UserResponse>> {
+    req.refuse_identity_fields()
+        .map_err(crate::error::ApiError)?;
     // An administrator must not be able to lock themselves out of the console —
     // and thereby, if they are the last one, everybody: disabling one's own
     // account is refused (create a second admin first, and let *them* do it).
@@ -227,83 +267,19 @@ pub async fn update_user(
             "Anda tidak dapat menonaktifkan akun Anda sendiri.",
         )));
     }
-    // Normalize a NIP update the same way as create; a padded value must not
-    // become a second exact-lookup miss.
-    if let Some(nip) = req.nip.as_deref() {
-        let normalized = authenc_types::normalize_nip(nip);
-        req.nip = (!normalized.is_empty()).then_some(normalized);
-    }
     // Names of the fields this request carries, for the audit row (no values).
     let audit_fields = changed_fields(&[
-        ("email", req.email.is_some()),
-        ("first_name", req.first_name.is_some()),
-        ("last_name", req.last_name.is_some()),
         ("enabled", req.enabled.is_some()),
-        ("nip", req.nip.is_some()),
-        ("nama", req.nama.is_some()),
-        ("jabatan", req.jabatan.is_some()),
-        ("satker_code", req.satker_code.is_some()),
         (
             "require_password_change",
             req.require_password_change.is_some(),
         ),
     ]);
     let audit_enabled = req.enabled;
-    let audit_satker = req.satker_code.clone();
-    // Read before the change, to know afterwards whether the account moved.
-    let satker_before = if req.satker_code.is_some() {
-        Some(
-            state
-                .user_service
-                .get_user(UserId::from_uuid(id))
-                .await
-                .map_err(crate::error::ApiError)?
-                .satker_code,
-        )
-    } else {
-        None
-    };
-    // A move to another satker is a narrowing of what the account may see, so it is
-    // fail-closed: the sessions are cut BEFORE the change and the request is refused
-    // if that cannot be done, leaving everything as it was and the same request safe
-    // to repeat. (Afterwards the same revoke runs again, below, to also cover a token
-    // issued in between.) Revoking only after the change would leave a move reported
-    // as done with the old satker's data still open to the old token, and a retry
-    // would not repair it, since the satker would no longer be changing.
-    //
-    // The price of this order, accepted on purpose: if the update is then rejected
-    // (a taken e-mail address in the same request, say) the account's sessions are
-    // already cut and its user signs in again although nothing moved. That costs one
-    // login; the other order can leave the old scope open. Making the two atomic
-    // would take one transaction around the revocation store and the user update,
-    // which neither takes today.
-    let moving = req
-        .satker_code
-        .as_deref()
-        .is_some_and(|after| satker_moved(satker_before.as_deref(), after));
-    if moving {
-        state
-            .try_revoke_user_sessions(id, "satker changing")
-            .await
-            .map_err(crate::error::ApiError)?;
-    }
     let update_req = authenc_types::domain::UpdateUserRequest {
-        username: None,
-        email: req.email,
-        satker_code: req.satker_code,
-        first_name: req.first_name,
-        last_name: req.last_name,
-        nip: req.nip,
-        nama: req.nama,
-        jabatan: req.jabatan,
-        phone_number: None,
-        phone_verified: None,
-        require_password_change: req.require_password_change,
-        password: None,
         enabled: req.enabled,
-        email_verified: None,
-        mfa_enabled: None,
-        attributes: None,
+        require_password_change: req.require_password_change,
+        ..Default::default()
     };
 
     // Disabling an admin removes them from the roster. The deferred database
@@ -356,13 +332,6 @@ pub async fn update_user(
     if audit_enabled == Some(false) {
         state.revoke_user_sessions(id, "user disabled").await;
     }
-    // Moving an account to another satker must do the same. The satker code is a
-    // claim in the access token and the data scoping reads it from there, so a token
-    // issued before the move would keep showing the old satker's data until it
-    // expired. The user signs in again and gets the new code.
-    if satker_moved(satker_before.as_deref(), &user.satker_code) {
-        state.revoke_user_sessions(id, "satker changed").await;
-    }
 
     record_admin_action(
         &state,
@@ -375,7 +344,6 @@ pub async fn update_user(
             details: serde_json::json!({
                 "fields": audit_fields,
                 "enabled": audit_enabled,
-                "satker_code": audit_satker,
             }),
         },
     )
@@ -579,24 +547,44 @@ pub async fn disable_user_mfa(
 
 #[cfg(test)]
 mod tests {
-    use super::satker_moved;
+    use super::UpdateUserRequest;
 
-    #[test]
-    fn a_different_satker_is_a_move() {
-        assert!(satker_moved(Some("006019999010001KD"), "006019999020001KD"));
-        // From no satker at all to one is a move too: the old tokens carry no scope.
-        assert!(satker_moved(Some(""), "006019999020001KD"));
+    fn refused(body: serde_json::Value) -> bool {
+        serde_json::from_value::<UpdateUserRequest>(body)
+            .unwrap()
+            .refuse_identity_fields()
+            .is_err()
     }
 
     #[test]
-    fn the_same_satker_or_none_given_is_not_a_move() {
-        assert!(!satker_moved(
-            Some("006019999010001KD"),
-            "006019999010001KD"
+    fn an_identity_field_is_refused_whatever_it_is_called() {
+        for field in [
+            "nip",
+            "nama",
+            "email",
+            "jabatan",
+            "satker_code",
+            "first_name",
+            "last_name",
+            "username",
+            "phone_number",
+        ] {
+            let mut body = serde_json::json!({ "enabled": true });
+            body[field] = "x".into();
+            assert!(refused(body), "{field} must not be typed");
+        }
+    }
+
+    #[test]
+    fn what_an_administrator_decides_goes_through() {
+        assert!(!refused(serde_json::json!({ "enabled": false })));
+        assert!(!refused(
+            serde_json::json!({ "require_password_change": true })
         ));
-        // The request did not carry a satker, so nothing was read beforehand.
-        assert!(!satker_moved(None, "006019999010001KD"));
-        assert!(!satker_moved(None, ""));
+        // The list page of an older console sends the fields it leaves alone as null.
+        assert!(!refused(
+            serde_json::json!({ "enabled": true, "email": null, "first_name": null })
+        ));
     }
 }
 

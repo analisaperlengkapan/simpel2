@@ -132,7 +132,9 @@ fn create_base_router(state: Arc<ApiState>) -> Router {
         )
         .route(
             "/api/v1/auth/me",
-            get(handlers::get_current_user_handler).put(handlers::update_profile_handler),
+            // Read only: name, address and telephone come from MySIMKARI. The name is
+            // a claim other applications show next to what its bearer signed off.
+            get(handlers::get_current_user_handler),
         )
         .route(
             "/api/v1/auth/me/password",

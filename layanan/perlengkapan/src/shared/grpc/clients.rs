@@ -41,7 +41,7 @@ use authenc::v1::authenc_service_client::AuthencServiceClient;
 use authenc::v1::iam_admin_service_client::IamAdminServiceClient;
 use authenc::v1::{
     CreateAccountRequest, IamAccount, ListRolesRequest, LookupPegawaiRequest,
-    LookupPegawaiResponse, ValidateTokenRequest,
+    LookupPegawaiResponse, SyncAccountRequest, ValidateTokenRequest,
 };
 
 use integrasi::v1::{
@@ -265,6 +265,24 @@ impl AuthencClient {
             .await?
             .account
             .ok_or_else(|| tonic::Status::internal("CreateAccount answered without an account"))
+    }
+
+    /// Copy an employee's MySIMKARI data into an account, for an administrator.
+    pub async fn sync_account(
+        &self,
+        admin: &OnBehalfOf,
+        user_id: uuid::Uuid,
+        nip: Option<String>,
+    ) -> Result<IamAccount, tonic::Status> {
+        let mut client = self.iam_admin()?;
+        let request = admin.request(SyncAccountRequest {
+            user_id: user_id.to_string(),
+            nip,
+        })?;
+        within_deadline(client.sync_account(request))
+            .await?
+            .account
+            .ok_or_else(|| tonic::Status::internal("SyncAccount answered without an account"))
     }
 
     /// Probe authenc reachability without minting a bogus token.

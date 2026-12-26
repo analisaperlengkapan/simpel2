@@ -17,36 +17,28 @@ pub struct LookupPegawaiRequest {
     pub nip: String,
 }
 
-/// `POST /iam/users`. Deliberately not `Debug`: it carries the first password.
+/// `POST /iam/users`: which employee gets an account. Who that is comes from
+/// MySIMKARI, so there is nothing else to send. Deliberately not `Debug`: it
+/// carries the first password.
 #[derive(Deserialize)]
 pub struct CreateIamUserRequest {
-    pub username: String,
-    pub email: String,
+    pub nip: String,
     pub password: Option<String>,
-    pub first_name: Option<String>,
-    pub last_name: Option<String>,
-    pub enabled: Option<bool>,
-    pub nip: Option<String>,
-    pub nama: Option<String>,
-    pub jabatan: Option<String>,
-    pub satker_code: Option<String>,
 }
 
 impl From<CreateIamUserRequest> for CreateAccountRequest {
     fn from(r: CreateIamUserRequest) -> Self {
         Self {
-            username: r.username,
-            email: r.email,
-            password: r.password,
-            first_name: r.first_name,
-            last_name: r.last_name,
-            enabled: r.enabled,
             nip: r.nip,
-            nama: r.nama,
-            jabatan: r.jabatan,
-            satker_code: r.satker_code,
+            password: r.password,
         }
     }
+}
+
+/// `POST /iam/users/{id}/mysimkari`. Without a NIP the account's own is used.
+#[derive(Deserialize)]
+pub struct SyncIamUserRequest {
+    pub nip: Option<String>,
 }
 
 /// An account, as authenc's user list shows it. Times are RFC 3339 (UTC).
@@ -109,6 +101,7 @@ pub struct PegawaiLookup {
     pub satker_code: String,
     pub nama_satker: String,
     pub email: String,
+    pub email_from_roster: bool,
     pub telepon: String,
     pub foto: Option<String>,
     pub status: String,
@@ -130,6 +123,7 @@ impl From<LookupPegawaiResponse> for PegawaiLookup {
             satker_code: p.satker_code,
             nama_satker: p.nama_satker,
             email: p.email,
+            email_from_roster: p.email_from_roster,
             telepon: p.telepon,
             foto: p.foto,
             status: p.status,

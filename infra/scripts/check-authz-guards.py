@@ -74,6 +74,7 @@ WRITE_ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/pakaian-dinas/pengajuan/{pengajuan_id}/satker/{satker_code}/ekspor"): "swalayan: mencatat ekspor yang dibuat peramban; handler membaca ulang roster dengan SatkerScope dari klaim, jadi hanya satker yang boleh dilihat pemanggil yang dapat dicatat",
     ("POST", "/pakaian-dinas/pengajuan/{pengajuan_id}/progres/ekspor"): "swalayan: mencatat ekspor progres yang dibuat peramban; handler membaca progres dengan SatkerScope dari klaim",
     ("POST", "/iam/users"): "diteruskan ke authenc dengan token pemanggil; authenc yang memutuskan (hibah admin permanen dibaca dari database, bukan dari klaim) dan mencatat AUTHZ_FAILURE. Menolak di sini lebih dulu menghilangkan catatan itu",
+    ("POST", "/iam/users/{id}/mysimkari"): "diteruskan ke authenc dengan token pemanggil; authenc yang memutuskan dan mencatat USER_SYNC atau AUTHZ_FAILURE. NIP dari body hanya menunjuk pegawai; datanya dibaca authenc dari MySIMKARI",
     ("POST", "/iam/pegawai/lookup"): "diteruskan ke authenc dengan token pemanggil; authenc yang memutuskan dan mencatat USER_LOOKUP atau AUTHZ_FAILURE",
     ("POST", "/pakaian-dinas/jenis/{jenis_id}/spesifikasi/ekspor"): "swalayan: mencatat ekspor daftar spesifikasi yang dibuat peramban; handler memvalidasi jenis yang boleh dibaca semua pengguna",
 }

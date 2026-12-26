@@ -88,3 +88,18 @@ pub async fn sesuaikan_akun_dari_pegawai(
     }
     Ok(rows.len())
 }
+
+/// Satu putaran: salin nama, jabatan, telepon, dan email pegawai ke akunnya (migrasi 014).
+/// Mengembalikan jumlah akun yang berubah. Tak ada token yang dicabut: klaim yang menentukan data
+/// apa yang boleh dilihat (`satker_code`, peran) tak disentuh di sini.
+pub async fn perbarui_data_akun_dari_pegawai(db: &Database) -> Result<usize, String> {
+    let row = db
+        .query_one("SELECT authenc.perbarui_data_akun_dari_pegawai()", &[])
+        .await
+        .map_err(|e| format!("perbarui_data_akun_dari_pegawai gagal: {e}"))?;
+    let jumlah: i32 = row.get(0);
+    if jumlah > 0 {
+        info!("{jumlah} akun diperbarui dari data pegawai MySIMKARI");
+    }
+    Ok(jumlah.unsigned_abs() as usize)
+}

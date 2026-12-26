@@ -1,4 +1,8 @@
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
 use lib_perlengkapan::response::ApiResponse;
 use tonic::{Code, Status};
 
@@ -6,7 +10,9 @@ use crate::shared::error::{AppError, AppResult};
 use crate::shared::grpc::clients::{AuthencClient, OnBehalfOf};
 use crate::shared::middleware::{BearerToken, Claims, ClientIp};
 
-use super::models::{CreateIamUserRequest, IamUser, LookupPegawaiRequest, PegawaiLookup};
+use super::models::{
+    CreateIamUserRequest, IamUser, LookupPegawaiRequest, PegawaiLookup, SyncIamUserRequest,
+};
 
 /// Said when nothing answered a lookup: nothing changed, so simply try again.
 const LOOKUP_TAK_TERJAWAB: &str =
@@ -17,6 +23,11 @@ const LOOKUP_TAK_TERJAWAB: &str =
 /// authenc has saved it, so "try again" alone would be wrong.
 const BUAT_TAK_TERJAWAB: &str = "Layanan identitas atau data pegawai tidak menjawab. \
      Periksa daftar pengguna sebelum mencoba lagi; akun mungkin sudah dibuat.";
+
+/// Said when nothing answered a refresh. Repeating it is safe: it copies the same
+/// data again.
+const SINKRON_TAK_TERJAWAB: &str =
+    "Layanan identitas atau data pegawai tidak menjawab. Coba lagi beberapa saat lagi.";
 
 /// POST /iam/pegawai/lookup — one MySIMKARI employee by exact NIP.
 ///
@@ -39,7 +50,7 @@ pub async fn lookup_pegawai(
     )))
 }
 
-/// POST /iam/users — create an account in authenc.
+/// POST /iam/users — create the account of one MySIMKARI employee in authenc.
 pub async fn create_user(
     State(authenc): State<AuthencClient>,
     _claims: Claims,
@@ -55,6 +66,26 @@ pub async fn create_user(
         StatusCode::CREATED,
         Json(ApiResponse::success(account.into(), "Akun berhasil dibuat")),
     ))
+}
+
+/// POST /iam/users/{id}/mysimkari — copy the employee's current MySIMKARI data into
+/// the account.
+pub async fn sync_user(
+    State(authenc): State<AuthencClient>,
+    _claims: Claims,
+    BearerToken(token): BearerToken,
+    client_ip: ClientIp,
+    Path(id): Path<uuid::Uuid>,
+    Json(req): Json<SyncIamUserRequest>,
+) -> AppResult<Json<ApiResponse<IamUser>>> {
+    let account = authenc
+        .sync_account(&OnBehalfOf::new(token, client_ip.address()), id, req.nip)
+        .await
+        .map_err(|s| to_app_error(s, SINKRON_TAK_TERJAWAB))?;
+    Ok(Json(ApiResponse::success(
+        account.into(),
+        "Data akun diperbarui dari MySIMKARI",
+    )))
 }
 
 /// Answer the browser with the status and sentence authenc's REST console would
@@ -147,6 +178,7 @@ mod tests {
 
     use crate::shared::grpc::clients::authenc::v1::{
         CreateAccountRequest, CreateAccountResponse, IamAccount, LookupPegawaiResponse,
+        SyncAccountRequest, SyncAccountResponse,
     };
 
     /// One gRPC call as authenc received it.
@@ -214,6 +246,7 @@ mod tests {
     ) -> (StatusCode, serde_json::Value) {
         let app = Router::new()
             .route("/iam/users", post(create_user))
+            .route("/iam/users/{id}/mysimkari", post(sync_user))
             .route("/iam/pegawai/lookup", post(lookup_pegawai))
             .with_state(authenc);
         let mut request = Request::post(path)
@@ -253,7 +286,7 @@ mod tests {
         let answer = CreateAccountResponse {
             account: Some(IamAccount {
                 id: "6f1c0a52-0000-0000-0000-000000000001".to_string(),
-                username: "budi".to_string(),
+                username: "200000000000000009".to_string(),
                 satker_code: "0300010".to_string(),
                 enabled: true,
                 require_password_change: true,
@@ -265,11 +298,8 @@ mod tests {
             authenc,
             "/iam/users",
             serde_json::json!({
-                "username": "budi",
-                "email": "budi@kejaksaan.go.id",
                 "password": "Sementara-2026!",
                 "nip": "20000000 000000 0009",
-                "satker_code": "0300010",
             }),
         )
         .await;
@@ -286,11 +316,63 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_on_behalf_of_the_admin(&calls[0], "CreateAccount");
         let sent = CreateAccountRequest::decode(calls[0].message.clone()).unwrap();
-        assert_eq!(sent.username, "budi");
         assert_eq!(sent.password.as_deref(), Some("Sementara-2026!"));
         // Untouched: normalising the NIP is authenc's job, in one place.
-        assert_eq!(sent.nip.as_deref(), Some("20000000 000000 0009"));
-        assert_eq!(sent.enabled, None);
+        assert_eq!(sent.nip, "20000000 000000 0009");
+    }
+
+    /// Naming nobody is a mistake to report, not an account to make up.
+    #[tokio::test]
+    async fn an_account_without_a_nip_is_never_asked_for() {
+        let (authenc, heard) = fake_authenc(Ok(Vec::new())).await;
+        let app = Router::new()
+            .route("/iam/users", post(create_user))
+            .with_state(authenc);
+        let mut request = Request::post("/iam/users")
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer token.of.admin")
+            .body(Body::from(r#"{"username":"budi","email":"budi@x.id"}"#))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(Claims::with_roles(uuid::Uuid::nil(), "admin", ["admin"]));
+        let response = app.oneshot(request).await.unwrap();
+        assert!(response.status().is_client_error(), "{}", response.status());
+        assert!(heard.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refresh_names_the_account_and_only_the_nip_that_was_given() {
+        const ID: &str = "6f1c0a52-0000-0000-0000-000000000001";
+        let answer = SyncAccountResponse {
+            account: Some(IamAccount {
+                id: ID.to_string(),
+                nama: Some("E2E Pegawai Bandung".to_string()),
+                ..Default::default()
+            }),
+        };
+        let (authenc, heard) = fake_authenc(Ok(answer.encode_to_vec())).await;
+        let path = format!("/iam/users/{ID}/mysimkari");
+        for body in [
+            serde_json::json!({}),
+            serde_json::json!({ "nip": "200000000000000009" }),
+        ] {
+            let (code, body) = send(authenc.clone(), &path, body).await;
+            assert_eq!(code, StatusCode::OK);
+            assert_eq!(body["data"]["nama"], "E2E Pegawai Bandung");
+        }
+
+        let calls = heard.lock().unwrap();
+        let sent: Vec<_> = calls
+            .iter()
+            .map(|call| {
+                assert_on_behalf_of_the_admin(call, "SyncAccount");
+                SyncAccountRequest::decode(call.message.clone()).unwrap()
+            })
+            .collect();
+        assert!(sent.iter().all(|s| s.user_id == ID));
+        assert_eq!(sent[0].nip, None);
+        assert_eq!(sent[1].nip.as_deref(), Some("200000000000000009"));
     }
 
     #[tokio::test]
@@ -326,7 +408,7 @@ mod tests {
         let (code, body) = send(
             authenc,
             "/iam/users",
-            serde_json::json!({ "username": "x", "email": "x@y.z" }),
+            serde_json::json!({ "nip": "200000000000000009" }),
         )
         .await;
         assert_eq!(code, StatusCode::FORBIDDEN);

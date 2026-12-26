@@ -818,6 +818,10 @@ pub fn create_routes(state: AppState) -> Router {
         // route under `/iam`: the gateway allowlist matches that prefix.
         .route("/iam/users", post(crate::iam_admin::create_user))
         .route(
+            "/iam/users/{id}/mysimkari",
+            post(crate::iam_admin::sync_user),
+        )
+        .route(
             "/iam/pegawai/lookup",
             post(crate::iam_admin::lookup_pegawai),
         )

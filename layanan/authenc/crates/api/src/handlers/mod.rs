@@ -34,9 +34,9 @@ pub use active_role::switch_active_role_handler;
 pub use auth::{
     ChangePasswordRequest, ErrorResponse, LoginRequest, LoginResponse, LogoutRequest,
     PasswordResetConfirmRequest, PasswordResetRequest, RefreshTokenRequest, RefreshTokenResponse,
-    UpdateProfileRequest, UserProfileResponse, change_password_handler, get_current_user_handler,
-    login_handler, logout_handler, password_reset_confirm_handler, password_reset_request_handler,
-    refresh_token_handler, update_profile_handler,
+    UserProfileResponse, change_password_handler, get_current_user_handler, login_handler,
+    logout_handler, password_reset_confirm_handler, password_reset_request_handler,
+    refresh_token_handler,
 };
 
 pub use auth_helpers::{

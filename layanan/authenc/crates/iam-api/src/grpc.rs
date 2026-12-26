@@ -15,11 +15,11 @@ use tonic::{Request, Response, Status};
 use crate::audit_trail::record_refusal;
 use crate::error::http_status;
 use crate::middleware::admin_auth::{AdminRefusal, AdminUser, ClientAddr, authorize_admin_token};
-use crate::provisioning::{self, NewAccount, PegawaiLookup, ProvisioningError};
+use crate::provisioning::{self, PegawaiLookup, ProvisioningError};
 use crate::state::IamApiState;
 use authenc_grpc::proto::authenc::v1::{
     CreateAccountRequest, CreateAccountResponse, IamAccount, LookupPegawaiRequest,
-    LookupPegawaiResponse,
+    LookupPegawaiResponse, SyncAccountRequest, SyncAccountResponse,
     iam_admin_service_server::{IamAdminService, IamAdminServiceServer},
 };
 use authenc_types::{AuthencError, User};
@@ -27,6 +27,7 @@ use lib_backend::grpc::caller;
 
 const LOOKUP_PEGAWAI: &str = "/authenc.v1.IamAdminService/LookupPegawai";
 const CREATE_ACCOUNT: &str = "/authenc.v1.IamAdminService/CreateAccount";
+const SYNC_ACCOUNT: &str = "/authenc.v1.IamAdminService/SyncAccount";
 
 /// Implementation of `authenc.v1.IamAdminService`.
 pub struct IamAdminGrpc {
@@ -83,35 +84,49 @@ impl IamAdminService for IamAdminGrpc {
     ) -> Result<Response<CreateAccountResponse>, Status> {
         let (admin, addr) = self.admin(&request, CREATE_ACCOUNT).await?;
         let req = request.into_inner();
-        let account = NewAccount {
-            username: req.username,
-            email: req.email,
-            password: req.password,
-            first_name: req.first_name,
-            last_name: req.last_name,
-            enabled: req.enabled,
-            nip: req.nip,
-            nama: req.nama,
-            jabatan: req.jabatan,
-            satker_code: req.satker_code,
-        };
-        // Detached from the RPC: tonic drops this future when the caller hangs up
-        // or its deadline passes, and between saving the account and writing the
-        // audit row that would leave an account nobody is on record for.
         let state = self.state.clone();
-        let user = tokio::spawn(async move {
-            provisioning::create_account(&state, &admin, addr, account).await
+        let user = finish(async move {
+            provisioning::create_account(&state, &admin, addr, &req.nip, req.password).await
         })
-        .await
-        .map_err(|e| {
-            tracing::error!("account creation task died: {e}");
-            Status::internal("Kesalahan internal layanan identitas.")
-        })?
-        .map_err(to_status)?;
+        .await?;
         Ok(Response::new(CreateAccountResponse {
             account: Some(account_message(user)),
         }))
     }
+
+    async fn sync_account(
+        &self,
+        request: Request<SyncAccountRequest>,
+    ) -> Result<Response<SyncAccountResponse>, Status> {
+        let (admin, addr) = self.admin(&request, SYNC_ACCOUNT).await?;
+        let req = request.into_inner();
+        let user_id = uuid::Uuid::parse_str(&req.user_id)
+            .map_err(|_| Status::invalid_argument("ID pengguna tidak sah."))?;
+        let state = self.state.clone();
+        let user = finish(async move {
+            provisioning::sync_account(&state, &admin, addr, user_id, req.nip.as_deref()).await
+        })
+        .await?;
+        Ok(Response::new(SyncAccountResponse {
+            account: Some(account_message(user)),
+        }))
+    }
+}
+
+/// Run a change to its end whatever becomes of the call. Tonic drops the method's
+/// future when the caller hangs up or its deadline passes, and between saving the
+/// account and writing the audit row that would leave a change nobody is on record
+/// for.
+async fn finish(
+    change: impl Future<Output = Result<User, ProvisioningError>> + Send + 'static,
+) -> Result<User, Status> {
+    tokio::spawn(change)
+        .await
+        .map_err(|e| {
+            tracing::error!("account change task died: {e}");
+            Status::internal("Kesalahan internal layanan identitas.")
+        })?
+        .map_err(to_status)
 }
 
 fn lookup_message(p: PegawaiLookup) -> LookupPegawaiResponse {
@@ -124,6 +139,7 @@ fn lookup_message(p: PegawaiLookup) -> LookupPegawaiResponse {
         satker_code: p.satker_code,
         nama_satker: p.nama_satker,
         email: p.email,
+        email_from_roster: p.email_from_roster,
         telepon: p.telepon,
         foto: p.foto,
         status: p.status,

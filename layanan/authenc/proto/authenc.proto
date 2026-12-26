@@ -65,8 +65,11 @@ service AuthencService {
 service IamAdminService {
   // One employee from the MySIMKARI read-model by exact NIP. Audited as USER_LOOKUP.
   rpc LookupPegawai(LookupPegawaiRequest) returns (LookupPegawaiResponse);
-  // Create an account in the master realm. Audited as USER_CREATE.
+  // Create the account of one MySIMKARI employee in the master realm. The caller names
+  // the employee; authenc reads who that is itself. Audited as USER_CREATE.
   rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse);
+  // Copy an employee's current MySIMKARI data into an existing account. Audited as USER_SYNC.
+  rpc SyncAccount(SyncAccountRequest) returns (SyncAccountResponse);
 }
 
 // Authentication Messages
@@ -469,6 +472,8 @@ message LookupPegawaiResponse {
   string golongan = 5;
   string satker_code = 6;
   string nama_satker = 7;
+  // The address the account gets: MySIMKARI's, or `<nip>@kejaksaan.go.id` when that one is
+  // missing, malformed or used by another account.
   string email = 8;
   string telepon = 9;
   // MySIMKARI photo FILE NAME, not a URL. Unset means no photo on record.
@@ -483,23 +488,32 @@ message LookupPegawaiResponse {
   optional string user_id = 15;
   // Owner of `username = NIP`, when it is not `user_id`.
   optional string username_owner_id = 16;
+  // Whether `email` is MySIMKARI's own. False: it is the `<nip>@kejaksaan.go.id` stand-in.
+  bool email_from_roster = 17;
 }
 
+// There is deliberately no field for a name, an address, a post or a satker: whatever a
+// caller could put there would be somebody's typing, not MySIMKARI's data.
 message CreateAccountRequest {
-  string username = 1;
-  string email = 2;
+  reserved 1, 2, 4 to 6, 8 to 10;
+  reserved "username", "email", "first_name", "last_name", "enabled", "nama", "jabatan", "satker_code";
+  // First password; the console makes it, shows it once, and forces a change at first login.
   optional string password = 3;
-  optional string first_name = 4;
-  optional string last_name = 5;
-  optional bool enabled = 6;
-  optional string nip = 7;
-  optional string nama = 8;
-  optional string jabatan = 9;
-  // Ignored for an employee MySIMKARI places in a satker: the roster decides.
-  optional string satker_code = 10;
+  // Exact NIP; spaces (grouped spelling) are ignored. It is also the username.
+  string nip = 7;
 }
 
 message CreateAccountResponse {
+  IamAccount account = 1;
+}
+
+message SyncAccountRequest {
+  string user_id = 1;
+  // The employee this account belongs to. Unset: the NIP the account already carries.
+  optional string nip = 2;
+}
+
+message SyncAccountResponse {
   IamAccount account = 1;
 }
 

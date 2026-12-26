@@ -36,6 +36,7 @@ fn event_label(event_type: &str) -> String {
         "USER_UPDATE" => "Pengguna diubah",
         "USER_DELETE" | "user_delete" => "Pengguna dihapus",
         "USER_LOOKUP" => "Data pegawai MySIMKARI dilihat",
+        "USER_SYNC" => "Akun diperbarui dari MySIMKARI",
         "ROLE_ASSIGN" => "Peran ditetapkan",
         "ROLE_REVOKE" => "Peran dicabut",
         "CLIENT_CREATE" => "Klien dibuat",

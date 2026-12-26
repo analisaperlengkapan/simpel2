@@ -61,12 +61,7 @@ pub fn generate_id_token(
         kid: "authenc-ed25519-key".to_string(),
     };
 
-    let name = match (&user.first_name, &user.last_name) {
-        (Some(f), Some(l)) => Some(format!("{} {}", f, l)),
-        (Some(f), None) => Some(f.clone()),
-        (None, Some(l)) => Some(l.clone()),
-        _ => user.nama.clone(),
-    };
+    let name = user.full_name();
 
     let claims = OidcIdTokenClaims {
         iss: issuer.to_string(),

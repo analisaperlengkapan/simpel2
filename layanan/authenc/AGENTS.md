@@ -72,7 +72,7 @@ layanan/authenc/
 │   ├── federation/         # IdP federation & identity brokering
 │   ├── grpc/               # Tonic gRPC server (auth_service, captcha, health)
 │   ├── iam-api/            # IAM admin: REST (users, roles, clients read-only, audit, stats)
-│   │                       #   + gRPC IamAdminService (buat akun, cari pegawai)
+│   │                       #   + gRPC IamAdminService (buat akun dari NIP, perbarui akun, cari pegawai)
 │   ├── mfa/                # MFA subsystem (TOTP, WebAuthn, SMS, Email)
 │   ├── storage/            # Storage backends (PostgreSQL operations, migrations)
 │   ├── types/              # Shared types & error definitions
@@ -136,18 +136,19 @@ klien OAuth (hanya baca), log audit (cari, ekspor), dan statistik
 
 ### Jalur yang benar: `IamAdminService` (gRPC) di belakang backend domain (#1214)
 
-**Membuat pengguna** dan **mencari pegawai** tidak lagi punya rute REST di Authenc:
+**Membuat pengguna**, **mencari pegawai**, dan **memperbarui akun dari MySIMKARI** tidak punya rute REST di
+Authenc:
 
 ```
-Portal ──REST──▶ layanan-perlengkapan  /api/v1/perlengkapan/iam/{users,pegawai/lookup}
-                    └──gRPC (mTLS)──▶ authenc IamAdminService.{CreateAccount,LookupPegawai}
+Portal ──REST──▶ layanan-perlengkapan  /api/v1/perlengkapan/iam/{users,users/{id}/mysimkari,pegawai/lookup}
+                    └──gRPC (mTLS)──▶ authenc IamAdminService.{CreateAccount,SyncAccount,LookupPegawai}
 ```
 
 - **Authenc yang memutuskan, bukan backend domain.** Token akses admin ikut dikirim di metadata `authorization`
   dan diperiksa `authorize_admin_token`, fungsi yang sama dengan `admin_auth_middleware`: hibah `admin` permanen
   dibaca dari database, pencabutan token, MFA. Backend domain hanya meneruskan; peran di klaim token tidak cukup
   untuk memutuskan (hibah sementara, pencabutan).
-- **Audit tetap di Authenc.** Berhasil: `USER_CREATE` / `USER_LOOKUP`. Ditolak: `AUTHZ_FAILURE`, ditulis
+- **Audit tetap di Authenc.** Berhasil: `USER_CREATE` / `USER_SYNC` / `USER_LOOKUP`. Ditolak: `AUTHZ_FAILURE`, ditulis
   `audit_trail::record_refusal` karena `security_monitoring_middleware` hanya melihat HTTP. Alamat admin ikut di
   metadata `x-simpel-client-ip` (`lib_backend::grpc::caller`); tanpa itu catatan audit menyebut alamat pod.
 - **RPC baru di `IamAdminService` wajib memanggil `self.admin(...)` lebih dulu.** Tidak ada interceptor yang
@@ -425,6 +426,32 @@ replika; idempoten).
   mencatat audit dengan pelaku kosong (sistem); akun yang terkena ada di `resource_id`.
   Menyimpan `enabled` lewat konsol IAM menghapus penanda "dimatikan otomatis" (keputusan admin), jadi
   pegawai yang kembali di MySIMKARI tak menyalakan akun yang diskors admin.
+
+## Data akun hanya dari MySIMKARI
+
+**Tak ada orang yang mengetik nama, NIP, email, telepon, jabatan, atau satker sebuah akun.** Admin memberi NIP,
+Authenc membaca sisanya dari `integrasi.mysimkari_pegawai`. Jangan menambahkan isian atau field permintaan untuk
+data itu lagi, termasuk "hanya bila kosong": satker menentukan data siapa yang terlihat, dan isian yang diketik
+sudah pernah menimpa data yang benar.
+
+| Saat | Yang terjadi |
+|---|---|
+| Akun dibuat (`CreateAccount{nip, password}`) | Nama pengguna = NIP. Ditolak bila pegawainya tak ada, tidak aktif, tanpa nama, satkernya belum terpetakan, atau sudah punya akun. Field lain di badan permintaan diabaikan. |
+| Tombol "Perbarui dari MySIMKARI" (`SyncAccount{user_id}`) | Data pegawai ber-NIP sama disalin sekarang juga. |
+| "Hubungkan ke pegawai" (`SyncAccount{user_id, nip}`) | Akun lama tanpa NIP, atau yang salah orang, dihubungkan ke pegawai lain. Nama pengguna dan peran tetap. |
+| Tiap 10 menit | `sesuaikan_akun_dari_pegawai()` (satker, status aktif; di bawah), lalu `perbarui_data_akun_dari_pegawai()` (014: nama, jabatan, telepon, email). |
+
+- **Email**: dari MySIMKARI (`email`, lalu `email_dinas`) bila bentuknya sah, dipegang satu pegawai, dan belum
+  dipakai akun lain. Bila tidak, akun baru mendapat `<nip>@kejaksaan.go.id` dan layar menyebutnya sebagai pengganti;
+  akun yang sudah ada mempertahankan emailnya.
+- **Kosong di MySIMKARI tidak menghapus** jabatan atau telepon yang sudah ada di akun.
+- **Pindah satker atau ganti pegawai mencabut token**; perubahan nama, jabatan, telepon, atau email tidak.
+- `PUT /api/v1/iam/users/{id}` hanya menerima `enabled` dan `require_password_change`; field data pegawai dijawab
+  `400`, bukan diabaikan diam-diam. `PUT /api/v1/auth/me` (mengubah nama dan email sendiri) sudah dihapus.
+- Nama yang ditampilkan di mana pun berasal dari `User::full_name()`: `nama`, lalu nama depan + belakang (akun lama),
+  lalu nama pengguna.
+- Akun yang bukan pegawai tak dapat dibuat lewat konsol. Yang sudah ada (`admin` dari migrasi 002) tetap bisa
+  dipakai, dinonaktifkan, dan dihubungkan ke pegawai.
 
 ## Akun mengikuti data pegawai MySIMKARI (011)
 

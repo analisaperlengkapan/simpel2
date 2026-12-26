@@ -23,4 +23,4 @@
 pub mod handlers;
 pub mod models;
 
-pub use handlers::{create_user, lookup_pegawai};
+pub use handlers::{create_user, lookup_pegawai, sync_user};

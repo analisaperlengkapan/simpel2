@@ -113,7 +113,7 @@ Unit Tests dan Integration Tests berada di dalam *crate* masing-masing, bukan di
 - **Portal e2e (real-auth):** job `e2e-portal` bawa stack compose (portal FE +
   authenc captcha-debug + layanan-perlengkapan) seperti `e2e-perlengkapan`; spec
   mem-proxy `/api/**` ke authenc via Playwright `page.route()`. Satu pengecualian:
-  `/api/v1/perlengkapan/iam/**` (buat pengguna, cari pegawai) lewat nginx portal ke
+  `/api/v1/perlengkapan/iam/**` (buat pengguna, perbarui dari MySIMKARI, cari pegawai) lewat nginx portal ke
   layanan-perlengkapan, jalur yang sama dengan produk; spec memakai `IAM_ADMIN_URL`
   (`helpers/real-auth.ts`). **Gate
   = project `portal-chromium` = HANYA `portal-auth-e2e`** (alur login FE portal

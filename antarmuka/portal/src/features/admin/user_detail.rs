@@ -7,15 +7,16 @@
 //! manager: assign/remove against /api/v1/iam/users/{id}/roles/{role_id}.
 //! REQ-PORTAL-016
 
-use crate::components::feedback::{EmptyPanel, ErrorBanner, LoadingPanel, SuccessBanner};
+use crate::components::feedback::{EmptyPanel, ErrorBanner, LoadingPanel, Rincian, SuccessBanner};
 use crate::components::layout::{MainLayout, RemahAdmin};
+use crate::features::admin::pegawai::{CariPegawai, halangan, label_satker, pesan_server};
 use crate::features::admin::peran_baris::BarisPeran;
 use crate::features::admin::temp_password;
-use crate::features::admin::users::{TempCredential, TempPasswordPanel, changed};
+use crate::features::admin::users::{TempCredential, TempPasswordPanel};
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::async_load::load_value_once;
 use crate::utils::authenc_api::{
-    AssignOutcome, IamUser, RoleGrantInfo, RoleInfo, UpdateUserRequest,
+    AssignOutcome, IamUser, PegawaiLookup, RoleGrantInfo, RoleInfo, UpdateUserRequest,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -43,12 +44,6 @@ impl UserTab {
 }
 
 /// User detail page — takes user ID from path
-/// Nilai `enabled` yang dikirim saat menyimpan profil: hanya bila admin mengubahnya. Server memperlakukan
-/// penyimpanan `enabled` (walau sama) sebagai keputusan admin dan menghapus penanda "dimatikan otomatis".
-fn changed_flag(edit: bool, orig: bool) -> Option<bool> {
-    (edit != orig).then_some(edit)
-}
-
 #[component]
 pub fn UserDetailPage() -> impl IntoView {
     let api = use_api_client();
@@ -70,23 +65,14 @@ pub fn UserDetailPage() -> impl IntoView {
     // Masa berlaku tiap peran pengguna ini (permanen, sementara, terjadwal, berakhir).
     let (grants, set_grants) = signal(Vec::<RoleGrantInfo>::new());
 
-    // Editable fields (synced from user signal on load)
-    let (edit_email, set_edit_email) = signal(String::new());
-    let (edit_first_name, set_edit_first_name) = signal(String::new());
-    let (edit_last_name, set_edit_last_name) = signal(String::new());
-    let (edit_enabled, set_edit_enabled) = signal(true);
-    let (edit_nip, set_edit_nip) = signal(String::new());
-    let (edit_jabatan, set_edit_jabatan) = signal(String::new());
-    let (edit_satker, set_edit_satker) = signal(String::new());
-    // The values as loaded: the save sends only what differs from them.
-    let (orig_nip, set_orig_nip) = signal(String::new());
-    let (orig_jabatan, set_orig_jabatan) = signal(String::new());
-    let (orig_satker, set_orig_satker) = signal(String::new());
-    // Status akun saat dimuat: `enabled` hanya dikirim bila admin mengubahnya. Menyimpan `enabled` (walau
-    // nilainya sama) dianggap keputusan admin oleh server dan menghapus penanda "dimatikan otomatis"; tanpa
-    // pembedaan ini, mengoreksi email akun yang dimatikan umpan MySIMKARI membuatnya tak pulih otomatis.
-    let (orig_enabled, set_orig_enabled) = signal(true);
+    // Who the account belongs to is MySIMKARI's to say: this page shows it and can
+    // fetch it again, but has no field to type it in. What the admin does decide here
+    // is whether the account is active.
     let (saving, set_saving) = signal(false);
+    // Linking the account to an employee: on demand, or straight away for an account
+    // that has none yet.
+    let hubungkan = RwSignal::new(false);
+    let pilihan = RwSignal::new(Option::<PegawaiLookup>::None);
 
     // Load user
     let load_user = {
@@ -119,108 +105,91 @@ pub fn UserDetailPage() -> impl IntoView {
         }
     };
 
-    // Keep form fields in sync with loaded user data.
-    Effect::new(move || {
-        if let Some(u) = user.get() {
-            set_edit_email.set(u.email);
-            set_edit_first_name.set(u.first_name.unwrap_or_default());
-            set_edit_last_name.set(u.last_name.unwrap_or_default());
-            set_edit_enabled.set(u.enabled);
-            set_orig_enabled.set(u.enabled);
-            let nip = u.nip.unwrap_or_default();
-            let jabatan = u.jabatan.unwrap_or_default();
-            set_edit_nip.set(nip.clone());
-            set_orig_nip.set(nip);
-            set_edit_jabatan.set(jabatan.clone());
-            set_orig_jabatan.set(jabatan);
-            set_edit_satker.set(u.satker_code.clone());
-            set_orig_satker.set(u.satker_code);
-        }
-    });
-
     // Initial load
     {
         let load = load_user.clone();
         Effect::new(move || {
             let _ = user_id();
+            // The component is reused for the next account: an employee picked for the
+            // previous one must not be waiting next to it.
+            hubungkan.set(false);
+            pilihan.set(None);
             load();
         });
     }
 
-    // Save handler
-    let (save_trigger, set_save_trigger) = signal(0u32);
-    {
+    // Copy the employee's data from MySIMKARI into the account. The account id is taken
+    // at the click, as for `ubah_status` below.
+    let selaraskan = {
         let api = api.clone();
         let load = load_user.clone();
-        Effect::new(move || {
-            let count = save_trigger.get();
-            if count == 0 {
-                return;
-            }
-            let api = api.clone();
-            // Id dibaca TANPA berlangganan parameter rute: efek ini berjalan karena pemicunya naik, bukan karena
-            // halaman berpindah ke pengguna lain (komponen yang sama dipakai ulang untuk id baru).
-            let uid = untrack(user_id);
-            let load = load.clone();
-            set_saving.set(true);
-            set_error.set(None);
-
-            spawn_local(async move {
-                let req = UpdateUserRequest {
-                    email: Some(edit_email.get()),
-                    first_name: Some(edit_first_name.get()),
-                    last_name: Some(edit_last_name.get()),
-                    enabled: changed_flag(edit_enabled.get(), orig_enabled.get()),
-                    // Only what the admin changed: an untouched field would put the
-                    // value from page-open back over a newer save. Blank means
-                    // "leave as it is", so the form cannot clear these.
-                    nip: changed(&edit_nip.get(), &orig_nip.get()),
-                    jabatan: changed(&edit_jabatan.get(), &orig_jabatan.get()),
-                    satker_code: changed(&edit_satker.get(), &orig_satker.get()),
-                    ..Default::default()
-                };
-                match api.iam_update_user(&uid, &req).await {
-                    Ok(_) => {
-                        set_success.set(Some("Pengguna berhasil diperbarui".to_string()));
-                        load();
-                    }
-                    Err(e) => set_error.set(Some(format!("Gagal memperbarui: {}", e))),
-                }
-                set_saving.set(false);
-            });
-        });
-    }
-
-    // Skors tegas: akun yang sudah nonaktif (mis. dimatikan otomatis karena pegawainya tak aktif di MySIMKARI)
-    // ditetapkan nonaktif OLEH ADMIN, supaya tak menyala sendiri saat pegawai itu kembali. Hanya ini (bukan
-    // simpan profil) yang mengirim `enabled: false` untuk akun yang memang sudah nonaktif.
-    // Action, bukan pemicu + efek: id akun diambil SAAT tombol diklik dan dibawa sebagai masukan. Efek yang
-    // membaca `user_id()` berlangganan parameter rute; komponen ini dipakai ulang saat riwayat peramban
-    // melompat ke pengguna lain, dan pemicu yang sudah naik akan mengirim skors lagi untuk akun yang
-    // tak pernah diklik.
-    let tegaskan = {
-        let api = api.clone();
-        let load = load_user.clone();
-        Action::new_local(move |uid: &String| {
-            let uid = uid.clone();
+        Action::new_local(move |(uid, nip): &(String, Option<String>)| {
+            let (uid, nip) = (uid.clone(), nip.clone());
             let api = api.clone();
             let load = load.clone();
             async move {
                 set_saving.set(true);
                 set_error.set(None);
+                set_success.set(None);
+                match api.iam_sync_user(&uid, nip.as_deref()).await {
+                    Ok(_) => {
+                        set_success.set(Some(if nip.is_some() {
+                            "Akun terhubung ke pegawai MySIMKARI".to_string()
+                        } else {
+                            "Data akun diperbarui dari MySIMKARI".to_string()
+                        }));
+                        hubungkan.set(false);
+                        pilihan.set(None);
+                        load();
+                    }
+                    Err(e) => set_error.set(Some(pesan_server(&e))),
+                }
+                set_saving.set(false);
+            }
+        })
+    };
+
+    // Aktifkan atau nonaktifkan akun. Server memperlakukan setiap `enabled` yang dikirim sebagai
+    // keputusan admin dan menghapus penanda "dimatikan otomatis", jadi mengirim `false` untuk akun yang
+    // memang sudah nonaktif punya arti: ia tak akan menyala sendiri saat pegawainya kembali aktif.
+    // Action, bukan pemicu + efek: id akun diambil SAAT tombol diklik dan dibawa sebagai masukan. Efek yang
+    // membaca `user_id()` berlangganan parameter rute; komponen ini dipakai ulang saat riwayat peramban
+    // melompat ke pengguna lain, dan pemicu yang sudah naik akan mengirim skors lagi untuk akun yang
+    // tak pernah diklik.
+    let ubah_status = {
+        let api = api.clone();
+        let load = load_user.clone();
+        Action::new_local(move |(uid, aktif): &(String, bool)| {
+            let (uid, aktif) = (uid.clone(), *aktif);
+            let sudah_nonaktif = !user.get_untracked().map(|u| u.enabled).unwrap_or(true);
+            let api = api.clone();
+            let load = load.clone();
+            async move {
+                set_saving.set(true);
+                set_error.set(None);
+                set_success.set(None);
                 let req = UpdateUserRequest {
-                    enabled: Some(false),
+                    enabled: Some(aktif),
                     ..Default::default()
                 };
                 match api.iam_update_user(&uid, &req).await {
                     Ok(_) => {
                         set_success.set(Some(
-                            "Akun ditetapkan nonaktif oleh admin; tidak akan menyala otomatis"
-                                .to_string(),
+                            if aktif {
+                                "Akun diaktifkan"
+                            } else if sudah_nonaktif {
+                                "Akun ditetapkan nonaktif oleh admin; tidak akan menyala otomatis"
+                            } else {
+                                "Akun dinonaktifkan"
+                            }
+                            .to_string(),
                         ));
                         load();
                     }
-                    Err(e) => set_error.set(Some(format!("Gagal menetapkan nonaktif: {}", e))),
+                    Err(e) => set_error.set(Some(format!(
+                        "Status akun gagal diubah: {}",
+                        pesan_server(&e)
+                    ))),
                 }
                 set_saving.set(false);
             }
@@ -374,20 +343,32 @@ pub fn UserDetailPage() -> impl IntoView {
     let cabut_peran = Callback::new(move |role_id: String| ubah_peran(role_id, None, false, true));
 
     // Derived signals for user info (avoids FnOnce issue)
-    let display_name = move || {
+    let display_name = move || user.get().map(|u| u.nama_tampil()).unwrap_or_default();
+    let user_nip = move || {
         user.get()
-            .map(|u| {
-                let n = format!(
-                    "{} {}",
-                    u.first_name.clone().unwrap_or_default(),
-                    u.last_name.clone().unwrap_or_default()
-                )
-                .trim()
-                .to_string();
-                if n.is_empty() { u.username.clone() } else { n }
-            })
+            .and_then(|u| u.nip)
+            .map(|nip| nip.trim().to_string())
+            .filter(|nip| !nip.is_empty())
+    };
+    // Kolom yang tak ada isinya di MySIMKARI disebut begitu, bukan dikosongkan.
+    let atau_belum = |nilai: Option<String>| {
+        nilai
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| "Belum ada".to_string())
+    };
+    let user_jabatan = move || atau_belum(user.get().and_then(|u| u.jabatan));
+    let user_telepon = move || atau_belum(user.get().and_then(|u| u.phone_number));
+    let user_satker = move || {
+        user.get()
+            .map(|u| label_satker(u.nama_satker.as_deref().unwrap_or(""), &u.satker_code))
             .unwrap_or_default()
     };
+    let dapat_dihubungkan = Memo::new(move |_| {
+        let akun = user_id();
+        pilihan
+            .get()
+            .is_some_and(|p| halangan(&p, Some(&akun)).is_none())
+    });
     let user_username = move || user.get().map(|u| u.username.clone()).unwrap_or_default();
     let user_email = move || user.get().map(|u| u.email.clone()).unwrap_or_default();
     let user_id_str = move || user.get().map(|u| u.id.clone()).unwrap_or_default();
@@ -401,8 +382,8 @@ pub fn UserDetailPage() -> impl IntoView {
     let user_last_login = move || {
         user.get()
             .and_then(|u| u.last_login_at.clone())
-            .map(|t| lib_ui::utils::format_iso_local(&t))
-            .unwrap_or_else(|| "belum pernah".to_string())
+            .map(|t| format!("terakhir masuk {}", lib_ui::utils::format_iso_local(&t)))
+            .unwrap_or_else(|| "belum pernah masuk".to_string())
     };
 
     let (session, on_logout) = use_main_layout_session_and_logout();
@@ -443,7 +424,7 @@ pub fn UserDetailPage() -> impl IntoView {
                             }}
                         </div>
                         <p class="mt-1 text-sm text-slate-400">
-                            {user_username} " · " {user_email} " · terakhir masuk " {user_last_login}
+                            {user_username} " · " {user_email} " · " {user_last_login}
                         </p>
                     </div>
 
@@ -469,117 +450,129 @@ pub fn UserDetailPage() -> impl IntoView {
                     </div>
 
                     <Show when=move || active_tab.get() == UserTab::Details>
-                        <form
-                            on:submit=move |ev: web_sys::SubmitEvent| {
-                                ev.prevent_default();
-                                set_save_trigger.set(save_trigger.get() + 1);
-                            }
-                            class="max-w-3xl space-y-6"
-                        >
-                            <div class="kartu p-5">
-                                <div class="grid gap-4 sm:grid-cols-2">
-                                    <label class="block">
-                                        <span class="label-isian">"Nama depan"</span>
-                                        <input
-                                            type="text"
-                                            prop:value=edit_first_name
-                                            on:input=move |ev| set_edit_first_name.set(event_target_value(&ev))
-                                            class="isian w-full"
-                                        />
-                                    </label>
-                                    <label class="block">
-                                        <span class="label-isian">"Nama belakang"</span>
-                                        <input
-                                            type="text"
-                                            prop:value=edit_last_name
-                                            on:input=move |ev| set_edit_last_name.set(event_target_value(&ev))
-                                            class="isian w-full"
-                                        />
-                                    </label>
-                                    <label class="block">
-                                        <span class="label-isian">"Nama pengguna"</span>
-                                        <input
-                                            type="text"
-                                            prop:value=user_username
-                                            disabled=true
-                                            class="isian w-full"
-                                        />
-                                    </label>
-                                    <label class="block">
-                                        <span class="label-isian">"Email"</span>
-                                        <input
-                                            type="email"
-                                            prop:value=edit_email
-                                            on:input=move |ev| set_edit_email.set(event_target_value(&ev))
-                                            class="isian w-full"
-                                        />
-                                    </label>
-                                    <label class="block">
-                                        <span class="label-isian">"NIP"</span>
-                                        <input
-                                            type="text"
-                                            data-testid="edit-user-nip"
-                                            inputmode="numeric"
-                                            prop:value=edit_nip
-                                            on:input=move |ev| set_edit_nip.set(event_target_value(&ev))
-                                            class="isian w-full"
-                                        />
-                                    </label>
-                                    <label class="block">
-                                        <span class="label-isian">"Jabatan"</span>
-                                        <input
-                                            type="text"
-                                            data-testid="edit-user-jabatan"
-                                            prop:value=edit_jabatan
-                                            on:input=move |ev| set_edit_jabatan.set(event_target_value(&ev))
-                                            class="isian w-full"
-                                        />
-                                    </label>
-                                    <label class="block">
-                                        <span class="label-isian">"Kode satker"</span>
-                                        <input
-                                            type="text"
-                                            data-testid="edit-user-satker"
-                                            prop:value=edit_satker
-                                            on:input=move |ev| set_edit_satker.set(event_target_value(&ev))
-                                            class="isian w-full"
-                                        />
-                                        <span class="petunjuk-isian">"Menentukan data satuan kerja mana yang bisa dilihat akun ini."</span>
-                                    </label>
+                        <div class="max-w-3xl space-y-6">
+                            <section>
+                                <div class="mb-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+                                    <div class="min-w-0 flex-1 basis-60">
+                                        <h2 class="text-base font-semibold text-slate-50">
+                                            "Data pegawai"
+                                        </h2>
+                                        <p class="text-sm text-slate-400">
+                                            {move || {
+                                                if user_nip().is_some() {
+                                                    "Berasal dari MySIMKARI dan diperbarui otomatis. Bila ada yang keliru, perbaiki di MySIMKARI."
+                                                } else {
+                                                    "Akun ini belum terhubung ke pegawai MySIMKARI, jadi datanya tidak diperbarui otomatis."
+                                                }
+                                            }}
+                                        </p>
+                                    </div>
+                                    <Show when=move || user_nip().is_some()>
+                                        <button
+                                            type="button"
+                                            data-testid="perbarui-mysimkari"
+                                            disabled=saving
+                                            on:click=move |_| {
+                                                selaraskan.dispatch_local((untrack(user_id), None));
+                                            }
+                                            class="tombol tombol-garis"
+                                        >
+                                            "Perbarui dari MySIMKARI"
+                                        </button>
+                                    </Show>
                                 </div>
-                                <label class="mt-5 flex items-start gap-2.5">
-                                    <input
-                                        type="checkbox"
-                                        prop:checked=edit_enabled
-                                        on:change=move |ev| {
-                                            set_edit_enabled.set(event_target_checked(&ev));
+                                <dl
+                                    class="kartu divide-y divide-garis text-sm"
+                                    data-testid="data-pegawai"
+                                >
+                                    <Rincian label="Nama">{display_name}</Rincian>
+                                    <Rincian label="NIP">
+                                        <span class="tabular-nums">{move || atau_belum(user_nip())}</span>
+                                    </Rincian>
+                                    <Rincian label="Jabatan">{user_jabatan}</Rincian>
+                                    <Rincian label="Satuan kerja">
+                                        {user_satker}
+                                        <span class="petunjuk-isian block">
+                                            "Menentukan data satuan kerja mana yang bisa dilihat akun ini."
+                                        </span>
+                                    </Rincian>
+                                    <Rincian label="Email">{user_email}</Rincian>
+                                    <Rincian label="Telepon">
+                                        <span class="tabular-nums">{user_telepon}</span>
+                                    </Rincian>
+                                </dl>
+                                <Show
+                                    when=move || hubungkan.get() || user_nip().is_none()
+                                    fallback=move || {
+                                        view! {
+                                            <button
+                                                type="button"
+                                                data-testid="ganti-pegawai"
+                                                on:click=move |_| hubungkan.set(true)
+                                                class="tautan mt-3 text-sm"
+                                            >
+                                                "Hubungkan ke pegawai lain"
+                                            </button>
                                         }
-                                        class="mt-0.5 h-4 w-4"
-                                    />
-                                    <span>
-                                        <span class="block text-sm font-medium text-slate-50">
-                                            "Akun aktif"
-                                        </span>
-                                        <span class="block text-sm text-slate-400">
-                                            "Akun yang tidak aktif tidak bisa masuk ke aplikasi mana pun."
-                                        </span>
-                                    </span>
-                                </label>
-                                <div class="mt-5 flex flex-wrap items-center gap-2">
-                                    <button
-                                        type="submit"
-                                        disabled=move || saving.get()
-                                        class="tombol tombol-utama"
-                                    >
-                                        {move || if saving.get() { "Menyimpan…" } else { "Simpan" }}
-                                    </button>
-                                    <Show when=move || !orig_enabled.get()>
+                                    }
+                                >
+                                    <div class="kartu mt-3 space-y-4 p-4">
+                                        <h3 class="text-sm font-semibold text-slate-50">
+                                            "Hubungkan ke pegawai"
+                                        </h3>
+                                        <CariPegawai pilihan=pilihan akun=Signal::derive(move || Some(user_id())) />
+                                        <div class="flex flex-wrap gap-2">
+                                            <button
+                                                type="button"
+                                                data-testid="hubungkan-akun"
+                                                disabled=move || saving.get() || !dapat_dihubungkan.get()
+                                                on:click=move |_| {
+                                                    if let Some(p) = pilihan.get_untracked() {
+                                                        selaraskan
+                                                            .dispatch_local((untrack(user_id), Some(p.nip)));
+                                                    }
+                                                }
+                                                class="tombol tombol-utama"
+                                            >
+                                                "Hubungkan akun"
+                                            </button>
+                                            <Show when=move || user_nip().is_some()>
+                                                <button
+                                                    type="button"
+                                                    on:click=move |_| {
+                                                        pilihan.set(None);
+                                                        hubungkan.set(false);
+                                                    }
+                                                    class="tombol tombol-garis"
+                                                >
+                                                    "Batal"
+                                                </button>
+                                            </Show>
+                                        </div>
+                                        <p class="petunjuk-isian">
+                                            "Nama, jabatan, satuan kerja, dan kontak akun diganti dengan data pegawai ini, dan pengguna harus masuk lagi. Nama pengguna dan perannya tetap."
+                                        </p>
+                                    </div>
+                                </Show>
+                            </section>
+
+                            <section class="kartu flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-4">
+                                <div class="min-w-0 flex-1 basis-60">
+                                    <h2 class="text-sm font-medium text-slate-50">
+                                        {move || if user_enabled() { "Akun aktif" } else { "Akun nonaktif" }}
+                                    </h2>
+                                    <p class="mt-0.5 text-sm text-slate-400">
+                                        "Akun yang tidak aktif tidak bisa masuk ke aplikasi mana pun."
+                                    </p>
+                                </div>
+                                <div class="flex flex-wrap gap-2">
+                                    <Show when=move || !user_enabled()>
                                         <button
                                             type="button"
                                             data-testid="suspend-user-explicit"
-                                            disabled=move || saving.get()
+                                            disabled=saving
                                             on:click=move |_| {
-                                                tegaskan.dispatch_local(untrack(user_id));
+                                                ubah_status.dispatch_local((untrack(user_id), false));
                                             }
                                             class="tombol tombol-garis"
                                             title="Menetapkan akun nonaktif oleh admin: akun yang dimatikan otomatis tak akan menyala sendiri saat pegawainya kembali aktif di MySIMKARI"
@@ -587,13 +580,26 @@ pub fn UserDetailPage() -> impl IntoView {
                                             "Tetapkan nonaktif oleh admin"
                                         </button>
                                     </Show>
+                                    <button
+                                        type="button"
+                                        data-testid="ubah-status-akun"
+                                        disabled=saving
+                                        on:click=move |_| {
+                                            ubah_status
+                                                .dispatch_local((untrack(user_id), !untrack(user_enabled)));
+                                        }
+                                        class="tombol tombol-garis"
+                                    >
+                                        {move || if user_enabled() { "Nonaktifkan" } else { "Aktifkan" }}
+                                    </button>
                                 </div>
-                            </div>
+                            </section>
+
                             <p class="text-sm text-slate-400">
                                 "Akun dibuat " {user_created} " · ID internal "
                                 <code class="break-all font-mono text-xs">{user_id_str}</code>
                             </p>
-                        </form>
+                        </div>
                     </Show>
 
                     <Show when=move || active_tab.get() == UserTab::Credentials>
@@ -680,22 +686,5 @@ pub fn UserDetailPage() -> impl IntoView {
                 </Show>
             </Show>
         </MainLayout>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::changed_flag;
-
-    #[test]
-    fn enabled_is_sent_only_when_the_admin_changed_it() {
-        assert_eq!(
-            changed_flag(false, false),
-            None,
-            "profil saja pada akun nonaktif: tak ada enabled"
-        );
-        assert_eq!(changed_flag(true, true), None);
-        assert_eq!(changed_flag(true, false), Some(true));
-        assert_eq!(changed_flag(false, true), Some(false));
     }
 }

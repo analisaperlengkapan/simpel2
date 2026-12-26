@@ -88,7 +88,7 @@ layanan/perlengkapan/
     ├── mapping_kodefikasi/ # asset coding
     ├── dashboard/          # KPI dashboard + WebSocket
     ├── admin/              # user/role admin (local to perlengkapan)
-    ├── iam_admin/          # /iam/*: pintu REST Portal ke authenc IamAdminService (buat akun, cari pegawai).
+    ├── iam_admin/          # /iam/*: pintu REST Portal ke authenc IamAdminService (buat akun dari NIP, perbarui akun, cari pegawai).
     │                       #   Hanya meneruskan token + alamat admin; authenc yang memutuskan dan mengaudit.
     │                       #   Tak ada tabel, cache, atau `require_*` di sini: menolak lebih dulu
     │                       #   menghilangkan catatan AUTHZ_FAILURE (layanan/authenc/AGENTS.md)

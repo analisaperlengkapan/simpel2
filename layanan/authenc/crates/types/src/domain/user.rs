@@ -967,6 +967,24 @@ impl User {
             login_count: 0,
         }
     }
+
+    /// The person's full name: `nama`, as MySIMKARI spells it. An account that is
+    /// not an employee's has only the two halves, and may have no name at all.
+    pub fn full_name(&self) -> Option<String> {
+        let filled = |s: &Option<String>| {
+            s.as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        filled(&self.nama).or_else(|| {
+            let halves: Vec<String> = [filled(&self.first_name), filled(&self.last_name)]
+                .into_iter()
+                .flatten()
+                .collect();
+            (!halves.is_empty()).then(|| halves.join(" "))
+        })
+    }
 }
 
 impl From<tokio_postgres::Row> for User {
@@ -1023,5 +1041,35 @@ impl From<tokio_postgres::Row> for User {
             deleted_at: row.get("deleted_at"),
             login_count: row.try_get("login_count").unwrap_or(0),
         }
+    }
+}
+
+#[cfg(test)]
+mod full_name_tests {
+    use super::User;
+
+    fn named(nama: Option<&str>, first: Option<&str>, last: Option<&str>) -> Option<String> {
+        let mut user = User::new("u".into(), "u@x.id".into(), String::new(), None, None);
+        user.nama = nama.map(Into::into);
+        user.first_name = first.map(Into::into);
+        user.last_name = last.map(Into::into);
+        user.full_name()
+    }
+
+    /// MySIMKARI's spelling wins over halves an admin once typed.
+    #[test]
+    fn the_roster_name_comes_first() {
+        let name = named(Some("Budi Santoso, S.H."), Some("Budi"), Some("S"));
+        assert_eq!(name.as_deref(), Some("Budi Santoso, S.H."));
+    }
+
+    #[test]
+    fn halves_are_joined_only_when_there_is_no_full_name() {
+        assert_eq!(
+            named(Some(" "), Some("Budi"), Some("S")).as_deref(),
+            Some("Budi S")
+        );
+        assert_eq!(named(None, None, Some("S")).as_deref(), Some("S"));
+        assert_eq!(named(None, Some(""), Some("")), None);
     }
 }
