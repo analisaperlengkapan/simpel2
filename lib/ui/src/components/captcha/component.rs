@@ -104,7 +104,7 @@ pub fn Captcha(
             };
 
             let mut success = false;
-            let mut error_msg = "Verification failed".to_string();
+            let mut error_msg = "Jawaban belum dapat diperiksa. Coba lagi.".to_string();
             let mut val_resp: Option<ValidationResponse> = None;
 
             // Make API call to Authenc
@@ -152,21 +152,26 @@ pub fn Captcha(
                                             val_resp = Some(parsed_resp);
                                         }
                                     } else {
-                                        error_msg = format!("API error: {}", resp.status());
+                                        error_msg = format!(
+                                            "Layanan verifikasi sedang bermasalah (kode {}). Coba lagi.",
+                                            resp.status()
+                                        );
                                     }
                                 }
                                 Err(_) => {
-                                    error_msg = "Network error".to_string();
+                                    error_msg = "Tidak ada sambungan ke server. Periksa jaringan Anda, lalu coba lagi."
+                                        .to_string();
                                 }
                             }
                         }
                         Err(_) => {
-                            error_msg = "Request creation failed".to_string();
+                            error_msg =
+                                "Permintaan tidak dapat dikirim. Muat ulang halaman.".to_string();
                         }
                     }
                 }
                 None => {
-                    error_msg = "Window not available".to_string();
+                    error_msg = "Permintaan tidak dapat dikirim. Muat ulang halaman.".to_string();
                 }
             }
 
@@ -436,7 +441,7 @@ fn CaptchaContainer(
         <div
             class=move || {
                 format!(
-                    "captcha-container bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 {}",
+                    "captcha-container {}",
                     class.clone().unwrap_or_default(),
                 )
             }
@@ -454,15 +459,12 @@ fn CaptchaContainer(
                 elements=nav_elements
             />
 
-            <div class="captcha-header mb-4">
-                <h3 id="captcha-title" class="text-lg font-bold text-gray-900 dark:text-white">
-                    "Verifikasi Keamanan"
+            <div class="captcha-header mb-3">
+                <h3 id="captcha-title" class="text-sm font-medium text-slate-50">
+                    "Verifikasi keamanan"
                 </h3>
-                <p
-                    id="captcha-description"
-                    class="text-sm font-medium text-gray-600 dark:text-gray-300"
-                >
-                    "Selesaikan tantangan di bawah ini"
+                <p id="captcha-description" class="mt-0.5 text-sm text-slate-400">
+                    "Ketik huruf dan angka pada gambar; besar kecilnya berpengaruh."
                 </p>
             </div>
 
@@ -474,9 +476,8 @@ fn CaptchaContainer(
                 if current_state.loading {
                     view! {
                         <div class="captcha-loading flex items-center justify-center py-8">
-                            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600"></div>
-                            <span class="ml-2 text-gray-600 dark:text-gray-400">
-                                "Memuat tantangan..."
+                            <span class="text-sm text-slate-400" role="status">
+                                "Memuat gambar…"
                             </span>
                         </div>
                     }
@@ -493,7 +494,7 @@ fn CaptchaContainer(
                             variant=ButtonVariant::Secondary
                             size=ButtonSize::Medium
                         >
-                            "Coba Lagi"
+                            "Coba lagi"
                         </Button>
                     }
                         .into_any()
@@ -592,9 +593,7 @@ pub fn ChallengeDisplay(
     };
 
     view! {
-        <div class="challenge-display border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-6 bg-gray-50 dark:bg-gray-900">
-            <div class="challenge-header flex items-center justify-between mb-4"></div>
-
+        <div class="challenge-display rounded-lg border border-garis bg-surface-panel p-3">
             <div class="challenge-content">
                 {move || {
                     let parsed = challenge_parser::parse_challenge(challenge_data.clone());
@@ -606,9 +605,9 @@ pub fn ChallengeDisplay(
 
                                     view! {
                                         <div class="text-recognition-challenge">
-                                            <div class="challenge-question text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">
+                                            <p class="challenge-question sr-only">
                                                 {parsed.instructions.clone()}
-                                            </div>
+                                            </p>
                                             <div
                                                 class="text-display rounded-lg p-2 flex items-center justify-center select-none"
                                                 style="user-select: none; -webkit-user-select: none; pointer-events: none;"
@@ -634,7 +633,7 @@ pub fn ChallengeDisplay(
                                                         view! {
                                                             <div
                                                                 class="flex space-x-1 select-none"
-                                                                style="letter-spacing: 0.5em; text-shadow: 2px 2px 4px rgba(0,0,0,0.1);"
+                                                                style="letter-spacing: 0.5em;"
                                                             >
                                                                 {chars
                                                                     .into_iter()
@@ -645,7 +644,7 @@ pub fn ChallengeDisplay(
                                                                         );
                                                                         view! {
                                                                             <span
-                                                                                class="text-4xl font-mono font-bold text-blue-800 dark:text-blue-200 inline-block"
+                                                                                class="inline-block font-mono text-4xl text-slate-200"
                                                                                 style=style_str
                                                                             >
                                                                                 {ch.to_string()}
@@ -666,7 +665,7 @@ pub fn ChallengeDisplay(
                                 "image_selection" => {
                                     view! {
                                         <div class="image-selection-challenge">
-                                            <div class="challenge-question text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">
+                                            <div class="challenge-question mb-3 text-sm text-slate-300">
                                                 {parsed.instructions.clone()}
                                             </div>
                                             <div
@@ -683,19 +682,19 @@ pub fn ChallengeDisplay(
                                                         let idx = img.index;
                                                         view! {
                                                             <div
-                                                                class="image-cell aspect-square bg-gradient-to-br from-gray-100 to-gray-200 dark:from-gray-700 dark:to-gray-800 rounded cursor-pointer hover:ring-2 hover:ring-blue-500 transition-all"
+                                                                class="image-cell aspect-square bg-surface-muted rounded-md cursor-pointer hover:ring-2 hover:ring-info-500/30 transition-colors"
                                                                 data-index=idx.to_string()
                                                             >
-                                                                <div class="w-full h-full flex items-center justify-center text-gray-500">
-                                                                    {format!("📷 {}", idx + 1)}
+                                                                <div class="w-full h-full flex items-center justify-center text-slate-400">
+                                                                    {(idx + 1).to_string()}
                                                                 </div>
                                                             </div>
                                                         }
                                                     })
                                                     .collect::<Vec<_>>()}
                                             </div>
-                                            <p class="text-sm text-gray-500 mt-2">
-                                                "Click images to select/deselect"
+                                            <p class="text-sm text-slate-400 mt-2">
+                                                "Klik gambar untuk memilih atau membatalkan"
                                             </p>
                                         </div>
                                     }
@@ -704,12 +703,12 @@ pub fn ChallengeDisplay(
                                 _ => {
                                     view! {
                                         <div class="visual-challenge">
-                                            <div class="challenge-question text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">
+                                            <div class="challenge-question mb-3 text-sm text-slate-300">
                                                 {parsed.instructions.clone()}
                                             </div>
                                             <div class="visual-elements grid grid-cols-2 gap-4">
-                                                <div class="challenge-image bg-gradient-to-br from-blue-100 to-blue-200 dark:from-blue-900 dark:to-blue-800 rounded-lg h-32 flex items-center justify-center">
-                                                    <span class="text-2xl font-bold text-blue-800 dark:text-blue-200">
+                                                <div class="challenge-image bg-surface-muted rounded-lg h-32 flex items-center justify-center">
+                                                    <span class="text-2xl font-semibold text-info-300">
                                                         {parsed.display_data.clone()}
                                                     </span>
                                                 </div>
@@ -723,10 +722,9 @@ pub fn ChallengeDisplay(
                         ChallengeType::Audio => {
                             view! {
                                 <div class="audio-challenge text-center">
-                                    <div class="audio-player bg-gradient-to-r from-purple-100 to-pink-100 dark:from-purple-900 dark:to-pink-900 rounded-lg p-6">
-                                        <div class="text-4xl mb-4">"🎵"</div>
-                                        <p class="text-gray-700 dark:text-gray-300 mb-4">
-                                            "Listen to the audio challenge"
+                                    <div class="audio-player bg-surface-muted rounded-lg p-6">
+                                        <p class="text-slate-200 mb-4">
+                                            "Dengarkan rekaman, lalu ketik yang Anda dengar"
                                         </p>
                                         <Button
                                             on_click=Box::new(move || {
@@ -736,9 +734,9 @@ pub fn ChallengeDisplay(
                                             disabled=audio_playing.get()
                                         >
                                             {if audio_playing.get() {
-                                                "Playing..."
+                                                "Memutar…"
                                             } else {
-                                                "Play Audio"
+                                                "Putar rekaman"
                                             }}
                                         </Button>
                                     </div>
@@ -750,16 +748,12 @@ pub fn ChallengeDisplay(
                             view! {
                                 <div class="behavioral-challenge">
                                     <div class="instruction-text text-center py-8">
-                                        <div class="text-6xl mb-4">"🖱️"</div>
-                                        <p class="text-lg text-gray-700 dark:text-gray-300 mb-2">
-                                            "Move your mouse naturally in the area below"
-                                        </p>
-                                        <p class="text-sm text-gray-500 dark:text-gray-400">
-                                            "We analyze your interaction patterns to verify you're human"
+                                        <p class="text-lg text-slate-200 mb-2">
+                                            "Gerakkan tetikus di bidang di bawah ini"
                                         </p>
                                     </div>
                                     // Behavioral tracking area
-                                    <div class="interaction-area bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900 dark:to-emerald-900 border-2 border-green-200 dark:border-green-700 rounded-lg h-32 cursor-crosshair"></div>
+                                    <div class="interaction-area bg-surface-muted border border-garis rounded-lg h-32 cursor-crosshair"></div>
                                 </div>
                             }
                                 .into_any()
@@ -770,11 +764,11 @@ pub fn ChallengeDisplay(
                             );
                             view! {
                                 <div class="logical-challenge">
-                                    <div class="puzzle-container bg-gradient-to-br from-indigo-50 to-purple-50 dark:from-indigo-900 dark:to-purple-900 rounded-lg p-6">
-                                        <div class="puzzle-question text-lg font-medium text-gray-900 dark:text-gray-100 mb-4">
+                                    <div class="puzzle-container bg-surface-muted rounded-lg p-6">
+                                        <div class="puzzle-question text-lg font-medium text-slate-50 mb-4">
                                             {logical_parsed.instructions.clone()}
                                         </div>
-                                        <div class="sequence-display flex items-center justify-center space-x-4 text-2xl font-bold text-indigo-700 dark:text-indigo-300">
+                                        <div class="sequence-display flex items-center justify-center space-x-4 text-2xl font-semibold text-slate-300">
                                             <span>{logical_parsed.display_data.clone()}</span>
                                         </div>
                                     </div>
@@ -790,17 +784,17 @@ pub fn ChallengeDisplay(
                                 <div class="hybrid-challenge">
                                     <div class="multi-step-challenge space-y-4">
                                         <div class="step-indicator flex items-center justify-center space-x-2 mb-4">
-                                            <div class="step active bg-emerald-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs">
+                                            <div class="step active bg-navy-800 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs">
                                                 "1"
                                             </div>
-                                            <div class="connector w-8 h-0.5 bg-gray-300"></div>
-                                            <div class="step bg-gray-300 text-gray-600 rounded-full w-6 h-6 flex items-center justify-center text-xs">
+                                            <div class="connector w-8 h-0.5 bg-tinta/10"></div>
+                                            <div class="step bg-tinta/10 text-slate-300 rounded-full w-6 h-6 flex items-center justify-center text-xs">
                                                 "2"
                                             </div>
                                         </div>
-                                        <div class="current-step bg-gradient-to-br from-yellow-50 to-orange-50 dark:from-yellow-900 dark:to-orange-900 rounded-lg p-4">
-                                            <p class="text-center text-gray-700 dark:text-gray-300">
-                                                "Step 1: " {hybrid_parsed.instructions.clone()}
+                                        <div class="current-step bg-surface-muted rounded-lg p-4">
+                                            <p class="text-center text-slate-200">
+                                                "Langkah 1: " {hybrid_parsed.instructions.clone()}
                                             </p>
                                         </div>
                                     </div>
@@ -980,7 +974,7 @@ pub fn ChallengeInput(
     };
 
     view! {
-        <div class="challenge-input mt-4">
+        <div class="challenge-input mt-3">
             {move || {
                 let current_state = state.get();
                 let parsed = challenge_parser::parse_challenge(challenge_data.clone());
@@ -991,14 +985,12 @@ pub fn ChallengeInput(
 
                                 view! {
                                     <div class="text-input-challenge">
-                                        <div class="text-sm text-gray-600 dark:text-gray-400 mb-3">
-                                            "Ketik karakter yang Anda lihat di atas (perhatikan huruf besar/kecil):"
-                                        </div>
                                         <div class="flex space-x-2">
                                             <input
                                                 type="text"
-                                                class="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white font-mono text-lg tracking-widest"
-                                                placeholder="Masukkan teks..."
+                                                class="isian min-w-0 flex-1"
+                                                placeholder="Teks pada gambar"
+                                                aria-label="Teks pada gambar"
                                                 value=input_value
                                                 on:input=handle_input_change
                                                 disabled=is_submitting.get()
@@ -1013,7 +1005,7 @@ pub fn ChallengeInput(
                                                     || input_value.get().trim().is_empty()
                                             >
                                                 {if is_submitting.get() {
-                                                    "Memverifikasi..."
+                                                    "Memeriksa…"
                                                 } else {
                                                     "Kirim"
                                                 }}
@@ -1026,14 +1018,14 @@ pub fn ChallengeInput(
                             "image_selection" => {
                                 view! {
                                     <div class="image-selection-input">
-                                        <div class="text-sm text-gray-600 dark:text-gray-400 mb-3">
+                                        <div class="text-sm text-slate-300 mb-3">
                                             "Gambar terpilih akan disorot. Klik Kirim jika sudah selesai."
                                         </div>
                                         <div class="flex space-x-2">
                                             <input
                                                 type="text"
-                                                class="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
-                                                placeholder="Masukkan nomor gambar (cth: 1,3,5)..."
+                                                class="isian flex-1 min-w-0"
+                                                placeholder="Nomor gambar, misalnya 1,3,5"
                                                 value=input_value
                                                 on:input=handle_input_change
                                                 disabled=is_submitting.get()
@@ -1064,8 +1056,9 @@ pub fn ChallengeInput(
                                             <div class="flex space-x-2">
                                                 <input
                                                     type="text"
-                                                    class="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
-                                                    placeholder="Masukkan jawaban Anda..."
+                                                    class="isian flex-1 min-w-0"
+                                                    placeholder="Jawaban Anda"
+                                                    aria-label="Jawaban Anda"
                                                     value=input_value
                                                     on:input=handle_input_change
                                                     disabled=is_submitting.get()
@@ -1077,7 +1070,7 @@ pub fn ChallengeInput(
                                                         || input_value.get().trim().is_empty()
                                                 >
                                                     {if is_submitting.get() {
-                                                        "Memverifikasi..."
+                                                        "Memeriksa…"
                                                     } else {
                                                         "Kirim"
                                                     }}
@@ -1090,7 +1083,7 @@ pub fn ChallengeInput(
                                     // Show option buttons
                                     view! {
                                         <div class="visual-answer-options">
-                                            <div class="text-sm text-gray-600 dark:text-gray-400 mb-3">
+                                            <div class="text-sm text-slate-300 mb-3">
                                                 "Pilih jawaban yang benar:"
                                             </div>
                                             <div class="grid grid-cols-2 gap-3">
@@ -1100,13 +1093,11 @@ pub fn ChallengeInput(
                                                         let option_clone = option.clone();
                                                         view! {
                                                             <button
-                                                                class="answer-option bg-blue-100 hover:bg-blue-200 dark:bg-blue-900 dark:hover:bg-blue-800 border-2 border-blue-300 dark:border-blue-700 rounded-lg p-4 text-center transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                                class="tombol tombol-garis"
                                                                 disabled=is_submitting.get()
                                                                 on:click=move |_| handle_answer_click(option_clone.clone())
                                                             >
-                                                                <div class="text-2xl font-bold text-blue-800 dark:text-blue-200">
-                                                                    {option}
-                                                                </div>
+                                                                {option}
                                                             </button>
                                                         }
                                                     })
@@ -1125,8 +1116,9 @@ pub fn ChallengeInput(
                                 <div class="flex space-x-2">
                                     <input
                                         type="text"
-                                        class="flex-1 min-w-0 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-gray-700 dark:text-white"
-                                        placeholder="Masukkan jawaban Anda..."
+                                        class="isian flex-1 min-w-0"
+                                        placeholder="Jawaban Anda"
+                                                    aria-label="Jawaban Anda"
                                         value=input_value
                                         on:input=handle_input_change
                                         disabled=is_submitting.get()
@@ -1138,7 +1130,7 @@ pub fn ChallengeInput(
                                             || input_value.get().trim().is_empty()
                                     >
                                         {if is_submitting.get() {
-                                            "Memverifikasi..."
+                                            "Memeriksa…"
                                         } else {
                                             "Kirim"
                                         }}

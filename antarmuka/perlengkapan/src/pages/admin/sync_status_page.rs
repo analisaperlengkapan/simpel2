@@ -9,8 +9,11 @@
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::charts::format_id;
+use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
 use lib_ui::utils::formatters::format_iso_local_opt;
+use phosphor_leptos::{ARROW_CLOCKWISE, WARNING};
 
 use crate::api::admin::{SyncStatusEntry, fetch_sync_status};
 use crate::api::error::AppError;
@@ -46,10 +49,10 @@ pub fn AdminSyncStatusPage() -> impl IntoView {
     });
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", crate::routes::path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", crate::routes::path::DASHBOARD),
         // Admin has no index route; Otorisasi is the always-reachable admin home.
         PageBreadcrumb::new("Admin", crate::routes::path::ADMIN_ROLES),
-        PageBreadcrumb::leaf("Status Sinkronisasi"),
+        PageBreadcrumb::leaf("Status sinkronisasi"),
     ];
 
     // Sources (not rows: MySIMKARI has two) an administrator has to act on.
@@ -68,30 +71,29 @@ pub fn AdminSyncStatusPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Status Sinkronisasi"
+            title="Status sinkronisasi"
             description="Hasil setiap sinkronisasi data induk: pegawai dan satuan kerja dari MySIMKARI, aset BMN dari SIMAN. Form yang mengisi data dari NIP atau memilih aset membaca salinan ini."
-            icon="fas fa-sync-alt"
             breadcrumbs=breadcrumbs
         >
-            <SectionCard title="Sumber data induk" icon="fas fa-database">
+            <SectionCard title="Sumber data induk">
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
                     <p class="text-xs text-slate-400">
-                        "Waktu ditampilkan menurut jam perangkat Anda. Data dicatat oleh setiap run CronJob integrasi."
+                        "Waktu ditampilkan menurut jam perangkat Anda. Setiap sinkronisasi terjadwal mencatat hasilnya di sini."
                     </p>
                     <button
                         type="button"
                         data-testid="sync-reload"
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-50"
+                        class="tombol tombol-garis"
                         disabled=move || loading.get()
                         on:click=move |_| set_reload_tick.update(|t| *t += 1)
                     >
-                        <i class="fas fa-redo mr-1.5"></i>
+                        <AppIcon icon=ARROW_CLOCKWISE />
                         "Muat ulang"
                     </button>
                 </div>
                 {move || {
                     if loading.get() && entries.with(Vec::is_empty) {
-                        view! { <LoadingState message="Memuat status sinkronisasi..." /> }.into_any()
+                        view! { <LoadingState message="Memuat status sinkronisasi…" /> }.into_any()
                     } else if let Some(e) = error.get() {
                         let retry: Box<dyn Fn()> = Box::new(move || {
                             set_reload_tick.update(|t| *t += 1);
@@ -114,9 +116,9 @@ pub fn AdminSyncStatusPage() -> impl IntoView {
                                     view! {
                                         <div
                                             data-testid="sync-attention"
-                                            class="mb-3 rounded-lg border border-danger-500/30 bg-danger-500/10 px-3 py-2 text-sm text-danger-300"
+                                            class="pesan pesan-bahaya mb-3"
                                         >
-                                            <i class="fas fa-exclamation-triangle mr-1.5"></i>
+                                            <AppIcon icon=WARNING />
                                             {format!(
                                                 "{n} sumber perlu perhatian: sinkronisasi terakhirnya gagal atau jadwalnya tidak berjalan.",
                                             )}
@@ -130,7 +132,7 @@ pub fn AdminSyncStatusPage() -> impl IntoView {
                 }}
             </SectionCard>
 
-            <SectionCard title="Arti keadaan" icon="fas fa-info-circle" dense=true>
+            <SectionCard title="Arti keadaan" dense=true>
                 <dl class="grid grid-cols-1 gap-2 text-xs md:grid-cols-2">
                     {KEADAAN
                         .iter()
@@ -140,7 +142,7 @@ pub fn AdminSyncStatusPage() -> impl IntoView {
                                     <dt>
                                         <span
                                             class=format!(
-                                                "inline-flex rounded-lg border px-2 py-0.5 text-[0.7rem] font-semibold whitespace-nowrap {class}",
+                                                "lencana {class}",
                                             )
                                             data-keadaan=*code
                                         >
@@ -163,32 +165,32 @@ const KEADAAN: &[(&str, &str, &str, &str)] = &[
     (
         "BERHASIL",
         "Berhasil",
-        "border-success-500/30 bg-success-500/10 text-success-400",
-        "Run terakhir selesai. Jumlah data = baris yang kini dibaca aplikasi.",
+        "lencana-baik",
+        "Sinkronisasi terakhir selesai. Jumlah data = baris yang kini dibaca aplikasi.",
     ),
     (
         "BERJALAN",
         "Sedang berjalan",
-        "border-info-500/30 bg-info-500/10 text-info-300",
-        "Run sedang berlangsung.",
+        "lencana-info",
+        "Sinkronisasi sedang berlangsung.",
     ),
     (
         "GAGAL",
         "Gagal",
-        "border-danger-500/30 bg-danger-500/10 text-danger-400",
-        "Run terakhir gagal; alasannya tertulis di Keterangan. Aplikasi masih memakai salinan dari \"Terakhir berhasil\".",
+        "lencana-bahaya",
+        "Sinkronisasi terakhir gagal; alasannya tertulis di Keterangan. Aplikasi masih memakai salinan dari \"Terakhir berhasil\".",
     ),
     (
         "TERLAMBAT",
         "Terlambat",
-        "border-warning-500/30 bg-warning-500/10 text-warning-400",
-        "Jadwal berikutnya sudah lewat lebih dari satu jam tanpa run baru: CronJob tidak berjalan, atau run sebelumnya terhenti di tengah jalan.",
+        "lencana-awas",
+        "Jadwal berikutnya sudah lewat lebih dari satu jam tanpa sinkronisasi baru: jadwalnya tidak berjalan, atau sinkronisasi sebelumnya terhenti di tengah jalan.",
     ),
     (
         "BELUM_PERNAH",
         "Belum pernah berjalan",
-        "border-tinta/[0.08] bg-tinta/[0.04] text-slate-300",
-        "Belum ada run yang tercatat untuk sumber ini (mis. sumber dinonaktifkan, atau token API belum diisi).",
+        "",
+        "Belum ada sinkronisasi yang tercatat untuk sumber ini (mis. sumber dinonaktifkan, atau token API belum diisi).",
     ),
 ];
 
@@ -197,10 +199,7 @@ fn keadaan_badge(code: &str) -> (&'static str, &'static str) {
         .iter()
         .find(|(c, ..)| *c == code)
         .map(|(_, label, class, _)| (*label, *class))
-        .unwrap_or((
-            "Tidak dikenal",
-            "border-tinta/[0.08] bg-tinta/[0.04] text-slate-300",
-        ))
+        .unwrap_or(("Tidak dikenal", ""))
 }
 
 /// What a person calls the source and the part.
@@ -224,19 +223,19 @@ fn sumber_label(sumber: &str, bagian: &str) -> (String, String) {
 /// Longer reasons are clamped to three lines with a "Selengkapnya" toggle.
 const LONG_REASON_CHARS: usize = 160;
 
-const TH: &str = "border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400";
+const TH: &str = "border-b border-garis px-3 py-2 text-left text-xs font-medium text-slate-400";
 
 #[component]
 fn SyncTable(rows: ReadSignal<Vec<SyncStatusEntry>>) -> impl IntoView {
     view! {
-        <div class="overflow-x-auto rounded-xl border border-tinta/[0.06]">
-            <table class="min-w-full border-collapse">
+        <div class="overflow-x-auto rounded-xl border border-garis">
+            <table class="tabel">
                 <thead>
-                    <tr class="bg-tinta/[0.02]">
+                    <tr>
                         <th class=TH>"Sumber"</th>
                         <th class=TH>"Keadaan"</th>
                         <th class=TH>"Terakhir berhasil"</th>
-                        <th class=TH>"Run terakhir"</th>
+                        <th class=TH>"Terakhir berjalan"</th>
                         <th class=TH>"Jadwal berikutnya"</th>
                         <th class=TH>"Jumlah data"</th>
                         <th class=TH>"Keterangan"</th>
@@ -284,55 +283,54 @@ fn SyncTable(rows: ReadSignal<Vec<SyncStatusEntry>>) -> impl IntoView {
                                 );
                                 view! {
                                     <tr
-                                        class="border-b border-tinta/[0.04] align-top text-xs"
+                                        class="align-top"
                                         data-testid="sync-row"
                                         data-sumber=r.sumber.clone()
                                         data-bagian=r.bagian.clone()
                                         data-keadaan=r.keadaan.clone()
                                     >
-                                        <td class="px-3 py-2">
+                                        <td>
                                             <div class="font-semibold text-slate-50">{source}</div>
-                                            <div class="text-[0.7rem] text-slate-400">{part}</div>
+                                            <div class="text-xs text-slate-400">{part}</div>
                                         </td>
-                                        <td class="px-3 py-2">
+                                        <td>
                                             <span
                                                 data-testid="sync-keadaan"
                                                 class=format!(
-                                                    "inline-flex rounded-lg border px-2 py-0.5 text-[0.7rem] font-semibold whitespace-nowrap {class}",
+                                                    "lencana {class}",
                                                 )
                                             >
                                                 {label}
                                             </span>
-                                            <div class="mt-1 text-[0.65rem] text-slate-500">
+                                            <div class="mt-1 text-xs text-slate-500">
                                                 {counts}
                                             </div>
                                         </td>
                                         <td
-                                            class="px-3 py-2 whitespace-nowrap text-slate-300"
                                             data-testid="sync-berhasil"
                                         >
                                             {format_iso_local_opt(r.berhasil_terakhir.as_deref())}
                                         </td>
-                                        <td class="px-3 py-2 whitespace-nowrap text-slate-400">
+                                        <td class="text-slate-400">
                                             {run}
                                         </td>
-                                        <td class="px-3 py-2 text-slate-400">
+                                        <td class="text-slate-400">
                                             <div class="whitespace-nowrap">
                                                 {format_iso_local_opt(
                                                     r.jadwal_berikutnya.as_deref(),
                                                 )}
                                             </div>
-                                            <div class="text-[0.65rem] text-slate-500 font-mono">
+                                            <div class="text-xs text-slate-500 font-mono">
                                                 {schedule}
                                             </div>
                                         </td>
                                         <td
-                                            class="px-3 py-2 text-right font-mono text-slate-200"
+                                            class="text-right font-mono"
                                             data-testid="sync-jumlah"
                                         >
-                                            {r.jumlah_data.to_string()}
+                                            {format_id(r.jumlah_data as f64)}
                                         </td>
-                                        <td class="px-3 py-2 text-slate-300 max-w-md">
+                                        <td class="max-w-md">
                                             <div
                                                 data-testid="sync-galat"
                                                 title=note_title
@@ -352,7 +350,7 @@ fn SyncTable(rows: ReadSignal<Vec<SyncStatusEntry>>) -> impl IntoView {
                                                         <button
                                                             type="button"
                                                             data-testid="sync-galat-toggle"
-                                                            class="mt-1 text-[0.65rem] font-semibold text-gold-300 hover:underline"
+                                                            class="tautan mt-1 text-xs font-medium"
                                                             on:click=move |_| set_expanded.update(|e| *e = !*e)
                                                         >
                                                             {move || {

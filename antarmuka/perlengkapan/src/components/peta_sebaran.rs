@@ -611,12 +611,12 @@ pub fn PetaSebaran(
         move || {
             let t = tingkat.get();
             let terbuka = wilayah_terbuka(t, &wilayah);
-            let tombol = "rounded-md px-2 py-1 text-xs font-medium text-slate-300 hover:bg-tinta/[0.08] hover:text-slate-100";
-            let kini = "px-2 py-1 text-xs font-semibold text-gold-300";
+            let tombol = "tautan text-sm";
+            let kini = "text-sm font-medium text-slate-50";
             view! {
                 <nav
                     aria-label="Tingkat peta"
-                    class="flex flex-wrap items-center gap-1"
+                    class="flex flex-wrap items-center gap-2"
                     data-testid="peta-remah"
                 >
                     {if t == Tingkat::Nasional {
@@ -695,7 +695,7 @@ pub fn PetaSebaran(
             {remah}
             <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
                 <div
-                    class="relative w-full overflow-hidden rounded-xl border border-tinta/[0.08]"
+                    class="relative w-full overflow-hidden rounded-xl border border-garis"
                     style=format!("background:var(--peta-laut);aspect-ratio:{LEBAR}/{TINGGI}")
                 >
                     <svg
@@ -711,10 +711,10 @@ pub fn PetaSebaran(
                     </svg>
                 </div>
                 <div class="space-y-4">
-                    <div class="rounded-xl border border-tinta/[0.08] bg-tinta/[0.03] p-4">
+                    <div class="kotak p-4">
                         {panel}
                     </div>
-                    <div class="rounded-xl border border-tinta/[0.08] bg-tinta/[0.03] p-4 text-xs text-slate-300">
+                    <div class="kotak p-4 text-xs text-slate-300">
                         <p class="mb-2 font-medium text-slate-200">"Warna = porsi aset rusak"</p>
                         <ul class="space-y-1.5">
                             <li class="flex items-center gap-2">
@@ -788,8 +788,8 @@ fn baris_ringkasan(r: &Ringkasan) -> impl IntoView + use<> {
     }
 }
 
-const TOMBOL_BARIS: &str = "flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-200 transition hover:bg-tinta/[0.06]";
-const TOMBOL_AKSI: &str = "focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]";
+const TOMBOL_BARIS: &str = "flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-slate-200 transition-colors hover:bg-surface-muted";
+const TOMBOL_AKSI: &str = "tombol tombol-garis tombol-kecil";
 
 fn panel_nasional(
     nasional: &Ringkasan,
@@ -807,14 +807,14 @@ fn panel_nasional(
     view! {
         <div data-testid="panel-nasional" class="space-y-3">
             <div>
-                <p class="text-sm font-semibold text-slate-100">"Seluruh Indonesia"</p>
-                <p class="text-[0.7rem] text-slate-500">
+                <p class="text-sm font-medium text-slate-100">"Seluruh Indonesia"</p>
+                <p class="text-xs text-slate-500">
                     {format!("{jumlah_wilayah} wilayah. Pilih titik untuk memperbesar.")}
                 </p>
             </div>
             {baris_ringkasan(nasional)}
             <div>
-                <p class="mb-1 text-[0.65rem] uppercase tracking-wide text-slate-500">
+                <p class="mb-1 text-xs text-slate-500">
                     "Wilayah terbesar"
                 </p>
                 <ul>
@@ -850,8 +850,8 @@ fn kartu_wilayah(w: &Wilayah) -> impl IntoView + use<> {
     view! {
         <div data-testid="kartu-wilayah" class="space-y-3">
             <div>
-                <p class="break-words text-sm font-semibold text-slate-100">{nama}</p>
-                <p class="text-[0.7rem] text-slate-500">"Klik titik untuk memperbesar wilayah ini."</p>
+                <p class="break-words text-sm font-medium text-slate-100">{nama}</p>
+                <p class="text-xs text-slate-500">"Klik titik untuk memperbesar wilayah ini."</p>
             </div>
             {baris_ringkasan(&ringkasan)}
         </div>
@@ -883,14 +883,14 @@ fn panel_wilayah(
     view! {
         <div data-testid="panel-wilayah" class="space-y-3">
             <div>
-                <p class="break-words text-sm font-semibold text-slate-100">{nama}</p>
-                <p class="text-[0.7rem] text-slate-500">
+                <p class="break-words text-sm font-medium text-slate-100">{nama}</p>
+                <p class="text-xs text-slate-500">
                     "Pilih titik satker untuk melihat rinciannya."
                 </p>
             </div>
             {baris_ringkasan(&ringkasan)}
             <div>
-                <p class="mb-1 text-[0.65rem] uppercase tracking-wide text-slate-500">
+                <p class="mb-1 text-xs text-slate-500">
                     "Satker terbesar"
                 </p>
                 <ul>
@@ -923,7 +923,7 @@ fn panel_wilayah(
                 {(lebih > 0)
                     .then(|| {
                         view! {
-                            <p class="mt-1 px-2 text-[0.7rem] text-slate-500">
+                            <p class="mt-1 px-2 text-xs text-slate-500">
                                 {format!("dan {lebih} satker lain di tabel di bawah")}
                             </p>
                         }
@@ -951,10 +951,10 @@ fn kartu_satker(
     view! {
         <div data-testid="kartu-satker" class="space-y-3">
             <div class="min-w-0">
-                <p class="break-words text-sm font-semibold text-slate-100">
+                <p class="break-words text-sm font-medium text-slate-100">
                     {s.nama_satker.clone()}
                 </p>
-                <p class="mt-0.5 break-all text-[0.7rem] text-slate-500">
+                <p class="mt-0.5 break-all text-xs text-slate-500">
                     {s.kode_satker.clone().unwrap_or_else(|| "-".to_string())}
                     {s.provinsi.clone().map(|p| format!(" · {p}")).unwrap_or_default()}
                 </p>
@@ -984,7 +984,7 @@ fn kartu_satker(
                 </div>
             </dl>
             {rincian}
-            {tanpa_tempat.map(|t| view! { <p class="text-[0.7rem] text-slate-500">{t}</p> })}
+            {tanpa_tempat.map(|t| view! { <p class="text-xs text-slate-500">{t}</p> })}
             // Only the opened satker carries a link: a hover preview vanishes with the pointer.
             // The link is hidden too when the caller cannot open the list; the route guard
             // would otherwise answer "Akses Ditolak" after the click.
@@ -1014,7 +1014,7 @@ fn RincianSatker(kode: Option<String>) -> impl IntoView {
     let Some(kode) = kode.filter(|k| !k.trim().is_empty()) else {
         return view! {
             <div data-testid="rincian-satker" class="space-y-2">
-                <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Jenis BMN"</p>
+                <p class="text-xs text-slate-500">"Jenis BMN"</p>
                 <p class="text-xs text-slate-500">"Rincian jenis belum tersedia."</p>
             </div>
         }
@@ -1035,10 +1035,10 @@ fn RincianSatker(kode: Option<String>) -> impl IntoView {
     });
     view! {
         <div data-testid="rincian-satker" class="space-y-2">
-            <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Jenis BMN"</p>
+            <p class="text-xs text-slate-500">"Jenis BMN"</p>
             {move || match data.get() {
                 None => {
-                    view! { <p class="text-xs text-slate-500">"Memuat rincian..."</p> }.into_any()
+                    view! { <p class="text-xs text-slate-500">"Memuat rincian…"</p> }.into_any()
                 }
                 Some(Err(_)) => {
                     view! { <p class="text-xs text-slate-500">"Rincian jenis belum tersedia."</p> }
@@ -1062,9 +1062,9 @@ fn RincianSatker(kode: Option<String>) -> impl IntoView {
                                                     {ribuan(k.count)}
                                                 </span>
                                             </div>
-                                            <div class="mt-0.5 h-1 rounded bg-tinta/[0.06]">
+                                            <div class="mt-0.5 h-1 rounded-full bg-grafik-jalur">
                                                 <div
-                                                    class="h-1 rounded bg-gold-400/70"
+                                                    class="h-1 rounded-full bg-grafik"
                                                     style=format!("width:{lebar:.0}%")
                                                 ></div>
                                             </div>

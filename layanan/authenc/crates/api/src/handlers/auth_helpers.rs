@@ -376,12 +376,7 @@ pub fn build_user_custom_claims(
         }
         // Build display name using the same logic as GET /me:
         // first_name + last_name, falling back to nama, then username.
-        let display_name = match (&u.first_name, &u.last_name) {
-            (Some(f), Some(l)) => Some(format!("{} {}", f, l)),
-            (Some(f), None) => Some(f.clone()),
-            (None, Some(l)) => Some(l.clone()),
-            _ => u.nama.clone(),
-        };
+        let display_name = u.full_name();
         if let Some(ref name) = display_name {
             custom_claims.insert("name".into(), serde_json::json!(name));
         }

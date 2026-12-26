@@ -14,7 +14,7 @@ pub const ESELON_NON: &str = "non_eselon";
 /// Label tak bernama untuk satker di luar semua Kejati; sama dengan panel progres per wilayah.
 pub const LABEL_WILAYAH_PUSAT: &str = "Di luar Kejati (pusat)";
 
-/// Pilihan Eselon sesudah "Semua Eselon": nilai yang dikirim ke server dan teks di layar. Tingkat I sampai V
+/// Pilihan Eselon sesudah "Semua eselon": nilai yang dikirim ke server dan teks di layar. Tingkat I sampai V
 /// ada di data MySIMKARI ("IV/a", "III/b", "V" ...); `ESELON_NON` mencakup yang kosong.
 pub const OPSI_ESELON: [(&str, &str); 6] = [
     ("I", "Eselon I"),

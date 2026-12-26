@@ -1,6 +1,6 @@
 # authenc-iam-api
 
-IAM Administration REST API for Authenc identity provider.
+IAM administration for the Authenc identity provider: the admin REST API and the gRPC `IamAdminService`.
 
 ## Purpose
 
@@ -19,9 +19,9 @@ This crate provides admin HTTP endpoints for the Portal IAM Microfrontend:
 ### User Management
 
 - `GET /api/v1/iam/users` - List users with pagination
-- `POST /api/v1/iam/users` - Create user
 - `GET /api/v1/iam/users/{id}` - Get user details
-- `PUT /api/v1/iam/users/{id}` - Update user
+- `PUT /api/v1/iam/users/{id}` - Switch an account on or off, or ask for a new password. Who the account belongs
+  to is not editable (`400`): that comes from MySIMKARI
 - `DELETE /api/v1/iam/users/{id}` - Delete user
 - `POST /api/v1/iam/users/{id}/password/reset` - Reset password
 - `POST /api/v1/iam/users/{id}/mfa/enable` - Enable MFA
@@ -56,6 +56,19 @@ This crate provides admin HTTP endpoints for the Portal IAM Microfrontend:
 
 - `GET /api/v1/iam/audit-logs` - List audit logs with filters
 - `GET /api/v1/iam/audit-logs/export` - Export audit logs
+
+## gRPC: `IamAdminService`
+
+For the domain backend that serves the portal (`layanan-perlengkapan`), on Authenc's gRPC port. These
+operations have no REST route here.
+
+- `CreateAccount` - Create the account of one MySIMKARI employee, from the NIP alone
+- `SyncAccount` - Copy the employee's data into an account again, or link the account to another employee
+- `LookupPegawai` - Find one MySIMKARI employee by exact NIP
+
+Every call carries the administrator's own access token (`authorization`) and address
+(`x-simpel-client-ip`). The same check as the REST routes decides, here; the calling service only
+forwards. See "Jalur yang benar" in [`layanan/authenc/AGENTS.md`](../../AGENTS.md).
 
 ## Security
 

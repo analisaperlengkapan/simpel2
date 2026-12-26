@@ -133,13 +133,20 @@ SELECT v.nip, v.nama, s.api_id, s.nama_satker,
     ('200000000000000001', 'E2E Operator Jakpus', '0200010', 'Operator Satker', 'Penata Muda', 'III/a', 'L', '200000000000000001@kejaksaan.go.id', '081200000001', 'E2E Operator Jakpus (1).jpg'),
     ('200000000000000002', 'E2E Operator Jaksel', '0200020', 'Operator Satker', 'Penata Muda', 'III/a', 'P', '200000000000000002@kejaksaan.go.id', '081200000002', NULL),
     ('200000000000000009', 'E2E Pegawai Bandung', '0300010', 'Operator Satker', 'Penata',      'III/c', 'L', '200000000000000009@kejaksaan.go.id', '081200000009', NULL),
-    ('200000000000000010', 'E2E Pegawai Akun Lama', '0300010', 'Arsiparis', 'Penata', 'III/c', 'L', '200000000000000010@kejaksaan.go.id', '081200000010', NULL)
+    ('200000000000000010', 'E2E Pegawai Akun Lama', '0300010', 'Arsiparis', 'Penata', 'III/c', 'L', '200000000000000010@kejaksaan.go.id', '081200000010', NULL),
+    -- Employees without an account, one per spec that needs an account of its own: an
+    -- account can only be created for somebody MySIMKARI has. ...0014 has no address and
+    -- no telephone, which is common in the real roster.
+    ('200000000000000012', 'E2E Pegawai Reset',   '0300010', 'Arsiparis', 'Penata', 'III/c', 'P', '200000000000000012@kejaksaan.go.id', '081200000012', NULL),
+    ('200000000000000013', 'E2E Pegawai Pindahan', '0200020', 'Arsiparis', 'Penata', 'III/c', 'P', '200000000000000013@kejaksaan.go.id', '081200000013', NULL),
+    ('200000000000000014', 'E2E Pegawai Tanpa Email', '0300010', 'Arsiparis', 'Penata', 'III/c', 'L', NULL, NULL, NULL)
   ) AS v(nip, nama, kode_satker, jabatan, golpang, gol_kd, jk, email, no_hp, foto)
   JOIN integrasi.mysimkari_satker s ON s.kode_satker = v.kode_satker
 -- DO UPDATE, not DO NOTHING: an environment seeded before this fix already
 -- holds these NIPs with a code in `satker_id`, and DO NOTHING would leave the
 -- roster empty there forever.
 ON CONFLICT (nip) DO UPDATE SET
+  nama        = EXCLUDED.nama,
   satker_id   = EXCLUDED.satker_id,
   nama_satker = EXCLUDED.nama_satker,
   -- `status_pegawai` belongs in the UPDATE list too: authenc now follows the roster and disables the
@@ -161,7 +168,11 @@ INSERT INTO integrasi.mysimkari_pegawai
 VALUES
   ('200000000000000011', 'E2E Pegawai Tanpa Satker',
    '00000000-0000-0000-0000-0000000000ff', 'KEJAKSAAN TANPA PETA',
-   'Analis', 'Penata', 'III/c', 'L', '200000000000000011@kejaksaan.go.id', '081200000011', 'aktif', NULL)
+   'Analis', 'Penata', 'III/c', 'L', '200000000000000011@kejaksaan.go.id', '081200000011', 'aktif', NULL),
+  -- An employee who has left: no account may be made for them.
+  ('200000000000000015', 'E2E Pegawai Nonaktif',
+   'api-kejari-bandung', 'KEJAKSAAN NEGERI BANDUNG',
+   'Analis', 'Penata', 'III/c', 'L', '200000000000000015@kejaksaan.go.id', '081200000015', 'nonaktif', NULL)
 ON CONFLICT (nip) DO UPDATE SET
   nama           = EXCLUDED.nama,
   satker_id      = EXCLUDED.satker_id,

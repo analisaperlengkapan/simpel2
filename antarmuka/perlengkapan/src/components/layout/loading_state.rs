@@ -1,4 +1,6 @@
 use leptos::prelude::*;
+use lib_ui::components::icon::AppIcon;
+use phosphor_leptos::CIRCLE_NOTCH;
 
 /// Loading placeholder used while an async resource is pending. Always
 /// includes a message so the UI never looks frozen — unlike the old
@@ -10,16 +12,15 @@ pub fn LoadingState(
 ) -> impl IntoView {
     let label = message.unwrap_or_else(|| "Memuat data…".to_string());
     let container_class = if inline {
-        "flex items-center gap-3 rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] px-4 py-3 text-sm text-slate-300"
+        "flex items-center gap-2.5 py-3 text-sm text-slate-400"
     } else {
-        "flex items-center justify-center gap-3 rounded-2xl border border-tinta/[0.06] bg-tinta/[0.02] px-6 py-10 text-sm text-slate-300"
+        "flex items-center justify-center gap-2.5 px-6 py-12 text-sm text-slate-400"
     };
 
     view! {
         <div class=container_class role="status" aria-live="polite">
-            <span class="relative flex h-5 w-5 items-center justify-center">
-                <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold-500/40"></span>
-                <span class="relative inline-flex h-3 w-3 rounded-full bg-gold-400"></span>
+            <span class="animate-spin text-lg">
+                <AppIcon icon=CIRCLE_NOTCH />
             </span>
             <span>{label}</span>
         </div>

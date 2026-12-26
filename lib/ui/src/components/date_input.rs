@@ -245,8 +245,7 @@ fn open_native_picker(_el: &web_sys::HtmlInputElement) {}
 /// they are pressing down by a line, the mouseup lands somewhere else, and the click — a Reset, a
 /// radio button, a submit — is lost. Floating over the next control (which stays clickable through
 /// it) shifts nothing.
-const PESAN_GALAT: &str = "pointer-events-none absolute left-0 top-full z-10 mt-1 rounded-md \
-     border border-red-500/30 bg-navy-900 px-2 py-1 text-xs text-red-300 shadow-lg";
+const PESAN_GALAT: &str = "pointer-events-none absolute left-0 top-full z-10 mt-1 rounded-md border border-danger-500/30 bg-navy-900 px-2 py-1 text-xs text-danger-300";
 
 /// A DD/MM/YYYY date field. See the module docs.
 ///
@@ -388,11 +387,7 @@ pub fn DateInput(
         on_change.run(sah);
     };
 
-    let field_class = format!(
-        "focus-ring w-full rounded-lg border bg-tinta/[0.04] py-2 pl-3 pr-10 text-slate-100 \
-         placeholder:text-slate-500 disabled:opacity-50 {}",
-        class.unwrap_or_default()
-    );
+    let field_class = format!("isian w-full pr-10 {}", class.unwrap_or_default());
     let label = aria_label.clone();
 
     view! {
@@ -413,7 +408,7 @@ pub fn DateInput(
                 class=move || {
                     format!(
                         "{field_class} {}",
-                        if invalid() { "border-red-500/60" } else { "border-tinta/10" },
+                        if invalid() { "border-danger-500/30" } else { "border-garis" },
                     )
                 }
                 prop:value=move || text.get()
@@ -428,7 +423,7 @@ pub fn DateInput(
                     .map(|l| format!("Pilih {l} dari kalender"))
                     .unwrap_or_else(|| "Pilih tanggal dari kalender".to_string())
                 disabled=disabled
-                class="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-lg text-slate-400 hover:text-gold-400 disabled:opacity-50"
+                class="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-lg text-slate-400 hover:text-tautan disabled:opacity-50"
                 on:click=move |_| {
                     if let Some(el) = picker.get() {
                         // Hand the picker the date already typed, so it opens on it.

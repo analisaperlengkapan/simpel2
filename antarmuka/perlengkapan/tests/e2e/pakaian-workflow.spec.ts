@@ -162,10 +162,10 @@ test.describe("Pakaian Dinas — master spesifikasi & subspesifikasi", () => {
 
     const nama = `E2E Spesifikasi ${Date.now()}`;
     await page.getByTestId("tambah-spesifikasi").click();
-    await page.getByLabel("Nama Spesifikasi").fill(nama);
+    await page.getByLabel("Nama spesifikasi").fill(nama);
     // getByLabel resolves only because FormField now emits `for` — before this
     // change no label in perlengkapan was associated with its control.
-    await page.getByLabel("Grup Ukuran").selectOption("CELANA");
+    await page.getByLabel("Grup ukuran").selectOption("CELANA");
     await page.getByRole("button", { name: "Simpan" }).click();
 
     const row = page.getByTestId("spesifikasi-tabel").locator("tr", { hasText: nama });
@@ -221,7 +221,7 @@ test.describe("Pakaian Dinas — master spesifikasi & subspesifikasi", () => {
     const csv = await unduh("spesifikasi-ekspor-csv");
     expect(csv.nama).toMatch(/^Spesifikasi-PDH_\d{4}-\d{2}-\d{2}\.csv$/);
     const baris = lembar(csv.isi);
-    expect(baris[0]).toEqual(["Nama", "Grup Ukuran", "Gender", "Keterangan"]);
+    expect(baris[0]).toEqual(["Nama", "Grup ukuran", "Gender", "Keterangan"]);
     expect(baris.length - 1, "as many rows as the box counts").toBe(cocok);
 
     // Nothing found: said so, the buttons are off, and one click on the message brings everything back.
@@ -477,7 +477,7 @@ test.describe("Pakaian Dinas — laporan tabs & exports", () => {
 
     await reachable(page, LAPORAN);
 
-    await expect(page.getByText("Pilih Pengajuan", { exact: true })).toBeVisible();
+    await expect(page.getByText("Pilih pengajuan", { exact: true })).toBeVisible();
     expect(calls, "report endpoints must not be called without a pengajuan").toEqual([]);
     await expect(page.getByTestId("laporan-cetak-excel")).toBeDisabled();
     await expect(page.getByTestId("laporan-cetak-pdf")).toBeDisabled();
@@ -903,11 +903,11 @@ test.describe("Pakaian Dinas — pusat returns a satker to wilayah, wilayah answ
     await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker`, {
       waitUntil: "domcontentloaded",
     });
-    await page.getByRole("button", { name: "Lihat Riwayat & Aksi" }).first().click({ timeout: 20000 });
+    await page.getByRole("button", { name: "Lihat riwayat dan aksi" }).first().click({ timeout: 20000 });
     await expect(
-      page.getByRole("button", { name: "Teruskan ke Pusat", exact: true }),
+      page.getByRole("button", { name: "Teruskan ke pusat", exact: true }),
     ).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole("button", { name: "Kembalikan untuk Revisi" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Kembalikan untuk revisi" })).toBeVisible();
     await expect(page.getByText("mode pantau")).toHaveCount(0);
 
     // Only wilayah may answer: not the operator (would skip wilayah), not pusat.
@@ -926,12 +926,12 @@ test.describe("Pakaian Dinas — pusat returns a satker to wilayah, wilayah answ
     // offering the moves the row has just left — it used to keep its copy of the
     // row from when it was opened, so "Teruskan ke Pusat" stayed on a satker that
     // was already at Pusat.
-    await page.getByRole("button", { name: "Teruskan ke Pusat", exact: true }).click();
+    await page.getByRole("button", { name: "Teruskan ke pusat", exact: true }).click();
     await page.getByRole("button", { name: "Kirim", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "Teruskan ke Pusat", exact: true }),
+      page.getByRole("button", { name: "Teruskan ke pusat", exact: true }),
     ).toHaveCount(0, { timeout: 20000 });
-    await expect(page.getByRole("button", { name: "Kembalikan untuk Revisi" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Kembalikan untuk revisi" })).toHaveCount(0);
     await expect(page.getByText("mode pantau")).toBeVisible();
     await expect
       .poll(async () => {
@@ -1039,7 +1039,7 @@ test.describe("Pakaian Dinas — bulk approval", () => {
     const operator = await browser.newContext({ storageState: storageStatePath("operator_a") });
     const po = await operator.newPage();
     await po.goto(list, { waitUntil: "domcontentloaded" });
-    await expect(po.getByRole("link", { name: "Isi Ukuran Pegawai" })).toBeVisible({ timeout: 20000 });
+    await expect(po.getByRole("link", { name: "Isi ukuran pegawai" })).toBeVisible({ timeout: 20000 });
     await expect(po.getByTestId("bilah-massal")).toHaveCount(0);
     await expect(po.getByTestId("pilih-satker")).toHaveCount(0);
     await operator.close();
@@ -1090,7 +1090,7 @@ test.describe("Pakaian Dinas — the satker list can be searched and narrowed by
     const ctx = await browser.newContext({ storageState: storageStatePath("validator_wilayah") });
     const page = await ctx.newPage();
     await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker`, { waitUntil: "domcontentloaded" });
-    const kartu = page.getByRole("button", { name: "Lihat Riwayat & Aksi" });
+    const kartu = page.getByRole("button", { name: "Lihat riwayat dan aksi" });
     await expect(kartu).toHaveCount(2, { timeout: 20000 });
     // The count says what it counts and out of what: employees who have filled in, of the roster.
     await expect(page.getByText(/· \d+ dari \d+ pegawai sudah mengisi/).first()).toBeVisible();
@@ -1158,8 +1158,8 @@ test.describe("Pakaian Dinas — bulk actions for an account holding both valida
     await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker`, { waitUntil: "domcontentloaded" });
 
     // One bar per move, not one for everything.
-    const forward = page.locator('[data-testid="bilah-massal"][data-aksi="Teruskan ke Pusat"]');
-    const approve = page.locator('[data-testid="bilah-massal"][data-aksi="Setujui (Selesai)"]');
+    const forward = page.locator('[data-testid="bilah-massal"][data-aksi="Teruskan ke pusat"]');
+    const approve = page.locator('[data-testid="bilah-massal"][data-aksi="Setujui (selesai)"]');
     await expect(forward).toBeVisible({ timeout: 20000 });
     await expect(approve).toBeVisible();
     await expect(forward.getByTestId("setujui-massal")).toBeDisabled();
@@ -1366,8 +1366,8 @@ test.describe("Pakaian Dinas — bulk actions for an account holding both valida
     await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker`, { waitUntil: "domcontentloaded" });
 
     // Open the pusat-stage row and press its OWN approve button (not the bulk bar's).
-    await page.getByRole("button", { name: "Lihat Riwayat & Aksi" }).nth(1).click();
-    await page.locator("button:not([disabled])", { hasText: "Setujui (Selesai)" }).last().click();
+    await page.getByRole("button", { name: "Lihat riwayat dan aksi" }).nth(1).click();
+    await page.locator("button:not([disabled])", { hasText: "Setujui (selesai)" }).last().click();
     await expect(page.getByTestId("dialog-konfirmasi").or(page.getByRole("dialog")).or(page.locator("textarea")).first())
       .toBeVisible({ timeout: 15000 });
 
@@ -1400,7 +1400,7 @@ test.describe("Pakaian Dinas — bulk actions for an account holding both valida
     const ctx = await browser.newContext({ storageState: storageStatePath("admin") });
     const page = await ctx.newPage();
     await page.goto(`${BASE}/pakaian-dinas/pengajuan/${pengajuanId}/satker`, { waitUntil: "domcontentloaded" });
-    const approve = page.locator('[data-testid="bilah-massal"][data-aksi="Setujui (Selesai)"]');
+    const approve = page.locator('[data-testid="bilah-massal"][data-aksi="Setujui (selesai)"]');
     await expect(approve).toBeVisible({ timeout: 20000 });
 
     // A (waiting at wilayah) is ticked for "forward", B (waiting at pusat) for "approve".
@@ -1410,13 +1410,13 @@ test.describe("Pakaian Dinas — bulk actions for an account holding both valida
 
     // Forward A on its own, from its panel.
     // `exact`: the confirm dialog's own heading is "Teruskan ke Pusat — KEJAKSAAN NEGERI JAKARTA
-    // PUSAT", and a substring match made the dialog a second `div.rounded-2xl` for as long as it was
+    // PUSAT", and a substring match made the dialog a second match for as long as it was
     // still closing (a strict-mode violation, thrown at once, not retried).
-    const kartuA = page.locator("div.rounded-2xl", {
+    const kartuA = page.getByTestId("kartu-satker").filter({
       has: page.getByRole("heading", { name: "KEJAKSAAN NEGERI JAKARTA PUSAT", exact: true }),
     });
-    await kartuA.getByRole("button", { name: "Lihat Riwayat & Aksi" }).click();
-    await page.getByRole("button", { name: "Teruskan ke Pusat", exact: true }).click();
+    await kartuA.getByRole("button", { name: "Lihat riwayat dan aksi" }).click();
+    await page.getByRole("button", { name: "Teruskan ke pusat", exact: true }).click();
     await page.getByRole("button", { name: "Kirim", exact: true }).click();
     await expect(kartuA).toContainText("Diajukan ke Pusat", { timeout: 20000 });
 
@@ -1484,7 +1484,7 @@ test.describe("Pakaian Dinas — a handover tells the next role", () => {
     await page.goto(`${BASE}/dashboard`, { waitUntil: "domcontentloaded" });
     const tile = page.getByTestId("menunggu-pakaian-dinas");
     await expect(tile).toBeVisible({ timeout: 30000 });
-    await expect(tile).toContainText("Pakaian Dinas Menunggu");
+    await expect(tile).toContainText("Pakaian dinas menunggu");
     await expect(tile).toContainText("menunggu pemeriksaan Anda");
     await ctx.close();
 
@@ -2759,7 +2759,7 @@ test.describe("Pakaian Dinas — a refused campaign delete says why", () => {
     // looking, not only somewhere on the page.
     await page.setViewportSize({ width: 1280, height: 300 });
     await page.goto(`${BASE}/pakaian-dinas/pengajuan`, { waitUntil: "domcontentloaded" });
-    const card = page.locator("div.rounded-2xl", { has: page.locator("h3", { hasText: nama }) });
+    const card = page.getByTestId("kartu-kegiatan").filter({ has: page.locator("h3", { hasText: nama }) });
     await expect(card).toBeVisible({ timeout: 20000 });
     await card.first().locator("button").last().click();
 
@@ -2832,7 +2832,7 @@ test.describe("Pakaian Dinas — a failed export is reported", () => {
     await page.getByTestId("laporan-cetak-pdf").click();
     const banner = page.getByTestId("action-error");
     await expect(banner).toBeVisible({ timeout: 15000 });
-    await expect(banner).toContainText("Cetak PDF gagal");
+    await expect(banner).toContainText("Berkas PDF gagal dibuat");
   });
 });
 
@@ -2858,7 +2858,7 @@ test.describe("Pakaian Dinas — pusat extends a closed campaign", () => {
       .data.nama as string;
 
     await page.goto(`${BASE}/pakaian-dinas/pengajuan`, { waitUntil: "domcontentloaded" });
-    const card = page.locator("div.rounded-2xl", { has: page.locator("h3", { hasText: nama }) });
+    const card = page.getByTestId("kartu-kegiatan").filter({ has: page.locator("h3", { hasText: nama }) });
     await expect(card).toBeVisible({ timeout: 20000 });
     await expect(card, "a campaign past its end date says so").toContainText("Ditutup");
 
@@ -2867,7 +2867,7 @@ test.describe("Pakaian Dinas — pusat extends a closed campaign", () => {
     await card.getByTestId("simpan-ubah").click();
 
     await expect(card).toContainText("Dibuka", { timeout: 15000 });
-    await expect(card).toContainText(`Tutup: ${dmy(hari(30))}`);
+    await expect(card).toContainText(`tutup ${dmy(hari(30))}`);
     const body = (await (await request.get(`${PD_API}/pengajuan/${pengajuanId}`, { headers: auth })).json())
       .data;
     expect(body.tgl_selesai).toBe(hari(30));
@@ -2942,7 +2942,7 @@ for (const [peran, kontrol] of KONTROL_PER_PERAN) {
       const harap = kontrol();
       await page.goto(`${BASE}/pakaian-dinas/jenis`, { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("table")).toBeVisible({ timeout: 20000 });
-      await expect(page.getByRole("button", { name: "Tambah Jenis", exact: true })).toHaveCount(
+      await expect(page.getByRole("button", { name: "Tambah jenis", exact: true })).toHaveCount(
         harap.jenisTambah,
       );
       const hapusJenis = page.getByTitle("Hapus");
@@ -2950,8 +2950,8 @@ for (const [peran, kontrol] of KONTROL_PER_PERAN) {
       else await expect(hapusJenis).toHaveCount(0);
 
       await page.goto(`${BASE}/pakaian-dinas/pengajuan`, { waitUntil: "domcontentloaded" });
-      await expect(page.locator("div.rounded-2xl h3").first()).toBeVisible({ timeout: 20000 });
-      await expect(page.getByRole("button", { name: "Buat Pengajuan", exact: true })).toHaveCount(
+      await expect(page.getByTestId("kartu-kegiatan").locator("h3").first()).toBeVisible({ timeout: 20000 });
+      await expect(page.getByRole("button", { name: "Buat pengajuan", exact: true })).toHaveCount(
         harap.kegiatanBuat,
       );
       const ubah = page.getByTestId("ubah-kegiatan");
@@ -2973,7 +2973,7 @@ test.describe("Pakaian Dinas — the satker's sizes are filled by its operator a
     const operator = await browser.newContext({ storageState: storageStatePath("operator_a") });
     const po = await operator.newPage();
     await po.goto(list, { waitUntil: "domcontentloaded" });
-    await expect(po.getByRole("link", { name: "Isi Ukuran Pegawai" })).toBeVisible({ timeout: 20000 });
+    await expect(po.getByRole("link", { name: "Isi ukuran pegawai" })).toBeVisible({ timeout: 20000 });
     await po.goto(isi, { waitUntil: "domcontentloaded" });
     await expect(po.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
     await expect(po.getByTestId("pengisian-pemantau")).toHaveCount(0);
@@ -2982,8 +2982,8 @@ test.describe("Pakaian Dinas — the satker's sizes are filled by its operator a
     const wilayah = await browser.newContext({ storageState: storageStatePath("validator_wilayah") });
     const pw = await wilayah.newPage();
     await pw.goto(list, { waitUntil: "domcontentloaded" });
-    await expect(pw.getByRole("link", { name: "Lihat Ukuran Pegawai" })).toBeVisible({ timeout: 20000 });
-    await expect(pw.getByRole("link", { name: "Isi Ukuran Pegawai" })).toHaveCount(0);
+    await expect(pw.getByRole("link", { name: "Lihat ukuran pegawai" })).toBeVisible({ timeout: 20000 });
+    await expect(pw.getByRole("link", { name: "Isi ukuran pegawai" })).toHaveCount(0);
     await pw.goto(isi, { waitUntil: "domcontentloaded" });
     await expect(pw.getByTestId("pengisian-tabel")).toBeVisible({ timeout: 20000 });
     await expect(pw.getByTestId("pengisian-pemantau")).toBeVisible();
@@ -3052,7 +3052,7 @@ test.describe("Referensi Ukuran — admin manages groups and sizes", () => {
 
     // A text group has no list of sizes: it says so instead of showing an empty one.
     await page.getByTestId("grup-NAMA_DADA").click();
-    await expect(page.getByText("Isian Teks")).toBeVisible();
+    await expect(page.getByText("Isian teks")).toBeVisible();
     await expect(page.getByTestId("ukuran-daftar")).toHaveCount(0);
   });
 
@@ -3107,8 +3107,8 @@ test.describe("Referensi Ukuran — admin manages groups and sizes", () => {
       expect(pdl, "V011 seeds PDL").toBeTruthy();
       await page.goto(`${BASE}/pakaian-dinas/jenis/${pdl!.id}/spesifikasi`, { waitUntil: "domcontentloaded" });
       await page.getByTestId("tambah-spesifikasi").click();
-      await page.getByLabel("Nama Spesifikasi").fill(namaSpek);
-      await page.getByLabel("Grup Ukuran").selectOption(kode);
+      await page.getByLabel("Nama spesifikasi").fill(namaSpek);
+      await page.getByLabel("Grup ukuran").selectOption(kode);
       await page.getByRole("button", { name: "Simpan" }).click();
       const baris = page.getByTestId("spesifikasi-tabel").locator("tr", { hasText: namaSpek });
       await expect(baris).toHaveCount(1, { timeout: 20000 });
@@ -3165,7 +3165,7 @@ test.describe("Referensi Ukuran — admin manages groups and sizes", () => {
       route.request().method() === "GET" ? route.fulfill({ json: vide }) : route.continue(),
     );
     await page.goto(`${BASE}/pakaian-dinas/referensi-ukuran`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Belum Ada Grup Ukuran")).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText("Belum ada grup ukuran")).toBeVisible({ timeout: 20000 });
     await expect(page.getByTestId("grup-kosong")).toBeVisible();
     await page.getByTestId("tambah-grup").click();
     await expect(page.getByTestId("form-grup"), "the form to create the first group is offered").toBeVisible();
@@ -3182,7 +3182,7 @@ test.describe("Referensi Ukuran — admin manages groups and sizes", () => {
       await page.locator("#grup-tipe").selectOption("TEKS");
       await page.getByTestId("simpan-grup").click();
       await expect(page.getByTestId("grup-detail")).toHaveAttribute("data-grup", kode, { timeout: 15000 });
-      await expect(page.getByText("Isian Teks")).toBeVisible();
+      await expect(page.getByText("Isian teks")).toBeVisible();
       await expect(page.getByTestId("ukuran-daftar")).toHaveCount(0);
       await expect(page.getByTestId("tambah-ukuran"), "no size can be added to a text group").toHaveCount(0);
 
@@ -4060,14 +4060,14 @@ test.describe("Pakaian Dinas — laporan: filter Eselon (Non Eselon) dan Wilayah
     await page.getByTestId("laporan-pengajuan").selectOption(KAMPANYE_LAPORAN);
     await expect(page.getByTestId("laporan-wilayah")).toBeEnabled();
     await expect.poll(() => teksPilihan(page, "laporan-wilayah")).toEqual([
-      "Semua Wilayah",
+      "Semua wilayah",
       "KEJATI JAWA BARAT",
       "KEJATI JAWA TENGAH",
       "Di luar Kejati (pusat)",
     ]);
     // Tanpa wilayah terpilih: semua satker.
     expect(await teksPilihan(page, "laporan-satker")).toEqual([
-      "Semua Satker",
+      "Semua satker",
       "KEJARI KOTA TASIKMALAYA",
       "KEJARI KAB TASIKMALAYA",
       "KEJARI SEMARANG",
@@ -4077,7 +4077,7 @@ test.describe("Pakaian Dinas — laporan: filter Eselon (Non Eselon) dan Wilayah
     // Pilih wilayah: satker menyempit ke wilayah itu.
     await page.getByTestId("laporan-wilayah").selectOption("10");
     await expect.poll(() => teksPilihan(page, "laporan-satker")).toEqual([
-      "Semua Satker",
+      "Semua satker",
       "KEJARI KOTA TASIKMALAYA",
       "KEJARI KAB TASIKMALAYA",
     ]);
@@ -4095,12 +4095,12 @@ test.describe("Pakaian Dinas — laporan: filter Eselon (Non Eselon) dan Wilayah
     await expect.poll(() => rekap.at(-1) ?? "").toContain("wilayah=11");
     expect(rekap.at(-1), "a satker of another wilayah must not stay selected").not.toContain("satker_id=");
     await expect(page.getByTestId("laporan-satker")).toHaveValue("");
-    expect(await teksPilihan(page, "laporan-satker")).toEqual(["Semua Satker", "KEJARI SEMARANG"]);
+    expect(await teksPilihan(page, "laporan-satker")).toEqual(["Semua satker", "KEJARI SEMARANG"]);
 
     // Satker di luar semua Kejati.
     await page.getByTestId("laporan-wilayah").selectOption("pusat");
     await expect.poll(() => rekap.at(-1) ?? "").toContain("wilayah=pusat");
-    expect(await teksPilihan(page, "laporan-satker")).toEqual(["Semua Satker", "KEJAKSAAN AGUNG"]);
+    expect(await teksPilihan(page, "laporan-satker")).toEqual(["Semua satker", "KEJAKSAAN AGUNG"]);
 
     // Kembali ke "Semua Wilayah": semua satker tersedia lagi dan filter wilayah hilang dari permintaan.
     // (Permintaan tanpa filter sudah pernah dibuat, jadi cache menjawabnya; filter lain memaksa satu
@@ -4156,7 +4156,7 @@ test.describe("Pakaian Dinas — laporan: filter Eselon (Non Eselon) dan Wilayah
     await page.getByTestId("laporan-pengajuan").selectOption(KAMPANYE_LAPORAN);
 
     expect(await teksPilihan(page, "laporan-eselon")).toEqual([
-      "Semua Eselon",
+      "Semua eselon",
       "Eselon I",
       "Eselon II",
       "Eselon III",

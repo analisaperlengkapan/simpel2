@@ -33,14 +33,14 @@ pub fn FormField(
     view! {
         <div class=format!("flex flex-col gap-1.5 {}", col_class)>
             <label
-                class="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-slate-300"
+                class="label-isian"
                 for=for_id
             >
                 <span>{label}</span>
                 {required
                     .then(|| {
                         view! {
-                            <span class="text-danger-400" aria-hidden="true">
+                            <span class="ml-0.5 text-danger-400" aria-hidden="true">
                                 "*"
                             </span>
                         }
@@ -51,13 +51,13 @@ pub fn FormField(
                 .as_ref()
                 .map(|h| {
                     let text = h.clone();
-                    view! { <p class="text-xs text-slate-500">{text}</p> }
+                    view! { <p class="petunjuk-isian">{text}</p> }
                 })}
             {error
                 .map(|e| {
                     view! {
-                        <p class="text-xs font-medium text-danger-300">
-                            <span class="mr-1 text-[0.65rem]">
+                        <p class="galat-isian flex items-start gap-1.5">
+                            <span class="mt-0.5 shrink-0 text-sm">
                                 <AppIcon icon=WARNING_CIRCLE />
                             </span>
                             {e}

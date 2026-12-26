@@ -131,31 +131,25 @@ pub fn KebutuhanBmnList() -> impl IntoView {
     view! {
         <Title text="Kebutuhan BMN — SIMPEL Perlengkapan" />
         <PageLayout
-            title="Analisis Kebutuhan BMN"
-            icon="fas fa-clipboard-list"
-            description="Kelola pengajuan kebutuhan barang milik negara"
+            title="Analisis kebutuhan BMN"
+            description="Pengajuan kebutuhan BMN per tahun anggaran"
+            actions=Box::new(move || {
+                view! {
+                    <Show when=move || can_create(&features.get())>
+                        <a href=routes::path::KEBUTUHAN_BUAT class="tombol tombol-utama">
+                            <AppIcon icon=PLUS />
+                            "Buat pengajuan"
+                        </a>
+                    </Show>
+                }
+                    .into_any()
+            })
         >
             // Batch result summary
             <BatchResultSummary
                 result=batch_result
                 on_close=Callback::new(move |_| set_batch_result.set(None))
             />
-
-            // Action bar
-            <Show when=move || can_create(&features.get())>
-                <div class="mb-4 flex items-center justify-between">
-                    <div></div>
-                    <a
-                        href=routes::path::KEBUTUHAN_BUAT
-                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
-                    >
-                        <span class="text-xs">
-                            <AppIcon icon=PLUS />
-                        </span>
-                        "Buat Pengajuan"
-                    </a>
-                </div>
-            </Show>
 
             // Filters
             <SectionCard title="Filter" dense=true>
@@ -164,8 +158,8 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                     <div class="min-w-[200px] flex-1">
                         <input
                             type="text"
-                            placeholder="Cari nama pengajuan..."
-                            class="focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500"
+                            placeholder="Cari nama pengajuan…"
+                            class="isian w-full"
                             on:input=move |ev| set_search_input.set(event_target_value(&ev))
                             prop:value=move || search_input.get()
                         />
@@ -173,14 +167,14 @@ pub fn KebutuhanBmnList() -> impl IntoView {
 
                     // Year filter
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
+                        class="isian"
                         on:change=move |ev| {
                             let val = event_target_value(&ev);
                             set_tahun_filter.set(val.parse().ok());
                             set_page.set(1);
                         }
                     >
-                        <option value="">"Semua Tahun"</option>
+                        <option value="">"Semua tahun"</option>
                         {years
                             .iter()
                             .map(|y| view! { <option value=y.to_string()>{*y}</option> })
@@ -189,14 +183,14 @@ pub fn KebutuhanBmnList() -> impl IntoView {
 
                     // Status filter
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-200"
+                        class="isian"
                         on:change=move |ev| {
                             let val = event_target_value(&ev);
                             set_status_filter.set(val.parse().ok());
                             set_page.set(1);
                         }
                     >
-                        <option value="">"Semua Status"</option>
+                        <option value="">"Semua status"</option>
                         <option value="2000">"Draft"</option>
                         <option value="2001">"Input Barang"</option>
                         <option value="2002">"Diajukan ke Validator"</option>
@@ -212,20 +206,18 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                     // Clear selection
                     <Show when=move || !selected_ids.get().is_empty()>
                         <button
-                            class="inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3.5 py-2.5 text-sm text-slate-300 transition hover:bg-tinta/[0.08]"
+                            class="tombol tombol-garis"
                             on:click=move |_| set_selected_ids.set(Vec::new())
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=X />
-                            </span>
-                            "Batal Pilih"
+                            <AppIcon icon=X />
+                            "Batal pilih"
                         </button>
                     </Show>
                 </div>
             </SectionCard>
 
             // Data table
-            <div class="mt-4">
+            <div>
                 <Suspense fallback=move || {
                     view! { <LoadingState /> }
                 }>
@@ -237,8 +229,8 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                                 view! {
                                     <EmptyState
                                         icon="fas fa-clipboard-list"
-                                        title="Belum Ada Pengajuan"
-                                        description="Klik tombol \"Buat Pengajuan\" untuk memulai."
+                                        title="Belum ada pengajuan"
+                                        description="Tekan Buat pengajuan untuk memulai."
                                     />
                                 }
                                     .into_any()
@@ -249,15 +241,15 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                                 let total_pages = response.total_pages;
 
                                 view! {
-                                    <div class="overflow-hidden rounded-2xl border border-tinta/[0.06] bg-surface-panel">
+                                    <div class="kartu overflow-hidden">
                                         <div class="overflow-x-auto">
-                                            <table class="min-w-full divide-y divide-tinta/[0.04]">
-                                                <thead class="bg-tinta/[0.02]">
+                                            <table class="tabel">
+                                                <thead>
                                                     <tr>
-                                                        <th class="w-12 px-3 py-3">
+                                                        <th class="w-12">
                                                             <input
                                                                 type="checkbox"
-                                                                class="h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04] text-gold-500 focus:ring-gold-500/30"
+                                                                class="h-4 w-4"
                                                                 prop:checked={
                                                                     let data_for_checked = data_for_select_all.clone();
                                                                     move || {
@@ -284,28 +276,28 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                                                                 }
                                                             />
                                                         </th>
-                                                        <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-400">
-                                                            "Nama Pengajuan"
+                                                        <th>
+                                                            "Nama pengajuan"
                                                         </th>
-                                                        <th class="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-center">
                                                             "Tahun"
                                                         </th>
-                                                        <th class="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-center">
                                                             "Satker"
                                                         </th>
-                                                        <th class="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-center">
                                                             "Barang"
                                                         </th>
-                                                        <th class="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-right">
                                                             "Diminta"
                                                         </th>
-                                                        <th class="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-right">
                                                             "Disetujui"
                                                         </th>
-                                                        <th class="px-3 py-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th>
                                                             "Status"
                                                         </th>
-                                                        <th class="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                                        <th class="text-center">
                                                             "Aksi"
                                                         </th>
                                                     </tr>
@@ -323,73 +315,71 @@ pub fn KebutuhanBmnList() -> impl IntoView {
                                                             let item_uuid = Uuid::parse_str(&item.id).ok();
 
                                                             view! {
-                                                                <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
-                                                                    <td class="px-3 py-3">
+                                                                <tr>
+                                                                    <td>
                                                                         {item_uuid
                                                                             .map(|uuid| {
                                                                                 view! {
                                                                                     <input
                                                                                         type="checkbox"
-                                                                                        class="h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04] text-gold-500 focus:ring-gold-500/30"
+                                                                                        class="h-4 w-4"
                                                                                         prop:checked=move || selected_ids.get().contains(&uuid)
                                                                                         on:change=move |_| toggle_selection(uuid)
                                                                                     />
                                                                                 }
                                                                             })}
                                                                     </td>
-                                                                    <td class="px-4 py-3">
+                                                                    <td>
                                                                         <a
                                                                             href=routes::url::kebutuhan_detail(&id_for_link)
-                                                                            class="text-sm font-medium text-gold-400 transition hover:text-gold-300"
+                                                                            class="tautan text-sm font-medium"
                                                                         >
                                                                             {item.nama.clone()}
                                                                         </a>
                                                                     </td>
-                                                                    <td class="px-3 py-3 text-center text-sm text-slate-300">
+                                                                    <td class="text-center">
                                                                         {item.tahun}
                                                                     </td>
-                                                                    <td class="px-3 py-3 text-center">
-                                                                        <span class="inline-flex items-center rounded-full bg-info-500/15 px-2 py-0.5 text-xs font-medium text-info-300 ring-1 ring-info-500/25">
+                                                                    <td class="text-center">
+                                                                        <span class="lencana lencana-info">
                                                                             {item.total_satker}
                                                                         </span>
                                                                     </td>
-                                                                    <td class="px-3 py-3 text-center">
-                                                                        <span class="inline-flex items-center rounded-full bg-purple-500/15 px-2 py-0.5 text-xs font-medium text-purple-300 ring-1 ring-purple-500/25">
+                                                                    <td class="text-center">
+                                                                        <span class="lencana">
                                                                             {item.total_barang}
                                                                         </span>
                                                                     </td>
-                                                                    <td class="px-3 py-3 text-right font-mono text-sm text-slate-300">
+                                                                    <td class="text-right tabular-nums">
                                                                         {item.total_jumlah_diminta}
                                                                     </td>
-                                                                    <td class="px-3 py-3 text-right font-mono text-sm text-success-400">
+                                                                    <td class="text-right tabular-nums">
                                                                         {item.total_jumlah_disetujui}
                                                                     </td>
-                                                                    <td class="px-3 py-3">
+                                                                    <td>
                                                                         <span class=format!(
-                                                                            "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium {}",
+                                                                            "lencana {}",
                                                                             badge_class,
                                                                         )>{item.status_nama.clone()}</span>
                                                                     </td>
-                                                                    <td class="px-3 py-3">
-                                                                        <div class="flex justify-center gap-3">
+                                                                    <td>
+                                                                        <div class="flex justify-center gap-1">
                                                                             <a
                                                                                 href=routes::url::kebutuhan_detail(&id_for_edit)
-                                                                                class="text-info-400 transition hover:text-info-300"
+                                                                                class="tombol tombol-hantu tombol-ikon"
                                                                                 title="Detail"
+                                                                                aria-label="Detail"
                                                                             >
-                                                                                <span class="text-xs">
-                                                                                    <AppIcon icon=EYE />
-                                                                                </span>
+                                                                                <AppIcon icon=EYE />
                                                                             </a>
                                                                             <Show when=move || can_create(&features.get())>
                                                                                 <a
                                                                                     href=routes::url::kebutuhan_edit(&item.id)
-                                                                                    class="text-slate-400 transition hover:text-slate-200"
+                                                                                    class="tombol tombol-hantu tombol-ikon"
                                                                                     title="Edit"
+                                                                                    aria-label="Edit"
                                                                                 >
-                                                                                    <span class="text-xs">
-                                                                                        <AppIcon icon=PENCIL_SIMPLE />
-                                                                                    </span>
+                                                                                    <AppIcon icon=PENCIL_SIMPLE />
                                                                                 </a>
                                                                             </Show>
                                                                         </div>
@@ -436,10 +426,7 @@ pub fn KebutuhanBmnList() -> impl IntoView {
 /// `PenyusunanPrioritas`, a state the workflow does not have. One definition
 /// means one place to be wrong.
 fn status_badge_class(status: Option<&KebutuhanBmnStatus>) -> &'static str {
-    status.map_or(
-        "bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25",
-        |s| s.badge_class(),
-    )
+    status.map_or("", |s| s.badge_class())
 }
 
 #[cfg(test)]

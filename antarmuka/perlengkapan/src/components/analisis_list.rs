@@ -1,21 +1,27 @@
-use crate::api::{AnalisisKebutuhan, PaginatedResponse, fetch_analisis};
+use crate::api::{AnalisisKebutuhan, AppError, PaginatedResponse, fetch_analisis};
+use crate::components::layout::{EmptyState, ErrorState, LoadingState, PageLayout, SectionCard};
 use crate::components::pagination_controls::PaginationControls;
+use crate::pages::bank_aset::format_rupiah;
 use crate::routes;
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
 use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::{CHART_PIE, EYE, PLUS};
+use lib_ui::utils::formatters::format_iso_local;
+use phosphor_leptos::PLUS;
 
 /// leptos-fetch query — keyed by page number (`i32`). Pages 1, 2,
 /// 3 each cache independently, so flipping back and forth keeps
 /// already-loaded pages instantly visible.
-async fn query_analisis_page(page: i32) -> Option<PaginatedResponse<AnalisisKebutuhan>> {
-    fetch_analisis(page, 20)
-        .await
-        .map_err(|e| {
-            leptos::logging::error!("Failed to fetch analisis: {:?}", e);
-        })
-        .ok()
+async fn query_analisis_page(page: i32) -> Result<PaginatedResponse<AnalisisKebutuhan>, AppError> {
+    fetch_analisis(page, 20).await
+}
+
+/// `sedang` → `Sedang`: the server stores the form's lowercase values.
+fn huruf_awal_besar(nilai: &str) -> String {
+    let mut huruf = nilai.chars();
+    huruf.next().map_or_else(String::new, |awal| {
+        awal.to_uppercase().chain(huruf).collect()
+    })
 }
 
 #[component]
@@ -28,133 +34,118 @@ pub fn AnalisisList() -> impl IntoView {
     let data_resource = client.local_resource(query_analisis_page, move || page.get());
 
     view! {
-        <div class="p-6 bg-surface-panel rounded-xl shadow-sm border border-tinta/[0.06]">
-            <div class="flex items-center justify-between mb-6">
-                <h2 class="text-xl font-bold text-slate-100">"Analisis Kebutuhan"</h2>
-                <a
-                    href=routes::path::ANALITIK_ROADMAP_BUAT
-                    class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors inline-flex items-center"
-                >
-                    <span class="mr-2">
+        <PageLayout
+            title="Analisis kebutuhan"
+            description="Usulan kebutuhan beserta prioritas dan perkiraan biayanya"
+            actions=Box::new(move || {
+                view! {
+                    <a href=routes::path::ANALITIK_ROADMAP_BUAT class="tombol tombol-utama">
                         <AppIcon icon=PLUS />
-                    </span>
-                    "Buat Analisis Baru"
-                </a>
-            </div>
-
-            <Suspense fallback=move || {
-                view! { <div class="text-center py-8">"Memuat data..."</div> }
+                        "Buat analisis baru"
+                    </a>
+                }
+                    .into_any()
+            })
+        >
+            <Suspense fallback=|| {
+                view! { <LoadingState message="Memuat analisis kebutuhan…" /> }
             }>
                 {move || {
                     data_resource
                         .get()
-                        .flatten()
-                        .map(|response| {
-                            if response.data.is_empty() {
+                        .map(|hasil| match hasil {
+                            Err(e) => {
+                                let coba_lagi: Box<dyn Fn()> = Box::new(move || {
+                                    data_resource.refetch();
+                                });
                                 view! {
-                                    <div class="text-center py-12 text-slate-500">
-                                        <span class="text-4xl mb-3 text-slate-600">
-                                            <AppIcon icon=CHART_PIE />
-                                        </span>
-                                        <p>"Belum ada data analisis kebutuhan."</p>
-                                    </div>
+                                    <ErrorState
+                                        error=e
+                                        title="Analisis kebutuhan gagal dimuat"
+                                        on_retry=coba_lagi
+                                    />
                                 }
                                     .into_any()
-                            } else {
+                            }
+                            Ok(response) if response.data.is_empty() => {
                                 view! {
-                                    <div class="overflow-x-auto">
-                                        <table class="w-full text-left border-collapse">
-                                            <thead>
-                                                <tr class="bg-tinta/[0.03] text-slate-400 text-sm uppercase tracking-wider">
-                                                    <th class="p-3 font-semibold border-b">"Judul"</th>
-                                                    <th class="p-3 font-semibold border-b">"Kategori"</th>
-                                                    <th class="p-3 font-semibold border-b">"Prioritas"</th>
-                                                    <th class="p-3 font-semibold border-b">"Estimasi Biaya"</th>
-                                                    <th class="p-3 font-semibold border-b">"Status"</th>
-                                                    <th class="p-3 font-semibold border-b">"Aksi"</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody class="text-slate-200 text-sm">
-                                                <For
-                                                    each=move || response.data.clone()
-                                                    key=|item| item.id.clone()
-                                                    children=move |item: AnalisisKebutuhan| {
-                                                        view! {
-                                                            <tr class="hover:bg-tinta/[0.04] border-b last:border-0 transition-colors">
-                                                                <td class="p-3 font-medium">{item.judul}</td>
-                                                                <td class="p-3">
-                                                                    <span class="px-2 py-1 rounded-full text-xs bg-purple-50 text-purple-600">
-                                                                        {item.kategori}
-                                                                    </span>
-                                                                </td>
-                                                                <td class="p-3">
-                                                                    {
-                                                                        let prio = item.prioritas.to_lowercase();
-                                                                        let color = match prio.as_str() {
-                                                                            "tinggi" => "text-danger-400 bg-danger-500/10",
-                                                                            "sedang" => "text-warning-400 bg-warning-500/10",
-                                                                            _ => "text-success-400 bg-success-500/10",
-                                                                        };
-                                                                        view! {
-                                                                            <span class=format!(
-                                                                                "px-2 py-1 rounded-full text-xs capitalize {}",
-                                                                                color,
-                                                                            )>{item.prioritas}</span>
-                                                                        }
-                                                                    }
-                                                                </td>
-                                                                <td class="p-3">
-                                                                    {item
-                                                                        .estimasi_biaya
-                                                                        .map(lib_perlengkapan::utils::format_rupiah)
-                                                                        .unwrap_or("-".to_string())}
-                                                                </td>
-                                                                <td class="p-3">
-                                                                    <span class="px-2 py-1 rounded-full text-xs bg-tinta/[0.05] text-slate-200 capitalize">
-                                                                        {item.status}
-                                                                    </span>
-                                                                </td>
-                                                                <td class="p-3">
-                                                                    <div class="flex gap-2">
-                                                                        <button
-                                                                            class="text-info-400 hover:text-blue-800"
-                                                                            title="Detail"
-                                                                        >
-                                                                            <AppIcon icon=EYE />
-                                                                        </button>
-                                                                    </div>
-                                                                </td>
-                                                            </tr>
-                                                        }
-                                                    }
-                                                />
-                                            </tbody>
-                                        </table>
-
-                                        // Pagination — pass `page` signal (reactive) so the
-                                        // prev/next button disabled state updates on click.
-                                        // `total_pages` is captured from the response snapshot;
-                                        // the component re-renders on each fetch so this stays
-                                        // in sync with the current data.
-                                        {
-                                            let total_pages = response.total_pages;
-                                            view! {
-                                                <PaginationControls
-                                                    current_page=page
-                                                    total_pages=Signal::derive(move || total_pages)
-                                                    total_items=None
-                                                    on_prev=Callback::new(move |_| set_page.update(|p| *p -= 1))
-                                                    on_next=Callback::new(move |_| set_page.update(|p| *p += 1))
-                                                />
-                                            }
-                                        }
-                                    </div>
+                                    <EmptyState
+                                        title="Belum ada analisis kebutuhan"
+                                        description="Tekan Buat analisis baru untuk mencatat usulan pertama."
+                                    />
+                                }
+                                    .into_any()
+                            }
+                            Ok(response) => {
+                                let total_pages = response.total_pages;
+                                view! {
+                                    <SectionCard title="Daftar analisis">
+                                        {tabel_analisis(response.data)}
+                                        <PaginationControls
+                                            current_page=page
+                                            total_pages=Signal::derive(move || total_pages)
+                                            total_items=None
+                                            on_prev=Callback::new(move |_| set_page.update(|p| *p -= 1))
+                                            on_next=Callback::new(move |_| set_page.update(|p| *p += 1))
+                                        />
+                                    </SectionCard>
                                 }
                                     .into_any()
                             }
                         })
                 }}
             </Suspense>
+        </PageLayout>
+    }
+}
+
+fn tabel_analisis(items: Vec<AnalisisKebutuhan>) -> impl IntoView {
+    view! {
+        <div class="overflow-x-auto">
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th>"Judul"</th>
+                        <th>"Kategori"</th>
+                        <th>"Prioritas"</th>
+                        <th class="text-right">"Estimasi biaya"</th>
+                        <th>"Status"</th>
+                        <th>"Dibuat"</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {items
+                        .into_iter()
+                        .map(|item| {
+                            let warna = match item.prioritas.to_lowercase().as_str() {
+                                "tinggi" => "lencana-bahaya",
+                                "sedang" => "lencana-awas",
+                                _ => "",
+                            };
+                            let biaya = item
+                                .estimasi_biaya
+                                .map(format_rupiah)
+                                .unwrap_or_else(|| "-".to_string());
+                            view! {
+                                <tr>
+                                    <td class="font-medium text-slate-50">{item.judul}</td>
+                                    <td>{item.kategori}</td>
+                                    <td>
+                                        <span class=format!(
+                                            "lencana {warna}",
+                                        )>{huruf_awal_besar(&item.prioritas)}</span>
+                                    </td>
+                                    <td class="text-right tabular-nums">{biaya}</td>
+                                    <td>{huruf_awal_besar(&item.status)}</td>
+                                    <td class="tabular-nums text-slate-400">
+                                        {format_iso_local(&item.created_at)}
+                                    </td>
+                                </tr>
+                            }
+                        })
+                        .collect_view()}
+                </tbody>
+            </table>
         </div>
     }
 }

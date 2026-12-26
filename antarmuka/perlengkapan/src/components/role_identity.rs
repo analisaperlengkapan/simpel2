@@ -34,22 +34,7 @@ use crate::features::auth::{AuthService, UserSession};
 use leptos::prelude::*;
 use lib_core::authz::{is_admin_role, role_label};
 use lib_ui::components::icon::{AppIcon, icon_from_fa_class};
-
-/// Accent colour per role family, so identity reads at a glance.
-fn accent_for(role: &str) -> &'static str {
-    let r = role.trim().to_lowercase();
-    if is_admin_role(&r) {
-        "rgb(var(--danger-400))"
-    } else if r.starts_with("validator_") {
-        "rgb(var(--warning-400))"
-    } else if r.starts_with("operator") {
-        "rgb(var(--info-400))"
-    } else if r.contains("pusat") {
-        "rgb(var(--success-400))"
-    } else {
-        "rgb(var(--slate-400))"
-    }
-}
+use phosphor_leptos::CHECK;
 
 /// Icon per role family.
 fn icon_for(role: &str) -> &'static str {
@@ -119,8 +104,8 @@ pub fn RoleIdentity() -> impl IntoView {
                 };
                 if s.roles.is_empty() {
                     return view! {
-                        <div style="padding: 6px 10px; font-size: 0.72rem; color: var(--text-dim);">
-                            "Tidak ada role pada token."
+                        <div class="px-2.5 py-1.5 text-xs text-slate-500">
+                            "Akun ini belum punya peran."
                         </div>
                     }
                     .into_any();
@@ -129,26 +114,25 @@ pub fn RoleIdentity() -> impl IntoView {
                 let rows = role_rows(&s)
                     .into_iter()
                     .map(|(role, is_active)| {
-                        let accent = accent_for(&role);
                         let icon = icon_for(&role);
-                        let style = format!(
-                            "display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; width: 100%; border: none; text-align: left; border-left: 2px solid {}; background: {}; cursor: {};",
-                            if is_active { accent } else { "transparent" },
-                            if is_active { "rgb(var(--tinta) / 0.05)" } else { "transparent" },
-                            if can_switch && !is_active { "pointer" } else { "default" },
-                        );
+                        let class = match (is_active, can_switch) {
+                            (true, _) => "menu-baris cursor-default font-medium text-slate-50",
+                            (false, true) => "menu-baris",
+                            (false, false) => "menu-baris cursor-default hover:bg-transparent",
+                        };
                         let inner = view! {
-                            <span style=format!(
-                                "color: {}; width: 16px; display: inline-flex; justify-content: center;",
-                                accent,
-                            )>
-                                <AppIcon icon=icon_from_fa_class(icon) size=12 />
+                            <span class="inline-flex shrink-0 text-slate-500">
+                                <AppIcon icon=icon_from_fa_class(icon) size=16 />
                             </span>
-                            <span style=format!(
-                                "font-size: 0.78rem; font-weight: {}; color: {};",
-                                if is_active { "600" } else { "400" },
-                                if is_active { "rgb(var(--slate-200))" } else { "rgb(var(--slate-300))" },
-                            )>{role_label(&role)}</span>
+                            <span class="min-w-0 flex-1 truncate">{role_label(&role)}</span>
+                            {is_active
+                                .then(|| {
+                                    view! {
+                                        <span class="inline-flex shrink-0 text-kuningan">
+                                            <AppIcon icon=CHECK size=16 />
+                                        </span>
+                                    }
+                                })}
                         };
                         if can_switch {
                             let target = role.clone();
@@ -159,8 +143,7 @@ pub fn RoleIdentity() -> impl IntoView {
                                     aria-checked=is_active.to_string()
                                     data-testid=format!("role-pilihan-{role}")
                                     title=role.clone()
-                                    style=style
-                                    class="hover:bg-tinta/[0.04]"
+                                    class=class
                                     prop:disabled=move || busy.get() || is_active
                                     on:click=move |_| {
                                         if is_active || busy.get_untracked() {
@@ -193,7 +176,7 @@ pub fn RoleIdentity() -> impl IntoView {
                                 .into_any()
                         } else {
                             view! {
-                                <div style=style title=role.clone()>
+                                <div class=class title=role.clone()>
                                     {inner}
                                 </div>
                             }
@@ -211,7 +194,7 @@ pub fn RoleIdentity() -> impl IntoView {
                                     <p
                                         role="alert"
                                         data-testid="role-galat"
-                                        style="padding: 6px 10px; font-size: 0.72rem; color: rgb(var(--danger-400));"
+                                        class="px-2.5 py-1.5 text-xs text-danger-300"
                                     >
                                         {message}
                                     </p>

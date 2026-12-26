@@ -2,11 +2,11 @@
 //!
 //! Provides UI for generating, displaying, and managing MFA backup codes.
 
-use crate::components::layout::MainLayout;
+use super::{IsianKode, pesan_galat_mfa};
+use crate::components::feedback::ErrorBanner;
+use crate::components::layout::{KepalaHalaman, MainLayout};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use lib_ui::components::{Alert, Loading};
-use lib_ui::core::types::AlertVariant;
 use serde::{Deserialize, Serialize};
 
 /// Backup codes response from API
@@ -47,7 +47,7 @@ pub fn MfaBackupCodesPage() -> impl IntoView {
         spawn_local(async move {
             match get_backup_code_status().await {
                 Ok(status_data) => set_status.set(Some(status_data)),
-                Err(e) => set_error_message.set(Some(e.to_string())),
+                Err(e) => set_error_message.set(Some(pesan_galat_mfa(&e.to_string()))),
             }
         });
     });
@@ -56,7 +56,7 @@ pub fn MfaBackupCodesPage() -> impl IntoView {
         let code = totp_code.get_untracked().trim().to_string();
         if code.is_empty() {
             set_error_message.set(Some(
-                "Masukkan kode TOTP saat ini untuk membuat kode pemulihan baru.".to_string(),
+                "Isi kode autentikator dulu, lalu buat kode cadangan baru.".to_string(),
             ));
             return;
         }
@@ -74,7 +74,7 @@ pub fn MfaBackupCodesPage() -> impl IntoView {
                         set_status.set(Some(status_data));
                     }
                 }
-                Err(e) => set_error_message.set(Some(e.to_string())),
+                Err(e) => set_error_message.set(Some(pesan_galat_mfa(&e.to_string()))),
             }
             set_loading.set(false);
         });
@@ -83,19 +83,17 @@ pub fn MfaBackupCodesPage() -> impl IntoView {
     let download_codes = move || {
         if let Some(codes) = backup_codes.get() {
             let _content = format!(
-                "SIMPEL Kejaksaan RI - MFA Backup Codes\n\
-                Generated: {}\n\
+                "SIMPEL Kejaksaan RI: kode cadangan verifikasi dua langkah\n\
+                Dibuat: {}\n\
                 \n\
-                IMPORTANT: Store these codes in a secure location.\n\
-                Each code can only be used once.\n\
+                Setiap kode hanya berlaku sekali. Simpan di tempat yang aman dan jangan\n\
+                bagikan kepada siapa pun.\n\
                 \n\
-                Backup Codes:\n\
                 {}\n\
                 \n\
-                If you lose access to your authenticator app, you can use these codes\n\
-                to regain access to your account. After using a code, it will be\n\
-                permanently disabled.",
-                chrono::Utc::now().format("%Y-%m-%d %H:%M:%S UTC"),
+                Cara memakai: masuk seperti biasa, lalu pilih \"Pakai kode cadangan\" saat\n\
+                diminta kode autentikator.",
+                lib_ui::utils::format_iso_local(&chrono::Utc::now().to_rfc3339()),
                 codes.codes.join("\n")
             );
 
@@ -115,7 +113,7 @@ pub fn MfaBackupCodesPage() -> impl IntoView {
                         && let Ok(link) = document.create_element("a")
                     {
                         let _ = link.set_attribute("href", &url);
-                        let _ = link.set_attribute("download", "simpelv2-mfa-backup-codes.txt");
+                        let _ = link.set_attribute("download", "simpel-kode-cadangan.txt");
 
                         if let Some(body) = document.body() {
                             let _ = body.append_child(&link);
@@ -143,246 +141,130 @@ pub fn MfaBackupCodesPage() -> impl IntoView {
         }
     };
 
+    let sisa = Memo::new(move |_| {
+        status
+            .get()
+            .map(|s| if s.available { s.remaining_codes } else { 0 })
+    });
+    let ada_kode_lama = move || sisa.get().is_some_and(|n| n > 0);
+
     view! {
         <MainLayout>
-            <div class="container mx-auto px-4 py-8">
-                <div class="max-w-4xl mx-auto">
-                    <div class="bg-white dark:bg-gray-800 shadow-lg rounded-2xl overflow-hidden">
-                        <div class="px-6 py-4 bg-gradient-to-r from-blue-600 to-blue-700 text-white">
-                            <h1 class="text-2xl font-bold">"MFA Backup Codes"</h1>
-                            <p class="text-blue-100 mt-1">
-                                "Kelola kode pemulihan autentikasi multi-faktor Anda"
-                            </p>
-                        </div>
+            <KepalaHalaman
+                judul="Kode cadangan"
+                keterangan="Kode sekali pakai untuk masuk saat ponsel dengan aplikasi autentikator tidak ada."
+            />
 
-                        <div class="p-6 space-y-6">
-                            // Status Section
-                            <Show when=move || {
-                                status.get().is_some()
-                            }>
-                                {move || {
-                                    status
-                                        .get()
-                                        .map(|status_data| {
-                                            if status_data.available && status_data.remaining_codes > 0
-                                            {
-                                                view! {
-                                                    <Alert
-                                                        variant=AlertVariant::Success
-                                                        title="Kode Pemulihan Tersedia".to_string()
-                                                        message=format!(
-                                                            "You have {} backup codes remaining",
-                                                            status_data.remaining_codes,
-                                                        )
-                                                        show=true
-                                                    />
-                                                }
-                                                    .into_any()
-                                            } else {
-                                                view! {
-                                                    <Alert
-                                                        variant=AlertVariant::Warning
-                                                        title="Tidak Ada Kode Pemulihan".to_string()
-                                                        message="You don't have any backup codes. Generate new codes below."
-                                                            .to_string()
-                                                        show=true
-                                                    />
-                                                }
-                                                    .into_any()
-                                            }
-                                        })
-                                }}
-                            </Show>
+            <div class="max-w-2xl space-y-6">
+                {move || error_message.get().map(|msg| view! { <ErrorBanner message=msg /> })}
 
-                            // Warning Section
-                            <Alert
-                                variant=AlertVariant::Info
-                                title="Informasi Keamanan Penting".to_string()
-                                message="• Backup codes are for emergency access only\n• Each code can only be used once\n• Store codes in a secure, offline location\n• Generate new codes if you suspect compromise\n• Do not share codes with anyone"
-                                    .to_string()
-                                show=true
-                            />
-
-                            // Generate Codes Section
-                            <div>
-                                <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-                                    "Buat Kode Pemulihan Baru"
-                                </h2>
-                                <p class="text-gray-600 dark:text-gray-400 mb-4">
-                                    "If you don't have backup codes or need to replace existing ones, generate a new set. "
-                                    "Kode yang dibuat sebelumnya tidak akan berlaku lagi."
-                                </p>
-
-                                <label
-                                    for="mfa-stepup-code"
-                                    class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
-                                >
-                                    "Kode TOTP saat ini (verifikasi ulang)"
-                                </label>
-                                <input
-                                    id="mfa-stepup-code"
-                                    type="text"
-                                    inputmode="numeric"
-                                    autocomplete="one-time-code"
-                                    maxlength="12"
-                                    placeholder="123456"
-                                    class="mb-4 w-48 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-gray-900 dark:text-white font-mono tracking-widest"
-                                    prop:value=move || totp_code.get()
-                                    on:input=move |ev| set_totp_code.set(event_target_value(&ev))
-                                />
-                                <br />
-
-                                <button
-                                    type="button"
-                                    disabled=loading.get()
-                                    on:click=move |_| generate_codes()
-                                    class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                                >
-                                    {move || {
-                                        if loading.get() {
-                                            "Membuat..."
-                                        } else {
-                                            "Buat Kode Baru"
-                                        }
-                                    }}
-                                </button>
-
-                                <Show when=move || {
-                                    status.get().map(|s| s.remaining_codes > 0).unwrap_or(false)
-                                }>
-                                    <p class="text-sm text-amber-600 dark:text-amber-400 mt-2">
-                                        "⚠️ Peringatan: kode pemulihan Anda yang ada akan diganti"
+                {move || {
+                    sisa.get()
+                        .map(|n| {
+                            if n > 0 {
+                                view! {
+                                    <p class="pesan pesan-info">
+                                        {format!("Anda masih punya {n} kode cadangan yang belum dipakai.")}
                                     </p>
-                                </Show>
-                            </div>
+                                }
+                            } else {
+                                view! {
+                                    <p class="pesan pesan-awas">
+                                        {"Anda belum punya kode cadangan. Buat sekarang supaya tetap bisa masuk bila ponsel hilang."
+                                            .to_string()}
+                                    </p>
+                                }
+                            }
+                        })
+                }}
 
-                            // Display Generated Codes
-                            <Show when=move || {
-                                show_codes.get() && backup_codes.get().is_some()
-                            }>
-                                {move || {
-                                    backup_codes
-                                        .get()
-                                        .map(|codes| {
-                                            view! {
-                                                <div class="p-6 bg-gray-50 dark:bg-gray-900 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600">
-                                                    <div class="flex justify-between items-center mb-4">
-                                                        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-                                                            "Kode Pemulihan Baru Anda"
-                                                        </h2>
-                                                        <div class="flex space-x-2">
-                                                            <button
-                                                                type="button"
-                                                                on:click=move |_| download_codes()
-                                                                class="px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-medium rounded-lg transition-colors"
-                                                            >
-                                                                "Unduh"
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                on:click=move |_| print_codes()
-                                                                class="px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 font-medium rounded-lg transition-colors"
-                                                            >
-                                                                "Print"
-                                                            </button>
-                                                        </div>
-                                                    </div>
+                <Show when=move || show_codes.get()>
+                    {move || {
+                        backup_codes
+                            .get()
+                            .map(|codes| {
+                                view! {
+                                    <section class="kartu p-5">
+                                        <div class="flex flex-wrap items-center justify-between gap-3">
+                                            <h2 class="text-base font-semibold text-slate-50">
+                                                "Kode cadangan baru"
+                                            </h2>
+                                            <div class="flex gap-2 print:hidden">
+                                                <button
+                                                    type="button"
+                                                    on:click=move |_| download_codes()
+                                                    class="tombol tombol-garis tombol-kecil"
+                                                >
+                                                    "Unduh"
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    on:click=move |_| print_codes()
+                                                    class="tombol tombol-garis tombol-kecil"
+                                                >
+                                                    "Cetak"
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <p class="pesan pesan-awas mt-3">{codes.warning.clone()}</p>
+                                        <ol class="mt-4 grid gap-2 sm:grid-cols-2">
+                                            {codes
+                                                .codes
+                                                .iter()
+                                                .map(|code| {
+                                                    view! {
+                                                        <li class="rounded-md border border-garis bg-surface-muted px-3 py-2">
+                                                            <code class="select-all font-mono text-base text-slate-50">
+                                                                {code.clone()}
+                                                            </code>
+                                                        </li>
+                                                    }
+                                                })
+                                                .collect_view()}
+                                        </ol>
+                                    </section>
+                                }
+                            })
+                    }}
+                </Show>
 
-                                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
-                                                        {codes
-                                                            .codes
-                                                            .iter()
-                                                            .enumerate()
-                                                            .map(|(i, code)| {
-                                                                view! {
-                                                                    <div class="flex items-center p-3 bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-                                                                        <span class="text-sm text-gray-500 dark:text-gray-400 mr-3 w-6">
-                                                                            {format!("{}.", i + 1)}
-                                                                        </span>
-                                                                        <code class="font-mono text-lg font-semibold text-gray-900 dark:text-white select-all">
-                                                                            {code.clone()}
-                                                                        </code>
-                                                                    </div>
-                                                                }
-                                                            })
-                                                            .collect_view()}
-                                                    </div>
-
-                                                    <Alert
-                                                        variant=AlertVariant::Error
-                                                        message=codes.warning.clone()
-                                                        show=true
-                                                    />
-                                                </div>
-                                            }
-                                        })
-                                }}
-                            </Show>
-
-                            // Error Display
-                            <Show when=move || {
-                                error_message.get().is_some()
-                            }>
-                                {move || {
-                                    error_message
-                                        .get()
-                                        .map(|msg| {
-                                            view! {
-                                                <Alert
-                                                    variant=AlertVariant::Error
-                                                    title="Galat".to_string()
-                                                    message=msg
-                                                    show=true
-                                                />
-                                            }
-                                        })
-                                }}
-                            </Show>
-
-                            // Loading State
-                            <Show when=move || loading.get()>
-                                <Loading text="Generating backup codes...".to_string() />
-                            </Show>
-
-                            // Instructions Section
-                            <div class="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-6 border border-blue-200 dark:border-blue-800">
-                                <h3 class="text-blue-900 dark:text-blue-100 font-semibold mb-3">
-                                    "Cara Memakai Kode Pemulihan"
-                                </h3>
-                                <ol class="text-blue-800 dark:text-blue-200 text-sm space-y-2">
-                                    <li class="flex items-start">
-                                        <span class="font-semibold mr-2">"1."</span>
-                                        <span>
-                                            "Jika Anda kehilangan akses ke aplikasi autentikator, buka halaman masuk"
-                                        </span>
-                                    </li>
-                                    <li class="flex items-start">
-                                        <span class="font-semibold mr-2">"2."</span>
-                                        <span>"Enter your username and password as usual"</span>
-                                    </li>
-                                    <li class="flex items-start">
-                                        <span class="font-semibold mr-2">"3."</span>
-                                        <span>
-                                            "When prompted for MFA code, click 'Use backup code instead'"
-                                        </span>
-                                    </li>
-                                    <li class="flex items-start">
-                                        <span class="font-semibold mr-2">"4."</span>
-                                        <span>
-                                            "Masukkan salah satu kode pemulihan persis seperti yang tertera"
-                                        </span>
-                                    </li>
-                                    <li class="flex items-start">
-                                        <span class="font-semibold mr-2">"5."</span>
-                                        <span>
-                                            "Kode tidak berlaku lagi setelah dipakai"
-                                        </span>
-                                    </li>
-                                </ol>
-                            </div>
+                <section class="kartu p-5 print:hidden">
+                    <h2 class="text-base font-semibold text-slate-50">"Buat kode baru"</h2>
+                    <p class="mt-1 text-sm text-slate-400">
+                        {move || {
+                            if ada_kode_lama() {
+                                "Kode yang lama langsung tidak berlaku begitu kode baru dibuat."
+                            } else {
+                                "Anda akan mendapat beberapa kode sekaligus."
+                            }
+                        }}
+                    </p>
+                    <form
+                        class="mt-4 flex flex-wrap items-end gap-3"
+                        on:submit=move |ev| {
+                            ev.prevent_default();
+                            generate_codes();
+                        }
+                    >
+                        <div class="w-48">
+                            <IsianKode
+                                id="mfa-stepup-code"
+                                label="Kode autentikator saat ini"
+                                digit=6
+                                nilai=totp_code
+                                set_nilai=set_totp_code
+                                disabled=loading
+                            />
                         </div>
-                    </div>
-                </div>
+                        <button
+                            type="submit"
+                            disabled=move || loading.get()
+                            class="tombol tombol-utama"
+                        >
+                            {move || if loading.get() { "Membuat…" } else { "Buat kode baru" }}
+                        </button>
+                    </form>
+                </section>
             </div>
         </MainLayout>
     }
@@ -461,7 +343,7 @@ async fn generate_backup_codes(
             Ok(BackupCodesResponse {
                 codes,
                 count,
-                warning: "⚠️ IMPORTANT: Save these codes immediately! Each code can only be used once. Store them in a secure, offline location.".to_string(),
+                warning: "Simpan kode ini sekarang. Kode tidak akan ditampilkan lagi, dan masing-masing hanya berlaku sekali.".to_string(),
             })
         } else {
             let error_text = response

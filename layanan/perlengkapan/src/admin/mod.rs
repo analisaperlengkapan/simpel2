@@ -28,7 +28,8 @@ pub mod templates;
 // belong to authenc, which is the IAM source of truth per the SSoT rules in
 // `layanan/AGENTS.md`. A second user/role master in perlengkapan is exactly the
 // over-reach the satker refactor removed. Portal already administers users and
-// roles against authenc for real.
+// roles against authenc for real; `crate::iam_admin` forwards part of that to
+// authenc and stores nothing.
 
 pub use break_glass::{break_glass_transition, list_break_glass};
 pub use handlers::{

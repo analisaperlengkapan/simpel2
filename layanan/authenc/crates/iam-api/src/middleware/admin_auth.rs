@@ -160,10 +160,116 @@ async fn holds_permanent_iam_admin_grant(
     }))
 }
 
-/// Admin authentication middleware
+/// Why a request was refused the IAM console, for whichever transport carried
+/// it: the REST middleware answers with `status`, the gRPC service maps it.
+#[derive(Debug, Clone)]
+pub struct AdminRefusal {
+    pub status: StatusCode,
+    pub message: String,
+    /// The authenticated subject, once the token itself proved good. An
+    /// AUTHZ_FAILURE row that names nobody is close to useless for the incident
+    /// it exists to record, so both transports hand it to the audit writer.
+    pub actor: Option<uuid::Uuid>,
+}
+
+impl AdminRefusal {
+    fn unauthenticated(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::UNAUTHORIZED,
+            message: message.into(),
+            actor: None,
+        }
+    }
+}
+
+/// The whole admin decision for one access token.
 ///
 /// Verifies the JWT, refuses half-authenticated (`mfa_pending`) and revoked
-/// tokens, and requires a **permanent** IAM administrator grant.
+/// tokens, and requires a **permanent** IAM administrator grant. The REST
+/// middleware and the gRPC `IamAdminService` both call this and nothing else,
+/// so the two doors into the console cannot come to disagree.
+pub async fn authorize_admin_token(
+    state: &IamApiState,
+    token: &str,
+) -> Result<AdminUser, AdminRefusal> {
+    // Validate JWT token
+    let claims = state
+        .jwt_service
+        .verify_token(token)
+        .map_err(|e| AdminRefusal::unauthenticated(format!("Invalid token: {}", e)))?;
+
+    let user_id = uuid::Uuid::parse_str(&claims.sub)
+        .map_err(|_| AdminRefusal::unauthenticated("Invalid user ID in token"))?;
+
+    // A signature-valid, unexpired token may still have been revoked (logout,
+    // role change, deactivation). The gRPC `ValidateToken` path checks this; the
+    // admin API did not, so a revoked ADMIN token kept working until expiry —
+    // on the one surface where that matters most. Fail closed on a store error.
+    match state
+        .revocation_store
+        .is_revoked(&claims.jti, claims.sid.as_deref(), &claims.sub, claims.iat)
+        .await
+    {
+        Ok(false) => {}
+        Ok(true) => return Err(AdminRefusal::unauthenticated("Token has been revoked")),
+        Err(e) => {
+            tracing::error!("admin auth: revocation check failed: {e}");
+            return Err(AdminRefusal::unauthenticated("Token validation failed"));
+        }
+    }
+
+    // Roles from the JWT `realm_access.roles` claim — and ONLY from there.
+    let roles: Vec<String> = claims
+        .custom
+        .get("realm_access")
+        .and_then(|ra| ra.get("roles"))
+        .and_then(|r| serde_json::from_value::<Vec<String>>(r.clone()).ok())
+        .unwrap_or_default();
+
+    // The authenticated subject is known from here on, refusals included.
+    let refuse = |status, message: &str| AdminRefusal {
+        status,
+        message: message.to_string(),
+        actor: Some(user_id),
+    };
+
+    if let Err(denial) = evaluate_admin(&claims.custom, &roles) {
+        return Err(refuse(denial.status(), denial.message()));
+    }
+
+    match holds_permanent_iam_admin_grant(state, user_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "Hanya admin permanen yang dapat mengakses konsol IAM.",
+            ));
+        }
+        Err(e) => {
+            tracing::error!("admin auth: permanent-admin check failed: {e}");
+            return Err(refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Pemeriksaan otorisasi admin gagal.",
+            ));
+        }
+    }
+
+    // Extract username from JWT preferred_username claim
+    let username = claims
+        .custom
+        .get("preferred_username")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&claims.sub)
+        .to_string();
+
+    Ok(AdminUser {
+        user_id,
+        username,
+        roles,
+    })
+}
+
+/// Admin authentication middleware: [`authorize_admin_token`] for a REST route.
 pub async fn admin_auth_middleware(
     State(state): State<Arc<IamApiState>>,
     mut request: Request,
@@ -187,93 +293,25 @@ pub async fn admin_auth_middleware(
             .into_response()
     })?;
 
-    // Validate JWT token
-    let claims = state
-        .jwt_service
-        .verify_token(token)
-        .map_err(|e| (StatusCode::UNAUTHORIZED, format!("Invalid token: {}", e)).into_response())?;
-
-    let user_id = uuid::Uuid::parse_str(&claims.sub)
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "Invalid user ID in token").into_response())?;
-
-    // A signature-valid, unexpired token may still have been revoked (logout,
-    // role change, deactivation). The gRPC `ValidateToken` path checks this; the
-    // admin API did not, so a revoked ADMIN token kept working until expiry —
-    // on the one surface where that matters most. Fail closed on a store error.
-    match state
-        .revocation_store
-        .is_revoked(&claims.jti, claims.sid.as_deref(), &claims.sub, claims.iat)
-        .await
-    {
-        Ok(false) => {}
-        Ok(true) => {
-            return Err((StatusCode::UNAUTHORIZED, "Token has been revoked").into_response());
-        }
-        Err(e) => {
-            tracing::error!("admin auth: revocation check failed: {e}");
-            return Err((StatusCode::UNAUTHORIZED, "Token validation failed").into_response());
-        }
-    }
-
-    // Roles from the JWT `realm_access.roles` claim — and ONLY from there.
-    let roles: Vec<String> = claims
-        .custom
-        .get("realm_access")
-        .and_then(|ra| ra.get("roles"))
-        .and_then(|r| serde_json::from_value::<Vec<String>>(r.clone()).ok())
-        .unwrap_or_default();
-
-    // The authenticated subject is known from here on; hand it to the audit
-    // writer on every exit, including refusals — an AUTHZ_FAILURE row that names
-    // nobody is close to useless for the incident it exists to record.
-    let actor = AuthenticatedActor {
+    // Hand the subject to the audit writer on every exit, refusals included.
+    let actor = |user_id: uuid::Uuid| AuthenticatedActor {
         user_id: user_id.to_string(),
         client_id: None,
     };
 
-    if let Err(denial) = evaluate_admin(&claims.custom, &roles) {
-        let mut response = (denial.status(), denial.message()).into_response();
-        response.extensions_mut().insert(actor);
-        return Err(response);
-    }
+    let admin = authorize_admin_token(&state, token)
+        .await
+        .map_err(|refusal| {
+            let mut response = (refusal.status, refusal.message).into_response();
+            if let Some(user_id) = refusal.actor {
+                response.extensions_mut().insert(actor(user_id));
+            }
+            response
+        })?;
 
-    match holds_permanent_iam_admin_grant(&state, user_id).await {
-        Ok(true) => {}
-        Ok(false) => {
-            let mut response = (
-                StatusCode::FORBIDDEN,
-                "Hanya admin permanen yang dapat mengakses konsol IAM.",
-            )
-                .into_response();
-            response.extensions_mut().insert(actor);
-            return Err(response);
-        }
-        Err(e) => {
-            tracing::error!("admin auth: permanent-admin check failed: {e}");
-            let mut response = (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Pemeriksaan otorisasi admin gagal.",
-            )
-                .into_response();
-            response.extensions_mut().insert(actor);
-            return Err(response);
-        }
-    }
-
-    // Extract username from JWT preferred_username claim
-    let username = claims
-        .custom
-        .get("preferred_username")
-        .and_then(|v| v.as_str())
-        .unwrap_or(&claims.sub)
-        .to_string();
-
+    let actor = actor(admin.user_id);
     let addr = client_addr(&request);
-    request.extensions_mut().insert(AdminUser {
-        user_id,
-        username,
-        roles,
-    });
+    request.extensions_mut().insert(admin);
     request.extensions_mut().insert(addr);
 
     let mut response = next.run(request).await;

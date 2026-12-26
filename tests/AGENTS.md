@@ -111,8 +111,11 @@ Unit Tests dan Integration Tests berada di dalam *crate* masing-masing, bukan di
   justru merender normal menjadi temuan `GUARD-TIDAK-MENAHAN`. Perintah: capture →
   check → gallery (lihat header README "Galeri Tampilan Aplikasi").
 - **Portal e2e (real-auth):** job `e2e-portal` bawa stack compose (portal FE +
-  authenc captcha-debug) seperti `e2e-perlengkapan`; spec mem-proxy `/api/**` ke
-  authenc via Playwright `page.route()` (TIDAK butuh proxy nginx portal). **Gate
+  authenc captcha-debug + layanan-perlengkapan) seperti `e2e-perlengkapan`; spec
+  mem-proxy `/api/**` ke authenc via Playwright `page.route()`. Satu pengecualian:
+  `/api/v1/perlengkapan/iam/**` (buat pengguna, perbarui dari MySIMKARI, cari pegawai) lewat nginx portal ke
+  layanan-perlengkapan, jalur yang sama dengan produk; spec memakai `IAM_ADMIN_URL`
+  (`helpers/real-auth.ts`). **Gate
   = project `portal-chromium` = HANYA `portal-auth-e2e`** (alur login FE portal
   nyata: captcha+login+token; cukup portal+authenc). Spec lain di-pisah ke
   project NON-gate karena butuh layanan lain — JANGAN masukkan ke gate tanpa
@@ -158,6 +161,7 @@ via `E2E_PORTAL_ENABLED`/`E2E_PERLENGKAPAN_ENABLED`).
 | Pair (batas-kepercayaan) | Job CI | Real? | Status |
 |---|---|---|---|
 | portal → authenc (login/captcha/token) | `e2e-portal` (`portal-chromium`) | ✅ | **blocking** |
+| portal → perlengkapan → authenc (`IamAdminService`: buat pengguna, cari pegawai) | `e2e-portal` (`portal-core`) | ✅ | **blocking** |
 | perlengkapan → authenc (RBAC/guards/nav) | `e2e-perlengkapan` | ✅ | **blocking** |
 | perlengkapan → integrasi (bank_aset cross-schema + gRPC pegawai) | `e2e-perlengkapan` + `e2e-integrasi-authenc` | ✅ | opt-in |
 | **portal → perlengkapan (SSO same-origin)** | `e2e-portal-cross-app` | ✅ | opt-in |

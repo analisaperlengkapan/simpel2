@@ -1051,12 +1051,7 @@ pub async fn get_current_user_handler(
                 .realm_id
                 .unwrap_or(authenc_types::domain::Realm::MASTER_ID);
             // Build display name from first + last name
-            let name = match (&user.first_name, &user.last_name) {
-                (Some(f), Some(l)) => Some(format!("{} {}", f, l)),
-                (Some(f), None) => Some(f.clone()),
-                (None, Some(l)) => Some(l.clone()),
-                _ => user.nama.clone(),
-            };
+            let name = user.full_name();
             let satuan_kerja =
                 resolve_satuan_kerja(&state.integrasi_client, &user.satker_code).await;
             let foto = resolve_foto_pegawai(&state.integrasi_client, user.nip.as_deref()).await;
@@ -1109,17 +1104,6 @@ pub async fn get_current_user_handler(
 // Profile & Password Management Handlers
 // =============================================================================
 
-/// Request body for profile update
-#[derive(Debug, Deserialize)]
-pub struct UpdateProfileRequest {
-    /// Display name
-    pub display_name: Option<String>,
-    /// Email
-    pub email: Option<String>,
-    /// Phone number
-    pub phone: Option<String>,
-}
-
 /// Request body for password change
 #[derive(Debug, Deserialize)]
 pub struct ChangePasswordRequest {
@@ -1145,102 +1129,6 @@ pub struct PasswordResetConfirmRequest {
     pub token: String,
     /// New password
     pub new_password: String,
-}
-
-/// PUT /api/v1/auth/me - Update current user profile
-///
-/// Blocked when `require_password_change` is set.
-pub async fn update_profile_handler(
-    State(state): State<Arc<ApiState>>,
-    headers: HeaderMap,
-    Json(request): Json<UpdateProfileRequest>,
-) -> Result<Json<UserProfileResponse>, ErrorResponse> {
-    // Enforce password-change requirement and extract user ID in a single
-    // JWT verification pass (avoids verifying the token twice).
-    let user_uuid = auth_helpers::extract_user_with_password_check(&state, &headers)
-        .await
-        .map_err(|e| {
-            let (status, error_code) =
-                if e.error_code == auth_helpers::AuthErrorCode::PasswordChangeRequired {
-                    (
-                        axum::http::StatusCode::FORBIDDEN,
-                        "password_change_required",
-                    )
-                } else {
-                    (axum::http::StatusCode::UNAUTHORIZED, "unauthorized")
-                };
-            ErrorResponse {
-                status_code: status,
-                error: error_code.to_string(),
-                message: e.message,
-            }
-        })?;
-
-    let user_id = authenc_types::UserId::from_uuid(user_uuid);
-
-    let update_req = authenc_types::UpdateUserRequest {
-        // Map display_name to `nama` (full name) rather than `first_name`.
-        // The display-name logic in GET /me builds name as
-        // `first_name + " " + last_name`, falling back to `nama`.  Storing the
-        // full display name in `first_name` would produce incorrect results
-        // when `last_name` is also set (e.g. "New Name OldLastName").
-        nama: request.display_name.clone(),
-        email: request.email.clone(),
-        phone_number: request.phone.clone(),
-        ..Default::default()
-    };
-
-    let user = state
-        .user_service
-        .update_user(user_id, update_req)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "Failed to update user profile");
-            ErrorResponse {
-                status_code: axum::http::StatusCode::BAD_REQUEST,
-                error: "update_failed".to_string(),
-                message: "Gagal memperbarui profil. Silakan periksa input Anda.".to_string(),
-            }
-        })?;
-
-    let realm_id = user
-        .realm_id
-        .unwrap_or(authenc_types::domain::Realm::MASTER_ID);
-    let name = match (&user.first_name, &user.last_name) {
-        (Some(f), Some(l)) => Some(format!("{} {}", f, l)),
-        (Some(f), None) => Some(f.clone()),
-        (None, Some(l)) => Some(l.clone()),
-        _ => user.nama.clone(),
-    };
-    let satuan_kerja = resolve_satuan_kerja(&state.integrasi_client, &user.satker_code).await;
-    let foto = resolve_foto_pegawai(&state.integrasi_client, user.nip.as_deref()).await;
-
-    Ok(Json(UserProfileResponse {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        name,
-        first_name: user.first_name,
-        last_name: user.last_name,
-        nip: user.nip,
-        nama: user.nama,
-        jabatan: user.jabatan,
-        phone: user.phone_number,
-        avatar: None,
-        satker_code: Some(user.satker_code).filter(|s| !s.is_empty()),
-        satuan_kerja,
-        foto,
-        role: user
-            .roles
-            .first()
-            .map(|r| r.name.clone())
-            .unwrap_or_else(|| "user".to_string()),
-        permissions: Vec::new(),
-        email_verified: user.email_verified,
-        mfa_enabled: user.mfa_enabled,
-        require_password_change: user.require_password_change,
-        realm_id,
-    }))
 }
 
 /// POST /api/v1/auth/me/password - Change password

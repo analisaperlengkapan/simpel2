@@ -156,20 +156,27 @@ pub struct PerlengkapanFeatures {
 /// It carries `message`, not the Portal's `timestamp` and `request_id`, so it
 /// needs its own decoder even though both services share the `/api/v1` prefix.
 #[derive(Debug, Deserialize)]
-struct PerlengkapanResponse<T> {
+pub(crate) struct PerlengkapanResponse<T> {
     success: bool,
     data: T,
     message: String,
 }
 
-fn decode_perlengkapan_response<T: for<'de> Deserialize<'de>>(body: &str) -> Result<T, String> {
-    let response: PerlengkapanResponse<T> =
-        serde_json::from_str(body).map_err(|e| e.to_string())?;
-    if response.success {
-        Ok(response.data)
-    } else {
-        Err(response.message)
+impl<T> PerlengkapanResponse<T> {
+    /// The data, or the service's own sentence about why there is none.
+    pub(crate) fn into_data(self) -> Result<T, String> {
+        if self.success {
+            Ok(self.data)
+        } else {
+            Err(self.message)
+        }
     }
+}
+
+fn decode_perlengkapan_response<T: for<'de> Deserialize<'de>>(body: &str) -> Result<T, String> {
+    serde_json::from_str::<PerlengkapanResponse<T>>(body)
+        .map_err(|e| e.to_string())?
+        .into_data()
 }
 
 /// Fetch the Perlengkapan feature matrix resolved for the current caller.

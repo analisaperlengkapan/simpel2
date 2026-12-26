@@ -125,9 +125,9 @@ pub fn BankAsetListPage() -> impl IntoView {
     });
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
         PageBreadcrumb::gated(
-            "Bank Aset",
+            "Bank aset",
             path::BANK_ASET_DASHBOARD,
             Feature::BankAsetDashboard,
         ),
@@ -222,32 +222,27 @@ pub fn BankAsetListPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Daftar Aset"
+            title="Daftar aset"
             description="Jelajahi, cari, dan filter seluruh BMN dari SIMAN."
-            icon="fas fa-warehouse"
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <Show when=move || aksi.get().dashboard>
                         <A
                             href=path::BANK_ASET_DASHBOARD
-                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                            attr:class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.7rem]">
-                                <AppIcon icon=CHART_LINE />
-                            </span>
-                            "Dashboard"
+                            <AppIcon icon=CHART_LINE />
+                            "Dasbor"
                         </A>
                     </Show>
                     <Show when=move || aksi.get().qrcode>
                         <A
                             href=path::BANK_ASET_QRCODE
-                            attr:class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                            attr:class="tombol tombol-utama"
                         >
-                            <span class="text-[0.7rem]">
-                                <AppIcon icon=QR_CODE />
-                            </span>
-                            "QR Code"
+                            <AppIcon icon=QR_CODE />
+                            "Kode QR"
                         </A>
                     </Show>
                 }
@@ -262,11 +257,11 @@ pub fn BankAsetListPage() -> impl IntoView {
                         view! {
                             <div
                                 data-testid="saring-kode-satker"
-                                class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-gold-400/30 bg-gold-400/10 px-4 py-2 text-xs text-slate-200"
+                                class="pesan pesan-info mb-4 flex flex-wrap items-center gap-x-3 gap-y-1"
                             >
                                 <span>
                                     "Disaring ke satker "
-                                    <span class="font-semibold text-gold-300">
+                                    <span class="font-medium text-slate-50">
                                         {if nama.is_empty() { kode_siman.get() } else { nama }}
                                     </span>
                                     " (kode " {move || kode_siman.get()} ")."
@@ -288,7 +283,6 @@ pub fn BankAsetListPage() -> impl IntoView {
             <SectionCard
                 title="Filter"
                 description="Batasi daftar berdasarkan kategori, kondisi, atau kata kunci."
-                icon="fas fa-filter"
             >
                 // `grid-cols-N` (Tailwind: `repeat(N, minmax(0, 1fr))`), not a hand-written `1fr`
                 // track: a native select's longest option ("Peralatan Mesin Khusus TIK (436.069)")
@@ -301,11 +295,11 @@ pub fn BankAsetListPage() -> impl IntoView {
                     on:submit=on_search_submit
                 >
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         on:change=on_jenis
                         prop:value=move || jenis.get()
                     >
-                        <option value="">"Semua Jenis BMN"</option>
+                        <option value="">"Semua jenis BMN"</option>
                         {move || {
                             jenis_opts
                                 .get()
@@ -318,11 +312,11 @@ pub fn BankAsetListPage() -> impl IntoView {
                         }}
                     </select>
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         on:change=on_kategori
                         prop:value=move || kategori.get()
                     >
-                        <option value="">"Semua Kategori"</option>
+                        <option value="">"Semua kategori"</option>
                         {move || {
                             kategori_opts
                                 .get()
@@ -335,11 +329,11 @@ pub fn BankAsetListPage() -> impl IntoView {
                         }}
                     </select>
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         on:change=on_kondisi
                         prop:value=move || kondisi.get()
                     >
-                        <option value="">"Semua Kondisi"</option>
+                        <option value="">"Semua kondisi"</option>
                         {move || {
                             kondisi_opts
                                 .get()
@@ -352,7 +346,7 @@ pub fn BankAsetListPage() -> impl IntoView {
                         }}
                     </select>
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         on:change=on_sort
                         prop:value=move || sort.get()
                     >
@@ -365,40 +359,36 @@ pub fn BankAsetListPage() -> impl IntoView {
                     </select>
                     <input
                         type="text"
-                        placeholder="Cari nama/kode/NUP/merk..."
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500 md:col-span-2 xl:col-span-3"
+                        placeholder="Cari nama/kode/NUP/merk…"
+                        class="isian md:col-span-2 xl:col-span-3"
                         on:input=on_search_input
                         prop:value=move || search.get()
                     />
                     <div class="flex gap-2 md:col-span-2 xl:col-span-1">
                         <button
                             type="submit"
-                            class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                            class="tombol tombol-garis"
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=MAGNIFYING_GLASS />
-                            </span>
+                            <AppIcon icon=MAGNIFYING_GLASS />
                             "Terapkan"
                         </button>
                         <button
                             type="button"
                             on:click=reset_filters
-                            class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 transition hover:bg-tinta/[0.08]"
+                            class="tombol tombol-garis"
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
-                            </span>
+                            <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
                             "Reset"
                         </button>
                     </div>
                 </form>
                 <select
                     node_ref=satker_select
-                    class="focus-ring mt-3 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                    class="isian mt-3 w-full"
                     on:change=on_satker
                     prop:value=move || satker.get()
                 >
-                    <option value="">"Semua Satker"</option>
+                    <option value="">"Semua satker"</option>
                     {move || {
                         satker_opts
                             .get()
@@ -413,9 +403,8 @@ pub fn BankAsetListPage() -> impl IntoView {
             </SectionCard>
 
             <SectionCard
-                title="Daftar Aset"
+                title="Daftar aset"
                 description="Data bersumber dari SIMAN, disinkronkan secara berkala."
-                icon="fas fa-list"
             >
                 <p class="mb-3 text-xs text-slate-400">
                     "Total: "
@@ -425,7 +414,7 @@ pub fn BankAsetListPage() -> impl IntoView {
                 </p>
                 {move || {
                     if loading.get() && items.get().is_empty() {
-                        view! { <LoadingState message="Memuat daftar aset..." /> }.into_any()
+                        view! { <LoadingState message="Memuat daftar aset…" /> }.into_any()
                     } else if let Some(err) = error.get() {
                         view! {
                             <ErrorState
@@ -449,7 +438,7 @@ pub fn BankAsetListPage() -> impl IntoView {
                         render_table(items.get()).into_any()
                     }
                 }}
-                <div class="mt-4 flex flex-col items-center justify-between gap-3 border-t border-tinta/[0.05] pt-4 sm:flex-row">
+                <div class="mt-4 flex flex-col items-center justify-between gap-3 border-t border-garis pt-4 sm:flex-row">
                     <p class="text-xs text-slate-400">
                         "Halaman "
                         <span class="font-semibold text-slate-200">{move || page.get()}</span>
@@ -463,23 +452,19 @@ pub fn BankAsetListPage() -> impl IntoView {
                             type="button"
                             on:click=go_prev
                             disabled=move || page.get() <= 1 || loading.get()
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                            class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=CARET_LEFT />
-                            </span>
+                            <AppIcon icon=CARET_LEFT />
                             "Sebelumnya"
                         </button>
                         <button
                             type="button"
                             on:click=go_next
                             disabled=move || { page.get() >= total_pages.get() || loading.get() }
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                            class="tombol tombol-garis tombol-kecil"
                         >
                             "Selanjutnya"
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=CARET_RIGHT />
-                            </span>
+                            <AppIcon icon=CARET_RIGHT />
                         </button>
                     </div>
                 </div>
@@ -502,36 +487,34 @@ fn render_table(items: Vec<BankAsetItem>) -> impl IntoView {
         let tone = kondisi_tone(&kondisi);
 
         view! {
-            <tr class="border-b border-tinta/[0.04] transition hover:bg-tinta/[0.02]">
-                <td class="py-3 pr-3">
+            <tr>
+                <td>
                     <A
                         href=detail_href
-                        attr:class="text-sm font-semibold text-slate-100 transition hover:text-gold-300"
+                        attr:class="text-sm font-medium text-slate-100 transition-colors hover:text-tautan"
                     >
                         {nama}
                     </A>
-                    <p class="mt-0.5 text-[0.7rem] uppercase tracking-wide text-slate-500">
+                    <p class="mt-0.5 text-xs text-slate-500">
                         {kategori}
                     </p>
                 </td>
-                <td class="py-3 pr-3 text-xs text-slate-300">{kode}</td>
-                <td class="py-3 pr-3 text-xs text-slate-300">{nup}</td>
-                <td class="py-3 pr-3">
+                <td class="text-xs">{kode}</td>
+                <td class="text-xs">{nup}</td>
+                <td>
                     <span class=format!(
-                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.65rem] font-semibold ring-1 {}",
+                        "lencana {}",
                         tone,
                     )>{kondisi}</span>
                 </td>
-                <td class="py-3 pr-3 text-xs text-slate-300">{satker}</td>
-                <td class="py-3 pr-3 text-right text-xs text-slate-300">{nilai}</td>
-                <td class="py-3 text-right">
+                <td class="text-xs">{satker}</td>
+                <td class="text-right text-xs">{nilai}</td>
+                <td class="text-right">
                     <A
                         href=url::bank_aset_detail(&id)
-                        attr:class="focus-ring inline-flex items-center gap-1 rounded-md border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-[0.7rem] text-slate-200 transition hover:bg-tinta/[0.08]"
+                        attr:class="tombol tombol-garis tombol-kecil"
                     >
-                        <span class="text-[0.6rem]">
-                            <AppIcon icon=EYE />
-                        </span>
+                        <AppIcon icon=EYE />
                         "Detail"
                     </A>
                 </td>
@@ -541,16 +524,16 @@ fn render_table(items: Vec<BankAsetItem>) -> impl IntoView {
 
     view! {
         <div class="overflow-x-auto">
-            <table class="w-full">
-                <thead class="border-b border-tinta/[0.08]">
-                    <tr class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                        <th class="py-2 pr-3 text-left font-medium">"Aset"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Kode"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"NUP"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Kondisi"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Satker"</th>
-                        <th class="py-2 pr-3 text-right font-medium">"Nilai"</th>
-                        <th class="py-2 text-right font-medium"></th>
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th>"Aset"</th>
+                        <th>"Kode"</th>
+                        <th>"NUP"</th>
+                        <th>"Kondisi"</th>
+                        <th>"Satker"</th>
+                        <th class="text-right">"Nilai"</th>
+                        <th class="text-right"></th>
                     </tr>
                 </thead>
                 <tbody>{rows}</tbody>
@@ -562,13 +545,13 @@ fn render_table(items: Vec<BankAsetItem>) -> impl IntoView {
 fn kondisi_tone(kondisi: &str) -> &'static str {
     let u = kondisi.to_uppercase();
     if u.contains("BAIK") {
-        "bg-success-500/10 text-success-300 ring-success-500/25"
+        "lencana-baik"
     } else if u.contains("RUSAK RINGAN") {
-        "bg-warning-500/10 text-warning-300 ring-warning-500/25"
+        "lencana-awas"
     } else if u.contains("RUSAK") {
-        "bg-danger-500/10 text-danger-300 ring-danger-500/25"
+        "lencana-bahaya"
     } else {
-        "bg-tinta/[0.05] text-slate-300 ring-tinta/10"
+        ""
     }
 }
 

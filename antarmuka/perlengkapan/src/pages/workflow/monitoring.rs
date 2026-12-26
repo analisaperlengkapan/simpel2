@@ -6,9 +6,11 @@ use std::collections::HashMap;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::charts::{HBarChart, Slice, format_id};
+use lib_ui::components::data_table::{BarisTabel, TableSearch, TableToolbar, search_haystack};
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
-use phosphor_leptos::{ARROW_CLOCKWISE, CHECK_CIRCLE, CLOCK_COUNTER_CLOCKWISE};
+use phosphor_leptos::{ARROW_CLOCKWISE, CHECK_CIRCLE};
 use serde::{Deserialize, Serialize};
 
 use crate::api::client::api_get;
@@ -82,23 +84,14 @@ pub async fn fetch_active_workflows() -> AppResult<Vec<WorkflowSummary>> {
 // Presentational helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-fn bottleneck_tone(usage_percent: f64) -> (StatTone, &'static str) {
+/// (badge, bar) of a stage by how much of its time limit the average file has used.
+fn bottleneck_classes(usage_percent: f64) -> (&'static str, &'static str) {
     if usage_percent >= 90.0 {
-        (StatTone::Danger, "text-danger-400")
+        ("lencana lencana-bahaya", "bg-danger-500")
     } else if usage_percent >= 75.0 {
-        (StatTone::Warning, "text-warning-400")
+        ("lencana lencana-awas", "bg-warning-500")
     } else {
-        (StatTone::Gold, "text-gold-400")
-    }
-}
-
-fn bottleneck_bar_classes(usage_percent: f64) -> &'static str {
-    if usage_percent >= 90.0 {
-        "bg-danger-500"
-    } else if usage_percent >= 75.0 {
-        "bg-warning-500"
-    } else {
-        "bg-gold-400"
+        ("lencana", "bg-grafik")
     }
 }
 
@@ -119,134 +112,128 @@ fn format_time_in_state(minutes: i64) -> String {
 #[component]
 fn BottleneckCard(bottleneck: BottleneckInfo) -> impl IntoView {
     let usage_percent = bottleneck.sla_usage_percent.unwrap_or(0.0);
-    let (tone, text_class) = bottleneck_tone(usage_percent);
-    let bar_class = bottleneck_bar_classes(usage_percent);
-    let width_class = match usage_percent.min(100.0) as u32 {
-        0..=5 => "w-[5%]",
-        6..=10 => "w-[10%]",
-        11..=25 => "w-1/4",
-        26..=50 => "w-1/2",
-        51..=75 => "w-3/4",
-        76..=90 => "w-[90%]",
-        _ => "w-full",
-    };
-
-    let badge_class = match tone {
-        StatTone::Danger => "bg-danger-500/15 text-danger-400 ring-danger-500/40",
-        StatTone::Warning => "bg-warning-500/15 text-warning-400 ring-warning-500/40",
-        _ => "bg-gold-500/15 text-gold-400 ring-gold-500/40",
-    };
-
+    let (badge_class, bar_class) = bottleneck_classes(usage_percent);
     let sla_display = bottleneck
         .sla_limit_minutes
         .map(format_sla)
         .unwrap_or_else(|| "—".to_string());
 
     view! {
-        <div class="rounded-xl border border-tinta/[0.08] bg-tinta/[0.04] p-4">
-            <div class="mb-3 flex items-start justify-between gap-3">
-                <div class="flex-1">
-                    <div class="text-sm font-bold text-slate-200">{bottleneck.state.clone()}</div>
-                    <div class="mt-0.5 text-xs text-slate-500">
-                        {bottleneck.count} " workflows aktif"
-                    </div>
+        <div class="kotak p-4">
+            <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <p class="text-sm font-medium text-slate-100">{bottleneck.state.clone()}</p>
+                    <p class="mt-0.5 text-xs text-slate-500">{bottleneck.count} " berkas aktif"</p>
                 </div>
-                <span class=format!(
-                    "rounded-lg px-2.5 py-1 text-[0.7rem] font-semibold ring-1 {badge_class}",
-                )>{format!("{:.1}%", usage_percent)}</span>
+                <span class=badge_class>{format!("{}%", desimal(usage_percent))}</span>
             </div>
 
-            <div class="mb-3 h-2 overflow-hidden rounded-full bg-tinta/[0.06]">
-                <div class=format!(
-                    "h-full rounded-full transition-all duration-300 {bar_class} {width_class}",
-                )></div>
+            <div class="mt-3 h-1.5 rounded-sm bg-grafik-jalur">
+                <div
+                    class=format!("h-full rounded-sm {bar_class}")
+                    style=format!("width:{:.1}%", usage_percent.clamp(1.0, 100.0))
+                ></div>
             </div>
 
-            <div class="flex justify-between text-[0.7rem] text-slate-400">
+            <div class="mt-3 flex justify-between gap-3 text-xs tabular-nums text-slate-400">
                 <span>
-                    "Avg: "
-                    <strong class=format!(
-                        "font-semibold {text_class}",
-                    )>{format!("{:.0}", bottleneck.avg_time_minutes)} " menit"</strong>
+                    "Rata-rata "
+                    <strong class="font-medium text-slate-200">
+                        {format_time_in_state(bottleneck.avg_time_minutes.round() as i64)}
+                    </strong>
                 </span>
                 <span>
-                    "SLA: " <strong class="font-semibold text-slate-200">{sla_display}</strong>
+                    "Batas " <strong class="font-medium text-slate-200">{sla_display}</strong>
                 </span>
             </div>
         </div>
     }
 }
 
+/// One decimal, Indonesian comma.
+fn desimal(n: f64) -> String {
+    format!("{n:.1}").replace('.', ",")
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Workflow Status Table
 // ═══════════════════════════════════════════════════════════════════════════
 
+const KOLOM_AKTIF: [&str; 5] = [
+    "Kode satker",
+    "Satuan kerja",
+    "Jumlah barang",
+    "Tahap",
+    "Lama di tahap ini",
+];
+
 #[component]
 fn WorkflowStatusTable(workflows: Vec<WorkflowSummary>) -> impl IntoView {
+    let pencarian = TableSearch::new();
+    let baris: Vec<BarisTabel> = workflows
+        .iter()
+        .map(|wf| {
+            BarisTabel::new(
+                search_haystack([
+                    Some(wf.satker_id.as_str()),
+                    Some(wf.satker_nama.as_str()),
+                    Some(wf.status.as_str()),
+                ]),
+                vec![
+                    wf.satker_id.clone(),
+                    wf.satker_nama.clone(),
+                    wf.jumlah_barang.to_string(),
+                    wf.status.clone(),
+                    format_time_in_state(wf.time_in_state_minutes),
+                ],
+            )
+        })
+        .collect();
+    let bahan: Vec<String> = baris.iter().map(|b| b.bahan.clone()).collect();
+
     view! {
-        <div class="overflow-hidden rounded-xl border border-tinta/[0.08]">
+        <div class="space-y-3">
+            <TableToolbar
+                search=pencarian
+                judul="Berkas alur kerja yang sedang berjalan"
+                kolom=KOLOM_AKTIF.map(str::to_string).to_vec()
+                kolom_angka=vec![2]
+                baris=baris
+                placeholder="Cari satuan kerja atau tahap"
+                noun="berkas"
+                testid_cari="workflow-aktif-cari"
+                testid_ekspor="workflow-aktif-ekspor"
+            />
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-tinta/[0.06]">
-                    <thead class="bg-tinta/[0.02]">
+                <table class="tabel">
+                    <thead>
                         <tr>
-                            <th
-                                scope="col"
-                                class="px-3 py-3 text-left text-[0.7rem] font-semibold uppercase tracking-wider text-slate-400"
-                            >
-                                "Kode Satker"
-                            </th>
-                            <th
-                                scope="col"
-                                class="px-3 py-3 text-left text-[0.7rem] font-semibold uppercase tracking-wider text-slate-400"
-                            >
-                                "Satker"
-                            </th>
-                            <th
-                                scope="col"
-                                class="px-3 py-3 text-left text-[0.7rem] font-semibold uppercase tracking-wider text-slate-400"
-                            >
-                                "Jumlah Barang"
-                            </th>
-                            <th
-                                scope="col"
-                                class="px-3 py-3 text-left text-[0.7rem] font-semibold uppercase tracking-wider text-slate-400"
-                            >
-                                "Status"
-                            </th>
-                            <th
-                                scope="col"
-                                class="px-3 py-3 text-left text-[0.7rem] font-semibold uppercase tracking-wider text-slate-400"
-                            >
-                                "Waktu di State"
-                            </th>
+                            {KOLOM_AKTIF
+                                .iter()
+                                .enumerate()
+                                .map(|(i, k)| {
+                                    let rata = if i == 2 { "text-right" } else { "" };
+                                    view! { <th scope="col" class=rata>{*k}</th> }
+                                })
+                                .collect_view()}
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-tinta/[0.04]">
+                    <tbody>
                         {workflows
                             .into_iter()
-                            .map(|wf| {
+                            .zip(bahan)
+                            .map(|(wf, bahan)| {
+                                let cocok = pencarian.row_matches(bahan);
                                 let time_display = format_time_in_state(wf.time_in_state_minutes);
                                 view! {
-                                    <tr class="transition hover:bg-tinta/[0.02]">
-                                        <td class="px-3 py-3">
-                                            <span class="font-mono text-xs font-semibold text-info-300">
-                                                {wf.satker_id}
-                                            </span>
+                                    <tr class:hidden=move || !cocok.get()>
+                                        <td class="tabular-nums text-slate-400">{wf.satker_id}</td>
+                                        <td class="text-slate-100">{wf.satker_nama}</td>
+                                        <td class="text-right tabular-nums">{wf.jumlah_barang}</td>
+                                        <td>
+                                            <span class="lencana">{wf.status}</span>
                                         </td>
-                                        <td class="px-3 py-3 text-sm text-slate-200">
-                                            {wf.satker_nama}
-                                        </td>
-                                        <td class="px-3 py-3 text-sm text-slate-300">
-                                            {wf.jumlah_barang}
-                                        </td>
-                                        <td class="px-3 py-3">
-                                            <span class="inline-flex items-center gap-1.5 rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] px-2.5 py-1 text-[0.7rem] font-medium text-slate-300">
-                                                {wf.status}
-                                            </span>
-                                        </td>
-                                        <td class="px-3 py-3 text-sm text-slate-400">
-                                            {time_display}
-                                        </td>
+                                        <td class="tabular-nums">{time_display}</td>
                                     </tr>
                                 }
                             })
@@ -254,34 +241,6 @@ fn WorkflowStatusTable(workflows: Vec<WorkflowSummary>) -> impl IntoView {
                     </tbody>
                 </table>
             </div>
-        </div>
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// State Distribution Grid
-// ═══════════════════════════════════════════════════════════════════════════
-
-#[component]
-fn StateDistributionGrid(by_state: HashMap<String, i64>) -> impl IntoView {
-    let mut entries: Vec<_> = by_state.into_iter().collect();
-    entries.sort_by_key(|b| std::cmp::Reverse(b.1));
-
-    view! {
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {entries
-                .into_iter()
-                .map(|(state, count)| {
-                    view! {
-                        <div class="rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-4">
-                            <div class="text-[0.7rem] font-semibold uppercase tracking-wider text-slate-500">
-                                {state}
-                            </div>
-                            <div class="mt-2 text-2xl font-bold text-slate-50">{count}</div>
-                        </div>
-                    }
-                })
-                .collect::<Vec<_>>()}
         </div>
     }
 }
@@ -341,37 +300,30 @@ pub fn WorkflowMonitoring() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Monitoring Workflow"
-            description="Pantau performa workflow secara real-time dengan metrik SLA dan bottleneck."
-            icon="fas fa-gauge-high"
+            title="Pemantauan alur kerja"
+            description="Berkas yang sedang berjalan di tiap tahap, dan tahap yang mendekati atau melewati batas waktunya. Diperbarui otomatis tiap 30 detik."
             actions=Box::new(move || {
                 view! {
                     <button
                         type="button"
                         on:click=trigger_refresh
-                        class="focus-ring inline-flex items-center gap-2 rounded-lg border border-info-500/30 bg-info-500/10 px-3 py-1.5 text-xs font-semibold text-info-300 transition hover:bg-info-500/20"
+                        class="tombol tombol-garis"
                     >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=ARROW_CLOCKWISE />
-                        </span>
-                        "Refresh"
+                        <AppIcon icon=ARROW_CLOCKWISE />
+                        "Muat ulang"
                     </button>
-                    <span class="inline-flex items-center gap-1.5 text-[0.7rem] text-slate-500">
-                        <AppIcon icon=CLOCK_COUNTER_CLOCKWISE />
-                        "Auto-refresh 30 detik"
-                    </span>
                 }
                     .into_any()
             })
         >
             {move || {
                 if loading.get() && metrics.get().is_none() {
-                    view! { <LoadingState message="Memuat metrics workflow..." /> }.into_any()
+                    view! { <LoadingState message="Memuat data alur kerja…" /> }.into_any()
                 } else if let Some(err) = error.get() {
                     view! {
                         <ErrorState
                             error=err
-                            title="Gagal memuat metrics workflow".to_string()
+                            title="Data alur kerja tidak dapat dimuat".to_string()
                             on_retry=Box::new(move || {
                                 set_reload_tick.update(|t| *t += 1);
                             })
@@ -382,7 +334,7 @@ pub fn WorkflowMonitoring() -> impl IntoView {
                     let w = workflows.get().unwrap_or_default();
                     view! { <MonitoringContent metrics=m workflows=w /> }.into_any()
                 } else {
-                    view! { <LoadingState message="Memuat metrics workflow..." /> }.into_any()
+                    view! { <LoadingState message="Memuat data alur kerja…" /> }.into_any()
                 }
             }}
         </PageLayout>
@@ -396,49 +348,46 @@ fn MonitoringContent(metrics: WorkflowMetrics, workflows: Vec<WorkflowSummary>) 
     let has_bottlenecks = !bottlenecks.is_empty();
     let by_state = metrics.by_state.clone();
     let has_state_distribution = !by_state.is_empty();
+    // A dot only where something is wrong: a zero under a red dot reads as an alarm.
+    let nada = |n: i64, tone: StatTone| if n > 0 { tone } else { StatTone::Neutral };
+    let nada_lewat = nada(metrics.sla_breaches, StatTone::Danger);
+    let nada_dekat = nada(metrics.approaching_sla, StatTone::Warning);
+    let mut tahap: Vec<(String, i64)> = by_state.into_iter().collect();
+    tahap.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let tahap: Vec<Slice> = tahap
+        .into_iter()
+        .map(|(state, n)| Slice::new(state, n as f64))
+        .collect();
 
     view! {
-        <SectionCard
-            title="Ringkasan Metrics"
-            description="Indikator utama performa workflow."
-            icon="fas fa-chart-simple"
-        >
-            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard
-                    label="Total Aktif"
-                    value=metrics.total_active.to_string()
-                    caption="Workflows dalam proses"
-                    icon="fas fa-tasks"
-                    tone=StatTone::Info
-                />
-                <StatCard
-                    label="SLA Breaches"
-                    value=metrics.sla_breaches.to_string()
-                    caption="Melebihi batas waktu"
-                    icon="fas fa-exclamation-triangle"
-                    tone=StatTone::Danger
-                />
-                <StatCard
-                    label="Mendekati SLA"
-                    value=metrics.approaching_sla.to_string()
-                    caption="Dalam 25% batas waktu"
-                    icon="fas fa-clock"
-                    tone=StatTone::Warning
-                />
-                <StatCard
-                    label="Bottlenecks"
-                    value=bottleneck_count.to_string()
-                    caption="States dengan delay"
-                    icon="fas fa-hourglass-half"
-                    tone=StatTone::Gold
-                />
-            </div>
-        </SectionCard>
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+                label="Berkas aktif"
+                value=format_id(metrics.total_active as f64)
+                caption="Belum selesai diproses"
+            />
+            <StatCard
+                label="Melewati batas waktu"
+                value=format_id(metrics.sla_breaches as f64)
+                caption="Lebih lama dari batas tahapnya"
+                tone=nada_lewat
+            />
+            <StatCard
+                label="Mendekati batas waktu"
+                value=format_id(metrics.approaching_sla as f64)
+                caption="Sisa waktu di bawah 25%"
+                tone=nada_dekat
+            />
+            <StatCard
+                label="Tahap terhambat"
+                value=bottleneck_count.to_string()
+                caption="Rata-rata berkas tertahan lama"
+            />
+        </div>
 
         <SectionCard
-            title="Bottlenecks"
-            description="State yang mendekati atau melewati SLA."
-            icon="fas fa-hourglass-half"
+            title="Tahap terhambat"
+            description="Tahap yang rata-rata lama berkasnya mendekati atau melewati batas waktu."
         >
             {if has_bottlenecks {
                 view! {
@@ -452,19 +401,12 @@ fn MonitoringContent(metrics: WorkflowMetrics, workflows: Vec<WorkflowSummary>) 
                     .into_any()
             } else {
                 view! {
-                    <div class="flex items-center gap-3 rounded-xl border border-success-500/30 bg-success-500/[0.08] p-4">
-                        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success-500/15 text-success-400 ring-1 ring-success-500/25">
+                    <p class="pesan pesan-baik">
+                        <span class="mt-0.5 shrink-0">
                             <AppIcon icon=CHECK_CIRCLE />
                         </span>
-                        <div>
-                            <div class="text-sm font-semibold text-success-300">
-                                "Tidak ada bottleneck"
-                            </div>
-                            <div class="mt-0.5 text-xs text-success-200/70">
-                                "Semua workflow state berjalan dalam batas SLA."
-                            </div>
-                        </div>
-                    </div>
+                        "Tidak ada tahap yang terhambat"
+                    </p>
                 }
                     .into_any()
             }}
@@ -473,27 +415,18 @@ fn MonitoringContent(metrics: WorkflowMetrics, workflows: Vec<WorkflowSummary>) 
         {has_state_distribution
             .then(|| {
                 view! {
-                    <SectionCard
-                        title="Distribusi per State"
-                        description="Jumlah workflow aktif di setiap state."
-                        icon="fas fa-chart-pie"
-                    >
-                        <StateDistributionGrid by_state=by_state />
+                    <SectionCard title="Berkas per tahap" description="Jumlah berkas aktif di tiap tahap.">
+                        <HBarChart slices=tahap total=metrics.total_active as f64 />
                     </SectionCard>
                 }
             })}
 
-        <SectionCard
-            title="Workflows Aktif"
-            description="Daftar instansi workflow yang sedang berjalan."
-            icon="fas fa-list"
-        >
+        <SectionCard title="Berkas aktif" description="Satuan kerja yang berkasnya sedang diproses.">
             {if workflows.is_empty() {
                 view! {
                     <EmptyState
-                        title="Tidak ada workflow aktif".to_string()
-                        description="Semua workflow telah selesai atau belum ada yang dimulai."
-                            .to_string()
+                        title="Tidak ada berkas aktif".to_string()
+                        description="Semua berkas sudah selesai, atau belum ada yang diajukan.".to_string()
                         icon="fas fa-inbox".to_string()
                     />
                 }

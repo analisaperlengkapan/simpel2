@@ -84,7 +84,7 @@ pub fn FontSizeControl(#[prop(optional, into)] class: Option<String>) -> impl In
 
     view! {
         <div class=format!("space-y-2 {}", class)>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            <label class="block text-sm font-medium text-slate-200">
                 "Font Size"
             </label>
             <div class="flex items-center space-x-2" role="group" aria-label="Font size controls">
@@ -92,11 +92,11 @@ pub fn FontSizeControl(#[prop(optional, into)] class: Option<String>) -> impl In
                     type="button"
                     class=move || {
                         format!(
-                            "px-3 py-2 text-sm rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 {}",
+                            "px-3 py-2 text-sm rounded-md transition-colors {}",
                             if current_size() == FontSize::Small {
                                 "bg-primary-600 text-white"
                             } else {
-                                "bg-gray-200 text-gray-700 hover:bg-gray-300"
+                                "bg-tinta/10 text-slate-200 hover:bg-surface-muted"
                             },
                         )
                     }
@@ -110,11 +110,11 @@ pub fn FontSizeControl(#[prop(optional, into)] class: Option<String>) -> impl In
                     type="button"
                     class=move || {
                         format!(
-                            "px-3 py-2 text-base rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 {}",
+                            "px-3 py-2 text-base rounded-md transition-colors {}",
                             if current_size() == FontSize::Medium {
                                 "bg-primary-600 text-white"
                             } else {
-                                "bg-gray-200 text-gray-700 hover:bg-gray-300"
+                                "bg-tinta/10 text-slate-200 hover:bg-surface-muted"
                             },
                         )
                     }
@@ -128,11 +128,11 @@ pub fn FontSizeControl(#[prop(optional, into)] class: Option<String>) -> impl In
                     type="button"
                     class=move || {
                         format!(
-                            "px-3 py-2 text-lg rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 {}",
+                            "px-3 py-2 text-lg rounded-md transition-colors {}",
                             if current_size() == FontSize::Large {
                                 "bg-primary-600 text-white"
                             } else {
-                                "bg-gray-200 text-gray-700 hover:bg-gray-300"
+                                "bg-tinta/10 text-slate-200 hover:bg-surface-muted"
                             },
                         )
                     }
@@ -146,11 +146,11 @@ pub fn FontSizeControl(#[prop(optional, into)] class: Option<String>) -> impl In
                     type="button"
                     class=move || {
                         format!(
-                            "px-3 py-2 text-xl rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 {}",
+                            "px-3 py-2 text-xl rounded-md transition-colors {}",
                             if current_size() == FontSize::ExtraLarge {
                                 "bg-primary-600 text-white"
                             } else {
-                                "bg-gray-200 text-gray-700 hover:bg-gray-300"
+                                "bg-tinta/10 text-slate-200 hover:bg-surface-muted"
                             },
                         )
                     }
@@ -200,7 +200,7 @@ pub fn HighContrastControl(#[prop(optional, into)] class: Option<String>) -> imp
         <div class=format!("flex items-center justify-between {}", class)>
             <label
                 for="high-contrast-toggle"
-                class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                class="text-sm font-medium text-slate-200"
             >
                 "High Contrast Mode"
             </label>
@@ -211,8 +211,8 @@ pub fn HighContrastControl(#[prop(optional, into)] class: Option<String>) -> imp
                 aria-checked=move || high_contrast.get().to_string()
                 class=move || {
                     format!(
-                        "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 {}",
-                        if high_contrast.get() { "bg-primary-600" } else { "bg-gray-200" },
+                        "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out {}",
+                        if high_contrast.get() { "bg-primary-600" } else { "bg-tinta/10" },
                     )
                 }
                 on:click=toggle
@@ -220,7 +220,7 @@ pub fn HighContrastControl(#[prop(optional, into)] class: Option<String>) -> imp
                 <span class="sr-only">"Toggle high contrast mode"</span>
                 <span class=move || {
                     format!(
-                        "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out {}",
+                        "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-panel shadow ring-0 transition duration-200 ease-in-out {}",
                         if high_contrast.get() { "translate-x-5" } else { "translate-x-0" },
                     )
                 }></span>
@@ -264,7 +264,7 @@ pub fn ReducedMotionControl(#[prop(optional, into)] class: Option<String>) -> im
         <div class=format!("flex items-center justify-between {}", class)>
             <label
                 for="reduced-motion-toggle"
-                class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                class="text-sm font-medium text-slate-200"
             >
                 "Reduce Motion"
             </label>
@@ -275,8 +275,8 @@ pub fn ReducedMotionControl(#[prop(optional, into)] class: Option<String>) -> im
                 aria-checked=move || reduced_motion.get().to_string()
                 class=move || {
                     format!(
-                        "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 {}",
-                        if reduced_motion.get() { "bg-primary-600" } else { "bg-gray-200" },
+                        "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out {}",
+                        if reduced_motion.get() { "bg-primary-600" } else { "bg-tinta/10" },
                     )
                 }
                 on:click=toggle
@@ -284,7 +284,7 @@ pub fn ReducedMotionControl(#[prop(optional, into)] class: Option<String>) -> im
                 <span class="sr-only">"Toggle reduced motion"</span>
                 <span class=move || {
                     format!(
-                        "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out {}",
+                        "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-panel shadow ring-0 transition duration-200 ease-in-out {}",
                         if reduced_motion.get() { "translate-x-5" } else { "translate-x-0" },
                     )
                 }></span>
@@ -328,7 +328,7 @@ pub fn FocusIndicatorsControl(#[prop(optional, into)] class: Option<String>) -> 
         <div class=format!("flex items-center justify-between {}", class)>
             <label
                 for="focus-indicators-toggle"
-                class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                class="text-sm font-medium text-slate-200"
             >
                 "Enhanced Focus Indicators"
             </label>
@@ -339,8 +339,8 @@ pub fn FocusIndicatorsControl(#[prop(optional, into)] class: Option<String>) -> 
                 aria-checked=move || enhanced_focus.get().to_string()
                 class=move || {
                     format!(
-                        "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 {}",
-                        if enhanced_focus.get() { "bg-primary-600" } else { "bg-gray-200" },
+                        "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out {}",
+                        if enhanced_focus.get() { "bg-primary-600" } else { "bg-tinta/10" },
                     )
                 }
                 on:click=toggle
@@ -348,7 +348,7 @@ pub fn FocusIndicatorsControl(#[prop(optional, into)] class: Option<String>) -> 
                 <span class="sr-only">"Toggle enhanced focus indicators"</span>
                 <span class=move || {
                     format!(
-                        "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out {}",
+                        "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-panel shadow ring-0 transition duration-200 ease-in-out {}",
                         if enhanced_focus.get() { "translate-x-5" } else { "translate-x-0" },
                     )
                 }></span>
@@ -368,30 +368,30 @@ pub fn AccessibilitySettingsPanel(#[prop(optional, into)] class: Option<String>)
 
     view! {
         <div class=format!(
-            "space-y-6 p-6 bg-white dark:bg-gray-800 rounded-lg shadow-md {}",
+            "space-y-6 p-6 bg-surface-panel rounded-lg shadow-md {}",
             class,
         )>
             <div>
-                <h2 class="text-xl font-bold text-gray-900 dark:text-gray-100 mb-4">
+                <h2 class="text-xl font-semibold text-slate-50 mb-4">
                     "Accessibility Settings"
                 </h2>
-                <p class="text-sm text-gray-600 dark:text-gray-400 mb-6">
+                <p class="text-sm text-slate-300 mb-6">
                     "Customize your experience to meet your accessibility needs"
                 </p>
             </div>
 
             <div class="space-y-4">
                 <FontSizeControl />
-                <hr class="border-gray-200 dark:border-gray-700" />
+                <hr class="border-garis" />
                 <HighContrastControl />
-                <hr class="border-gray-200 dark:border-gray-700" />
+                <hr class="border-garis" />
                 <ReducedMotionControl />
-                <hr class="border-gray-200 dark:border-gray-700" />
+                <hr class="border-garis" />
                 <FocusIndicatorsControl />
             </div>
 
-            <div class="pt-4 border-t border-gray-200 dark:border-gray-700">
-                <p class="text-xs text-gray-500 dark:text-gray-400">
+            <div class="pt-4 border-t border-garis">
+                <p class="text-xs text-slate-400">
                     "These settings are saved locally and will persist across sessions"
                 </p>
             </div>
@@ -416,7 +416,7 @@ pub fn AccessibilityMenuButton() -> impl IntoView {
         <div class="fixed bottom-4 right-4 z-popover">
             <button
                 type="button"
-                class="p-3 bg-primary-600 text-white rounded-full shadow-lg hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 transition-colors"
+                class="p-3 bg-primary-600 text-white rounded-full hover:bg-primary-700 transition-colors"
                 aria-label="Open accessibility settings"
                 aria-expanded=move || show_panel.get().to_string()
                 on:click=toggle_panel
@@ -436,7 +436,7 @@ pub fn AccessibilityMenuButton() -> impl IntoView {
                     <AccessibilitySettingsPanel />
                     <button
                         type="button"
-                        class="absolute top-2 right-2 p-2 text-gray-400 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary-500 rounded"
+                        class="absolute top-2 right-2 p-2 text-slate-500 hover:text-slate-300 rounded-md"
                         aria-label="Close accessibility settings"
                         on:click=move |_| set_show_panel.set(false)
                     >

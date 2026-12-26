@@ -8,7 +8,7 @@
 //! REQ-PORTAL-013
 
 use crate::components::feedback::{EmptyPanel, ErrorBanner, LoadingPanel};
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::layout::{KepalaHalaman, MainLayout, RemahAdmin};
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::async_load::load_vec_once;
 use crate::utils::authenc_api::RoleInfo;
@@ -44,73 +44,61 @@ pub fn RolesManagementPage() -> impl IntoView {
 
     view! {
         <MainLayout user_session=session.clone() on_logout=on_logout>
-            <div class="max-w-7xl mx-auto px-4 py-8">
-                <nav class="text-sm text-gray-500 mb-1">
-                    <a href="/portal/admin" class="hover:text-primary-600">
-                        "Admin"
-                    </a>
-                    " / Peran"
-                </nav>
-                <div class="flex items-center justify-between mb-6">
-                    <h1 class="text-2xl font-bold text-gray-900">"Manajemen Peran & Hak Akses"</h1>
-                    <p class="text-sm text-gray-500">
-                        "Penetapan peran per pengguna dilakukan dari halaman detail pengguna"
-                    </p>
+            <RemahAdmin halaman="Peran" />
+            <KepalaHalaman
+                judul="Manajemen peran & hak akses"
+                keterangan="Peran sudah ditetapkan sistem. Penetapan peran per pengguna dilakukan dari halaman detail pengguna."
+            />
+
+            {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
+
+            <Show
+                when=move || !loading.get()
+                fallback=|| view! { <LoadingPanel message="Memuat data peran…" /> }
+            >
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <For
+                        each=move || roles.get()
+                        key=|r| r.id.clone()
+                        children=move |role| {
+                            let perm_count = role.permissions.len();
+                            let user_count = role.user_count.unwrap_or(0);
+                            view! {
+                                <div
+                                    class="kartu p-5"
+                                    data-role-name=role.name.clone()
+                                >
+                                    // The label is what a person reads; the identifier is
+                                    // what a token carries and a policy names, so both stay
+                                    // on screen (it is also the `data-role-name` hook).
+                                    <h3 class="text-base font-semibold text-slate-50">
+                                        {lib_core::authz::role_label(&role.name)}
+                                    </h3>
+                                    <p class="mt-0.5 font-mono text-xs text-slate-500">
+                                        {role.name.clone()}
+                                    </p>
+                                    <p class="mt-3 text-sm leading-6 text-slate-300">
+                                        {role
+                                            .description
+                                            .clone()
+                                            .unwrap_or_else(|| "Tanpa deskripsi".to_string())}
+                                    </p>
+                                    <p class="mt-3 text-xs tabular-nums text-slate-500">
+                                        {format!("{user_count} pengguna · {perm_count} izin")}
+                                    </p>
+                                </div>
+                            }
+                        }
+                    />
                 </div>
 
-                {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
-
-                <Show
-                    when=move || !loading.get()
-                    fallback=|| view! { <LoadingPanel message="Memuat data peran..." /> }
-                >
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        <For
-                            each=move || roles.get()
-                            key=|r| r.id.clone()
-                            children=move |role| {
-                                let perm_count = role.permissions.len();
-                                let user_count = role.user_count.unwrap_or(0);
-                                view! {
-                                    <div
-                                        class="bg-white rounded-xl border border-gray-200 p-5"
-                                        data-role-name=role.name.clone()
-                                    >
-                                        // The label is what a person reads; the identifier is
-                                        // what a token carries and a policy names, so both stay
-                                        // on screen (it is also the `data-role-name` hook).
-                                        <h3 class="font-semibold text-gray-900">
-                                            {lib_core::authz::role_label(&role.name)}
-                                        </h3>
-                                        <p class="font-mono text-xs text-gray-500 mb-2">
-                                            {role.name.clone()}
-                                        </p>
-                                        <p class="text-sm text-gray-600 mb-3">
-                                            {role
-                                                .description
-                                                .clone()
-                                                .unwrap_or_else(|| "Tanpa deskripsi".to_string())}
-                                        </p>
-                                        <div class="flex items-center gap-4 text-xs text-gray-400">
-                                            <span>
-                                                "🛡️ " {format!("{} permission", perm_count)}
-                                            </span>
-                                            <span>"👤 " {format!("{} pengguna", user_count)}</span>
-                                        </div>
-                                    </div>
-                                }
-                            }
-                        />
-                    </div>
-
-                    <Show when=move || roles.get().is_empty()>
-                        <EmptyPanel
-                            title="Belum ada peran"
-                            message="Data peran belum tersedia pada realm aktif."
-                        />
-                    </Show>
+                <Show when=move || roles.get().is_empty()>
+                    <EmptyPanel
+                        title="Belum ada peran"
+                        message="Data peran belum tersedia."
+                    />
                 </Show>
-            </div>
+            </Show>
         </MainLayout>
     }
 }

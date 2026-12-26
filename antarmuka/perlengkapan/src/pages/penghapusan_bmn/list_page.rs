@@ -5,6 +5,7 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
+use lib_ui::utils::formatters::format_tanggal;
 use phosphor_leptos::{
     ARROW_COUNTER_CLOCKWISE, CARET_LEFT, CARET_RIGHT, EYE, FILE_ARROW_UP, MAGNIFYING_GLASS, PLUS,
     SIGNATURE,
@@ -14,7 +15,7 @@ use web_sys::{Event, HtmlInputElement, HtmlSelectElement, SubmitEvent};
 
 use crate::api::common::{PenghapusanBmnFilters, PenghapusanBmnWorkflow};
 use crate::api::error::AppError;
-use crate::api::penghapusan_bmn;
+use crate::api::penghapusan_bmn::{self, METODE_PENGHAPUSAN, label_metode};
 use crate::components::layout::{
     EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
@@ -52,8 +53,8 @@ impl StageFilter {
         match self {
             Self::Semua => "Semua",
             Self::Draft => "Draft",
-            Self::Wilayah => "Review Wilayah",
-            Self::Pusat => "Review Pusat",
+            Self::Wilayah => "Pemeriksaan wilayah",
+            Self::Pusat => "Pemeriksaan pusat",
             Self::KonsepSK => "Konsep SK",
             Self::Tertandatangani => "SK Ditandatangani",
             Self::Selesai => "Selesai",
@@ -199,35 +200,31 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
     };
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
         PageBreadcrumb::leaf("Penghapusan BMN"),
     ];
 
     view! {
         <PageLayout
             title="Penghapusan BMN"
-            description="Kelola usulan penghapusan BMN: review, konsep SK, dan unggah SK tertandatangan."
-            icon="fas fa-trash-can"
+            description="Usulan penghapusan BMN beserta pemeriksaan, konsep SK, dan SK yang sudah ditandatangani."
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <A
                         href=path::PENGELOLAAN_PENGHAPUSAN_BUAT
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                        attr:class="tombol tombol-utama"
                     >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=PLUS />
-                        </span>
-                        "Usulan Baru"
+                        <AppIcon icon=PLUS />
+                        "Usulan baru"
                     </A>
                 }
                     .into_any()
             })
         >
             <SectionCard
-                title="Filter Fase"
-                description="Pilih fase workflow untuk mempersempit daftar."
-                icon="fas fa-filter"
+                title="Tahap"
+                description="Pilih tahap untuk mempersempit daftar."
             >
                 <div class="flex flex-wrap gap-2">
                     {StageFilter::all()
@@ -239,16 +236,8 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                                 <button
                                     type="button"
                                     on:click=move |_| on_stage(s)
-                                    class=move || {
-                                        let base = "focus-ring inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition";
-                                        if is_active() {
-                                            format!("{base} bg-gold-gradient text-navy-950 shadow-sm")
-                                        } else {
-                                            format!(
-                                                "{base} border border-tinta/10 bg-tinta/[0.04] text-slate-200 hover:bg-tinta/[0.08]",
-                                            )
-                                        }
-                                    }
+                                    class="saringan"
+                                    aria-pressed=move || is_active().to_string()
                                 >
                                     {s.label()}
                                 </button>
@@ -262,40 +251,36 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                 >
                     <input
                         type="text"
-                        placeholder="Cari kode barang, nama BMN, NUP, alasan..."
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        placeholder="Cari kode barang, nama BMN, NUP, alasan…"
+                        class="isian"
                         on:input=on_search_input
                         prop:value=move || search.get()
                     />
                     <select
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100"
+                        class="isian"
                         on:change=on_metode
                         prop:value=move || metode.get()
                     >
-                        <option value="">"Semua Metode"</option>
-                        <option value="LELANG">"Lelang"</option>
-                        <option value="HIBAH">"Hibah"</option>
-                        <option value="PEMUSNAHAN">"Pemusnahan"</option>
-                        <option value="PENGHAPUSAN_LAIN">"Penghapusan Lain"</option>
+                        <option value="">"Semua metode"</option>
+                        {METODE_PENGHAPUSAN
+                            .iter()
+                            .map(|(nilai, label)| view! { <option value=*nilai>{*label}</option> })
+                            .collect_view()}
                     </select>
                     <div class="flex gap-2">
                         <button
                             type="submit"
-                            class="focus-ring inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
+                            class="tombol tombol-garis"
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=MAGNIFYING_GLASS />
-                            </span>
+                            <AppIcon icon=MAGNIFYING_GLASS />
                             "Cari"
                         </button>
                         <button
                             type="button"
                             on:click=reset_filters
-                            class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-200 transition hover:bg-tinta/[0.08]"
+                            class="tombol tombol-garis"
                         >
-                            <span class="text-xs">
-                                <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
-                            </span>
+                            <AppIcon icon=ARROW_COUNTER_CLOCKWISE />
                             "Reset"
                         </button>
                     </div>
@@ -303,9 +288,8 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
             </SectionCard>
 
             <SectionCard
-                title="Daftar Usulan"
+                title="Daftar usulan"
                 description="Baris ditandai jika perlu tindakan: unggah SK tertandatangan."
-                icon="fas fa-list"
             >
                 <p class="mb-3 text-xs text-slate-400">
                     "Total: "
@@ -315,7 +299,7 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                 </p>
                 {move || {
                     if loading.get() && items.get().is_empty() {
-                        view! { <LoadingState message="Memuat daftar usulan penghapusan..." /> }
+                        view! { <LoadingState message="Memuat daftar usulan penghapusan…" /> }
                             .into_any()
                     } else if let Some(err) = error.get() {
                         view! {
@@ -341,7 +325,7 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                     }
                 }}
 
-                <div class="mt-4 flex items-center justify-between border-t border-tinta/[0.06] pt-3 text-xs text-slate-400">
+                <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-garis pt-3 text-xs text-slate-400">
                     <span>
                         "Halaman "
                         <span class="font-semibold text-slate-200">
@@ -356,23 +340,19 @@ pub fn PenghapusanBmnListPage() -> impl IntoView {
                             type="button"
                             on:click=prev_page
                             disabled=move || page.get() <= 1
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                            class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=CARET_LEFT />
-                            </span>
+                            <AppIcon icon=CARET_LEFT />
                             "Sebelumnya"
                         </button>
                         <button
                             type="button"
                             on:click=next_page
                             disabled=move || { page.get() >= total_pages.get() }
-                            class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                            class="tombol tombol-garis tombol-kecil"
                         >
-                            "Berikutnya"
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=CARET_RIGHT />
-                            </span>
+                            "Selanjutnya"
+                            <AppIcon icon=CARET_RIGHT />
                         </button>
                     </div>
                 </div>
@@ -389,39 +369,37 @@ fn render_table(items: Vec<PenghapusanBmnWorkflow>) -> impl IntoView + use<> {
             let kode = p.kode_barang.clone();
             let nama = p.nama_barang.clone();
             let nup = p.nup.clone();
-            let tgl = p.tanggal_penghapusan.clone();
-            let metode = p.metode_penghapusan.clone();
+            let tgl = format_tanggal(&p.tanggal_penghapusan);
+            let metode = label_metode(&p.metode_penghapusan);
             let status_label = p.status_label.clone();
             let status_tone = status_tone_classes(&p.status_tone);
             let needs_upload = p.status == "KONSEP_SK_GENERATED" && p.signed_sk_pdf_url.is_none();
             let sk_generated = p.konsep_sk_url.is_some();
             view! {
-                <tr class="border-b border-tinta/[0.04] last:border-0">
-                    <td class="py-3 pr-3">
-                        <p class="text-sm font-semibold text-slate-100">{kode}</p>
-                        <p class="mt-0.5 text-[0.7rem] text-slate-500">{format!("NUP: {}", nup)}</p>
+                <tr>
+                    <td>
+                        <p class="text-sm font-medium text-slate-100">{kode}</p>
+                        <p class="mt-0.5 text-xs text-slate-500">{format!("NUP: {}", nup)}</p>
                     </td>
-                    <td class="py-3 pr-3">
+                    <td>
                         <p class="text-sm font-medium text-slate-100">{nama}</p>
-                        <p class="mt-0.5 text-[0.7rem] text-slate-500">{format!("Tgl: {}", tgl)}</p>
+                        <p class="mt-0.5 text-xs text-slate-500">{format!("Rencana {}", tgl)}</p>
                     </td>
-                    <td class="py-3 pr-3">
-                        <span class="inline-flex rounded-full bg-tinta/[0.04] px-2.5 py-0.5 text-[0.65rem] font-medium text-slate-300 ring-1 ring-tinta/10">
+                    <td>
+                        <span class="lencana">
                             {metode}
                         </span>
                     </td>
-                    <td class="py-3 pr-3">
+                    <td>
                         <span class=format!(
-                            "inline-flex rounded-full px-2.5 py-0.5 text-[0.65rem] font-semibold ring-1 {}",
+                            "lencana {}",
                             status_tone,
                         )>{status_label}</span>
                         {if needs_upload {
                             Some(
                                 view! {
-                                    <p class="mt-1 text-[0.65rem] font-semibold text-warning-300">
-                                        <span class="mr-1">
-                                            <AppIcon icon=FILE_ARROW_UP />
-                                        </span>
+                                    <p class="mt-1 flex items-center gap-1 text-xs font-medium text-warning-300">
+                                        <AppIcon icon=FILE_ARROW_UP size=14 />
                                         "Perlu unggah SK"
                                     </p>
                                 },
@@ -429,10 +407,8 @@ fn render_table(items: Vec<PenghapusanBmnWorkflow>) -> impl IntoView + use<> {
                         } else if sk_generated && p.signed_sk_pdf_url.is_some() {
                             Some(
                                 view! {
-                                    <p class="mt-1 text-[0.65rem] font-medium text-success-300">
-                                        <span class="mr-1">
-                                            <AppIcon icon=SIGNATURE />
-                                        </span>
+                                    <p class="mt-1 flex items-center gap-1 text-xs font-medium text-success-300">
+                                        <AppIcon icon=SIGNATURE size=14 />
                                         "SK tersedia"
                                     </p>
                                 },
@@ -441,14 +417,12 @@ fn render_table(items: Vec<PenghapusanBmnWorkflow>) -> impl IntoView + use<> {
                             None
                         }}
                     </td>
-                    <td class="py-3 text-right">
+                    <td class="text-right">
                         <A
                             href=id_href
-                            attr:class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2.5 py-1 text-xs text-slate-100 transition hover:bg-tinta/[0.08]"
+                            attr:class="tombol tombol-garis tombol-kecil"
                         >
-                            <span class="text-[0.6rem]">
-                                <AppIcon icon=EYE />
-                            </span>
+                            <AppIcon icon=EYE />
                             "Detail"
                         </A>
                     </td>
@@ -459,14 +433,14 @@ fn render_table(items: Vec<PenghapusanBmnWorkflow>) -> impl IntoView + use<> {
 
     view! {
         <div class="overflow-x-auto">
-            <table class="w-full">
-                <thead class="border-b border-tinta/[0.08]">
-                    <tr class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                        <th class="py-2 pr-3 text-left font-medium">"Kode Barang"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Nama BMN"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Metode"</th>
-                        <th class="py-2 pr-3 text-left font-medium">"Status"</th>
-                        <th class="py-2 text-right font-medium">"Aksi"</th>
+            <table class="tabel">
+                <thead>
+                    <tr>
+                        <th>"Kode barang"</th>
+                        <th>"Nama BMN"</th>
+                        <th>"Metode"</th>
+                        <th>"Status"</th>
+                        <th class="text-right">"Aksi"</th>
                     </tr>
                 </thead>
                 <tbody>{rows}</tbody>

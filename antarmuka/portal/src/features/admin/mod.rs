@@ -13,6 +13,7 @@ pub mod client_detail;
 pub mod clients;
 pub mod masa_peran;
 pub mod overview;
+pub mod pegawai;
 pub mod peran_baris;
 pub mod roles;
 pub mod temp_password;

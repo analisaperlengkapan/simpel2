@@ -684,3 +684,181 @@ async fn a_profile_edit_keeps_automatic_recovery_but_an_explicit_suspension_ends
     );
     assert_eq!(u.keadaan(B).await, "S1|false|-", "skors tegas tetap");
 }
+
+// ── Nama, jabatan, telepon, email (migrasi 014) ─────────────────────────────────────────────────
+
+impl Uji {
+    /// Data pegawai yang disalin ke akun; `None` = kosong di MySIMKARI.
+    async fn data_pegawai(
+        &self,
+        nip: &str,
+        nama: &str,
+        jabatan: Option<&str>,
+        no_hp: Option<&str>,
+        email: Option<&str>,
+    ) {
+        let v = |x: Option<&str>| x.map(|x| format!("'{x}'")).unwrap_or_else(|| "NULL".into());
+        self.sql(&format!(
+            "UPDATE integrasi.mysimkari_pegawai SET nama = '{nama}', jabatan = {}, no_hp = {}, email = {} WHERE nip = '{nip}'",
+            v(jabatan),
+            v(no_hp),
+            v(email)
+        ))
+        .await;
+    }
+
+    /// Jumlah akun yang berubah.
+    async fn perbarui_data(&self) -> i32 {
+        let c = self.db.get_connection().await.unwrap();
+        c.query_one("SELECT authenc.perbarui_data_akun_dari_pegawai()", &[])
+            .await
+            .unwrap()
+            .get(0)
+    }
+
+    async fn data_akun(&self, nip: &str) -> String {
+        self.teks(&format!(
+            "SELECT concat_ws('|', coalesce(nama, '-'), coalesce(jabatan, '-'), coalesce(phone_number, '-'), email, \
+                    coalesce(first_name, '-'), coalesce(last_name, '-')) FROM authenc.users WHERE username = '{nip}'"
+        ))
+        .await
+    }
+}
+
+#[tokio::test]
+async fn the_account_takes_over_what_mysimkari_has_and_keeps_what_it_lacks() {
+    let u = Uji::baru().await;
+    assert_eq!(
+        u.perbarui_data().await,
+        0,
+        "no integrasi schema: nothing to copy, and no error"
+    );
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    for (nip, status) in [(A, "aktif"), (B, "aktif"), (C, "nonaktif")] {
+        u.pegawai(nip, "S1", status).await;
+        u.akun(nip, "S1", true, None).await;
+    }
+    u.akun(D, "S1", true, None).await; // tak ada di MySIMKARI
+    u.sql("UPDATE authenc.users SET nama = 'Lama', first_name = 'Ketikan', last_name = 'Admin', jabatan = 'Lama', phone_number = '0800'")
+        .await;
+    u.data_pegawai(
+        A,
+        "  Budi Santoso ",
+        Some("Kepala Seksi"),
+        Some("0812"),
+        Some("budi@uji.invalid"),
+    )
+    .await;
+    u.data_pegawai(B, "Sari", Some("  "), None, None).await;
+    u.data_pegawai(
+        C,
+        "Pensiun",
+        Some("Baru"),
+        Some("0899"),
+        Some("c@uji.invalid"),
+    )
+    .await;
+
+    assert_eq!(u.perbarui_data().await, 2);
+    assert_eq!(
+        u.data_akun(A).await,
+        "Budi Santoso|Kepala Seksi|0812|budi@uji.invalid|-|-",
+        "the typed first and last name give way to the name on record"
+    );
+    assert_eq!(
+        u.data_akun(B).await,
+        format!("Sari|Lama|0800|{B}@uji.invalid|-|-"),
+        "a blank in MySIMKARI erases nothing"
+    );
+    for nip in [C, D] {
+        assert_eq!(
+            u.data_akun(nip).await,
+            format!("Lama|Lama|0800|{nip}@uji.invalid|Ketikan|Admin"),
+            "neither a retired employee nor an account without one is touched"
+        );
+    }
+
+    // Jejak audit menyebut kolomnya, tak pernah isinya.
+    assert_eq!(
+        u.teks(
+            "SELECT u.username || ':' || (a.details->>'kolom') FROM authenc.audit_logs a JOIN authenc.users u ON u.id = a.resource_id \
+              WHERE a.action = 'perbarui_data' ORDER BY 1"
+        )
+        .await,
+        format!(r#"{A}:["nama", "jabatan", "telepon", "email"],{B}:["nama"]"#)
+    );
+    assert_eq!(
+        u.teks("SELECT count(*)::text FROM authenc.audit_logs WHERE details::text ~ 'Budi|budi|0812|Kepala'")
+            .await,
+        "0"
+    );
+    assert_eq!(
+        u.perbarui_data().await,
+        0,
+        "a second run finds nothing left to do"
+    );
+}
+
+#[tokio::test]
+async fn an_address_that_cannot_be_used_costs_only_that_address() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    for nip in [A, B, C, D, E, F] {
+        u.pegawai(nip, "S1", "aktif").await;
+        u.akun(nip, "S1", true, None).await;
+    }
+    u.akun(G, "S1", true, None).await; // bukan pegawai, pemegang alamat yang dipakai D
+    for (nip, email) in [
+        (A, "sama@uji.invalid"), // dipegang dua pegawai, beda huruf besar
+        (B, "SAMA@uji.invalid"),
+        (C, "bukan alamat"),
+        (D, "100000000000000007@UJI.invalid"),
+        (E, "100000000000000006@uji.invalid"), // sedang dipakai akun F
+        (F, "f@uji.invalid"),
+    ] {
+        u.data_pegawai(nip, &format!("Baru {nip}"), None, None, Some(email))
+            .await;
+    }
+
+    assert_eq!(
+        u.perbarui_data().await,
+        6,
+        "one clash must not undo the update of everybody else"
+    );
+    for nip in [A, B, C, D, E] {
+        assert_eq!(
+            u.data_akun(nip).await,
+            format!("Baru {nip}|-|-|{nip}@uji.invalid|-|-"),
+            "the name still arrives; the address stays the account's own"
+        );
+    }
+    assert_eq!(
+        u.data_akun(F).await,
+        format!("Baru {F}|-|-|f@uji.invalid|-|-")
+    );
+    // F sudah melepas alamatnya, jadi putaran berikutnya memberikannya kepada E.
+    assert_eq!(u.perbarui_data().await, 1);
+    assert!(u.data_akun(E).await.contains(&format!("{F}@uji.invalid")));
+    assert_eq!(u.perbarui_data().await, 0);
+}
+
+#[tokio::test]
+async fn new_personal_data_signs_nobody_out_and_moves_nobody() {
+    let u = Uji::baru().await;
+    u.pasang_integrasi().await;
+    u.satker("S1").await;
+    u.pegawai(A, "S1", "aktif").await;
+    u.akun(A, "S1", false, None).await;
+    u.data_pegawai(A, "Nama Baru", None, None, None).await;
+    let dicabut = "SELECT count(*)::text FROM authenc.token_revocations";
+    let sebelum = u.teks(dicabut).await;
+    assert_eq!(u.perbarui_data().await, 1);
+    assert_eq!(u.teks(dicabut).await, sebelum);
+    assert_eq!(
+        u.keadaan(A).await,
+        "S1|false|-",
+        "an account an administrator switched off stays off"
+    );
+}

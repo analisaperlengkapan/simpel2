@@ -1,12 +1,14 @@
 {{- /*
-  Batasi API administrasi IAM (`/api/v1/iam/*`) ke daftar CIDR. OPT-IN
+  Batasi API administrasi IAM (`/api/v1/iam/*` milik authenc, dan
+  `/api/v1/perlengkapan/iam/*`, pintu yang sama lewat backend domain) ke daftar
+  CIDR. OPT-IN
   (`istio.iamAllowlist.enabled`, default false): tanpa ini konsol admin identitas
   — kelola pengguna, peran, reset MFA, klien OAuth — dapat dijangkau dari seluruh
   jaringan yang bisa mencapai gateway; satu-satunya pagar adalah kredensial `admin`.
 
   Kebijakan DENY di ingress gateway, jadi berlaku sebelum request menyentuh
-  authenc. Yang dibatasi hanya path IAM; login, refresh, dan seluruh API
-  perlengkapan tidak tersentuh.
+  backend. Yang dibatasi hanya path IAM; login, refresh, dan API perlengkapan
+  yang lain tidak tersentuh.
 
   `remoteIpBlocks` = IP klien ASLI (dari X-Forwarded-For/PROXY protocol), bukan
   IP hop terakhir. Ia hanya benar bila gateway dipasang dengan
@@ -39,5 +41,11 @@ spec:
               {{- toYaml $a.cidrs | nindent 14 }}
       to:
         - operation:
-            paths: ["/api/v1/iam", "/api/v1/iam/*"]
+            # Operasi IAM yang pindah ke backend domain (#1214) wajib tetap di bawah
+            # /api/v1/perlengkapan/iam, supaya tidak lolos dari daftar ini.
+            paths:
+              - /api/v1/iam
+              - /api/v1/iam/*
+              - /api/v1/perlengkapan/iam
+              - /api/v1/perlengkapan/iam/*
 {{- end }}

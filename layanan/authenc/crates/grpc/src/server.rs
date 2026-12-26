@@ -5,6 +5,7 @@ use crate::error::GrpcResult;
 use crate::service::AuthencGrpcService;
 use crate::tls::TlsConfig;
 use std::net::SocketAddr;
+use tonic::service::Routes;
 use tonic::transport::Server;
 use tracing::info;
 
@@ -36,6 +37,7 @@ impl Default for GrpcServerConfig {
 pub struct GrpcServerBuilder {
     config: GrpcServerConfig,
     service: Option<AuthencGrpcService>,
+    routes: Routes,
 }
 
 impl GrpcServerBuilder {
@@ -44,12 +46,21 @@ impl GrpcServerBuilder {
         Self {
             config,
             service: None,
+            routes: Routes::default(),
         }
     }
 
     /// Set the gRPC service implementation
     pub fn with_service(mut self, service: AuthencGrpcService) -> Self {
         self.service = Some(service);
+        self
+    }
+
+    /// Serve more gRPC services next to `AuthencService`, on the same port and
+    /// under the same mTLS. They are passed in, not constructed here, because
+    /// they live in crates that depend on this one.
+    pub fn with_routes(mut self, routes: Routes) -> Self {
+        self.routes = routes;
         self
     }
 
@@ -85,7 +96,7 @@ impl GrpcServerBuilder {
 
         // Start server
         server
-            .add_service(service_with_interceptors)
+            .add_routes(self.routes.add_service(service_with_interceptors))
             .serve(self.config.bind_address)
             .await
             .map_err(|e| crate::error::GrpcError::Internal(format!("Server error: {}", e)))?;

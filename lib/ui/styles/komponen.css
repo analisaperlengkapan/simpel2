@@ -1,0 +1,552 @@
+/* Lapisan komponen bersama Portal dan Perlengkapan.
+ *
+ * Bentuk yang berulang di puluhan layar (tombol, isian, kartu, tabel, lencana) didefinisikan sekali di
+ * sini, bukan disusun ulang dari utilitas di tiap halaman: dulu ada empat rupa tombol utama dan tiga
+ * rupa kartu, dan ikon di dalam tombol jatuh ke baris sendiri setiap kali penulisnya lupa `inline-flex`.
+ *
+ * Aturan pakai:
+ *   - `tombol` + satu jenis (`tombol-utama`, `tombol-garis`, `tombol-hantu`, `tombol-bahaya`), opsional
+ *     `tombol-kecil` atau `tombol-ikon`. Satu `tombol-utama` per layar atau per dialog.
+ *   - `isian` untuk <input>, <select>, <textarea>; `label-isian` di atasnya; `petunjuk-isian` dan
+ *     `galat-isian` di bawahnya.
+ *   - `rincian` pada <dl> untuk halaman detail: label kecil di atas nilainya, bukan satu kotak per nilai.
+ *   - `tabel` pada <table>; selnya cukup diberi perataan (`text-right`) dan lebar.
+ *   - Utilitas Tailwind tetap menang atas kelas ini, jadi tata letak (`w-full`, `mt-4`) ditulis di markup.
+ *
+ * Warna hanya dari `tema.css`. */
+@layer base {
+  @font-face {
+    font-family: 'IBM Plex Sans';
+    /* Relatif terhadap CSS hasil build; berkasnya disalin Trunk dari lib/ui/assets/fonts. */
+    src: url('assets/fonts/ibm-plex-sans-latin.woff2') format('woff2');
+    font-weight: 100 700;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Satu cincin fokus untuk semua yang bisa ditekan, di kedua tema dan kedua aplikasi. */
+  *:focus-visible {
+    outline: 2px solid var(--fokus);
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  /* Kontrol bawaan peramban (daftar <select>, pemilih tanggal, bilah gulir, kotak centang) mengikuti
+   * `color-scheme` tema yang berlaku. Sebagian mesin (Chromium lama, sebagian Firefox) menggambar
+   * daftar pilihan dari warna <option>, jadi warnanya ditulis juga di sini. */
+  select option,
+  select optgroup {
+    background-color: var(--surface-raised);
+    color: var(--text-primary);
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--aksi);
+  }
+
+  input[type='search']::-webkit-search-cancel-button {
+    cursor: pointer;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--garis-kuat) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+
+    /* Pemutar tanda muat tetap berputar: tanpa gerak ia terbaca sebagai layar yang macet. */
+    .animate-spin,
+    .fa-spin {
+      animation-duration: 1.6s !important;
+    }
+  }
+}
+
+@layer components {
+  /* ── Tombol ───────────────────────────────────────────────────────────────────────────────────── */
+  .tombol {
+    @apply inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-transparent px-3.5 text-sm font-medium;
+    min-height: 2.25rem;
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out,
+      color 140ms ease-out;
+  }
+
+  /* Ikon di dalam tombol satu ukuran, apa pun bungkusnya. */
+  .tombol svg {
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .tombol:disabled,
+  .tombol[aria-disabled='true'] {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .tombol-kecil {
+    @apply gap-1.5 rounded-md px-2.5 text-[0.8125rem];
+    min-height: 1.875rem;
+  }
+
+  .tombol-ikon {
+    @apply px-0;
+    width: 2.25rem;
+  }
+
+  .tombol-ikon.tombol-kecil {
+    width: 1.875rem;
+  }
+
+  .tombol-utama {
+    background-color: var(--aksi);
+    color: var(--aksi-teks);
+  }
+
+  .tombol-utama:hover:not(:disabled) {
+    background-color: var(--aksi-hover);
+  }
+
+  .tombol-garis {
+    border-color: var(--garis-kuat);
+    background-color: var(--surface-panel);
+    color: var(--text-primary);
+  }
+
+  .tombol-garis:hover:not(:disabled) {
+    background-color: var(--surface-sunken);
+  }
+
+  .tombol-hantu {
+    color: var(--text-secondary);
+  }
+
+  .tombol-hantu:hover:not(:disabled) {
+    background-color: rgb(var(--tinta) / 0.06);
+    color: var(--text-primary);
+  }
+
+  .tombol-bahaya {
+    border-color: rgb(var(--danger-400) / 0.4);
+    background-color: var(--surface-panel);
+    color: rgb(var(--danger-300));
+  }
+
+  .tombol-bahaya:hover:not(:disabled) {
+    background-color: rgb(var(--danger-400) / 0.08);
+  }
+
+  /* Layar sentuh: sasaran jari paling kecil 40px. */
+  @media (pointer: coarse) {
+    .tombol {
+      min-height: 2.5rem;
+    }
+
+    .tombol-ikon,
+    .tombol-ikon.tombol-kecil {
+      width: 2.5rem;
+    }
+  }
+
+  .tautan {
+    color: var(--tautan);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+
+  .tautan:hover {
+    text-decoration-line: underline;
+  }
+
+  /* ── Isian ────────────────────────────────────────────────────────────────────────────────────── */
+  /* <dl class="rincian">: data satu catatan sebagai label dan nilai dalam kolom, tanpa kotak per
+   * kolom. Jumlah kolomnya diganti di markup (`lg:grid-cols-4`). */
+  .rincian {
+    @apply grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3;
+  }
+
+  .rincian dt {
+    @apply text-xs leading-5;
+    color: var(--text-dim);
+  }
+
+  .rincian dd {
+    @apply mt-0.5 text-sm;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .label-isian {
+    @apply block text-[0.8125rem] font-medium leading-5;
+    color: var(--text-secondary);
+  }
+
+  .petunjuk-isian {
+    @apply text-xs leading-5;
+    color: var(--text-dim);
+  }
+
+  .galat-isian {
+    @apply text-xs font-medium leading-5;
+    color: rgb(var(--danger-300));
+  }
+
+  .isian {
+    @apply rounded-lg border px-3 py-1.5 text-sm leading-5;
+    min-height: 2.25rem;
+    border-color: var(--garis-kuat);
+    background-color: var(--isian-latar);
+    color: var(--text-primary);
+    transition: border-color 140ms ease-out;
+  }
+
+  .isian::placeholder {
+    color: var(--text-dim);
+    opacity: 1;
+  }
+
+  .isian:hover:not(:disabled) {
+    border-color: rgb(var(--tinta) / 0.4);
+  }
+
+  .isian:focus {
+    border-color: var(--fokus);
+    outline: 2px solid var(--fokus);
+    outline-offset: -1px;
+  }
+
+  .isian:disabled,
+  .isian[readonly] {
+    background-color: var(--surface-sunken);
+    color: var(--text-muted);
+  }
+
+  .isian:disabled {
+    cursor: not-allowed;
+  }
+
+  .isian[aria-invalid='true'] {
+    border-color: rgb(var(--danger-400));
+  }
+
+  select.isian {
+    appearance: none;
+    background-image: var(--panah-pilih);
+    background-position: right 0.625rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    padding-right: 2.125rem;
+    text-overflow: ellipsis;
+  }
+
+  textarea.isian {
+    @apply py-2;
+    min-height: 5rem;
+    resize: vertical;
+  }
+
+  /* Isian di dalam sel tabel: rapat supaya baris tidak meninggi. */
+  .isian-rapat {
+    @apply px-2 py-1;
+    min-height: 2rem;
+  }
+
+  @media (pointer: coarse) {
+    .isian {
+      min-height: 2.5rem;
+      /* 16px: di bawah itu Safari iOS memperbesar halaman saat isian disentuh. */
+      font-size: 1rem;
+    }
+  }
+
+  /* ── Kartu ────────────────────────────────────────────────────────────────────────────────────── */
+  .kartu {
+    @apply rounded-xl border;
+    border-color: var(--surface-border);
+    background-color: var(--surface-panel);
+    box-shadow: var(--bayangan-card);
+  }
+
+  /* Wadah di DALAM kartu: isi yang berbeda peran, tanpa bayangan dan tanpa garis luar kedua. */
+  .kotak {
+    @apply rounded-lg;
+    background-color: var(--surface-muted);
+  }
+
+  /* ── Tabel ────────────────────────────────────────────────────────────────────────────────────── */
+  .tabel {
+    /* `relative`: judul kolom `sr-only` berposisi absolut; tanpa ini ia lolos dari wadah gulirnya dan
+     * melebarkan seluruh halaman di ponsel. */
+    @apply relative w-full border-collapse text-left text-sm;
+    color: var(--text-secondary);
+  }
+
+  .tabel th,
+  .tabel td {
+    @apply px-3 py-2.5 align-middle;
+  }
+
+  /* Tabel lebar di ponsel digulir di dalam wadahnya, bukan diperas sampai tiap kata jadi satu baris. */
+  @media (max-width: 639px) {
+    .tabel:has(thead th:nth-child(5)) {
+      min-width: 44rem;
+    }
+  }
+
+  .tabel th {
+    @apply whitespace-nowrap text-[0.8125rem] font-medium leading-5;
+    border-bottom: 1px solid var(--garis-kuat);
+    color: var(--text-muted);
+  }
+
+  .tabel tbody tr {
+    border-bottom: 1px solid var(--surface-border);
+  }
+
+  .tabel tbody tr:last-child {
+    border-bottom-width: 0;
+  }
+
+  .tabel tbody tr:hover {
+    background-color: var(--surface-muted);
+  }
+
+  .tabel tfoot td,
+  .tabel tfoot th {
+    border-top: 1px solid var(--garis-kuat);
+    border-bottom-width: 0;
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+
+  /* ── Lencana status ───────────────────────────────────────────────────────────────────────────── */
+  .lencana {
+    @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-medium leading-5;
+    background-color: rgb(var(--tinta) / 0.07);
+    color: var(--text-secondary);
+  }
+
+  .lencana-baik {
+    background-color: rgb(var(--success-400) / 0.12);
+    color: rgb(var(--success-300));
+  }
+
+  .lencana-awas {
+    background-color: rgb(var(--warning-400) / 0.12);
+    color: rgb(var(--warning-300));
+  }
+
+  .lencana-bahaya {
+    background-color: rgb(var(--danger-400) / 0.12);
+    color: rgb(var(--danger-300));
+  }
+
+  .lencana-info {
+    background-color: rgb(var(--info-400) / 0.12);
+    color: rgb(var(--info-300));
+  }
+
+  /* ── Pesan di dalam halaman ───────────────────────────────────────────────────────────────────── */
+  .pesan {
+    @apply rounded-lg border px-3.5 py-2.5 text-sm leading-5;
+    border-color: var(--surface-border);
+    background-color: var(--surface-muted);
+    color: var(--text-secondary);
+  }
+
+  /* Berikon: ikon di kiri, teks di kanannya walau berbaris-baris. Tanpa ikon ia tetap blok biasa,
+   * supaya <strong> di tengah kalimat tidak terlempar menjadi kolom sendiri. */
+  .pesan:has(> svg:first-child),
+  .pesan:has(> span:first-child > svg) {
+    @apply flex items-start gap-2.5;
+  }
+
+  .pesan > svg:first-child,
+  .pesan > span:first-child > svg {
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1.25rem;
+  }
+
+  .pesan-baik {
+    border-color: rgb(var(--success-400) / 0.3);
+    background-color: rgb(var(--success-400) / 0.08);
+    color: rgb(var(--success-300));
+  }
+
+  .pesan-awas {
+    border-color: rgb(var(--warning-400) / 0.3);
+    background-color: rgb(var(--warning-400) / 0.08);
+    color: rgb(var(--warning-300));
+  }
+
+  .pesan-bahaya {
+    border-color: rgb(var(--danger-400) / 0.3);
+    background-color: rgb(var(--danger-400) / 0.08);
+    color: rgb(var(--danger-300));
+  }
+
+  .pesan-info {
+    border-color: rgb(var(--info-400) / 0.3);
+    background-color: rgb(var(--info-400) / 0.08);
+    color: rgb(var(--info-300));
+  }
+
+  /* ── Tab dan saringan ─────────────────────────────────────────────────────────────────────────── */
+  .tab {
+    @apply -mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-1 py-2.5 text-sm font-medium;
+    color: var(--text-muted);
+    transition: color 140ms ease-out;
+  }
+
+  .tab:hover {
+    color: var(--text-primary);
+  }
+
+  .tab[aria-selected='true'],
+  .tab-aktif {
+    border-color: var(--kuningan);
+    color: var(--text-primary);
+  }
+
+  .saringan {
+    @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[0.8125rem] font-medium;
+    min-height: 1.875rem;
+    border-color: var(--surface-border);
+    background-color: var(--surface-panel);
+    color: var(--text-secondary);
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out;
+  }
+
+  .saringan:hover {
+    border-color: var(--garis-kuat);
+  }
+
+  .saringan[aria-pressed='true'],
+  .saringan-aktif {
+    border-color: var(--kuningan);
+    background-color: var(--kuningan-tipis);
+    color: var(--text-primary);
+  }
+
+  /* ── Dialog ───────────────────────────────────────────────────────────────────────────────────── */
+  .tirai {
+    @apply fixed inset-0 z-modal flex items-center justify-center overflow-y-auto p-4;
+    background-color: rgb(8 17 29 / 0.55);
+  }
+
+  .dialog {
+    @apply w-full rounded-xl border p-5 sm:p-6;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    border-color: var(--surface-border);
+    background-color: var(--surface-raised);
+    box-shadow: var(--bayangan-overlay);
+    color: var(--text-secondary);
+  }
+
+  /* ── Menu melayang (popover) ──────────────────────────────────────────────────────────────────── */
+  .menu-melayang {
+    @apply overflow-hidden rounded-xl border;
+    border-color: var(--surface-border);
+    background-color: var(--surface-raised);
+    box-shadow: var(--bayangan-panel);
+    color: var(--text-secondary);
+  }
+
+  .menu-baris {
+    @apply flex w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm;
+    min-height: 2.25rem;
+    color: var(--text-secondary);
+  }
+
+  .menu-baris:hover {
+    background-color: var(--surface-muted);
+    color: var(--text-primary);
+  }
+
+  /* ── Menu samping ─────────────────────────────────────────────────────────────────────────────── */
+  .nav-bagian {
+    @apply px-3 pb-1 pt-5 text-xs font-medium;
+    color: var(--text-dim);
+  }
+
+  .nav-baris {
+    @apply relative flex w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm;
+    min-height: 2.125rem;
+    color: var(--text-secondary);
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out;
+  }
+
+  /* Entri di bawah sebuah grup: tanpa ikon, labelnya segaris dengan label grupnya. */
+  .nav-anak {
+    padding-left: 2.375rem;
+    min-height: 2rem;
+  }
+
+  .nav-baris:hover {
+    background-color: var(--surface-muted);
+    color: var(--text-primary);
+  }
+
+  .nav-baris > .nav-ikon {
+    @apply inline-flex w-4 shrink-0 justify-center;
+    color: var(--text-dim);
+  }
+
+  /* Entri yang sedang dibuka: permukaan terangkat dan satu garis kuningan di tepi kirinya. */
+  .nav-baris[data-active='true'] {
+    background-color: var(--surface-panel);
+    box-shadow: inset 0 0 0 1px var(--surface-border);
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+
+  .nav-baris[data-active='true']::before {
+    position: absolute;
+    top: 0.4375rem;
+    bottom: 0.4375rem;
+    left: 0;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background-color: var(--kuningan);
+    content: '';
+  }
+
+  .nav-baris[data-active='true'] > .nav-ikon {
+    color: var(--text-primary);
+  }
+
+  @media (pointer: coarse) {
+    .nav-baris,
+    .menu-baris {
+      min-height: 2.5rem;
+    }
+  }
+}

@@ -58,6 +58,45 @@ impl ClientIp {
     }
 }
 
+impl ClientIp {
+    /// The address itself; `None` when it is not known.
+    pub fn address(&self) -> Option<std::net::IpAddr> {
+        self.0.parse().ok()
+    }
+}
+
+/// The bearer token of the request's `Authorization` header.
+fn bearer_token(headers: &HeaderMap) -> Result<&str, AppError> {
+    headers
+        .get(AUTHORIZATION)
+        .ok_or_else(|| AppError::Authentication("Missing Authorization header".to_string()))?
+        .to_str()
+        .map_err(|_| AppError::Authentication("Invalid Authorization header".to_string()))?
+        .strip_prefix("Bearer ")
+        .ok_or_else(|| {
+            AppError::Authentication("Authorization header must start with 'Bearer '".to_string())
+        })
+}
+
+/// The caller's own access token, for the few handlers that must act towards
+/// another service **as the caller** and let that service decide
+/// (`crate::iam_admin`). Extracting it proves nothing: a handler that needs to
+/// know who is calling takes [`Claims`].
+///
+/// Not `Debug`, so it cannot end up in a log line by accident.
+pub struct BearerToken(pub String);
+
+impl<S> FromRequestParts<S> for BearerToken
+where
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        bearer_token(&parts.headers).map(|token| BearerToken(token.to_string()))
+    }
+}
+
 impl<S> FromRequestParts<S> for ClientIp
 where
     S: Send + Sync,
@@ -448,17 +487,7 @@ impl Claims {
         authenc: &AuthencClient,
         headers: &HeaderMap,
     ) -> Result<Self, AppError> {
-        let auth_header = headers
-            .get(AUTHORIZATION)
-            .ok_or_else(|| AppError::Authentication("Missing Authorization header".to_string()))?;
-
-        let auth_str = auth_header
-            .to_str()
-            .map_err(|_| AppError::Authentication("Invalid Authorization header".to_string()))?;
-
-        let token = auth_str.strip_prefix("Bearer ").ok_or_else(|| {
-            AppError::Authentication("Authorization header must start with 'Bearer '".to_string())
-        })?;
+        let token = bearer_token(headers)?;
 
         // Validate token via Authenc gRPC (signature, expiry, revocation and the
         // half-authenticated `mfa_pending` refusal all live on that side).

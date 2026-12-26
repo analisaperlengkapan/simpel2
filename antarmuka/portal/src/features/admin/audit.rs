@@ -4,11 +4,14 @@
 //! REQ-PORTAL-015
 
 use crate::components::feedback::{EmptyPanel, ErrorBanner, LoadingPanel};
-use crate::components::layout::main_layout::MainLayout;
+use crate::components::halaman::Halaman;
+use crate::components::layout::{KepalaHalaman, MainLayout, RemahAdmin};
 use crate::utils::app_state::{use_api_client, use_main_layout_session_and_logout};
 use crate::utils::authenc_api::{AuditLogEntry, AuditLogQuery};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use lib_ui::components::icon::AppIcon;
+use phosphor_leptos::MAGNIFYING_GLASS;
 
 /// Human-readable label for an audit `event_type`.
 ///
@@ -33,6 +36,7 @@ fn event_label(event_type: &str) -> String {
         "USER_UPDATE" => "Pengguna diubah",
         "USER_DELETE" | "user_delete" => "Pengguna dihapus",
         "USER_LOOKUP" => "Data pegawai MySIMKARI dilihat",
+        "USER_SYNC" => "Akun diperbarui dari MySIMKARI",
         "ROLE_ASSIGN" => "Peran ditetapkan",
         "ROLE_REVOKE" => "Peran dicabut",
         "CLIENT_CREATE" => "Klien dibuat",
@@ -47,7 +51,7 @@ fn event_label(event_type: &str) -> String {
         "MFA_SETUP" => "MFA disiapkan",
         "PASSKEY_REGISTER" => "Passkey didaftarkan",
         "MFA_DISABLE" => "MFA dinonaktifkan",
-        "MFA_BACKUP_CODES" => "Kode pemulihan MFA diakses (lihat atau buat ulang)",
+        "MFA_BACKUP_CODES" => "Kode cadangan MFA dibuka",
         "ROLE_SWITCH" => "Peran aktif diganti",
         "MFA_ENABLE" => "MFA pengguna diaktifkan admin",
         other => return other.to_string(),
@@ -108,9 +112,16 @@ fn event_details(details: Option<&str>) -> String {
         // admin) sat in every admin-action row and was the widest thing in it.
         "actor",
     ];
-    let parts: Vec<String> = map
+    // Di layar hanya awalnya yang tampak sebelum barisnya dibuka, jadi isi perubahannya didahulukan
+    // dan rincian permintaan HTTP menyusul.
+    const TEKNIS: &[&str] = &["duration_ms", "method", "path", "status_code"];
+    let (teknis, isi): (Vec<_>, Vec<_>) = map
         .iter()
         .filter(|(k, _)| !NOISE.contains(&k.as_str()))
+        .partition(|(k, _)| TEKNIS.contains(&k.as_str()));
+    let parts: Vec<String> = isi
+        .into_iter()
+        .chain(teknis)
         .filter_map(|(k, v)| plain_value(v).map(|value| format!("{k}: {value}")))
         .collect();
     if parts.is_empty() {
@@ -177,7 +188,7 @@ pub fn AuditLogsPage() -> impl IntoView {
                         set_logs.set(paginated.data);
                         set_total_pages.set(paginated.total_pages);
                     }
-                    Err(e) => set_error.set(Some(format!("Gagal memuat audit log: {}", e))),
+                    Err(e) => set_error.set(Some(format!("Jejak audit tidak dapat dimuat: {}", e))),
                 }
                 set_loading.set(false);
             });
@@ -211,179 +222,152 @@ pub fn AuditLogsPage() -> impl IntoView {
 
     view! {
         <MainLayout user_session=session.clone() on_logout=on_logout>
-            <div class="max-w-7xl mx-auto px-4 py-8">
-                <nav class="text-sm text-gray-500 mb-1">
-                    <a href="/portal/admin" class="hover:text-primary-600">
-                        "Admin"
-                    </a>
-                    " / Audit Log"
-                </nav>
-                <h1 class="text-2xl font-bold text-gray-900 mb-6">"Audit Log"</h1>
+            <RemahAdmin halaman="Jejak audit" />
+            <KepalaHalaman
+                judul="Jejak audit"
+                keterangan="Riwayat login, perubahan akun, dan tindakan administrator."
+            />
 
-                {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
+            {move || error.get().map(|msg| view! { <ErrorBanner message=msg /> })}
 
-                // Filters
-                <form on:submit=handle_filter class="mb-6 flex flex-wrap gap-3">
-                    <select
-                        on:change=move |ev| set_event_type_filter.set(event_target_value(&ev))
-                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                    >
-                        <option value="">"Semua Event"</option>
-                        <option value="login">"Login"</option>
-                        <option value="logout">"Logout"</option>
-                        <option value="login_failure">"Login Gagal"</option>
-                        <option value="token_refresh">"Token Refresh"</option>
-                        <option value="password_change">"Ubah Password"</option>
-                        <option value="mfa_enable">"MFA Enable"</option>
-                        <option value="mfa_disable">"MFA Disable"</option>
-                        <option value="user_create">"User Create"</option>
-                        <option value="user_update">"User Update"</option>
-                        <option value="user_delete">"User Delete"</option>
-                        <option value="webauthn_register">"WebAuthn Register"</option>
-                    </select>
+            // Filters
+            <form on:submit=handle_filter class="mb-4 flex flex-wrap items-end gap-3">
+                <div class="w-full sm:w-64">
+                    <label class="label-isian mb-1" for="audit-akun">
+                        "Akun"
+                    </label>
                     <input
+                        id="audit-akun"
                         type="text"
                         prop:value=user_filter
                         on:input=move |ev| set_user_filter.set(event_target_value(&ev))
                         data-testid="audit-akun-filter"
-                        placeholder="Cari akun (username atau ID)..."
-                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-64"
+                        placeholder="Nama pengguna atau ID"
+                        class="isian w-full"
                     />
-                    <button
-                        type="submit"
-                        class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 text-sm"
-                    >
-                        "🔍 Filter"
-                    </button>
-                </form>
-
-                // Logs table
-                <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-                    <Show
-                        when=move || !loading.get()
-                        fallback=|| view! { <LoadingPanel message="Memuat audit log..." /> }
-                    >
-                        <div class="overflow-x-auto">
-                            <table class="w-full">
-                                <thead class="bg-gray-50 border-b">
-                                    <tr>
-                                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                            "Waktu"
-                                        </th>
-                                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                            "Event"
-                                        </th>
-                                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                            "User"
-                                        </th>
-                                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                            "Akun terkena"
-                                        </th>
-                                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                            "IP"
-                                        </th>
-                                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
-                                            "Detail"
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-gray-200">
-                                    <For
-                                        each=move || logs.get()
-                                        key=|l| l.id.clone()
-                                        children=move |log_entry| {
-                                            let event_class = match log_entry.event_type.as_str() {
-                                                "AUTH_FAILURE" | "LOGIN_FAILURE" | "login_failure"
-                                                | "USER_DELETE" | "user_delete" | "AUTHZ_FAILURE"
-                                                | "SUSPICIOUS_ACTIVITY" | "MFA_DISABLE" => {
-                                                    "bg-red-100 text-red-700"
-                                                }
-                                                "AUTH_SUCCESS" | "LOGIN_SUCCESS" | "login" | "USER_CREATE"
-                                                | "user_create" => "bg-green-100 text-green-700",
-                                                "LOGOUT" | "logout" => "bg-gray-100 text-gray-700",
-                                                _ => "bg-blue-100 text-blue-700",
-                                            };
-                                            view! {
-                                                <tr class="hover:bg-gray-50 text-sm">
-                                                    <td class="px-4 py-2.5 text-gray-500 whitespace-nowrap">
-                                                        {lib_ui::utils::format_iso_local(&log_entry.timestamp)}
-                                                    </td>
-                                                    <td class="px-4 py-2.5">
-                                                        <span class=format!(
-                                                            "text-xs px-2 py-0.5 rounded-full {}",
-                                                            event_class,
-                                                        )>{event_label(&log_entry.event_type)}</span>
-                                                    </td>
-                                                    <td class="px-4 py-2.5 text-gray-700">
-                                                        {audit_actor(
-                                                            log_entry.username.as_deref(),
-                                                            log_entry.user_id.as_deref(),
-                                                        )}
-                                                    </td>
-                                                    <td
-                                                        class="px-4 py-2.5 text-gray-700"
-                                                        data-testid="audit-target"
-                                                    >
-                                                        {audit_actor(
-                                                            log_entry.target_username.as_deref(),
-                                                            log_entry.target_user_id.as_deref(),
-                                                        )}
-                                                    </td>
-                                                    <td class="px-4 py-2.5 text-gray-500 font-mono text-xs">
-                                                        {log_entry
-                                                            .ip_address
-                                                            .clone()
-                                                            .unwrap_or_else(|| "-".to_string())}
-                                                    </td>
-                                                    <td class="px-4 py-2.5 text-gray-500 text-xs break-words">
-                                                        {event_details(log_entry.details.as_deref())}
-                                                    </td>
-                                                </tr>
-                                            }
-                                        }
-                                    />
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <Show when=move || logs.get().is_empty()>
-                            <div class="m-4">
-                                <EmptyPanel
-                                    title="Tidak ada audit log"
-                                    message="Tidak ditemukan data log untuk filter yang dipilih."
-                                />
-                            </div>
-                        </Show>
-
-                        // Pagination
-                        <Show when=move || { total_pages.get() > 1 }>
-                            <div class="flex items-center justify-between px-4 py-3 border-t bg-gray-50">
-                                <button
-                                    on:click=move |_| {
-                                        set_page.set(page.get().saturating_sub(1).max(1))
-                                    }
-                                    disabled=move || page.get() <= 1
-                                    class="px-3 py-1 text-sm border rounded disabled:opacity-50"
-                                >
-                                    "← Sebelumnya"
-                                </button>
-                                <span class="text-sm text-gray-600">
-                                    "Halaman " {move || page.get()} " dari "
-                                    {move || total_pages.get()}
-                                </span>
-                                <button
-                                    on:click=move |_| {
-                                        set_page.set((page.get() + 1).min(total_pages.get()))
-                                    }
-                                    disabled=move || { page.get() >= total_pages.get() }
-                                    class="px-3 py-1 text-sm border rounded disabled:opacity-50"
-                                >
-                                    "Selanjutnya →"
-                                </button>
-                            </div>
-                        </Show>
-                    </Show>
                 </div>
+                <div class="w-full sm:w-56">
+                    <label class="label-isian mb-1" for="audit-peristiwa">
+                        "Peristiwa"
+                    </label>
+                    <select
+                        id="audit-peristiwa"
+                        on:change=move |ev| set_event_type_filter.set(event_target_value(&ev))
+                        class="isian w-full"
+                    >
+                        <option value="">"Semua peristiwa"</option>
+                        <option value="login">"Login berhasil"</option>
+                        <option value="login_failure">"Login gagal"</option>
+                        <option value="logout">"Logout"</option>
+                        <option value="token_refresh">"Token diperbarui"</option>
+                        <option value="password_change">"Ganti kata sandi"</option>
+                        <option value="mfa_enable">"MFA diaktifkan"</option>
+                        <option value="mfa_disable">"MFA dinonaktifkan"</option>
+                        <option value="user_create">"Pengguna dibuat"</option>
+                        <option value="user_update">"Pengguna diubah"</option>
+                        <option value="user_delete">"Pengguna dihapus"</option>
+                        <option value="webauthn_register">"Passkey didaftarkan"</option>
+                    </select>
+                </div>
+                <button type="submit" class="tombol tombol-garis">
+                    <AppIcon icon=MAGNIFYING_GLASS />
+                    "Cari"
+                </button>
+            </form>
+
+            // Logs table
+            <div class="kartu overflow-hidden">
+                <Show
+                    when=move || !loading.get()
+                    fallback=|| view! { <LoadingPanel message="Memuat jejak audit…" /> }
+                >
+                    <div class="overflow-x-auto">
+                        <table class="tabel">
+                            <thead>
+                                <tr>
+                                    <th scope="col">"Waktu"</th>
+                                    <th scope="col">"Peristiwa"</th>
+                                    <th scope="col">"Pelaku"</th>
+                                    <th scope="col">"Akun terkena"</th>
+                                    <th scope="col">"IP"</th>
+                                    <th scope="col">"Detail"</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <For
+                                    each=move || logs.get()
+                                    key=|l| l.id.clone()
+                                    children=move |log_entry| {
+                                        let event_class = match log_entry.event_type.as_str() {
+                                            "AUTH_FAILURE" | "LOGIN_FAILURE" | "login_failure"
+                                            | "USER_DELETE" | "user_delete" | "AUTHZ_FAILURE"
+                                            | "SUSPICIOUS_ACTIVITY" | "MFA_DISABLE" => {
+                                                "lencana-bahaya"
+                                            }
+                                            "AUTH_SUCCESS" | "LOGIN_SUCCESS" | "login" | "USER_CREATE"
+                                            | "user_create" => "lencana-baik",
+                                            "LOGOUT" | "logout" => "",
+                                            _ => "lencana-info",
+                                        };
+                                        view! {
+                                            <tr>
+                                                <td class="whitespace-nowrap tabular-nums text-slate-400">
+                                                    {lib_ui::utils::format_iso_local(&log_entry.timestamp)}
+                                                </td>
+                                                <td>
+                                                    <span class=format!(
+                                                        "lencana {}",
+                                                        event_class,
+                                                    )>{event_label(&log_entry.event_type)}</span>
+                                                </td>
+                                                <td>
+                                                    {audit_actor(
+                                                        log_entry.username.as_deref(),
+                                                        log_entry.user_id.as_deref(),
+                                                    )}
+                                                </td>
+                                                <td
+                                                    data-testid="audit-target"
+                                                >
+                                                    {audit_actor(
+                                                        log_entry.target_username.as_deref(),
+                                                        log_entry.target_user_id.as_deref(),
+                                                    )}
+                                                </td>
+                                                <td class="font-mono text-xs text-slate-400">
+                                                    {log_entry
+                                                        .ip_address
+                                                        .clone()
+                                                        .unwrap_or_else(|| "-".to_string())}
+                                                </td>
+                                                <td class="text-xs text-slate-400">
+                                                    <details class="group w-56 sm:w-72">
+                                                        <summary class="cursor-pointer list-none truncate group-open:whitespace-normal group-open:break-words">
+                                                            {event_details(log_entry.details.as_deref())}
+                                                        </summary>
+                                                    </details>
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                />
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <Show when=move || logs.get().is_empty()>
+                        <div class="m-4">
+                            <EmptyPanel
+                                title="Tidak ada peristiwa"
+                                message="Tidak ada peristiwa yang cocok dengan saringan ini."
+                            />
+                        </div>
+                    </Show>
+
+                    <Show when=move || { total_pages.get() > 1 }>
+                        <Halaman page=page total=total_pages on_page=set_page />
+                    </Show>
+                </Show>
             </div>
         </MainLayout>
     }

@@ -64,8 +64,8 @@ pub fn ProfileMenu() -> impl IntoView {
         <button
             node_ref=trigger_ref
             on:click=move |_| is_open.update(|o| *o = !*o)
-            style="width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgb(var(--gold-400) / 0.5); background: rgb(var(--tinta) / 0.06); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s;"
-            class="hover:border-gold-400"
+            type="button"
+            class="ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-garis-kuat bg-surface-muted text-slate-300 transition-colors hover:text-slate-50"
             title="Profil"
             aria-haspopup="menu"
             aria-expanded=move || is_open.get().to_string()
@@ -84,9 +84,7 @@ pub fn ProfileMenu() -> impl IntoView {
                 }
                 None => {
                     view! {
-                        <span style="color: rgb(var(--gold-400)); display: inline-flex;">
-                            <AppIcon icon=USER size=14 />
-                        </span>
+                        <AppIcon icon=USER size=16 />
                     }
                         .into_any()
                 }
@@ -100,13 +98,11 @@ pub fn ProfileMenu() -> impl IntoView {
             trigger_ref=trigger_ref
             offset=10.0
             role="menu"
-            class="w-[300px] rounded-[18px] border border-tinta/10 bg-surface-panel overflow-hidden shadow-panel"
-                .to_string()
+            class="menu-melayang w-[288px]".to_string()
         >
             // ── User info header ─────────────────────────────
-            <div style="padding: 20px; border-bottom: 1px solid rgb(var(--tinta) / 0.06);">
-                <div style="display: flex; align-items: center; gap: 14px;">
-                    <div style="width: 48px; height: 48px; border-radius: 50%; background: linear-gradient(135deg, #d4a843, #facc15); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <div class="flex items-center gap-3 border-b border-garis p-4">
+                    <div class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-muted text-slate-300">
                         {move || match foto_url() {
                             Some(url) => {
                                 view! {
@@ -121,53 +117,41 @@ pub fn ProfileMenu() -> impl IntoView {
                             }
                             None => {
                                 view! {
-                                    <span style="color: #0f172a; display: inline-flex;">
-                                        <AppIcon icon=USER size=20 />
-                                    </span>
+                                    <AppIcon icon=USER size=20 />
                                 }
                                     .into_any()
                             }
                         }}
                     </div>
-                    <div>
-                        <div style="font-size: 0.9rem; font-weight: 700; color: rgb(var(--slate-200));">
-                            {display_name}
-                        </div>
-                        <div style="font-size: 0.72rem; color: var(--text-dim); margin-top: 2px;">
-                            {display_email}
-                        </div>
+                    <div class="min-w-0">
+                        <p class="truncate text-sm font-medium text-slate-50">{display_name}</p>
+                        <p class="mt-0.5 truncate text-xs text-slate-400">{display_email}</p>
                     </div>
-                </div>
             </div>
 
             // ── Identity: roles as granted by the token ──────
             // Displayed from the token. Selectable only when the issuer enforces a
             // single active role (see `RoleIdentity`): the server then replaces the
             // tokens, so the pick is what is enforced, not a label the UI made up.
-            <div style="padding: 10px 12px; border-bottom: 1px solid rgb(var(--tinta) / 0.06);">
-                <div style="font-size: 0.68rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 8px; margin-bottom: 4px;">
-                    "Role Anda"
-                </div>
+            <div class="border-b border-garis p-2">
+                <p class="px-2.5 pb-1 pt-1.5 text-xs text-slate-500">"Peran Anda"</p>
                 <RoleIdentity />
             </div>
 
             // ── Actions ──────────────────────────────────────
-            <div style="padding: 8px;">
+            <div class="p-2">
                 <Show when=move || pengaturan_allowed(authz.get().can(Capability::Administer), &features.get())>
                 <A
                     href=routes::path::ADMIN_MASTER
-                    attr:style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; text-decoration: none; color: rgb(var(--slate-400)); font-size: 0.82rem; transition: all 0.15s;"
-                    attr:class="hover:bg-tinta/[0.04] hover:text-slate-50"
+                    attr:class="menu-baris"
                 >
-                    <span style="width: 18px; display: inline-flex; justify-content: center;">
-                        <AppIcon icon=GEAR size=14 />
-                    </span>
+                    <AppIcon icon=GEAR size=16 />
                     <span>"Pengaturan"</span>
                 </A>
                 </Show>
                 <button
-                    style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: none; background: none; color: rgb(var(--danger-400)); font-size: 0.82rem; cursor: pointer; transition: all 0.15s; text-align: left;"
-                    class="hover:bg-red-500/[0.1]"
+                    type="button"
+                    class="menu-baris"
                     on:click=move |_| {
                         #[cfg(target_arch = "wasm32")]
                         {
@@ -189,9 +173,7 @@ pub fn ProfileMenu() -> impl IntoView {
                         #[cfg(not(target_arch = "wasm32"))] AuthService::clear_session();
                     }
                 >
-                    <span style="width: 18px; display: inline-flex; justify-content: center;">
-                        <AppIcon icon=SIGN_OUT size=14 />
-                    </span>
+                    <AppIcon icon=SIGN_OUT size=16 />
                     <span>"Keluar"</span>
                 </button>
             </div>

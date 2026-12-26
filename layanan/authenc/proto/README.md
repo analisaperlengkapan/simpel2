@@ -57,6 +57,8 @@ Authenc IAM service untuk authentication & authorization:
 **Services**:
 
 - `AuthencService` - Main IAM service
+- `IamAdminService` - IAM administration on behalf of a signed-in administrator, whose own token travels with
+  the call: `CreateAccount`, `SyncAccount`, `LookupPegawai`. Implemented in `crates/iam-api/src/grpc.rs`
 
 **Operations**:
 

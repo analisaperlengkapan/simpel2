@@ -82,19 +82,19 @@ impl KebutuhanBmnStatus {
         )
     }
 
+    /// The one colour per status, used by every kebutuhan screen (list, detail, satker, periode,
+    /// laporan): neutral before it starts or once cancelled, info while someone is working on it,
+    /// amber when it was sent back, green and red for the outcome.
     pub fn badge_class(&self) -> &'static str {
         match self {
-            Self::Draft => "bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25",
-            Self::InputBarang => "bg-info-500/15 text-info-300 ring-1 ring-info-500/25",
-            Self::SubmitWilayah => "bg-gold-500/15 text-gold-300 ring-1 ring-gold-500/25",
-            Self::RevisiSatker => "bg-warning-500/15 text-warning-300 ring-1 ring-warning-500/25",
-            Self::SubmitPusat => "bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-500/25",
-            Self::AnalisisKelayakan => "bg-purple-500/15 text-purple-300 ring-1 ring-purple-500/25",
-            Self::Approved => "bg-success-500/15 text-success-300 ring-1 ring-success-500/25",
-            Self::Rejected => "bg-danger-500/15 text-danger-300 ring-1 ring-danger-500/25",
-            Self::Completed => "bg-success-500/15 text-success-300 ring-1 ring-success-500/25",
-            Self::Cancelled => "bg-slate-500/15 text-slate-400 ring-1 ring-slate-500/25",
-            Self::RevisiWilayah => "bg-warning-500/15 text-warning-300 ring-1 ring-warning-500/25",
+            Self::Draft | Self::Cancelled => "",
+            Self::InputBarang
+            | Self::SubmitWilayah
+            | Self::SubmitPusat
+            | Self::AnalisisKelayakan => "lencana-info",
+            Self::RevisiSatker | Self::RevisiWilayah => "lencana-awas",
+            Self::Approved | Self::Completed => "lencana-baik",
+            Self::Rejected => "lencana-bahaya",
         }
     }
 }

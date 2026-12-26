@@ -249,7 +249,7 @@ pub fn SecureInput(
             {move || {
                 error
                     .get()
-                    .map(|e| view! { <div class="text-red-600 text-sm mt-1">{e.to_string()}</div> })
+                    .map(|e| view! { <div class="text-danger-400 text-sm mt-1">{e.to_string()}</div> })
             }}
         </div>
     }

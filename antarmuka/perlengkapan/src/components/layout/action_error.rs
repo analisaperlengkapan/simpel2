@@ -38,9 +38,9 @@ pub fn ActionError(#[prop(into)] message: Signal<Option<String>>) -> impl IntoVi
                 style="scroll-margin-top: 5rem"
                 data-testid="action-error"
                 role="alert"
-                class="mt-4 flex items-start gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300"
+                class="pesan pesan-bahaya"
             >
-                <span class="mt-0.5 shrink-0">
+                <span class="mt-0.5 shrink-0 text-base">
                     <AppIcon icon=WARNING_CIRCLE />
                 </span>
                 <span>{move || message.get()}</span>

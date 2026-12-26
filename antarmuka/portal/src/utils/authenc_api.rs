@@ -10,7 +10,13 @@
 //!                                   ├── /api/v1/auth/*      (authenc-api)
 //!                                   ├── /api/v1/oauth2/*    (authenc-api)
 //!                                   └── /api/v1/iam/*       (authenc-iam-api)
+//!                 └────────────────→ layanan-perlengkapan REST → Authenc gRPC
+//!                                       /api/v1/perlengkapan/iam/*
 //! ```
+//!
+//! The second path is where the IAM console is moving, one group of operations at
+//! a time (`layanan/authenc/AGENTS.md`): creating a user and the employee lookup
+//! are there already.
 
 use serde::{Deserialize, Serialize};
 
@@ -105,15 +111,6 @@ pub struct UserInfo {
     pub mfa_enabled: bool,
     pub email_verified: bool,
     pub created_at: Option<String>,
-}
-
-/// Profile update request
-#[derive(Clone, Debug, Serialize)]
-pub struct UpdateProfileRequest {
-    pub first_name: Option<String>,
-    pub last_name: Option<String>,
-    pub phone: Option<String>,
-    pub email: Option<String>,
 }
 
 /// Password change request
@@ -222,6 +219,10 @@ pub struct IamUser {
     pub id: String,
     pub username: String,
     pub email: String,
+    /// Full name as MySIMKARI spells it. The two halves below are what accounts
+    /// that are not an employee's still have.
+    #[serde(default)]
+    pub nama: Option<String>,
     pub first_name: Option<String>,
     pub last_name: Option<String>,
     pub enabled: bool,
@@ -230,43 +231,56 @@ pub struct IamUser {
     pub created_at: String,
     pub last_login_at: Option<String>,
     pub roles: Vec<String>,
-    /// Employee number. `None` for accounts created before the form asked for it.
+    /// Employee number. `None`: the account is not linked to an employee yet.
     #[serde(default)]
     pub nip: Option<String>,
     #[serde(default)]
     pub jabatan: Option<String>,
+    #[serde(default)]
+    pub phone_number: Option<String>,
     /// MySIMKARI satker code. It decides which data the account can see, so an
     /// empty value is worth showing to the admin rather than hiding.
     #[serde(default)]
     pub satker_code: String,
+    /// Only on the detail of one account; absent when MySIMKARI did not answer.
+    #[serde(default)]
+    pub nama_satker: Option<String>,
 }
 
-/// Create user request
+impl IamUser {
+    /// What to call this person on screen: the MySIMKARI name, then the name an
+    /// older account was given, then the login name.
+    pub fn nama_tampil(&self) -> String {
+        let isi = |s: &Option<String>| {
+            s.as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        isi(&self.nama)
+            .or_else(|| {
+                let halves: Vec<_> = [isi(&self.first_name), isi(&self.last_name)]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                (!halves.is_empty()).then(|| halves.join(" "))
+            })
+            .unwrap_or_else(|| self.username.clone())
+    }
+}
+
+/// Create user request: which employee, and the first password. Everything else
+/// about the account comes from MySIMKARI, on the server.
 #[derive(Clone, Debug, Serialize)]
 pub struct CreateUserRequest {
-    pub username: String,
-    pub email: String,
+    pub nip: String,
     pub password: String,
-    pub first_name: Option<String>,
-    pub last_name: Option<String>,
-    pub enabled: bool,
-    /// Full employee name as MySIMKARI spells it. `first_name`/`last_name` are
-    /// a display convenience; this is the name the roster is keyed by.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub nama: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub nip: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub jabatan: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub satker_code: Option<String>,
 }
 
 /// One MySIMKARI employee, as returned by the admin NIP lookup.
 ///
-/// Identity fields are read-only in the create form: they come from the
-/// integrasi read-model, not from what an admin typed. `sudah_terdaftar` is
-/// what stops a second account for the same NIP.
+/// For the admin to confirm it is the right person. Nothing here is sent back: the
+/// server reads the record again when it creates or links the account.
 #[derive(Clone, Debug, Deserialize)]
 pub struct PegawaiLookup {
     pub nip: String,
@@ -277,6 +291,10 @@ pub struct PegawaiLookup {
     pub satker_code: String,
     pub nama_satker: String,
     pub email: String,
+    /// `false`: MySIMKARI has no usable address, and `email` is the stand-in the
+    /// account gets instead.
+    #[serde(default = "benar")]
+    pub email_from_roster: bool,
     pub telepon: String,
     /// MySIMKARI photo file name (not a URL); build it with `foto_pegawai_url`.
     #[serde(default)]
@@ -297,21 +315,17 @@ pub struct PegawaiLookup {
     pub username_owner_id: Option<String>,
 }
 
-/// Update user request
+fn benar() -> bool {
+    true
+}
+
+/// Update user request: what an administrator decides about an account. A field left
+/// out is left alone.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct UpdateUserRequest {
-    pub email: Option<String>,
-    pub first_name: Option<String>,
-    pub last_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub nip: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub jabatan: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub satker_code: Option<String>,
-    /// Make the user choose a new password at the next login. Left out of the
-    /// request unless set, so saving the detail form never touches it.
+    /// Make the user choose a new password at the next login.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub require_password_change: Option<bool>,
 }
@@ -608,6 +622,16 @@ impl AuthencApiClient {
         }
     }
 
+    /// Parse a `layanan-perlengkapan` answer: the same errors as
+    /// [`Self::parse_response`], the data inside that service's envelope.
+    #[cfg(target_arch = "wasm32")]
+    async fn parse_perlengkapan<T: serde::de::DeserializeOwned>(
+        resp: gloo_net::http::Response,
+    ) -> Result<T, String> {
+        let envelope: super::api::PerlengkapanResponse<T> = Self::parse_response(resp).await?;
+        envelope.into_data()
+    }
+
     /// Check if response is successful (for empty-body responses)
     #[cfg(target_arch = "wasm32")]
     async fn check_ok(resp: gloo_net::http::Response) -> Result<(), String> {
@@ -785,13 +809,6 @@ impl AuthencApiClient {
     // Profile & Self-Service endpoints
     // ═════════════════════════════════════════════════════════════════════════
 
-    /// Update user profile
-    #[cfg(target_arch = "wasm32")]
-    pub async fn update_profile(&self, req: &UpdateProfileRequest) -> Result<UserInfo, String> {
-        let resp = self.put("/api/v1/auth/me", req).await?;
-        Self::parse_response(resp).await
-    }
-
     /// Change password
     #[cfg(target_arch = "wasm32")]
     pub async fn change_password(&self, req: &ChangePasswordRequest) -> Result<(), String> {
@@ -865,32 +882,49 @@ impl AuthencApiClient {
         Self::parse_response(resp).await
     }
 
-    /// Create user
+    /// Create user.
+    ///
+    /// Through the domain backend, which calls Authenc over gRPC; Authenc has no
+    /// REST route for this. The rest of the IAM console still calls Authenc's
+    /// `/api/v1/iam/*`; see `layanan/authenc/AGENTS.md`.
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_create_user(&self, req: &CreateUserRequest) -> Result<IamUser, String> {
-        let resp = self.post("/api/v1/iam/users", req).await?;
-        Self::parse_response(resp).await
+        let resp = self.post("/api/v1/perlengkapan/iam/users", req).await?;
+        Self::parse_perlengkapan(resp).await
     }
 
     /// Look up one employee by NIP before creating the account. Exact match
     /// only; the backend refuses to search by name so the national roster
     /// cannot be paged through from this form.
     ///
-    /// Trust boundary: this uses the same admin-authenticated IAM REST API as
-    /// `iam_create_user`. The handler requires an `AdminUser`, and the roster
-    /// itself stays in Authenc behind gRPC; the portal never calls integrasi.
-    /// The admin audience is unchanged, so this is not a new data path.
+    /// Trust boundary: the same path as [`Self::iam_create_user`]. The domain
+    /// backend only forwards this session's token; Authenc decides whether it
+    /// belongs to an IAM administrator, reads the roster and audits the lookup.
+    /// The portal never calls integrasi.
     #[cfg(target_arch = "wasm32")]
     pub async fn iam_lookup_pegawai(&self, nip: &str) -> Result<PegawaiLookup, String> {
         // The NIP goes in the body, not the URL: the portal proxy logs request
         // lines, and an employee number is personal data.
         let resp = self
             .post(
-                "/api/v1/iam/pegawai/lookup",
+                "/api/v1/perlengkapan/iam/pegawai/lookup",
                 &serde_json::json!({ "nip": nip.trim() }),
             )
             .await?;
-        Self::parse_response(resp).await
+        Self::parse_perlengkapan(resp).await
+    }
+
+    /// Copy an employee's current MySIMKARI data into an account. `nip` names the
+    /// employee when the account is being linked; `None` keeps the one it has.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn iam_sync_user(&self, id: &str, nip: Option<&str>) -> Result<IamUser, String> {
+        let resp = self
+            .post(
+                &format!("/api/v1/perlengkapan/iam/users/{id}/mysimkari"),
+                &serde_json::json!({ "nip": nip }),
+            )
+            .await?;
+        Self::parse_perlengkapan(resp).await
     }
 
     /// Get user by ID
@@ -1210,10 +1244,6 @@ impl AuthencApiClient {
         })
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pub async fn update_profile(&self, _r: &UpdateProfileRequest) -> Result<UserInfo, String> {
-        self.get_me().await
-    }
-    #[cfg(not(target_arch = "wasm32"))]
     pub async fn change_password(&self, _r: &ChangePasswordRequest) -> Result<(), String> {
         Ok(())
     }
@@ -1257,6 +1287,7 @@ impl AuthencApiClient {
             id: "mock".to_string(),
             username: "mock".to_string(),
             email: "mock@test.com".to_string(),
+            nama: None,
             first_name: None,
             last_name: None,
             enabled: true,
@@ -1267,7 +1298,9 @@ impl AuthencApiClient {
             roles: vec![],
             nip: None,
             jabatan: None,
+            phone_number: None,
             satker_code: String::new(),
+            nama_satker: None,
         })
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -1275,18 +1308,14 @@ impl AuthencApiClient {
         Err("lookup pegawai hanya tersedia di browser".to_string())
     }
     #[cfg(not(target_arch = "wasm32"))]
+    pub async fn iam_sync_user(&self, id: &str, _nip: Option<&str>) -> Result<IamUser, String> {
+        self.iam_get_user(id).await
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn iam_get_user(&self, _id: &str) -> Result<IamUser, String> {
         self.iam_create_user(&CreateUserRequest {
-            username: "mock".to_string(),
-            email: "mock".to_string(),
+            nip: "mock".to_string(),
             password: "mock".to_string(),
-            first_name: None,
-            last_name: None,
-            enabled: true,
-            nama: None,
-            nip: None,
-            jabatan: None,
-            satker_code: None,
         })
         .await
     }

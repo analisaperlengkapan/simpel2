@@ -6,7 +6,6 @@ use lib_core::authz::{Feature, FeatureSet};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct NavItem {
     pub href: &'static str,
-    pub icon: &'static str,
     pub label: &'static str,
     /// The configurable surface this entry belongs to. `None` means the entry
     /// is always visible.
@@ -17,7 +16,6 @@ pub struct NavItem {
 pub struct NavGroup {
     pub icon: &'static str,
     pub label: &'static str,
-    pub accent: &'static str,
     /// Shown only when the active role is `admin` (pages are additionally
     /// guarded server-side + by `AdminLayout`; this only declutters the nav).
     pub admin_only: bool,
@@ -32,40 +30,34 @@ pub struct NavSection {
 
 pub const DASHBOARD_ITEM: NavItem = NavItem {
     href: routes::path::DASHBOARD,
-    icon: "fas fa-home",
-    label: "Dashboard",
+    label: "Dasbor",
     feature: Some(Feature::Dashboard),
 };
 
 const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-boxes",
-        label: "Bank Aset",
-        accent: "rgb(var(--success-400))",
+        label: "Bank aset",
         admin_only: false,
         items: &[
             NavItem {
                 href: routes::path::BANK_ASET_DASHBOARD,
-                icon: "fas fa-chart-simple",
-                label: "Dashboard",
+                label: "Dasbor",
                 feature: Some(Feature::BankAsetDashboard),
             },
             NavItem {
                 href: routes::path::BANK_ASET_DAFTAR,
-                icon: "fas fa-list",
-                label: "Daftar Aset",
+                label: "Daftar aset",
                 feature: Some(Feature::BankAsetDaftar),
             },
             NavItem {
                 href: routes::path::BANK_ASET_SEBARAN,
-                icon: "fas fa-map-location-dot",
                 label: "Sebaran",
                 feature: Some(Feature::BankAsetSebaran),
             },
             NavItem {
                 href: routes::path::BANK_ASET_QRCODE,
-                icon: "fas fa-qrcode",
-                label: "Cetak QR Code",
+                label: "Cetak kode QR",
                 feature: Some(Feature::BankAsetQrcode),
             },
         ],
@@ -73,24 +65,20 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-clipboard-list",
         label: "Kebutuhan BMN",
-        accent: "rgb(var(--orange-400))",
         admin_only: false,
         items: &[
             NavItem {
                 href: routes::path::KEBUTUHAN_DAFTAR,
-                icon: "fas fa-list",
                 label: "Daftar",
                 feature: Some(Feature::KebutuhanDaftar),
             },
             NavItem {
                 href: routes::path::KEBUTUHAN_BUAT,
-                icon: "fas fa-plus-circle",
-                label: "Buat Baru",
+                label: "Buat baru",
                 feature: Some(Feature::KebutuhanBuat),
             },
             NavItem {
                 href: routes::path::KEBUTUHAN_LAPORAN,
-                icon: "fas fa-chart-bar",
                 label: "Laporan",
                 feature: Some(Feature::KebutuhanLaporan),
             },
@@ -98,31 +86,26 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
     },
     NavGroup {
         icon: "fas fa-tshirt",
-        label: "Pakaian Dinas",
-        accent: "rgb(var(--purple-400))",
+        label: "Pakaian dinas",
         admin_only: false,
         items: &[
             NavItem {
                 href: routes::path::PAKAIAN_JENIS,
-                icon: "fas fa-tags",
                 label: "Jenis",
                 feature: Some(Feature::PakaianJenis),
             },
             NavItem {
                 href: routes::path::PAKAIAN_PENGAJUAN,
-                icon: "fas fa-paper-plane",
                 label: "Pengajuan",
                 feature: Some(Feature::PakaianPengajuan),
             },
             NavItem {
                 href: routes::path::PAKAIAN_REFERENSI_UKURAN,
-                icon: "fas fa-ruler",
-                label: "Referensi Ukuran",
+                label: "Referensi ukuran",
                 feature: Some(Feature::PakaianReferensiUkuran),
             },
             NavItem {
                 href: routes::path::PAKAIAN_LAPORAN,
-                icon: "fas fa-chart-bar",
                 label: "Laporan",
                 feature: Some(Feature::PakaianLaporan),
             },
@@ -131,18 +114,15 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-cogs",
         label: "Pengelolaan BMN",
-        accent: "rgb(var(--info-400))",
         admin_only: false,
         items: &[
             NavItem {
                 href: routes::path::PENGELOLAAN_PEMAKAIAN,
-                icon: "fas fa-file-signature",
                 label: "Pemakaian BMN",
                 feature: Some(Feature::PengelolaanPemakaian),
             },
             NavItem {
                 href: routes::path::PENGELOLAAN_PENGHAPUSAN,
-                icon: "fas fa-trash-alt",
                 label: "Penghapusan",
                 feature: Some(Feature::PengelolaanPenghapusan),
             },
@@ -153,12 +133,10 @@ const MODUL_UTAMA_GROUPS: &[NavGroup] = &[
 const ANALITIK_GROUPS: &[NavGroup] = &[NavGroup {
     icon: "fas fa-chart-line",
     label: "Analitik",
-    accent: "rgb(var(--teal-400))",
     admin_only: false,
     items: &[NavItem {
         href: routes::path::ANALITIK_ROADMAP,
-        icon: "fas fa-road",
-        label: "Analisis Kebutuhan",
+        label: "Analisis kebutuhan",
         feature: Some(Feature::AnalitikRoadmap),
     }],
 }];
@@ -166,12 +144,10 @@ const ANALITIK_GROUPS: &[NavGroup] = &[NavGroup {
 const AKUN_GROUPS: &[NavGroup] = &[NavGroup {
     icon: "fas fa-user-clock",
     label: "Akun",
-    accent: "rgb(var(--gold-400))",
     admin_only: false,
     items: &[NavItem {
         href: routes::path::AKTIVITAS,
-        icon: "fas fa-clock-rotate-left",
-        label: "Aktivitas Saya",
+        label: "Aktivitas saya",
         feature: None,
     }],
 }];
@@ -180,51 +156,43 @@ const ADMINISTRASI_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-shield-alt",
         label: "Admin",
-        accent: "rgb(var(--danger-400))",
         admin_only: true,
         items: &[
             // No "Pengguna" entry: that page was removed (user administration
             // lives in portal, against authenc).
             NavItem {
                 href: routes::path::ADMIN_ROLES,
-                icon: "fas fa-user-tag",
                 label: "Otorisasi",
                 feature: Some(Feature::AdminOtorisasi),
             },
             NavItem {
                 href: routes::path::ADMIN_AUDIT,
-                icon: "fas fa-history",
-                label: "Audit Log",
+                label: "Jejak audit",
                 feature: Some(Feature::AdminAudit),
             },
             NavItem {
                 href: routes::path::ADMIN_MASTER,
-                icon: "fas fa-database",
-                label: "Master Data",
+                label: "Data master",
                 feature: Some(Feature::AdminMaster),
             },
             NavItem {
                 href: routes::path::ADMIN_TEMPLATES,
-                icon: "fas fa-file-alt",
-                label: "Template Dokumen",
+                label: "Templat dokumen",
                 feature: Some(Feature::AdminTemplates),
             },
             NavItem {
                 href: routes::path::ADMIN_WORKFLOW,
-                icon: "fas fa-project-diagram",
-                label: "Konfigurasi Workflow",
+                label: "Konfigurasi alur kerja",
                 feature: Some(Feature::AdminWorkflow),
             },
             NavItem {
                 href: routes::path::ADMIN_WORKFLOW_MONITORING,
-                icon: "fas fa-wave-square",
-                label: "Monitoring Workflow",
+                label: "Pemantauan alur kerja",
                 feature: Some(Feature::AdminWorkflowMonitoring),
             },
             NavItem {
                 href: routes::path::ADMIN_SYNC_STATUS,
-                icon: "fas fa-sync-alt",
-                label: "Status Sinkronisasi",
+                label: "Status sinkronisasi",
                 feature: Some(Feature::AdminSyncStatus),
             },
         ],
@@ -232,24 +200,20 @@ const ADMINISTRASI_GROUPS: &[NavGroup] = &[
     NavGroup {
         icon: "fas fa-life-ring",
         label: "Bantuan",
-        accent: "rgb(var(--slate-400))",
         admin_only: false,
         items: &[
             NavItem {
                 href: routes::path::BANTUAN_PANDUAN,
-                icon: "fas fa-book",
                 label: "Panduan",
                 feature: Some(Feature::BantuanPanduan),
             },
             NavItem {
                 href: routes::path::BANTUAN_FAQ,
-                icon: "fas fa-question-circle",
                 label: "FAQ",
                 feature: Some(Feature::BantuanFaq),
             },
             NavItem {
                 href: routes::path::BANTUAN_HELPDESK,
-                icon: "fas fa-headset",
                 label: "Helpdesk",
                 feature: Some(Feature::BantuanHelpdesk),
             },
@@ -259,19 +223,19 @@ const ADMINISTRASI_GROUPS: &[NavGroup] = &[
 
 pub const SIDEBAR_SECTIONS: &[NavSection] = &[
     NavSection {
-        title: "MODUL UTAMA",
+        title: "Modul utama",
         groups: MODUL_UTAMA_GROUPS,
     },
     NavSection {
-        title: "ANALITIK",
+        title: "Analitik",
         groups: ANALITIK_GROUPS,
     },
     NavSection {
-        title: "AKUN",
+        title: "Akun",
         groups: AKUN_GROUPS,
     },
     NavSection {
-        title: "ADMINISTRASI",
+        title: "Administrasi",
         groups: ADMINISTRASI_GROUPS,
     },
 ];
@@ -291,7 +255,7 @@ pub fn belongs_to(path: &str, href: &str) -> bool {
 /// The first page, in menu order, that `features` allow: where a role without the
 /// dashboard home lands after login. A granted entry wins, in menu order; when nothing is
 /// granted the first always-available entry (no feature, as the sidebar treats it) is the
-/// fallback, so a role with an empty grant set lands on "Aktivitas Saya" instead of a
+/// fallback, so a role with an empty grant set lands on "Aktivitas saya" instead of a
 /// refusal. Administration groups count only for a caller
 /// who can administer, so a role granted an admin feature by the matrix but not the
 /// capability is not sent to a page it would be refused.
@@ -446,7 +410,7 @@ mod feature_path_tests {
             first_allowed_path(&both, false),
             Some(routes::path::BANK_ASET_DAFTAR)
         );
-        // A role with nothing granted still has "Aktivitas Saya": the sidebar shows it, so the
+        // A role with nothing granted still has "Aktivitas saya": the sidebar shows it, so the
         // landing must not call that role denied.
         assert_eq!(
             first_allowed_path(&FeatureSet::default(), true),

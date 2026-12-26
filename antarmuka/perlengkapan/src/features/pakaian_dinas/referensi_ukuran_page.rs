@@ -29,19 +29,13 @@ use phosphor_leptos::{
     ARROW_DOWN, ARROW_UP, CHECK_CIRCLE, PENCIL_SIMPLE, PLUS, TRASH, WARNING_CIRCLE,
 };
 
-const FIELD: &str = "focus-ring w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] \
-                     px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500";
+const FIELD: &str = "isian w-full";
 
-const TOMBOL_EMAS: &str = "inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 \
-                           text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90 \
-                           disabled:opacity-50";
+const TOMBOL_UTAMA: &str = "tombol tombol-utama";
 
-const TOMBOL_NETRAL: &str = "rounded-lg border border-tinta/10 bg-tinta/[0.04] px-4 py-2.5 text-sm \
-                             text-slate-300 transition hover:bg-tinta/[0.08] disabled:opacity-50";
+const TOMBOL_NETRAL: &str = "tombol tombol-garis";
 
-const TOMBOL_BAHAYA: &str = "inline-flex items-center gap-2 rounded-lg border border-danger-500/30 \
-                             px-3 py-2 text-xs text-danger-300 transition hover:bg-danger-500/10 \
-                             disabled:opacity-50";
+const TOMBOL_BAHAYA: &str = "tombol tombol-bahaya";
 
 #[derive(Clone, Debug, PartialEq)]
 struct Referensi {
@@ -124,14 +118,13 @@ pub fn ReferensiUkuranPage() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Referensi Ukuran"
-            icon="fas fa-ruler"
+            title="Referensi ukuran"
             description="Grup ukuran dan daftar ukurannya. Jenis atau atribut pakaian baru cukup ditambahkan di sini, lalu dipakai pada sebuah spesifikasi."
         >
             <Show when=move || info.get().is_some()>
                 <div
                     data-testid="referensi-sukses"
-                    class="mb-4 flex items-center gap-2 rounded-xl border border-success-500/30 bg-success-500/[0.08] px-4 py-3 text-sm text-success-300"
+                    class="pesan pesan-baik mb-4"
                 >
                     <AppIcon icon=CHECK_CIRCLE />
                     {move || info.get()}
@@ -140,7 +133,7 @@ pub fn ReferensiUkuranPage() -> impl IntoView {
             <Show when=move || galat.get().is_some()>
                 <div
                     data-testid="referensi-galat"
-                    class="mb-4 flex items-center gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300"
+                    class="pesan pesan-bahaya mb-4"
                 >
                     <AppIcon icon=WARNING_CIRCLE />
                     {move || galat.get()}
@@ -179,7 +172,7 @@ pub fn ReferensiUkuranPage() -> impl IntoView {
                             None => view! {
                                 <EmptyState
                                     icon="fas fa-ruler"
-                                    title="Belum Ada Grup Ukuran"
+                                    title="Belum ada grup ukuran"
                                     description="Tanpa grup, spesifikasi pakaian tak punya daftar ukuran."
                                 />
                             }
@@ -221,18 +214,18 @@ fn daftar_grup(
 ) -> AnyView {
     view! {
         <SectionCard
-            title="Grup Ukuran"
+            title="Grup ukuran"
             actions=Box::new(move || {
                 view! {
                     <Show when=move || boleh_ubah>
                         <button
                             type="button"
                             data-testid="tambah-grup"
-                            class=TOMBOL_EMAS
+                            class=TOMBOL_UTAMA
                             on:click=move |_| form_terbuka.update(|v| *v = !*v)
                         >
                             <AppIcon icon=PLUS />
-                            "Tambah Grup"
+                            "Tambah grup"
                         </button>
                     </Show>
                 }
@@ -259,9 +252,9 @@ fn daftar_grup(
                             .count();
                         let kode = g.kode.clone();
                         let kelas = if aktif {
-                            "w-full rounded-xl border border-gold-500/40 bg-gold-500/[0.08] p-3 text-left transition"
+                            "w-full rounded-lg border border-kuningan bg-kuningan-tipis px-3 py-2.5 text-left transition-colors"
                         } else {
-                            "w-full rounded-xl border border-tinta/[0.06] bg-tinta/[0.03] p-3 text-left transition hover:bg-tinta/[0.06]"
+                            "w-full rounded-lg border border-garis bg-surface-panel px-3 py-2.5 text-left transition-colors hover:border-garis-kuat"
                         };
                         let teks = g.is_teks();
                         view! {
@@ -275,10 +268,10 @@ fn daftar_grup(
                                     on:click=move |_| terpilih.set(Some(kode.clone()))
                                 >
                                     <span class="flex items-center justify-between gap-2">
-                                        <span class="text-sm font-semibold text-slate-100">
+                                        <span class="text-sm font-medium text-slate-100">
                                             {g.nama.clone()}
                                         </span>
-                                        <span class="rounded-full border border-tinta/10 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">
+                                        <span class="lencana">
                                             {if teks { "Teks" } else { "Pilihan" }}
                                         </span>
                                     </span>
@@ -297,7 +290,7 @@ fn daftar_grup(
                                     {(!g.is_active)
                                         .then(|| {
                                             view! {
-                                                <span class="mt-1.5 inline-block rounded-full bg-slate-500/20 px-2 py-0.5 text-[10px] text-slate-300">
+                                                <span class="lencana mt-1.5">
                                                     "Nonaktif"
                                                 </span>
                                             }
@@ -357,7 +350,7 @@ fn form_tambah_grup(
 
     view! {
         <div class="mt-5">
-            <SectionCard title="Tambah Grup">
+            <SectionCard title="Tambah grup">
                 <form data-testid="form-grup" on:submit=kirim class="flex flex-col gap-4">
                     <FormField
                         label="Kode"
@@ -419,14 +412,14 @@ fn form_tambah_grup(
                             on:input=move |ev| deskripsi.set(event_target_value(&ev))
                         ></textarea>
                     </FormField>
-                    <div class="flex gap-3 border-t border-tinta/[0.04] pt-4">
+                    <div class="flex gap-3 border-t border-garis pt-4">
                         <button
                             type="submit"
                             data-testid="simpan-grup"
-                            class=TOMBOL_EMAS
+                            class=TOMBOL_UTAMA
                             prop:disabled=move || sibuk.get()
                         >
-                            {move || if sibuk.get() { "Menyimpan..." } else { "Simpan" }}
+                            {move || if sibuk.get() { "Menyimpan…" } else { "Simpan" }}
                         </button>
                         <button type="button" class=TOMBOL_NETRAL on:click=move |_| form_terbuka.set(false)>
                             "Batal"
@@ -533,7 +526,7 @@ fn detail_grup(
                                     <input
                                         type="checkbox"
                                         data-testid="grup-aktif"
-                                        class="focus-ring h-4 w-4 rounded border-tinta/20 bg-tinta/[0.04]"
+                                        class="h-4 w-4"
                                         prop:checked=move || aktif.get()
                                         on:change=move |ev| aktif.set(event_target_checked(&ev))
                                     />
@@ -556,7 +549,7 @@ fn detail_grup(
                                 on:input=move |ev| deskripsi.set(event_target_value(&ev))
                             ></textarea>
                         </FormField>
-                        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-tinta/[0.04] pt-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-garis pt-4">
                             <button
                                 type="button"
                                 data-testid="hapus-grup"
@@ -569,17 +562,17 @@ fn detail_grup(
                                     if konfirmasi_hapus.get() {
                                         "Klik lagi untuk menghapus grup"
                                     } else {
-                                        "Hapus Grup"
+                                        "Hapus grup"
                                     }
                                 }}
                             </button>
                             <button
                                 type="submit"
                                 data-testid="simpan-perubahan-grup"
-                                class=TOMBOL_EMAS
+                                class=TOMBOL_UTAMA
                                 prop:disabled=move || sibuk.get()
                             >
-                                "Simpan Perubahan"
+                                "Simpan perubahan"
                             </button>
                         </div>
                     </form>
@@ -588,7 +581,7 @@ fn detail_grup(
 
             {if teks {
                 view! {
-                    <SectionCard title="Isian Teks">
+                    <SectionCard title="Isian teks">
                         <p class="text-sm text-slate-300">
                             "Grup ini berisi teks bebas (paling banyak 100 karakter), jadi tidak punya daftar ukuran. "
                             "Pakai pada sebuah spesifikasi untuk menyediakan kotak isian, misalnya nama dada."
@@ -692,7 +685,7 @@ fn daftar_ukuran(
 
     view! {
         <SectionCard
-            title="Daftar Ukuran"
+            title="Daftar ukuran"
             description="Urutan di sini menjadi urutan pilihan di layar pengisian."
         >
             <Show when=move || boleh_ubah>
@@ -728,7 +721,7 @@ fn daftar_ukuran(
                     <button
                         type="submit"
                         data-testid="tambah-ukuran"
-                        class=TOMBOL_EMAS
+                        class=TOMBOL_UTAMA
                         prop:disabled=move || sibuk.get()
                     >
                         <AppIcon icon=PLUS />
@@ -770,7 +763,7 @@ fn daftar_ukuran(
                                     <li
                                         data-testid="ukuran-baris"
                                         data-ukuran=u.ukuran.clone()
-                                        class="flex items-start justify-between gap-2 rounded-lg border border-tinta/[0.06] bg-tinta/[0.03] px-3 py-2"
+                                        class="kotak flex items-start justify-between gap-2 px-3 py-2"
                                     >
                                         <div class="min-w-0 flex-1">
                                             <span class="text-sm font-medium text-slate-100">{u.ukuran.clone()}</span>
@@ -797,7 +790,7 @@ fn daftar_ukuran(
                                                                 <button
                                                                     type="button"
                                                                     data-testid=format!("simpan-keterangan-{untuk}")
-                                                                    class=TOMBOL_EMAS
+                                                                    class=TOMBOL_UTAMA
                                                                     prop:disabled=move || sibuk.get()
                                                                     on:click=move |_| simpan(untuk_simpan.clone())
                                                                 >
@@ -836,7 +829,7 @@ fn daftar_ukuran(
                                                     type="button"
                                                     aria-label=format!("Ubah keterangan {nilai_label}")
                                                     data-testid=format!("ubah-keterangan-{nilai_label}")
-                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-tinta/[0.08] hover:text-slate-100 disabled:opacity-30"
+                                                    class="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-surface-muted hover:text-slate-100 disabled:opacity-30"
                                                     prop:disabled=move || sibuk.get()
                                                     on:click={
                                                         let sunting = nilai_label.clone();
@@ -853,7 +846,7 @@ fn daftar_ukuran(
                                                     type="button"
                                                     aria-label=format!("Naikkan {nilai}")
                                                     data-testid=format!("naik-{nilai}")
-                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-tinta/[0.08] hover:text-slate-100 disabled:opacity-30"
+                                                    class="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-surface-muted hover:text-slate-100 disabled:opacity-30"
                                                     prop:disabled=move || sibuk.get() || paling_atas
                                                     on:click={
                                                         let geser_naik = geser_naik.clone();
@@ -866,7 +859,7 @@ fn daftar_ukuran(
                                                     type="button"
                                                     aria-label=format!("Turunkan {nilai}")
                                                     data-testid=format!("turun-{nilai}")
-                                                    class="rounded p-1.5 text-slate-400 transition hover:bg-tinta/[0.08] hover:text-slate-100 disabled:opacity-30"
+                                                    class="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-surface-muted hover:text-slate-100 disabled:opacity-30"
                                                     prop:disabled=move || sibuk.get() || paling_bawah
                                                     on:click={
                                                         let geser_turun = geser_turun.clone();
@@ -879,7 +872,7 @@ fn daftar_ukuran(
                                                     type="button"
                                                     aria-label=format!("Hapus {nilai_hapus}")
                                                     data-testid=format!("hapus-{nilai_hapus}")
-                                                    class="rounded p-1.5 text-danger-300 transition hover:bg-danger-500/10 disabled:opacity-30"
+                                                    class="rounded-md p-1.5 text-danger-300 transition-colors hover:bg-danger-500/10 disabled:opacity-30"
                                                     prop:disabled=move || sibuk.get()
                                                     on:click={
                                                         let nilai_hapus = nilai_hapus.clone();

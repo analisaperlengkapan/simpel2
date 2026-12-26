@@ -71,33 +71,6 @@ pub enum NotificationCategory {
     System,
 }
 
-impl NotificationCategory {
-    /// Returns the Phosphor icon for this notification category.
-    pub fn icon(&self) -> phosphor_leptos::IconData {
-        use phosphor_leptos::{BELL, CHECK_CIRCLE, INFO, WARNING, X_CIRCLE};
-        match self {
-            Self::Info => INFO,
-            Self::Warning => WARNING,
-            Self::Error => X_CIRCLE,
-            Self::Success => CHECK_CIRCLE,
-            Self::System => BELL,
-        }
-    }
-
-    /// Returns CSS classes for styling this notification category
-    pub fn color_classes(&self) -> &'static str {
-        match self {
-            Self::Info => "bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300",
-            Self::Warning => {
-                "bg-yellow-100 dark:bg-yellow-900 text-yellow-600 dark:text-yellow-300"
-            }
-            Self::Error => "bg-red-100 dark:bg-red-900 text-red-600 dark:text-red-300",
-            Self::Success => "bg-green-100 dark:bg-green-900 text-green-600 dark:text-green-300",
-            Self::System => "bg-gray-100 dark:bg-gray-900 text-gray-600 dark:text-gray-300",
-        }
-    }
-}
-
 /// Inbox synchronisation state
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SyncState {

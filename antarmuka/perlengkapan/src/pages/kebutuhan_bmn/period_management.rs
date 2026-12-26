@@ -14,15 +14,13 @@ use crate::api::{
     PilihanSatker, UpdateKebutuhanBmnRequest, create_kebutuhan_bmn, fetch_kebutuhan_bmn_list,
     update_kebutuhan_bmn,
 };
-use crate::components::layout::PageLayout;
+use crate::components::layout::{EmptyState, LoadingState, PageLayout};
 use leptos::callback::Callback;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::{
-    ARROW_CLOCKWISE, BUILDING, CALENDAR, INFO, PACKAGE, PENCIL_SIMPLE, PLUS, TRAY, WARNING_CIRCLE,
-};
+use phosphor_leptos::{ARROW_CLOCKWISE, CIRCLE_NOTCH, PENCIL_SIMPLE, PLUS, WARNING_CIRCLE};
 
 #[derive(Clone, PartialEq)]
 enum ViewMode {
@@ -67,28 +65,27 @@ pub fn PeriodManagement() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Periode Kebutuhan BMN"
-            icon="fas fa-calendar-alt"
-            description="Kelola periode pengumpulan kebutuhan BMN dari satker"
-        >
-            // Action bar
-            <Show when=move || view_mode.get() == ViewMode::List>
-                <div class="mb-4 flex justify-end">
-                    <button
-                        on:click=move |_| set_view_mode.set(ViewMode::Create)
-                        class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-4 py-2.5 text-sm font-bold text-navy-950 shadow-sm transition hover:opacity-90"
-                    >
-                        <span class="text-xs">
+            title="Periode kebutuhan BMN"
+            description="Periode saat satuan kerja mengajukan kebutuhan BMN"
+            actions=Box::new(move || {
+                view! {
+                    <Show when=move || view_mode.get() == ViewMode::List>
+                        <button
+                            on:click=move |_| set_view_mode.set(ViewMode::Create)
+                            class="tombol tombol-utama"
+                        >
                             <AppIcon icon=PLUS />
-                        </span>
-                        "Buat Periode Baru"
-                    </button>
-                </div>
-            </Show>
+                            "Buat periode"
+                        </button>
+                    </Show>
+                }
+                    .into_any()
+            })
+        >
 
             // Error message
             <Show when=move || error.get().is_some()>
-                <div class="mb-4 flex items-center gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300">
+                <div class="pesan pesan-bahaya">
                     <AppIcon icon=WARNING_CIRCLE />
                     {move || error.get().unwrap_or_default()}
                 </div>
@@ -154,17 +151,15 @@ fn PeriodList(
     on_refresh: Callback<()>,
 ) -> impl IntoView {
     view! {
-        <div class="rounded-xl border border-tinta/10 bg-slate-900/60 p-6 backdrop-blur">
+        <div class="kartu p-4 sm:p-5">
             <div class="mb-4 flex items-center justify-between">
-                <h2 class="text-lg font-bold text-slate-100">"Daftar Periode"</h2>
+                <h2 class="text-base font-semibold text-slate-50">"Daftar periode"</h2>
                 <button
                     on:click=move |_| on_refresh.run(())
-                    class="rounded-lg border border-tinta/10 bg-slate-800/50 px-3 py-1.5 text-sm text-slate-300 transition-colors hover:bg-slate-700/50"
+                    class="tombol tombol-garis tombol-kecil"
                 >
-                    <span class="mr-2">
-                        <AppIcon icon=ARROW_CLOCKWISE />
-                    </span>
-                    "Refresh"
+                    <AppIcon icon=ARROW_CLOCKWISE />
+                    "Muat ulang"
                 </button>
             </div>
 
@@ -176,18 +171,14 @@ fn PeriodList(
                             when=move || !periods.get().is_empty()
                             fallback=|| {
                                 view! {
-                                    <div class="py-12 text-center">
-                                        <span class="text-4xl text-slate-600 mb-3">
-                                            <AppIcon icon=TRAY />
-                                        </span>
-                                        <p class="text-slate-400">
-                                            "Belum ada periode yang dibuat"
-                                        </p>
-                                    </div>
+                                    <EmptyState
+                                        title="Belum ada periode".to_string()
+                                        description="Buat periode supaya satuan kerja dapat mengajukan kebutuhan BMN.".to_string()
+                                    />
                                 }
                             }
                         >
-                            <div class="space-y-3">
+                            <div class="divide-y divide-garis">
                                 <For
                                     each=move || periods.get()
                                     key=|p| p.id.clone()
@@ -206,11 +197,7 @@ fn PeriodList(
                     }
                 }
             >
-                <div class="space-y-3">
-                    <div class="h-24 animate-pulse rounded-lg bg-slate-800/50"></div>
-                    <div class="h-24 animate-pulse rounded-lg bg-slate-800/50"></div>
-                    <div class="h-24 animate-pulse rounded-lg bg-slate-800/50"></div>
-                </div>
+                <LoadingState message="Memuat periode…" />
             </Show>
         </div>
     }
@@ -224,10 +211,7 @@ fn PeriodCard(period: KebutuhanBmnSummary, on_edit: Callback<()>) -> impl IntoVi
     // finished — and 2010 fell past `2001..=2005` into a literal "Unknown".
     let status = KebutuhanBmnStatus::from_code(period.status_kode);
     let status_badge = (
-        status.map_or(
-            "bg-slate-500/15 text-slate-300 ring-1 ring-slate-500/25",
-            |s| s.badge_class(),
-        ),
+        status.map_or("", |s| s.badge_class()),
         status.map_or("Status tidak dikenal", |s| s.label()),
     );
 
@@ -237,73 +221,32 @@ fn PeriodCard(period: KebutuhanBmnSummary, on_edit: Callback<()>) -> impl IntoVi
     let is_active = status.is_some_and(|s| !s.is_terminal() && s != KebutuhanBmnStatus::Draft);
 
     view! {
-        <div class="group relative overflow-hidden rounded-lg border border-tinta/10 bg-slate-800/50 p-4 transition-all hover:border-tinta/20 hover:bg-slate-800/80">
-            <div class="flex items-start justify-between gap-4">
-                <div class="min-w-0 flex-1">
-                    <div class="mb-2 flex items-center gap-2">
-                        <h3 class="text-base font-semibold text-slate-50">{period.nama.clone()}</h3>
-                        <Show when=move || is_active>
-                            <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
-                                <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                                "Aktif"
-                            </span>
-                        </Show>
-                    </div>
-
-                    <div class="mb-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
-                        <div class="flex items-center gap-2 text-slate-400">
-                            <span class="text-xs">
-                                <AppIcon icon=CALENDAR />
-                            </span>
-                            <span>
-                                "Tahun: "
-                                <span class="font-medium text-slate-300">{period.tahun}</span>
-                            </span>
-                        </div>
-                        <div class="flex items-center gap-2 text-slate-400">
-                            <span class="text-xs">
-                                <AppIcon icon=BUILDING />
-                            </span>
-                            <span>
-                                "Satker: "
-                                <span class="font-medium text-slate-300">
-                                    {period.total_satker}
-                                </span>
-                            </span>
-                        </div>
-                        <div class="flex items-center gap-2 text-slate-400">
-                            <span class="text-xs">
-                                <AppIcon icon=PACKAGE />
-                            </span>
-                            <span>
-                                "Barang: "
-                                <span class="font-medium text-slate-300">
-                                    {period.total_barang}
-                                </span>
-                            </span>
-                        </div>
-                    </div>
-
-                    <div class="flex items-center gap-2">
-                        <span class=format!(
-                            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium {}",
-                            status_badge.0,
-                        )>{status_badge.1}</span>
-                    </div>
-                </div>
-
-                <div class="flex flex-col gap-2">
-                    <button
-                        on:click=move |_| on_edit.run(())
-                        class="rounded-lg border border-tinta/10 bg-slate-700/50 px-3 py-1.5 text-sm text-slate-300 transition-colors hover:bg-slate-600/50"
-                    >
-                        <span class="mr-1">
-                            <AppIcon icon=PENCIL_SIMPLE />
-                        </span>
-                        "Edit"
-                    </button>
-                </div>
+        <div class="flex flex-wrap items-start justify-between gap-4 py-4 first:pt-0 last:pb-0">
+            <div class="min-w-0">
+                <h3 class="flex flex-wrap items-center gap-2 text-base font-medium text-slate-50">
+                    {period.nama.clone()}
+                    <span class=format!("lencana {}", status_badge.0)>{status_badge.1}</span>
+                    <Show when=move || is_active>
+                        <span class="lencana lencana-baik">"Aktif"</span>
+                    </Show>
+                </h3>
+                <p class="mt-1 text-sm tabular-nums text-slate-400">
+                    {format!(
+                        "Tahun {} · {} satuan kerja · {} barang",
+                        period.tahun,
+                        period.total_satker,
+                        period.total_barang,
+                    )}
+                </p>
             </div>
+            <button
+                type="button"
+                on:click=move |_| on_edit.run(())
+                class="tombol tombol-garis tombol-kecil shrink-0"
+            >
+                <AppIcon icon=PENCIL_SIMPLE />
+                "Ubah"
+            </button>
         </div>
     }
 }
@@ -313,7 +256,7 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
     // Form state
     let (nama, set_nama) = signal(String::new());
     let (deskripsi, set_deskripsi) = signal::<Option<String>>(None);
-    let (tahun, set_tahun) = signal(2025i32);
+    let (tahun, set_tahun) = signal(crate::tahun::tahun_berjalan());
     let (tgl_mulai, set_tgl_mulai) = signal(String::new());
     let (tgl_selesai, set_tgl_selesai) = signal(String::new());
     let (pilihan_satker, set_pilihan_satker) = signal(PilihanSatker::Semua);
@@ -441,18 +384,18 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
         submit_action.dispatch(());
     };
 
-    let current_year = 2025;
-    let years: Vec<i32> = (2020..=current_year + 2).rev().collect();
+    let berjalan = crate::tahun::tahun_berjalan();
+    let years: Vec<i32> = (berjalan - 5..=berjalan + 2).rev().collect();
     let years = StoredValue::new(years);
 
     view! {
-        <div class="rounded-xl border border-tinta/10 bg-slate-900/60 p-6 backdrop-blur">
+        <div class="kartu p-4 sm:p-5">
             // Header
             <div class="mb-6">
-                <h2 class="text-xl font-bold text-slate-100">
+                <h2 class="text-xl font-semibold text-slate-100">
                     {move || match mode.clone() {
-                        FormMode::Create => "Buat Periode Baru",
-                        FormMode::Edit(_) => "Edit Periode",
+                        FormMode::Create => "Buat periode",
+                        FormMode::Edit(_) => "Ubah periode",
                     }}
                 </h2>
                 <p class="mt-1 text-sm text-slate-400">
@@ -462,15 +405,12 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
 
             // Loading state
             <Show when=move || loading.get()>
-                <div class="py-12 text-center">
-                    <div class="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-b-2 border-gold-400"></div>
-                    <p class="text-slate-400">"Memuat data..."</p>
-                </div>
+                <LoadingState message="Memuat periode…" />
             </Show>
 
             // Error message
             <Show when=move || error.get().is_some()>
-                <div class="mb-4 flex items-center gap-2 rounded-xl border border-danger-500/30 bg-danger-500/[0.08] px-4 py-3 text-sm text-danger-300">
+                <div class="pesan pesan-bahaya mb-4">
                     <AppIcon icon=WARNING_CIRCLE />
                     {move || error.get().unwrap_or_default()}
                 </div>
@@ -481,16 +421,16 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                 <form on:submit=on_submit class="space-y-6">
                     // Nama periode
                     <div>
-                        <label class="mb-1 block text-sm font-medium text-slate-300">
-                            "Nama Periode " <span class="text-red-400">"*"</span>
+                        <label class="label-isian mb-1">
+                            "Nama periode " <span class="text-danger-300">"*"</span>
                         </label>
                         <input
                             type="text"
                             required
                             minlength="3"
                             maxlength="255"
-                            class="w-full rounded-lg border border-tinta/10 bg-slate-800/50 px-4 py-2 text-slate-50 placeholder-slate-500 focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
-                            placeholder="Contoh: Pengajuan Kebutuhan BMN Tahun 2025"
+                            class="isian w-full"
+                            placeholder="Pengajuan kebutuhan BMN tahun 2027"
                             on:input=move |ev| set_nama.set(event_target_value(&ev))
                             prop:value=move || nama.get()
                         />
@@ -498,12 +438,12 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
 
                     // Deskripsi
                     <div>
-                        <label class="mb-1 block text-sm font-medium text-slate-300">
+                        <label class="label-isian mb-1">
                             "Deskripsi"
                         </label>
                         <textarea
                             rows="3"
-                            class="w-full rounded-lg border border-tinta/10 bg-slate-800/50 px-4 py-2 text-slate-50 placeholder-slate-500 focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
+                            class="isian w-full"
                             placeholder="Deskripsi periode (opsional)"
                             on:input=move |ev| {
                                 let v = event_target_value(&ev);
@@ -516,11 +456,11 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                     // Tahun & Periode
                     <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
                         <div>
-                            <label class="mb-1 block text-sm font-medium text-slate-300">
-                                "Tahun Anggaran " <span class="text-red-400">"*"</span>
+                            <label class="label-isian mb-1">
+                                "Tahun anggaran " <span class="text-danger-300">"*"</span>
                             </label>
                             <select
-                                class="w-full rounded-lg border border-tinta/10 bg-slate-800/50 px-4 py-2 text-slate-50 focus:border-gold-400/50 focus:ring-2 focus:ring-gold-400/20"
+                                class="isian w-full"
                                 on:change=move |ev| {
                                     if let Ok(v) = event_target_value(&ev).parse() {
                                         set_tahun.set(v);
@@ -544,23 +484,23 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
                             </select>
                         </div>
                         <div>
-                            <label class="mb-1 block text-sm font-medium text-slate-300">
-                                "Tanggal Mulai " <span class="text-red-400">"*"</span>
+                            <label class="label-isian mb-1">
+                                "Tanggal mulai " <span class="text-danger-300">"*"</span>
                             </label>
                             <DateInput
                                 required=true
-                                aria_label="Tanggal Mulai"
+                                aria_label="Tanggal mulai"
                                 value=move || tgl_mulai.get()
                                 on_change=move |v: String| set_tgl_mulai.set(v)
                             />
                         </div>
                         <div>
-                            <label class="mb-1 block text-sm font-medium text-slate-300">
-                                "Tanggal Selesai " <span class="text-red-400">"*"</span>
+                            <label class="label-isian mb-1">
+                                "Tanggal selesai " <span class="text-danger-300">"*"</span>
                             </label>
                             <DateInput
                                 required=true
-                                aria_label="Tanggal Selesai"
+                                aria_label="Tanggal selesai"
                                 value=move || tgl_selesai.get()
                                 on_change=move |v: String| set_tgl_selesai.set(v)
                             />
@@ -569,80 +509,64 @@ fn PeriodForm(mode: FormMode, on_cancel: Callback<()>, on_success: Callback<()>)
 
                     // Pilihan Satker
                     <div>
-                        <label class="mb-3 block text-sm font-medium text-slate-300">
-                            "Pilihan Satker " <span class="text-red-400">"*"</span>
+                        <label class="label-isian mb-2">
+                            "Satuan kerja yang boleh mengajukan " <span class="text-danger-300">"*"</span>
                         </label>
                         <div class="flex gap-6">
                             <label class="flex cursor-pointer items-center">
                                 <input
                                     type="radio"
                                     name="pilihan_satker"
-                                    class="h-4 w-4 text-gold-500"
+                                    class="h-4 w-4"
                                     checked=move || pilihan_satker.get() == PilihanSatker::Semua
                                     on:change=move |_| set_pilihan_satker.set(PilihanSatker::Semua)
                                 />
-                                <span class="ml-2 text-slate-300">"Semua Satker"</span>
+                                <span class="ml-2 text-slate-300">"Semua satker"</span>
                             </label>
                             <label class="flex cursor-pointer items-center">
                                 <input
                                     type="radio"
                                     name="pilihan_satker"
-                                    class="h-4 w-4 text-gold-500"
+                                    class="h-4 w-4"
                                     checked=move || pilihan_satker.get() == PilihanSatker::Sebagian
                                     on:change=move |_| {
                                         set_pilihan_satker.set(PilihanSatker::Sebagian)
                                     }
                                 />
-                                <span class="ml-2 text-slate-300">"Sebagian Satker"</span>
+                                <span class="ml-2 text-slate-300">"Sebagian satker"</span>
                             </label>
                         </div>
                         <p class="mt-2 text-xs text-slate-500">
-                            "Pilih 'Semua Satker' untuk mengizinkan semua satker mengajukan, atau 'Sebagian Satker' untuk memilih satker tertentu"
+                            "Pilih sebagian bila hanya satker tertentu yang boleh mengajukan pada periode ini"
                         </p>
                     </div>
 
                     // Info box for eligible BMN and satkers
-                    <div class="rounded-lg border border-blue-500/20 bg-blue-500/10 p-4">
-                        <div class="flex items-start gap-3">
-                            <span class="text-blue-300 mt-0.5">
-                                <AppIcon icon=INFO />
-                            </span>
-                            <div class="text-sm text-blue-200">
-                                <p class="font-medium mb-1">"Konfigurasi Lanjutan"</p>
-                                <p class="text-blue-300/80">
-                                    "Setelah periode dibuat, Anda dapat mengkonfigurasi:"
-                                </p>
-                                <ul class="mt-2 space-y-1 text-blue-300/80">
-                                    <li>
-                                        "• Daftar BMN yang dapat diajukan (filtered by standar kodefikasi)"
-                                    </li>
-                                    <li>
-                                        "• Daftar satker yang dapat mengajukan (jika pilih 'Sebagian Satker')"
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
+                    <p class="pesan pesan-info">
+                        "Setelah periode dibuat, tentukan barang yang boleh diajukan (menurut standar kodefikasi) dan, bila memilih \"Sebagian satker\", satuan kerja yang boleh mengajukan."
+                    </p>
 
                     // Action buttons
-                    <div class="flex justify-end gap-3 border-t border-tinta/10 pt-6">
+                    <div class="flex justify-end gap-3 border-t border-garis pt-6">
                         <button
                             type="button"
                             on:click=move |_| on_cancel.run(())
-                            class="rounded-lg border border-tinta/10 px-6 py-2 text-slate-300 transition-colors hover:bg-slate-800/50"
+                            class="tombol tombol-garis"
                         >
                             "Batal"
                         </button>
                         <button
                             type="submit"
-                            class="inline-flex items-center gap-2 rounded-lg bg-gold-gradient px-6 py-2 font-semibold text-navy-950 shadow-sm transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                            class="tombol tombol-utama"
                             disabled=move || submitting.get() || !is_valid.get()
                         >
                             <Show when=move || submitting.get()>
-                                <div class="h-4 w-4 animate-spin rounded-full border-b-2 border-navy-900"></div>
+                                <span class="inline-flex animate-spin">
+                                    <AppIcon icon=CIRCLE_NOTCH />
+                                </span>
                             </Show>
                             {move || {
-                                if submitting.get() { "Menyimpan..." } else { "Simpan Periode" }
+                                if submitting.get() { "Menyimpan…" } else { "Simpan periode" }
                             }}
                         </button>
                     </div>

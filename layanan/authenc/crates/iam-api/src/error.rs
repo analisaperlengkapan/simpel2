@@ -37,49 +37,49 @@ fn public_error(err: &AuthencError) -> String {
     }
 }
 
+/// The HTTP status each error answers with. Shared with the gRPC service, which
+/// maps it to a gRPC code, so the two transports cannot classify an error
+/// differently.
+pub(crate) fn http_status(err: &AuthencError) -> StatusCode {
+    match err {
+        AuthencError::AuthenticationFailed(_)
+        | AuthencError::InvalidCredentials
+        | AuthencError::InvalidToken(_)
+        | AuthencError::TokenExpired
+        | AuthencError::InvalidMfaCode
+        | AuthencError::MfaRequired
+        | AuthencError::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+        AuthencError::AuthorizationFailed(_)
+        | AuthencError::UserDisabled
+        | AuthencError::AccountLocked { .. }
+        | AuthencError::RealmDisabled => StatusCode::FORBIDDEN,
+        AuthencError::UserNotFound(_)
+        | AuthencError::RealmNotFound(_)
+        | AuthencError::ClientNotFound(_)
+        | AuthencError::SessionNotFound(_)
+        | AuthencError::NotFound(_) => StatusCode::NOT_FOUND,
+        AuthencError::ValidationError(_)
+        | AuthencError::WebAuthnError(_)
+        | AuthencError::OAuth2Error(_) => StatusCode::BAD_REQUEST,
+        AuthencError::Conflict(_)
+        | AuthencError::UsernameAlreadyExists(_)
+        | AuthencError::EmailAlreadyExists(_) => StatusCode::CONFLICT,
+        AuthencError::RateLimitExceeded => StatusCode::TOO_MANY_REQUESTS,
+        AuthencError::NotImplemented(_) => StatusCode::NOT_IMPLEMENTED,
+        AuthencError::DatabaseError(_)
+        | AuthencError::CryptoError(_)
+        | AuthencError::ConfigError(_)
+        | AuthencError::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, message) = match &self.0 {
-            AuthencError::AuthenticationFailed(_) => (StatusCode::UNAUTHORIZED, self.0.to_string()),
-            AuthencError::AuthorizationFailed(_) => (StatusCode::FORBIDDEN, self.0.to_string()),
-            AuthencError::UserNotFound(_) => (StatusCode::NOT_FOUND, self.0.to_string()),
-            AuthencError::RealmNotFound(_) => (StatusCode::NOT_FOUND, self.0.to_string()),
-            AuthencError::ClientNotFound(_) => (StatusCode::NOT_FOUND, self.0.to_string()),
-            AuthencError::SessionNotFound(_) => (StatusCode::NOT_FOUND, self.0.to_string()),
-            AuthencError::InvalidCredentials => (StatusCode::UNAUTHORIZED, self.0.to_string()),
-            AuthencError::UserDisabled => (StatusCode::FORBIDDEN, self.0.to_string()),
-            AuthencError::AccountLocked { .. } => (StatusCode::FORBIDDEN, self.0.to_string()),
-            AuthencError::RealmDisabled => (StatusCode::FORBIDDEN, self.0.to_string()),
-            AuthencError::InvalidToken(_) => (StatusCode::UNAUTHORIZED, self.0.to_string()),
-            AuthencError::TokenExpired => (StatusCode::UNAUTHORIZED, self.0.to_string()),
-            AuthencError::InvalidMfaCode => (StatusCode::UNAUTHORIZED, self.0.to_string()),
-            AuthencError::MfaRequired => (StatusCode::UNAUTHORIZED, self.0.to_string()),
-            AuthencError::DatabaseError(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal server error".to_string(),
-            ),
-            AuthencError::CryptoError(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal server error".to_string(),
-            ),
-            AuthencError::ConfigError(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal server error".to_string(),
-            ),
-            AuthencError::ValidationError(_) => (StatusCode::BAD_REQUEST, self.0.to_string()),
-            AuthencError::Conflict(_) => (StatusCode::CONFLICT, self.0.to_string()),
-            AuthencError::UsernameAlreadyExists(_) => (StatusCode::CONFLICT, self.0.to_string()),
-            AuthencError::EmailAlreadyExists(_) => (StatusCode::CONFLICT, self.0.to_string()),
-            AuthencError::RateLimitExceeded => (StatusCode::TOO_MANY_REQUESTS, self.0.to_string()),
-            AuthencError::InternalError(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Internal server error".to_string(),
-            ),
-            AuthencError::NotFound(_) => (StatusCode::NOT_FOUND, self.0.to_string()),
-            AuthencError::Unauthorized(_) => (StatusCode::UNAUTHORIZED, self.0.to_string()),
-            AuthencError::WebAuthnError(_) => (StatusCode::BAD_REQUEST, self.0.to_string()),
-            AuthencError::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, self.0.to_string()),
-            AuthencError::OAuth2Error(_) => (StatusCode::BAD_REQUEST, self.0.to_string()),
+        let status = http_status(&self.0);
+        let message = if status == StatusCode::INTERNAL_SERVER_ERROR {
+            "Internal server error".to_string()
+        } else {
+            self.0.to_string()
         };
 
         let error_response = ErrorResponse {

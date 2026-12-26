@@ -751,12 +751,7 @@ pub async fn userinfo_handler(
     let user_id = authenc_types::UserId::from_uuid(user_uuid);
     match state.user_service.get_user(user_id).await {
         Ok(user) => {
-            let name = match (&user.first_name, &user.last_name) {
-                (Some(f), Some(l)) => Some(format!("{} {}", f, l)),
-                (Some(f), None) => Some(f.clone()),
-                (None, Some(l)) => Some(l.clone()),
-                _ => user.nama.clone(),
-            };
+            let name = user.full_name();
 
             Ok(Json(UserInfoResponse {
                 sub: user.id.to_string(),
@@ -1007,12 +1002,7 @@ mod tests {
             login_count: 0,
         };
 
-        let name = match (&user.first_name, &user.last_name) {
-            (Some(f), Some(l)) => Some(format!("{} {}", f, l)),
-            (Some(f), None) => Some(f.clone()),
-            (None, Some(l)) => Some(l.clone()),
-            _ => user.nama.clone(),
-        };
+        let name = user.full_name();
 
         let resp = UserInfoResponse {
             sub: user.id.to_string(),
@@ -1026,7 +1016,8 @@ mod tests {
 
         assert_eq!(resp.sub, user_id.to_string());
         assert_eq!(resp.preferred_username, Some("testuser".to_string()));
-        assert_eq!(resp.name, Some("Test User".to_string()));
+        // The name MySIMKARI has, not the two halves an administrator once typed.
+        assert_eq!(resp.name, Some("Test User Full".to_string()));
         assert_eq!(resp.given_name, Some("Test".to_string()));
         assert_eq!(resp.family_name, Some("User".to_string()));
     }

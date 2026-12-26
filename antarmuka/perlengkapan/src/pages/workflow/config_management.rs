@@ -8,7 +8,7 @@
 use leptos::prelude::*;
 use leptos_fetch::QueryClient;
 use lib_ui::components::icon::AppIcon;
-use phosphor_leptos::{CHECK, CIRCLE, CLOCK, FLAG_CHECKERED, MINUS, USER_LIST, X};
+use phosphor_leptos::{CIRCLE, FLAG_CHECKERED, X};
 
 use super::config::{ConfigJsonPreview, ConfigListPanel, RoleMatrix, TransitionMatrix};
 use crate::api::workflow::{
@@ -48,13 +48,12 @@ pub fn WorkflowConfigManagement() -> impl IntoView {
 
     view! {
         <PageLayout
-            title="Konfigurasi Workflow"
-            description="Kelola definisi workflow, langkah, role, transisi dan SLA untuk seluruh proses BMN."
-            icon="fas fa-project-diagram"
+            title="Konfigurasi alur kerja"
+            description="Langkah, peran, transisi, dan batas waktu (SLA) tiap proses BMN"
         >
-            <SectionCard title="Definisi Workflow" icon="fas fa-list">
+            <SectionCard title="Definisi alur kerja">
                 <Suspense fallback=move || {
-                    view! { <LoadingState message="Memuat daftar workflow..." /> }
+                    view! { <LoadingState message="Memuat daftar alur kerja…" /> }
                 }>
                     {move || {
                         list_resource
@@ -105,24 +104,25 @@ fn WorkflowDetailDrawer(
 
     view! {
         <div
-            class="fixed inset-0 z-modal flex items-start justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm sm:p-8"
+            class="tirai items-start sm:p-8"
             on:click=move |e| {
                 if e.target() == e.current_target() {
                     on_close.run(());
                 }
             }
         >
-            <div class="my-auto flex w-full max-w-5xl flex-col gap-5 rounded-2xl border border-tinta/[0.08] bg-surface-panel p-6 shadow-panel">
+            <div class="dialog my-auto flex max-w-5xl flex-col gap-5">
                 <header class="flex items-start justify-between gap-3">
                     <div>
-                        <div class="text-xs font-semibold uppercase tracking-wider text-gold-300">
-                            "Detail Workflow"
+                        <div class="text-xs font-medium text-slate-400">
+                            "Detail alur kerja"
                         </div>
-                        <h2 class="mt-1 text-xl font-bold text-slate-50">{workflow_name.clone()}</h2>
+                        <h2 class="mt-1 text-xl font-semibold text-slate-50">{workflow_name.clone()}</h2>
                     </div>
                     <button
                         type="button"
-                        class="focus-ring rounded-lg border border-tinta/[0.08] bg-tinta/[0.04] p-2 text-slate-300 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-hantu tombol-ikon"
+                        aria-label="Tutup"
                         on:click=move |_| on_close.run(())
                     >
                         <AppIcon icon=X />
@@ -130,7 +130,7 @@ fn WorkflowDetailDrawer(
                 </header>
 
                 <Suspense fallback=move || {
-                    view! { <LoadingState message="Memuat detail workflow..." /> }
+                    view! { <LoadingState message="Memuat detail alur kerja…" /> }
                 }>
                     {move || {
                         detail_resource
@@ -148,86 +148,41 @@ fn WorkflowDetailDrawer(
                                                 .sla_minutes
                                                 .map(format_sla)
                                                 .unwrap_or_else(|| "—".to_string());
-                                            let has_sla = step.sla_minutes.is_some();
                                             let role_label = step
                                                 .required_role
-                                                .clone()
+                                                .as_deref()
+                                                .map(lib_core::authz::role_label)
                                                 .unwrap_or_else(|| "—".to_string());
-                                            let has_role = step.required_role.is_some();
                                             let next_states_label = if step.next_states.is_empty() {
-                                                "Terminal".to_string()
+                                                "Selesai di sini".to_string()
                                             } else {
                                                 step.next_states.join(", ")
                                             };
                                             let is_terminal = step.is_terminal;
                                             let escalation_on = step.escalation_enabled;
                                             view! {
-                                                <tr class="border-b border-tinta/[0.04]">
-                                                    <td class="px-3 py-3">
+                                                <tr>
+                                                    <td>
                                                         <div class="flex items-center gap-2">
-                                                            <span class=if is_terminal {
-                                                                "inline-flex text-danger-400"
-                                                            } else {
-                                                                "inline-flex text-info-400"
-                                                            }>
+                                                            <span class="inline-flex text-slate-500">
                                                                 <AppIcon
                                                                     icon=if is_terminal { FLAG_CHECKERED } else { CIRCLE }
                                                                     size=10
                                                                 />
                                                             </span>
-                                                            <span class="text-sm font-semibold text-slate-50">
+                                                            <span class="text-sm font-medium text-slate-50">
                                                                 {step.state_name.clone()}
                                                             </span>
                                                         </div>
                                                     </td>
-                                                    <td class="px-3 py-3">
-                                                        <span class=if has_role {
-                                                            "inline-flex items-center gap-1.5 rounded-lg border border-info-500/30 bg-info-500/10 px-2.5 py-1 text-[0.7rem] font-semibold text-info-300"
-                                                        } else {
-                                                            "inline-flex items-center gap-1.5 rounded-lg border border-tinta/[0.06] bg-tinta/[0.02] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-500"
-                                                        }>
-                                                            <span class="text-[0.6rem]">
-                                                                <AppIcon icon=USER_LIST />
-                                                            </span>
-                                                            {role_label}
-                                                        </span>
+                                                    <td>
+                                                        {role_label}
                                                     </td>
-                                                    <td class="px-3 py-3">
-                                                        <span class=if has_sla {
-                                                            "inline-flex items-center gap-1.5 rounded-lg border border-warning-500/30 bg-warning-500/10 px-2.5 py-1 text-[0.7rem] font-semibold text-warning-400"
-                                                        } else {
-                                                            "inline-flex items-center gap-1.5 rounded-lg border border-tinta/[0.06] bg-tinta/[0.02] px-2.5 py-1 text-[0.7rem] font-semibold text-slate-500"
-                                                        }>
-                                                            <span class="text-[0.6rem]">
-                                                                <AppIcon icon=CLOCK />
-                                                            </span>
-                                                            {sla_label}
-                                                        </span>
-                                                    </td>
-                                                    <td class="px-3 py-3 text-xs text-slate-300">
+                                                    <td class="tabular-nums">{sla_label}</td>
+                                                    <td class="text-xs">
                                                         {next_states_label}
                                                     </td>
-                                                    <td class="px-3 py-3 text-center">
-                                                        {if escalation_on {
-                                                            view! {
-                                                                <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-success-500/30 bg-success-500/15 text-success-400">
-                                                                    <span class="text-[0.65rem]">
-                                                                        <AppIcon icon=CHECK />
-                                                                    </span>
-                                                                </span>
-                                                            }
-                                                                .into_any()
-                                                        } else {
-                                                            view! {
-                                                                <span class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-tinta/[0.06] bg-tinta/[0.02] text-slate-500">
-                                                                    <span class="text-[0.65rem]">
-                                                                        <AppIcon icon=MINUS />
-                                                                    </span>
-                                                                </span>
-                                                            }
-                                                                .into_any()
-                                                        }}
-                                                    </td>
+                                                    <td>{if escalation_on { "Ya" } else { "Tidak" }}</td>
                                                 </tr>
                                             }
                                         })
@@ -236,31 +191,27 @@ fn WorkflowDetailDrawer(
                                     view! {
                                         <div class="flex flex-col gap-5">
                                             <SectionCard
-                                                title="Langkah Workflow"
-                                                icon="fas fa-stream"
+                                                title="Langkah alur kerja"
                                                 dense=true
                                             >
-                                                <div class="overflow-x-auto rounded-xl border border-tinta/[0.06]">
-                                                    <table class="min-w-full border-collapse">
+                                                <div class="overflow-x-auto">
+                                                    <table class="tabel">
                                                         <thead>
-                                                            <tr class="bg-tinta/[0.02]">
-                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
-                                                                    "State"
+                                                            <tr>
+                                                                <th>
+                                                                    "Tahap"
                                                                 </th>
-                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
-                                                                    "Role"
+                                                                <th>
+                                                                    "Peran"
                                                                 </th>
-                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                                                                <th>
                                                                     "SLA"
                                                                 </th>
-                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-left text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
-                                                                    "Next States"
+                                                                <th>
+                                                                    "Tahap berikutnya"
                                                                 </th>
-                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-center text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
+                                                                <th>
                                                                     "Eskalasi"
-                                                                </th>
-                                                                <th class="border-b border-tinta/[0.06] px-3 py-2 text-right text-[0.65rem] font-semibold uppercase tracking-wider text-slate-400">
-                                                                    "Aksi"
                                                                 </th>
                                                             </tr>
                                                         </thead>
@@ -270,26 +221,23 @@ fn WorkflowDetailDrawer(
                                             </SectionCard>
 
                                             <SectionCard
-                                                title="Matriks Transisi"
-                                                icon="fas fa-random"
+                                                title="Matriks transisi"
                                                 dense=true
-                                                description="Setiap tanda centang menunjukkan transisi yang diperbolehkan dari state baris ke state kolom."
+                                                description="Tanda centang berarti pengajuan boleh pindah dari tahap di baris ke tahap di kolom."
                                             >
                                                 <TransitionMatrix steps=steps_for_matrix />
                                             </SectionCard>
 
                                             <SectionCard
-                                                title="Matriks Role"
-                                                icon="fas fa-user-shield"
+                                                title="Matriks peran"
                                                 dense=true
-                                                description="Pemetaan role yang boleh mengeksekusi setiap state."
+                                                description="Peran yang boleh menjalankan tiap tahap."
                                             >
                                                 <RoleMatrix steps=steps_for_roles />
                                             </SectionCard>
 
                                             <SectionCard
-                                                title="Preview JSON"
-                                                icon="fas fa-code"
+                                                title="Pratinjau JSON"
                                                 dense=true
                                             >
                                                 <ConfigJsonPreview detail=detail_for_json />

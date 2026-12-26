@@ -56,6 +56,7 @@ pub fn icon_from_fa_class(class: &str) -> IconData {
         "fa-ban" => PROHIBIT,
         "fa-barcode" => BARCODE,
         "fa-bars" => LIST,
+        "fa-bell" => BELL,
         "fa-book" => BOOK,
         "fa-book-open" => BOOK_OPEN,
         "fa-box" | "fa-box-open" => PACKAGE,
@@ -237,7 +238,7 @@ mod tests {
 
     /// An unknown name silently becomes a question mark. That is how the dashboard tiles
     /// "Izin Pemakaian" and "Pakaian Dinas Menunggu" and the admin menu entries
-    /// "Template Dokumen" and "Monitoring Workflow" went out showing "?": the name was written
+    /// "Templat dokumen" and "Monitoring Workflow" went out showing "?": the name was written
     /// at the call site and nothing checked it against this table. The list of names is read
     /// from the sources, so a new icon name cannot be forgotten.
     #[test]

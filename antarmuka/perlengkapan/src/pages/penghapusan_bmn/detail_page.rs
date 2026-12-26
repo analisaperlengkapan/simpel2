@@ -6,8 +6,8 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
-use lib_ui::utils::formatters::format_iso_local_opt;
-use phosphor_leptos::{ARROW_LEFT, CLOCK, FILE_ARROW_UP, FILE_TEXT, MAGIC_WAND, WARNING, X};
+use lib_ui::utils::formatters::{format_iso_local_opt, format_tanggal};
+use phosphor_leptos::{ARROW_LEFT, FILE_ARROW_UP, FILE_TEXT, MAGIC_WAND, WARNING, X};
 use wasm_bindgen::JsCast;
 use web_sys::{Event, HtmlInputElement, HtmlTextAreaElement};
 
@@ -16,11 +16,12 @@ use crate::api::common::{
     UploadSignedSKRequest,
 };
 use crate::api::error::AppError;
-use crate::api::penghapusan_bmn;
+use crate::api::penghapusan_bmn::{self, label_metode};
 use crate::components::layout::{
-    EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
+    EmptyState, ErrorState, InfoField, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
 use crate::components::status_badge::status_tone_classes;
+use crate::pages::bank_aset::format_rupiah;
 use crate::routes::path;
 
 #[component]
@@ -116,7 +117,7 @@ pub fn PenghapusanBmnDetailPage() -> impl IntoView {
         spawn_local(async move {
             match penghapusan_bmn::generate_penghapusan_konsep_sk(&id).await {
                 Ok(_) => {
-                    set_action_msg.set(Some((true, "Konsep SK berhasil digenerate.".to_string())));
+                    set_action_msg.set(Some((true, "Konsep SK berhasil dibuat.".to_string())));
                     set_reload_tick.update(|t| *t += 1);
                 }
                 Err(e) => set_action_msg.set(Some((false, e.user_message()))),
@@ -126,26 +127,23 @@ pub fn PenghapusanBmnDetailPage() -> impl IntoView {
     };
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
         PageBreadcrumb::new("Penghapusan BMN", path::PENGELOLAAN_PENGHAPUSAN),
         PageBreadcrumb::leaf("Detail"),
     ];
 
     view! {
         <PageLayout
-            title="Detail Usulan Penghapusan"
-            description="Pantau workflow, konsep SK, dan status SK tertandatangan."
-            icon="fas fa-trash-can"
+            title="Detail usulan penghapusan"
+            description="Tahap usulan, konsep SK, dan SK yang sudah ditandatangani."
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <A
                         href=path::PENGELOLAAN_PENGHAPUSAN
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                        attr:class="tombol tombol-garis tombol-kecil"
                     >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=ARROW_LEFT />
-                        </span>
+                        <AppIcon icon=ARROW_LEFT />
                         "Kembali"
                     </A>
                 }
@@ -155,15 +153,14 @@ pub fn PenghapusanBmnDetailPage() -> impl IntoView {
             {move || {
                 if let Some((ok, msg)) = action_msg.get() {
                     let tone = if ok {
-                        "border-success-500/30 bg-success-500/10 text-success-200"
+                        "pesan-baik"
                     } else {
-                        "border-danger-500/30 bg-danger-500/10 text-danger-200"
+                        "pesan-bahaya"
                     };
                     view! {
-                        <div class=format!(
-                            "rounded-lg border px-4 py-2 text-xs {}",
-                            tone,
-                        )>{msg}</div>
+                        <div class=format!("pesan {tone}") role="status">
+                            {msg}
+                        </div>
                     }
                         .into_any()
                 } else {
@@ -173,7 +170,7 @@ pub fn PenghapusanBmnDetailPage() -> impl IntoView {
 
             {move || {
                 if loading.get() && detail.get().is_none() {
-                    view! { <LoadingState message="Memuat detail usulan..." /> }.into_any()
+                    view! { <LoadingState message="Memuat detail usulan…" /> }.into_any()
                 } else if let Some(err) = error.get() {
                     view! { <ErrorState error=err on_retry=Box::new(move || reload()) /> }
                         .into_any()
@@ -231,9 +228,9 @@ fn DetailBody(
     let can_upload_signed_sk = detail.can_upload_signed_sk;
     let transitions = detail.allowed_transitions.clone();
 
-    let metode = p.metode_penghapusan.clone();
+    let metode = label_metode(&p.metode_penghapusan);
     let alasan = p.alasan.clone();
-    let tanggal = p.tanggal_penghapusan.clone();
+    let tanggal = format_tanggal(&p.tanggal_penghapusan);
     let kode_barang = p.kode_barang.clone();
     let nama_barang = p.nama_barang.clone();
     let nup = p.nup.clone();
@@ -262,55 +259,41 @@ fn DetailBody(
         />
 
         <SectionCard
-            title="Informasi Usulan"
+            title="Informasi usulan"
             description="Data penghapusan dan konteks BMN."
-            icon="fas fa-circle-info"
         >
-            <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <InfoField label="Kode Barang" value=kode_barang />
+            <dl class="rincian">
+                <InfoField label="Kode barang" value=kode_barang />
                 <InfoField label="Nama BMN" value=nama_barang />
                 <InfoField label="NUP" value=nup />
-                <InfoField label="Tanggal Rencana" value=tanggal />
+                <InfoField label="Tanggal rencana" value=tanggal />
                 <InfoField label="Metode" value=metode />
-                <InfoField label="Nilai Perolehan" value=nilai_perolehan />
-            </div>
+                <InfoField label="Nilai perolehan" value=nilai_perolehan />
+                <InfoField label="Alasan penghapusan" value=alasan lebar=true />
+                <InfoField label="Catatan operator" value=catatan_operator lebar=true />
+            </dl>
             {nilai_perolehan_legacy
                 .then(|| {
                     view! {
-                        <div class="mt-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2">
-                            <p class="text-xs text-amber-200">
-                                "Nilai perolehan diisi otomatis dari data lama (nilai residu) — perlu diverifikasi."
-                            </p>
-                        </div>
+                        <p class="pesan pesan-awas mt-4">
+                            "Nilai perolehan diisi otomatis dari data lama (nilai residu) dan perlu diverifikasi."
+                        </p>
                     }
                 })}
-            <div class="mt-4 rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                    "Alasan Penghapusan"
-                </p>
-                <p class="mt-1 text-sm text-slate-200">{alasan}</p>
-            </div>
-            <div class="mt-3 rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                    "Catatan Operator"
-                </p>
-                <p class="mt-1 text-sm text-slate-300">{catatan_operator}</p>
-            </div>
         </SectionCard>
 
         <SectionCard
             title="Daftar BMN"
             description="BMN yang diusulkan untuk dihapus. Nama dan nilai perolehan diambil dari SIMAN."
-            icon="fas fa-boxes-stacked"
         >
             <div class="overflow-x-auto">
-                <table data-testid="tabel-bmn-usulan" class="w-full text-sm">
+                <table data-testid="tabel-bmn-usulan" class="tabel">
                     <thead>
-                        <tr class="border-b border-tinta/[0.06] text-left text-xs uppercase tracking-wide text-slate-500">
-                            <th class="px-3 py-2">"No"</th>
-                            <th class="px-3 py-2">"BMN"</th>
-                            <th class="px-3 py-2">"Kode Barang / NUP"</th>
-                            <th class="px-3 py-2 text-right">"Nilai Perolehan"</th>
+                        <tr>
+                            <th>"No"</th>
+                            <th>"BMN"</th>
+                            <th>"Kode barang / NUP"</th>
+                            <th class="text-right">"Nilai perolehan"</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -318,13 +301,13 @@ fn DetailBody(
                             .into_iter()
                             .map(|it| {
                                 view! {
-                                    <tr class="border-b border-tinta/[0.04] text-slate-200">
-                                        <td class="px-3 py-2 tabular-nums">{it.urutan}</td>
-                                        <td class="px-3 py-2">{it.nama_barang.clone()}</td>
-                                        <td class="px-3 py-2 tabular-nums">
+                                    <tr>
+                                        <td class="tabular-nums">{it.urutan}</td>
+                                        <td>{it.nama_barang.clone()}</td>
+                                        <td class="tabular-nums">
                                             {format!("{} / {}", it.kode_barang, it.nup)}
                                         </td>
-                                        <td class="px-3 py-2 text-right tabular-nums">
+                                        <td class="text-right tabular-nums">
                                             {it.nilai_perolehan.map(format_rupiah).unwrap_or_else(|| "-".to_string())}
                                         </td>
                                     </tr>
@@ -336,13 +319,13 @@ fn DetailBody(
                         .then(|| {
                             view! {
                                 <tfoot>
-                                    <tr class="text-slate-100">
-                                        <td colspan="3" class="px-3 py-2 text-right text-xs uppercase tracking-wide text-slate-500">
+                                    <tr>
+                                        <td colspan="3" class="text-right text-xs text-slate-500">
                                             {format!("Total {jumlah_item} BMN")}
                                         </td>
                                         <td
                                             data-testid="total-nilai-usulan"
-                                            class="px-3 py-2 text-right font-semibold tabular-nums"
+                                            class="text-right font-semibold tabular-nums"
                                         >
                                             {format_rupiah(total_nilai)}
                                         </td>
@@ -414,15 +397,14 @@ fn WorkflowActions(
 
     view! {
         <SectionCard
-            title="Tindakan Workflow"
+            title="Tindakan"
             description="Aksi yang tersedia untuk Anda pada tahap ini."
-            icon="fas fa-diagram-project"
         >
             <Show when=move || needs_comment>
                 <div class="mb-3">
                     <label
                         for="catatan-workflow"
-                        class="text-[0.65rem] uppercase tracking-wide text-slate-500"
+                        class="text-xs text-slate-500"
                     >
                         "Catatan"
                     </label>
@@ -435,7 +417,7 @@ fn WorkflowActions(
                             let el = ev.target().unwrap().unchecked_into::<HtmlTextAreaElement>();
                             set_catatan.set(el.value());
                         }
-                        class="focus-ring mt-1 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+                        class="isian mt-1 w-full"
                     />
                 </div>
             </Show>
@@ -485,7 +467,7 @@ fn WorkflowActions(
                                 type="button"
                                 on:click=on_click
                                 disabled=move || submitting.get()
-                                class="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-40"
+                                class="tombol tombol-utama tombol-kecil"
                             >
                                 {transition.action_label.clone()}
                             </button>
@@ -495,7 +477,7 @@ fn WorkflowActions(
             </div>
         </SectionCard>
     }
-        .into_any()
+    .into_any()
 }
 
 /// Route a transition to the endpoint that owns it.
@@ -536,13 +518,12 @@ fn StatusSummary(status_label: String, status_tone: String, stage_hint: String) 
 
     view! {
         <SectionCard
-            title="Status Workflow"
-            description="Fase saat ini dan petunjuk tindakan berikutnya."
-            icon="fas fa-gauge-high"
+            title="Tahap usulan"
+            description="Tahap saat ini dan tindakan berikutnya."
         >
             <div class="flex flex-wrap items-center gap-3">
                 <span class=format!(
-                    "inline-flex rounded-full px-3 py-1 text-xs font-semibold ring-1 {}",
+                    "lencana {}",
                     status_tone,
                 )>{status_label}</span>
                 <p class="text-xs text-slate-400">{stage_hint}</p>
@@ -568,34 +549,23 @@ fn ValidatorPanel(p: PenghapusanBmnWorkflow) -> impl IntoView {
 
     view! {
         <SectionCard
-            title="Review Validator"
+            title="Pemeriksaan validator"
             description="Catatan validator wilayah dan pusat."
-            icon="fas fa-user-shield"
         >
             <div class="grid gap-4 md:grid-cols-2">
-                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                    <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
+                <div class="kotak p-3">
+                    <p class="text-xs text-slate-500">
                         "Validator Wilayah"
                     </p>
                     <p class="mt-1 text-sm text-slate-100">{wilayah_catatan}</p>
-                    <p class="mt-2 text-[0.65rem] text-slate-500">
-                        <span class="mr-1">
-                            <AppIcon icon=CLOCK />
-                        </span>
-                        {wilayah_tgl}
-                    </p>
+                    <p class="mt-2 text-xs tabular-nums text-slate-500">{wilayah_tgl}</p>
                 </div>
-                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                    <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
+                <div class="kotak p-3">
+                    <p class="text-xs text-slate-500">
                         "Validator Pusat"
                     </p>
                     <p class="mt-1 text-sm text-slate-100">{pusat_catatan}</p>
-                    <p class="mt-2 text-[0.65rem] text-slate-500">
-                        <span class="mr-1">
-                            <AppIcon icon=CLOCK />
-                        </span>
-                        {pusat_tgl}
-                    </p>
+                    <p class="mt-2 text-xs tabular-nums text-slate-500">{pusat_tgl}</p>
                 </div>
             </div>
         </SectionCard>
@@ -621,33 +591,28 @@ fn SkPanel(
     view! {
         <SectionCard
             title="Surat Keputusan"
-            description="Alur khusus penghapusan: generate konsep SK, lalu unggah SK tertandatangan."
-            icon="fas fa-file-signature"
+            description="Buat konsep SK, cetak dan tandatangani, lalu unggah SK yang sudah ditandatangani."
             actions=Box::new(move || {
                 view! {
                     <button
                         type="button"
                         on:click=on_generate
                         disabled=move || !can_generate_sk || submitting.get()
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-tinta/[0.08] disabled:opacity-40"
+                        class="tombol tombol-garis tombol-kecil"
                     >
-                        <span class="text-[0.6rem]">
-                            <AppIcon icon=MAGIC_WAND />
-                        </span>
+                        <AppIcon icon=MAGIC_WAND />
                         {move || {
-                            if submitting.get() { "Memproses..." } else { "Generate Konsep SK" }
+                            if submitting.get() { "Memproses…" } else { "Buat konsep SK" }
                         }}
                     </button>
                     <button
                         type="button"
                         on:click=on_upload
                         disabled=!can_upload_signed_sk
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-40"
+                        class="tombol tombol-utama tombol-kecil"
                     >
-                        <span class="text-[0.6rem]">
-                            <AppIcon icon=FILE_ARROW_UP />
-                        </span>
-                        "Unggah SK Tertandatangan"
+                        <AppIcon icon=FILE_ARROW_UP />
+                        "Unggah SK bertanda tangan"
                     </button>
                 }
                     .into_any()
@@ -656,12 +621,12 @@ fn SkPanel(
             {if needs_upload {
                 Some(
                     view! {
-                        <div class="mb-3 flex items-start gap-2 rounded-lg border border-warning-500/30 bg-warning-500/10 px-3 py-2 text-xs text-warning-200">
+                        <div class="pesan pesan-awas mb-3">
                             <span class="mt-0.5 text-warning-300">
                                 <AppIcon icon=WARNING />
                             </span>
                             <span>
-                                "Konsep SK sudah digenerate. Silakan cetak, tandatangani, lalu unggah SK yang telah ditandatangani untuk melanjutkan ke fase penyelesaian."
+                                "Konsep SK sudah dibuat. Cetak dan tandatangani, lalu unggah SK yang sudah ditandatangani untuk menyelesaikan usulan."
                             </span>
                         </div>
                     },
@@ -671,8 +636,8 @@ fn SkPanel(
             }}
 
             <div class="grid gap-4 md:grid-cols-2">
-                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                    <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Konsep SK"</p>
+                <div class="kotak p-3">
+                    <p class="text-xs text-slate-500">"Konsep SK"</p>
                     {match konsep_url {
                         Some(url) => {
                             view! {
@@ -680,33 +645,28 @@ fn SkPanel(
                                     <a
                                         href=url.clone()
                                         target="_blank"
-                                        class="inline-flex items-center gap-1.5 text-sm font-medium text-gold-300 hover:underline"
+                                        class="tautan inline-flex items-center gap-1.5 text-sm font-medium"
                                     >
-                                        <span class="text-[0.6rem]">
-                                            <AppIcon icon=FILE_TEXT />
-                                        </span>
+                                        <AppIcon icon=FILE_TEXT />
                                         "Lihat dokumen konsep"
                                     </a>
                                 </p>
-                                <p class="mt-2 text-[0.65rem] text-slate-500">
-                                    <span class="mr-1">
-                                        <AppIcon icon=CLOCK />
-                                    </span>
-                                    "Digenerate: "
+                                <p class="mt-2 text-xs tabular-nums text-slate-500">
+                                    "Dibuat "
                                     {konsep_generated_at.clone()}
                                 </p>
                             }
                                 .into_any()
                         }
                         None => {
-                            view! { <p class="mt-1 text-sm text-slate-400">"Belum digenerate."</p> }
+                            view! { <p class="mt-1 text-sm text-slate-400">"Belum dibuat"</p> }
                                 .into_any()
                         }
                     }}
                 </div>
-                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                    <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                        "SK Tertandatangan"
+                <div class="kotak p-3">
+                    <p class="text-xs text-slate-500">
+                        "SK bertanda tangan"
                     </p>
                     {match signed_url {
                         Some(url) => {
@@ -715,42 +675,27 @@ fn SkPanel(
                                     <a
                                         href=url.clone()
                                         target="_blank"
-                                        class="inline-flex items-center gap-1.5 text-sm font-medium text-success-300 hover:underline"
+                                        class="tautan inline-flex items-center gap-1.5 text-sm font-medium"
                                     >
-                                        <span class="text-[0.6rem]">
-                                            <AppIcon icon=FILE_TEXT />
-                                        </span>
-                                        "Lihat dokumen tertandatangan"
+                                        <AppIcon icon=FILE_TEXT />
+                                        "Lihat SK bertanda tangan"
                                     </a>
                                 </p>
-                                <p class="mt-2 text-[0.65rem] text-slate-500">
-                                    <span class="mr-1">
-                                        <AppIcon icon=CLOCK />
-                                    </span>
-                                    "Diunggah: "
+                                <p class="mt-2 text-xs tabular-nums text-slate-500">
+                                    "Diunggah "
                                     {signed_uploaded_at.clone()}
                                 </p>
                             }
                                 .into_any()
                         }
                         None => {
-                            view! { <p class="mt-1 text-sm text-slate-400">"Belum diunggah."</p> }
+                            view! { <p class="mt-1 text-sm text-slate-400">"Belum diunggah"</p> }
                                 .into_any()
                         }
                     }}
                 </div>
             </div>
         </SectionCard>
-    }
-}
-
-#[component]
-fn InfoField(#[prop(into)] label: String, #[prop(into)] value: String) -> impl IntoView {
-    view! {
-        <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-            <dt class="text-[0.65rem] uppercase tracking-wide text-slate-500">{label}</dt>
-            <dd class="mt-1 text-sm text-slate-100">{value}</dd>
-        </div>
     }
 }
 
@@ -771,12 +716,12 @@ fn UploadSignedSKModal(
         }
     };
     view! {
-        <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-            <div class="w-[95vw] max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 shadow-2xl">
+        <div class="tirai">
+            <div class="dialog max-w-md">
                 <header class="flex items-start justify-between gap-3">
                     <div>
                         <h2 class="text-base font-semibold text-slate-50">
-                            "Unggah SK Tertandatangan"
+                            "Unggah SK bertanda tangan"
                         </h2>
                         <p class="mt-1 text-xs text-slate-400">
                             "Masukkan URL dokumen SK (PDF) yang sudah ditandatangani. Dokumen ini akan mengunci usulan ke fase SK_SIGNED."
@@ -785,19 +730,19 @@ fn UploadSignedSKModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis tombol-kecil"
                     >
                         <AppIcon icon=X />
                     </button>
                 </header>
                 <label class="mt-4 flex flex-col gap-1">
-                    <span class="text-[0.65rem] uppercase tracking-wide text-slate-400">
+                    <span class="text-xs text-slate-400">
                         "URL PDF"
                     </span>
                     <input
                         type="url"
                         placeholder="https://storage.example.com/sk/..."
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        class="isian"
                         on:input=on_url
                         prop:value=move || url.get()
                     />
@@ -806,7 +751,7 @@ fn UploadSignedSKModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis tombol-kecil"
                     >
                         "Batal"
                     </button>
@@ -814,33 +759,13 @@ fn UploadSignedSKModal(
                         type="button"
                         on:click=on_submit
                         disabled=move || submitting.get()
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                        class="tombol tombol-utama tombol-kecil"
                     >
-                        <span class="text-[0.6rem]">
-                            <AppIcon icon=FILE_ARROW_UP />
-                        </span>
-                        {move || if submitting.get() { "Mengunggah..." } else { "Unggah" }}
+                        <AppIcon icon=FILE_ARROW_UP />
+                        {move || if submitting.get() { "Mengunggah…" } else { "Unggah" }}
                     </button>
                 </div>
             </div>
         </div>
-    }
-}
-
-fn format_rupiah(n: f64) -> String {
-    let truncated = n.round() as i128;
-    let s = truncated.abs().to_string();
-    let bytes = s.as_bytes();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, b) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
-            out.push('.');
-        }
-        out.push(*b as char);
-    }
-    if truncated < 0 {
-        format!("-Rp {out}")
-    } else {
-        format!("Rp {out}")
     }
 }

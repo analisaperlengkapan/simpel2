@@ -4,6 +4,7 @@
 use super::masa_peran::{MasaPeran, batas_dari_tanggal, masa_dari_catatan};
 use crate::utils::authenc_api::{RoleGrantInfo, RoleInfo};
 use leptos::prelude::*;
+use lib_ui::components::date_input::DateInput;
 
 /// Waktu sekarang (UTC). Di peramban dari jam peramban; di uji host dari jam sistem.
 fn sekarang() -> chrono::DateTime<chrono::Utc> {
@@ -13,12 +14,12 @@ fn sekarang() -> chrono::DateTime<chrono::Utc> {
 /// Warna lencana menurut keadaan peran.
 fn kelas_lencana(masa: &MasaPeran) -> &'static str {
     match masa {
-        MasaPeran::Permanen => "bg-green-100 text-green-800",
-        MasaPeran::Sementara { sisa_hari, .. } if *sisa_hari <= 7 => "bg-amber-100 text-amber-800",
-        MasaPeran::Sementara { .. } => "bg-blue-100 text-blue-800",
-        MasaPeran::Terjadwal { .. } => "bg-purple-100 text-purple-800",
-        MasaPeran::Berakhir { .. } => "bg-gray-200 text-gray-600",
-        MasaPeran::TidakAda => "bg-gray-100 text-gray-500",
+        MasaPeran::Permanen => "lencana-baik",
+        MasaPeran::Sementara { sisa_hari, .. } if *sisa_hari <= 7 => "lencana-awas",
+        MasaPeran::Sementara { .. } => "lencana-info",
+        MasaPeran::Terjadwal { .. } => "",
+        MasaPeran::Berakhir { .. } => "",
+        MasaPeran::TidakAda => "",
     }
 }
 
@@ -73,32 +74,24 @@ pub fn BarisPeran(
 
     view! {
         <div
-            class="px-4 py-3 bg-gray-50 rounded-lg space-y-2"
+            class="flex flex-col gap-3 px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between"
             data-role-name=peran.name.clone()
         >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-3">
-                    <span class="text-lg">"🛡"</span>
-                    <div>
-                        <span class="text-sm font-medium text-gray-900">{nama}</span>
-                        <p class="text-xs text-gray-500">
-                            {peran.description.clone().unwrap_or_default()}
-                        </p>
-                    </div>
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-sm font-medium text-slate-50">{nama}</span>
+                    <span data-testid="masa-peran" class=format!("lencana {lencana}")>
+                        {label}
+                    </span>
                 </div>
-                <span
-                    data-testid="masa-peran"
-                    class=format!(
-                        "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium {lencana}",
-                    )
-                >
-                    {label}
-                </span>
+                <p class="mt-0.5 text-sm text-slate-400">
+                    {peran.description.clone().unwrap_or_default()}
+                </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex shrink-0 flex-wrap items-center gap-2">
                 <select
                     data-testid="jenis-peran"
-                    class="rounded-lg border border-gray-300 px-2 py-1 text-sm"
+                    class="isian isian-rapat w-auto"
                     aria-label="Jenis penetapan peran"
                     on:change=move |ev| {
                         set_jenis.set(if event_target_value(&ev) == "sementara" {
@@ -113,22 +106,19 @@ pub fn BarisPeran(
                     <option value="sementara">"Sementara"</option>
                 </select>
                 <Show when=move || jenis.get() == "sementara">
-                    <label class="flex items-center gap-1 text-xs text-gray-600">
-                        "Berakhir pada"
-                        <input
-                            type="date"
-                            data-testid="tanggal-peran"
-                            class="rounded-lg border border-gray-300 px-2 py-1 text-sm"
-                            on:input=move |ev| set_tanggal.set(event_target_value(&ev))
-                            prop:value=move || tanggal.get()
-                        />
-                        "(23.59 WIB)"
-                    </label>
+                    <span class="text-sm text-slate-400">"sampai"</span>
+                    <DateInput
+                        value=tanggal
+                        on_change=Callback::new(move |v| set_tanggal.set(v))
+                        class="isian isian-rapat w-36"
+                        aria_label="Tanggal berakhir, pukul 23.59 WIB"
+                        data_testid="tanggal-peran"
+                    />
                 </Show>
                 <button
                     type="button"
                     data-testid="tetapkan-peran"
-                    class="px-3 py-1 text-sm rounded-lg border border-primary-200 text-primary-700 hover:bg-primary-50"
+                    class="tombol tombol-garis tombol-kecil"
                     disabled=move || sibuk.get()
                     on:click=simpan
                 >
@@ -138,7 +128,7 @@ pub fn BarisPeran(
                     <button
                         type="button"
                         data-testid="cabut-peran"
-                        class="px-3 py-1 text-sm rounded-lg border border-red-200 text-red-700 hover:bg-red-50"
+                        class="tombol tombol-hantu tombol-kecil"
                         disabled=move || sibuk.get()
                         on:click={
                             let id = role_id_cabut.clone();

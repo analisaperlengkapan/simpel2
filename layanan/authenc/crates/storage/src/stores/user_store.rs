@@ -435,15 +435,16 @@ impl UserStore for PostgresUserStore {
             param_index += 1;
         }
         if req.first_name.is_some() {
-            updates.push(format!("first_name = ${}", param_index));
+            // Blank clears: these four are nullable, and an empty string is not a value.
+            updates.push(format!("first_name = NULLIF(${}, '')", param_index));
             param_index += 1;
         }
         if req.last_name.is_some() {
-            updates.push(format!("last_name = ${}", param_index));
+            updates.push(format!("last_name = NULLIF(${}, '')", param_index));
             param_index += 1;
         }
         if req.phone_number.is_some() {
-            updates.push(format!("phone_number = ${}", param_index));
+            updates.push(format!("phone_number = NULLIF(${}, '')", param_index));
             param_index += 1;
         }
         if req.username.is_some() {
@@ -463,7 +464,7 @@ impl UserStore for PostgresUserStore {
             param_index += 1;
         }
         if req.jabatan.is_some() {
-            updates.push(format!("jabatan = ${}", param_index));
+            updates.push(format!("jabatan = NULLIF(${}, '')", param_index));
             param_index += 1;
         }
         if req.phone_verified.is_some() {

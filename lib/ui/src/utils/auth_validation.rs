@@ -39,28 +39,28 @@ pub fn validate_username(username: &str) -> ValidationResult {
     if username.is_empty() {
         return ValidationResult::invalid(vec![ValidationError::new(
             "username",
-            "Username tidak boleh kosong",
+            "Nama pengguna tidak boleh kosong",
         )]);
     }
 
     if username.len() < USERNAME_MIN_LENGTH {
         return ValidationResult::invalid(vec![ValidationError::new(
             "username",
-            format!("Username minimal {} karakter", USERNAME_MIN_LENGTH),
+            format!("Nama pengguna minimal {} karakter", USERNAME_MIN_LENGTH),
         )]);
     }
 
     if username.len() > USERNAME_MAX_LENGTH {
         return ValidationResult::invalid(vec![ValidationError::new(
             "username",
-            format!("Username maksimal {} karakter", USERNAME_MAX_LENGTH),
+            format!("Nama pengguna maksimal {} karakter", USERNAME_MAX_LENGTH),
         )]);
     }
 
     if !lib_core::validation::validate_username(username) {
         return ValidationResult::invalid(vec![ValidationError::new(
             "username",
-            "Username hanya boleh mengandung huruf, angka, underscore (_), atau hyphen (-)",
+            "Nama pengguna hanya boleh mengandung huruf, angka, underscore (_), atau hyphen (-)",
         )]);
     }
 
@@ -81,42 +81,42 @@ pub fn validate_password(password: &str) -> ValidationResult {
     if password.is_empty() {
         return ValidationResult::invalid(vec![ValidationError::new(
             "password",
-            "Password tidak boleh kosong",
+            "Kata sandi tidak boleh kosong",
         )]);
     }
 
     if password.len() < PASSWORD_MIN_LENGTH {
         errors.push(ValidationError::new(
             "password",
-            format!("Password minimal {} karakter", PASSWORD_MIN_LENGTH),
+            format!("Kata sandi minimal {} karakter", PASSWORD_MIN_LENGTH),
         ));
     }
 
     if password.len() > PASSWORD_MAX_LENGTH {
         errors.push(ValidationError::new(
             "password",
-            format!("Password maksimal {} karakter", PASSWORD_MAX_LENGTH),
+            format!("Kata sandi maksimal {} karakter", PASSWORD_MAX_LENGTH),
         ));
     }
 
     if !password.chars().any(|c| c.is_uppercase()) {
         errors.push(ValidationError::new(
             "password",
-            "Password harus mengandung minimal satu huruf besar (A-Z)",
+            "Kata sandi harus mengandung minimal satu huruf besar (A-Z)",
         ));
     }
 
     if !password.chars().any(|c| c.is_lowercase()) {
         errors.push(ValidationError::new(
             "password",
-            "Password harus mengandung minimal satu huruf kecil (a-z)",
+            "Kata sandi harus mengandung minimal satu huruf kecil (a-z)",
         ));
     }
 
     if !password.chars().any(|c| c.is_numeric()) {
         errors.push(ValidationError::new(
             "password",
-            "Password harus mengandung minimal satu angka (0-9)",
+            "Kata sandi harus mengandung minimal satu angka (0-9)",
         ));
     }
 
@@ -254,11 +254,11 @@ pub fn get_password_strength(password: &str) -> (u8, &'static str, &'static str)
     strength = strength.min(4);
 
     match strength {
-        0..=1 => (strength, "Sangat Lemah", "text-red-600"),
-        2 => (strength, "Lemah", "text-orange-600"),
-        3 => (strength, "Sedang", "text-yellow-600"),
-        4 => (strength, "Kuat", "text-green-600"),
-        _ => (strength, "Sangat Kuat", "text-green-700"),
+        0..=1 => (strength, "Sangat lemah", "text-danger-400"),
+        2 => (strength, "Lemah", "text-warning-400"),
+        3 => (strength, "Sedang", "text-warning-400"),
+        4 => (strength, "Kuat", "text-success-400"),
+        _ => (strength, "Sangat kuat", "text-success-300"),
     }
 }
 

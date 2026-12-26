@@ -336,6 +336,18 @@ pub fn format_iso_local(iso: &str) -> String {
     }
 }
 
+/// `"2026-12-31"` → `"31/12/2026"`, the date shape every screen uses. A value that is not a date is
+/// returned unchanged, for the same reason as in [`format_iso_local`].
+pub fn format_tanggal(iso: &str) -> String {
+    let dmy = crate::components::date_input::iso_to_dmy(iso);
+    if dmy.is_empty() { iso.to_string() } else { dmy }
+}
+
+/// A period: `"01/01/2026 s.d. 31/12/2026"`.
+pub fn format_rentang_tanggal(mulai: &str, selesai: &str) -> String {
+    format!("{} s.d. {}", format_tanggal(mulai), format_tanggal(selesai))
+}
+
 /// Same as [`format_iso_local`] for an optional value; `None` and an empty
 /// string both render as an em dash rather than as "None".
 pub fn format_iso_local_opt(iso: Option<&str>) -> String {

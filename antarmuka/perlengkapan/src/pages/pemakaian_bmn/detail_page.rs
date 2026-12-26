@@ -7,6 +7,7 @@ use leptos_router::hooks::use_params_map;
 use lib_ui::components::DateInput;
 use lib_ui::components::icon::AppIcon;
 use lib_ui::hooks::LatestOnly;
+use lib_ui::utils::formatters::format_rentang_tanggal;
 use phosphor_leptos::{ARROW_LEFT, FILE_PDF, PROHIBIT, REPEAT, WARNING, X};
 use wasm_bindgen::JsCast;
 use web_sys::{Event, HtmlTextAreaElement};
@@ -17,7 +18,7 @@ use crate::api::pemakaian_bmn::{
     RevokePermitRequest,
 };
 use crate::components::layout::{
-    EmptyState, ErrorState, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
+    EmptyState, ErrorState, InfoField, LoadingState, PageBreadcrumb, PageLayout, SectionCard,
 };
 use crate::components::status_badge::status_tone_classes;
 use crate::routes::path;
@@ -148,26 +149,23 @@ pub fn PemakaianBmnDetailPage() -> impl IntoView {
     };
 
     let breadcrumbs = vec![
-        PageBreadcrumb::new("Dashboard", path::DASHBOARD),
+        PageBreadcrumb::new("Dasbor", path::DASHBOARD),
         PageBreadcrumb::new("Pemakaian BMN", path::PENGELOLAAN_PEMAKAIAN),
         PageBreadcrumb::leaf("Detail"),
     ];
 
     view! {
         <PageLayout
-            title="Detail Izin Pemakaian"
-            description="Kelola aksi lifecycle: perpanjang, cabut, dan pantau sisa waktu."
-            icon="fas fa-handshake"
+            title="Detail izin pemakaian"
+            description="Data izin, sisa waktu, dan tindakan yang tersedia."
             breadcrumbs=breadcrumbs
             actions=Box::new(move || {
                 view! {
                     <A
                         href=path::PENGELOLAAN_PEMAKAIAN
-                        attr:class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                        attr:class="tombol tombol-garis tombol-kecil"
                     >
-                        <span class="text-[0.7rem]">
-                            <AppIcon icon=ARROW_LEFT />
-                        </span>
+                        <AppIcon icon=ARROW_LEFT />
                         "Kembali"
                     </A>
                 }
@@ -177,15 +175,14 @@ pub fn PemakaianBmnDetailPage() -> impl IntoView {
             {move || {
                 if let Some((ok, msg)) = action_msg.get() {
                     let tone = if ok {
-                        "border-success-500/30 bg-success-500/10 text-success-200"
+                        "pesan-baik"
                     } else {
-                        "border-danger-500/30 bg-danger-500/10 text-danger-200"
+                        "pesan-bahaya"
                     };
                     view! {
-                        <div class=format!(
-                            "rounded-lg border px-4 py-2 text-xs {}",
-                            tone,
-                        )>{msg}</div>
+                        <div class=format!("pesan {tone}") role="status">
+                            {msg}
+                        </div>
                     }
                         .into_any()
                 } else {
@@ -195,7 +192,7 @@ pub fn PemakaianBmnDetailPage() -> impl IntoView {
 
             {move || {
                 if loading.get() && detail.get().is_none() {
-                    view! { <LoadingState message="Memuat detail izin..." /> }.into_any()
+                    view! { <LoadingState message="Memuat detail izin…" /> }.into_any()
                 } else if let Some(err) = error.get() {
                     view! { <ErrorState error=err on_retry=Box::new(move || reload()) /> }
                         .into_any()
@@ -277,7 +274,7 @@ fn DetailBody(
         Some(n) => format!("Izin #{n}"),
         None => "Izin (belum bernomor)".to_string(),
     };
-    let periode = format!("{} → {}", izin.tanggal_mulai, izin.tanggal_selesai);
+    let periode = format_rentang_tanggal(&izin.tanggal_mulai, &izin.tanggal_selesai);
     let pemohon_nama = izin.pegawai_nama.clone();
     let pemohon_nip = izin.pegawai_nip.clone();
     let pemohon_satker = izin.pegawai_satker_nama.clone();
@@ -314,7 +311,6 @@ fn DetailBody(
         <SectionCard
             title=judul_izin
             description="Informasi umum permohonan."
-            icon="fas fa-circle-info"
         >
             {sk_terbit
                 .then(|| {
@@ -324,24 +320,23 @@ fn DetailBody(
                             <button
                                 type="button"
                                 data-testid="unduh-sk-izin"
-                                class="focus-ring inline-flex items-center gap-2 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-tinta/[0.08]"
+                                class="tombol tombol-garis tombol-kecil"
                                 on:click=move |_| unduh_sk_izin(id_sk.clone(), set_action_msg)
                             >
-                                <span class="text-[0.7rem] text-danger-300">
-                                    <AppIcon icon=FILE_PDF />
-                                </span>
-                                "Unduh SK Izin (PDF)"
+                                <AppIcon icon=FILE_PDF />
+                                "Unduh SK izin (PDF)"
                             </button>
                         </div>
                     }
                 })}
-            <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <dl class="rincian">
                 <InfoField label="Pemohon" value=pemohon_nama />
                 <InfoField label="NIP" value=pemohon_nip />
                 <InfoField label="Satker" value=pemohon_satker />
-                <InfoField label="Periode Izin" value=periode.clone() />
+                <InfoField label="Periode izin" value=periode.clone() />
                 <InfoField label="Jumlah BMN" value=jumlah_bmn.to_string() />
-            </div>
+                <InfoField label="Keperluan" value=keperluan lebar=true />
+            </dl>
             {diganti_oleh
                 .map(|id| {
                     let href = crate::routes::url::pemakaian_detail(&id);
@@ -350,17 +345,13 @@ fn DetailBody(
                         // replaced (V014). Say so, and point at the one in force.
                         <p
                             data-testid="izin-digantikan"
-                            class="mt-4 rounded-lg border border-warning-500/20 bg-warning-500/10 p-3 text-sm text-warning-300"
+                            class="pesan pesan-awas mt-4"
                         >
                             "Izin ini telah digantikan oleh perpanjangannya. "
                             <a href=href class="underline">"Lihat izin yang berlaku"</a>
                         </p>
                     }
                 })}
-            <div class="mt-4 rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Keperluan"</p>
-                <p class="mt-1 text-sm text-slate-200">{keperluan}</p>
-            </div>
         </SectionCard>
 
         // Every BMN on the permit, in SK order. It used to be three fields
@@ -369,18 +360,17 @@ fn DetailBody(
         <SectionCard
             title="Daftar BMN".to_string()
             description="BMN yang diizinkan, dengan urutan yang sama seperti di halaman 2 SK."
-            icon="fas fa-boxes-stacked"
         >
             <div class="overflow-x-auto">
-                <table data-testid="tabel-bmn-izin" class="w-full text-sm">
+                <table data-testid="tabel-bmn-izin" class="tabel">
                     <thead>
-                        <tr class="border-b border-tinta/[0.06] text-left text-xs uppercase tracking-wide text-slate-500">
-                            <th class="px-3 py-2">"No"</th>
-                            <th class="px-3 py-2">"BMN"</th>
-                            <th class="px-3 py-2">"Jenis"</th>
-                            <th class="px-3 py-2">"Kode Barang / NUP"</th>
-                            <th class="px-3 py-2">"Keterangan"</th>
-                            <th class="px-3 py-2">"Jangka Waktu"</th>
+                        <tr>
+                            <th>"No"</th>
+                            <th>"BMN"</th>
+                            <th>"Jenis"</th>
+                            <th>"Kode barang / NUP"</th>
+                            <th>"Keterangan"</th>
+                            <th>"Jangka waktu"</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -389,23 +379,23 @@ fn DetailBody(
                             .map(|it| {
                                 let keterangan = keterangan_item(&it);
                                 view! {
-                                    <tr class="border-b border-tinta/[0.04] text-slate-200">
-                                        <td class="px-3 py-2 tabular-nums">{it.urutan}</td>
-                                        <td class="px-3 py-2">
+                                    <tr>
+                                        <td class="tabular-nums">{it.urutan}</td>
+                                        <td>
                                             <div>{it.bmn_nama_barang.clone()}</div>
                                             {it.bmn_merk.clone().map(|m| view! {
                                                 <div class="text-xs text-slate-500">{m}</div>
                                             })}
                                         </td>
-                                        <td class="px-3 py-2">
+                                        <td>
                                             {lib_perlengkapan::jenis_bmn::label_jenis_bmn(&it.jenis_bmn)}
                                         </td>
-                                        <td class="px-3 py-2 tabular-nums">
+                                        <td class="tabular-nums">
                                             {format!("{} / {}", it.bmn_kode_barang, it.bmn_nup)}
                                         </td>
-                                        <td class="px-3 py-2 text-slate-400">{keterangan}</td>
-                                        <td class="px-3 py-2 tabular-nums">
-                                            {format!("{} → {}", it.tanggal_mulai, it.tanggal_selesai)}
+                                        <td class="text-slate-400">{keterangan}</td>
+                                        <td class="tabular-nums">
+                                            {format_rentang_tanggal(&it.tanggal_mulai, &it.tanggal_selesai)}
                                         </td>
                                     </tr>
                                 }
@@ -486,28 +476,27 @@ fn SatkerApprovalActions(
 
     view! {
         <SectionCard
-            title="Tindakan Persetujuan"
+            title="Tindakan persetujuan"
             description="Alur persetujuan internal satuan kerja."
-            icon="fas fa-user-check"
         >
             <Show when=move || needs_comment>
                 <div class="mb-3">
                     <label
                         for="catatan-satker"
-                        class="text-[0.65rem] uppercase tracking-wide text-slate-500"
+                        class="text-xs text-slate-500"
                     >
-                        "Catatan Revisi"
+                        "Catatan revisi"
                     </label>
                     <textarea
                         id="catatan-satker"
                         rows="2"
-                        placeholder="Minimal 10 karakter — jelaskan apa yang perlu diperbaiki Operator."
+                        placeholder="Jelaskan apa yang perlu diperbaiki operator (minimal 10 karakter)"
                         prop:value=move || catatan.get()
                         on:input=move |ev| {
                             let el = ev.target().unwrap().unchecked_into::<HtmlTextAreaElement>();
                             set_catatan.set(el.value());
                         }
-                        class="focus-ring mt-1 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+                        class="isian mt-1 w-full"
                     />
                 </div>
             </Show>
@@ -575,7 +564,7 @@ fn SatkerApprovalActions(
                                 type="button"
                                 on:click=on_click
                                 disabled=move || submitting.get()
-                                class="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-40"
+                                class="tombol tombol-utama tombol-kecil"
                             >
                                 {transition.action_label.clone()}
                             </button>
@@ -723,7 +712,7 @@ fn LifecycleSummary(
             None => "Izin akan segera berakhir.".to_string(),
         };
         view! {
-            <div class="mt-3 flex items-start gap-2 rounded-lg border border-warning-500/30 bg-warning-500/10 px-3 py-2 text-xs text-warning-200">
+            <div class="pesan pesan-awas mt-3">
                 <span class="mt-0.5 text-warning-300">
                     <AppIcon icon=WARNING />
                 </span>
@@ -737,70 +726,50 @@ fn LifecycleSummary(
 
     view! {
         <SectionCard
-            title="Lifecycle"
+            title="Masa berlaku"
             description="Status dan sisa waktu izin."
-            icon="fas fa-gauge-high"
             actions=Box::new(move || {
                 view! {
                     <button
                         type="button"
                         on:click=on_renew
                         disabled=!can_renew
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-40"
+                        class="tombol tombol-utama tombol-kecil"
                     >
-                        <span class="text-[0.6rem]">
-                            <AppIcon icon=REPEAT />
-                        </span>
+                        <AppIcon icon=REPEAT />
                         "Perpanjang"
                     </button>
                     <button
                         type="button"
                         on:click=on_revoke
                         disabled=!can_revoke
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-danger-500/30 bg-danger-500/10 px-3 py-1.5 text-xs font-semibold text-danger-200 transition hover:bg-danger-500/20 disabled:opacity-40"
+                        class="tombol tombol-bahaya tombol-kecil"
                     >
-                        <span class="text-[0.6rem]">
-                            <AppIcon icon=PROHIBIT />
-                        </span>
-                        "Cabut Izin"
+                        <AppIcon icon=PROHIBIT />
+                        "Cabut izin"
                     </button>
                 }
                     .into_any()
             })
         >
-            <div class="grid gap-4 sm:grid-cols-3">
-                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                    <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Status"</p>
-                    <p class="mt-1">
-                        <span class=format!(
-                            "inline-flex rounded-full px-2.5 py-0.5 text-[0.7rem] font-semibold ring-1 {}",
-                            status_tone,
-                        )>{status_label}</span>
-                    </p>
+            <dl class="rincian">
+                <div>
+                    <dt>"Status"</dt>
+                    <dd>
+                        <span class=format!("lencana {status_tone}")>{status_label}</span>
+                    </dd>
                 </div>
-                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                    <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">"Periode"</p>
-                    <p class="mt-1 text-sm text-slate-100">{periode}</p>
+                <div>
+                    <dt>"Periode"</dt>
+                    <dd class="tabular-nums">{periode}</dd>
                 </div>
-                <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-                    <p class="text-[0.65rem] uppercase tracking-wide text-slate-500">
-                        "Sisa Waktu"
-                    </p>
-                    <p class=format!("mt-1 text-sm font-semibold {}", countdown.1)>{countdown.0}</p>
+                <div>
+                    <dt>"Sisa waktu"</dt>
+                    <dd class=format!("font-semibold {}", countdown.1)>{countdown.0}</dd>
                 </div>
-            </div>
+            </dl>
             {warning_banner}
         </SectionCard>
-    }
-}
-
-#[component]
-fn InfoField(#[prop(into)] label: String, #[prop(into)] value: String) -> impl IntoView {
-    view! {
-        <div class="rounded-lg border border-tinta/[0.05] bg-tinta/[0.02] p-3">
-            <dt class="text-[0.65rem] uppercase tracking-wide text-slate-500">{label}</dt>
-            <dd class="mt-1 text-sm text-slate-100">{value}</dd>
-        </div>
     }
 }
 
@@ -821,11 +790,11 @@ fn RevokeModal(
         }
     };
     view! {
-        <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-            <div class="w-[95vw] max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 shadow-2xl">
+        <div class="tirai">
+            <div class="dialog max-w-md">
                 <header class="flex items-start justify-between gap-3">
                     <div>
-                        <h2 class="text-base font-semibold text-slate-50">"Cabut Izin Pemakaian"</h2>
+                        <h2 class="text-base font-semibold text-slate-50">"Cabut izin pemakaian"</h2>
                         <p class="mt-1 text-xs text-slate-400">
                             "Berikan alasan pencabutan. Aksi ini mengubah status izin menjadi REVOKED."
                         </p>
@@ -833,15 +802,15 @@ fn RevokeModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis tombol-kecil"
                     >
                         <AppIcon icon=X />
                     </button>
                 </header>
                 <textarea
-                    class="focus-ring mt-4 w-full rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                    class="isian mt-4 w-full"
                     rows="4"
-                    placeholder="Tuliskan alasan pencabutan..."
+                    placeholder="Tuliskan alasan pencabutan…"
                     on:input=on_reason
                     prop:value=move || reason.get()
                 ></textarea>
@@ -849,7 +818,7 @@ fn RevokeModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis tombol-kecil"
                     >
                         "Batal"
                     </button>
@@ -857,12 +826,10 @@ fn RevokeModal(
                         type="button"
                         on:click=on_submit
                         disabled=move || submitting.get()
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-danger-500/80 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-danger-500 disabled:opacity-50"
+                        class="tombol tombol-bahaya tombol-kecil"
                     >
-                        <span class="text-[0.6rem]">
-                            <AppIcon icon=PROHIBIT />
-                        </span>
-                        {move || if submitting.get() { "Memproses..." } else { "Cabut" }}
+                        <AppIcon icon=PROHIBIT />
+                        {move || if submitting.get() { "Memproses…" } else { "Cabut" }}
                     </button>
                 </div>
             </div>
@@ -891,11 +858,11 @@ fn RenewModal(
         }
     };
     view! {
-        <div class="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm">
-            <div class="w-[95vw] max-w-md rounded-2xl border border-tinta/[0.06] bg-surface-panel p-5 shadow-2xl">
+        <div class="tirai">
+            <div class="dialog max-w-md">
                 <header class="flex items-start justify-between gap-3">
                     <div>
-                        <h2 class="text-base font-semibold text-slate-50">"Perpanjang Izin"</h2>
+                        <h2 class="text-base font-semibold text-slate-50">"Perpanjang izin"</h2>
                         <p class="mt-1 text-xs text-slate-400">
                             "Tentukan periode perpanjangan dan keperluan lanjutannya."
                         </p>
@@ -903,41 +870,41 @@ fn RenewModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-2 py-1 text-xs text-slate-300 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis tombol-kecil"
                     >
                         <AppIcon icon=X />
                     </button>
                 </header>
                 <div class="mt-4 grid gap-3 sm:grid-cols-2">
                     <label class="flex flex-col gap-1">
-                        <span class="text-[0.65rem] uppercase tracking-wide text-slate-400">
-                            "Tanggal Mulai"
+                        <span class="text-xs text-slate-400">
+                            "Tanggal mulai"
                         </span>
                         <DateInput
-                            aria_label="Tanggal Mulai"
+                            aria_label="Tanggal mulai"
                             value=move || start.get()
                             on_change=move |v: String| set_start.set(v)
                         />
                     </label>
                     <label class="flex flex-col gap-1">
-                        <span class="text-[0.65rem] uppercase tracking-wide text-slate-400">
-                            "Tanggal Selesai"
+                        <span class="text-xs text-slate-400">
+                            "Tanggal selesai"
                         </span>
                         <DateInput
-                            aria_label="Tanggal Selesai"
+                            aria_label="Tanggal selesai"
                             value=move || end.get()
                             on_change=move |v: String| set_end.set(v)
                         />
                     </label>
                 </div>
                 <label class="mt-3 flex flex-col gap-1">
-                    <span class="text-[0.65rem] uppercase tracking-wide text-slate-400">
+                    <span class="text-xs text-slate-400">
                         "Keperluan"
                     </span>
                     <textarea
-                        class="focus-ring rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                        class="isian"
                         rows="3"
-                        placeholder="Alasan perpanjangan izin..."
+                        placeholder="Alasan perpanjangan izin…"
                         on:input=on_keperluan
                         prop:value=move || keperluan.get()
                     ></textarea>
@@ -946,7 +913,7 @@ fn RenewModal(
                     <button
                         type="button"
                         on:click=on_close
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-tinta/10 bg-tinta/[0.04] px-3 py-1.5 text-xs text-slate-200 transition hover:bg-tinta/[0.08]"
+                        class="tombol tombol-garis tombol-kecil"
                     >
                         "Batal"
                     </button>
@@ -954,12 +921,10 @@ fn RenewModal(
                         type="button"
                         on:click=on_submit
                         disabled=move || submitting.get()
-                        class="focus-ring inline-flex items-center gap-1.5 rounded-lg bg-gold-gradient px-3 py-1.5 text-xs font-bold text-navy-950 shadow-sm transition hover:opacity-90 disabled:opacity-50"
+                        class="tombol tombol-utama tombol-kecil"
                     >
-                        <span class="text-[0.6rem]">
-                            <AppIcon icon=REPEAT />
-                        </span>
-                        {move || if submitting.get() { "Memproses..." } else { "Perpanjang" }}
+                        <AppIcon icon=REPEAT />
+                        {move || if submitting.get() { "Memproses…" } else { "Perpanjang" }}
                     </button>
                 </div>
             </div>
